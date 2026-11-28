@@ -13,63 +13,62 @@ use std::path::PathBuf;
 use walkit::classic::vis::{AnalyzerStyle, ScopeStyle, VisMode, VisStyle};
 
 use super::{command, App, Ask, Request};
-use crate::dsp::describe::json_text;
+use crate::panel::{Kind, Page, Row};
 use crate::vis;
 
-/// One row of a page, as JSON.
-fn row(id: &str, kind: &str, label: &str, value: &str, more: &str) -> String {
-    format!(
-        "{{\"id\":{},\"kind\":\"{kind}\",\"label\":{},\"value\":{}{more}}}",
-        json_text(id),
-        json_text(label),
-        json_text(value)
-    )
+fn row(id: &str, label: &str, kind: Kind) -> Row {
+    Row {
+        id: id.to_string(),
+        label: label.to_string(),
+        kind,
+    }
 }
 
-fn heading(label: &str) -> String {
-    row("", "heading", label, "", "")
+fn heading(label: &str) -> Row {
+    row("", label, Kind::Heading)
 }
 
-fn toggle(id: &str, label: &str, on: bool) -> String {
-    row(id, "toggle", label, if on { "1" } else { "0" }, "")
+fn toggle(id: &str, label: &str, on: bool) -> Row {
+    row(id, label, Kind::Toggle(on))
 }
 
-fn action(id: &str, label: &str) -> String {
-    row(id, "action", label, "", "")
+fn action(id: &str, label: &str) -> Row {
+    row(id, label, Kind::Action)
 }
 
-fn text(label: &str, value: &str) -> String {
-    row("", "text", label, value, "")
+fn text(label: &str, value: &str) -> Row {
+    row("", label, Kind::Text(value.to_string()))
 }
 
 /// A list of options, each a name and the value it stands for.
-fn choice(id: &str, label: &str, value: &str, options: &[(&str, &str)]) -> String {
-    let options: Vec<String> = options
+fn choice(id: &str, label: &str, value: &str, options: &[(&str, &str)]) -> Row {
+    let options = options
         .iter()
-        .map(|(name, value)| {
-            format!(
-                "{{\"name\":{},\"value\":{}}}",
-                json_text(name),
-                json_text(value)
-            )
-        })
+        .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
         .collect();
     row(
         id,
-        "choice",
         label,
-        value,
-        &format!(",\"options\":[{}]", options.join(",")),
+        Kind::Choice {
+            value: value.to_string(),
+            options,
+        },
     )
 }
 
-fn slider(id: &str, label: &str, value: i32, range: (i32, i32, i32), unit: &str) -> String {
+fn slider(id: &str, label: &str, value: i32, range: (i32, i32, i32), unit: &str) -> Row {
     let (min, max, step) = range;
-    let more = format!(
-        ",\"min\":{min},\"max\":{max},\"step\":{step},\"unit\":{}",
-        json_text(unit)
-    );
-    row(id, "slider", label, &value.to_string(), &more)
+    row(
+        id,
+        label,
+        Kind::Slider {
+            value,
+            min,
+            max,
+            step,
+            unit: unit.to_string(),
+        },
+    )
 }
 
 impl App {
@@ -198,8 +197,16 @@ impl App {
     /// has an `id`, a `kind` (`toggle`, `choice`, `slider`, `action`, `text` or `heading`), a
     /// `label` and a `value` as text: `1` or `0` for a toggle, an option's value for a
     /// choice, a number for a slider. A choice also has its `options`, each a `name` and a
-    /// `value`; a slider its `min`, `max`, `step` and `unit`.
+    /// `value`; a slider its `min`, `max`, `step` and `unit`. For a shell that draws the rows
+    /// itself; the same pages as [`App::preference_pages`].
     pub fn preferences(&self) -> String {
+        let pages: Vec<String> = self.preference_pages().iter().map(Page::json).collect();
+        format!("{{\"pages\":[{}]}}", pages.join(","))
+    }
+
+    /// The preferences as pages of rows: what the listener can set, by kind, with what each
+    /// is set to now.
+    pub fn preference_pages(&self) -> Vec<Page> {
         let player = self.player.borrow();
         let worn = self.skin_name();
         let skins = self.skins();
@@ -345,21 +352,17 @@ impl App {
             ),
             action("settings.reveal", "Show Settings Folder"),
         ];
-        let page = |title: &str, rows: &[String]| {
-            format!(
-                "{{\"title\":{},\"rows\":[{}]}}",
-                json_text(title),
-                rows.join(",")
-            )
+        let page = |title: &str, rows: &[Row]| Page {
+            title: title.to_string(),
+            rows: rows.to_vec(),
         };
-        format!(
-            "{{\"pages\":[{},{},{},{},{}]}}",
+        vec![
             page("Look", &look),
             page("Playback", &playback),
             page("Visualizer", &visualizer),
             page("Effects", &effects),
-            page("About", &about)
-        )
+            page("About", &about),
+        ]
     }
 
     /// Sets the preference `id` to `value` as [`App::preferences`] spells values out, or does

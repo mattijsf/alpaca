@@ -627,6 +627,19 @@ impl SkinFiles for WithFonts {
     }
 }
 
+/// The fonts every skin has, as a skin's files with nothing else in them: for what the app
+/// draws itself.
+pub(crate) fn font_files(fonts: &Rc<Fonts>) -> Box<dyn SkinFiles> {
+    Box::new(WithFonts {
+        skin: Box::new(MemoryFiles::new()),
+        fonts: fonts.clone(),
+        siblings: Rc::new(Siblings {
+            folder: None,
+            opened: RefCell::new(Vec::new()),
+        }),
+    })
+}
+
 /// The files of the folder `dir`, by their names: a set of files to lay under a skin.
 pub fn read_folder(dir: &Path) -> MemoryFiles {
     let mut files = MemoryFiles::new();

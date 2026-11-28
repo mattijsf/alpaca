@@ -13,10 +13,12 @@
 //! down: a layout pixel of the skin is [`App::zoom`] points. The shell says where its screens
 //! are ([`App::set_screens`]); the app keeps every window where one of them shows it.
 
+mod checks;
 mod commands;
 mod effects;
 mod menu;
 mod options;
+mod panels;
 mod playlist;
 mod pointer;
 mod prefs;
@@ -27,6 +29,7 @@ mod worn;
 
 pub use menu::{menu_items, MenuItem};
 pub use options::Options;
+pub use panels::{View, PREFERENCES_WINDOW};
 pub use pointer::Cursor;
 pub use request::{command, Ask, Menu, Request};
 pub use screens::{into_view, seen, Area};
@@ -123,6 +126,20 @@ pub struct App {
     pressed_at: Option<std::time::Instant>,
     /// A release the skin has not been told of yet: the press was too short to be seen.
     release: Option<pointer::Release>,
+    /// Whether the shell shows the windows the app draws itself.
+    draws_panels: bool,
+    /// The Preferences window, while the app shows it itself.
+    preferences_panel: Option<panels::PanelWindow>,
+    /// Set when a panel came, went or moved: the next step says so.
+    panels_moved: bool,
+    /// Set while the mouse is down on a panel: it has the mouse until it lets go.
+    panel_pressed: bool,
+    /// Whether the app has the keyboard, as the shell last said.
+    active: bool,
+    /// Set when what a panel's rows show may have changed: the next step reads them again.
+    panels_stale: bool,
+    /// When the panels' rows were last read.
+    panels_read: std::time::Instant,
 }
 
 impl App {
@@ -205,6 +222,13 @@ impl App {
             key_anchor: None,
             pressed_at: None,
             release: None,
+            draws_panels: false,
+            preferences_panel: None,
+            panels_moved: false,
+            panel_pressed: false,
+            active: true,
+            panels_stale: false,
+            panels_read: std::time::Instant::now(),
             settings,
             options,
         };
@@ -263,7 +287,7 @@ impl App {
             self.request(Request::Effects);
         }
         if self.options.show_prefs {
-            self.request(Request::Preferences);
+            self.show_preferences();
         }
         self.request(Request::Menu);
     }
@@ -342,6 +366,8 @@ impl App {
     fn request(&mut self, request: Request) {
         // one is enough of those that only say something changed
         let again = matches!(request, Request::Skin | Request::Look | Request::Menu);
+        // what these tell the shell changed, a panel's rows show too
+        self.panels_stale |= again;
         if !(again && self.requests.contains(&request)) {
             self.requests.push(request);
         }
@@ -375,6 +401,7 @@ impl App {
             return;
         }
         let corner = self.main_place();
+        self.panels_zoomed(self.zoom, zoom);
         self.zoom = zoom;
         let (w, h) = self.viewport();
         let (ox, oy) = self.origin();

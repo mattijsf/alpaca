@@ -26,6 +26,9 @@ impl App {
     /// another way than a press on it: the skin shows it as the one in front, and the window
     /// that was as one behind.
     pub fn focus(&mut self, window: u32) {
+        if self.panel_focus(window) {
+            return;
+        }
         if let Some(skin) = self.skin.as_mut() {
             skin.runtime.focus_window(Skin::window_id(window));
         }
@@ -35,6 +38,7 @@ impl App {
     /// is drawn inactive, as Winamp's are, and the window that had the focus shows it again
     /// when the app is active again.
     pub fn set_active(&mut self, active: bool) {
+        self.active = active;
         if let Some(skin) = self.skin.as_mut() {
             skin.runtime.set_app_active(active);
         }
@@ -497,6 +501,7 @@ impl App {
         }
         self.let_go_when_due();
         let mut flags = self.skin.as_mut().map_or(0, |skin| skin.step());
+        flags |= self.step_panels();
         // after a drag, or when the screens changed: the windows are kept in view, stepped
         // again where they were put elsewhere, so the shell has their places now
         if (flags & skin::MOVED != 0 || self.unsettled) && self.settle() {

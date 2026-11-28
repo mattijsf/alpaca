@@ -80,8 +80,20 @@ pub struct Shell {
     focused: Option<u32>,
     /// Whether the app has the focus, as the app was last told.
     active: bool,
-    /// When `--quit-after` ends the run.
-    quit_at: Option<Instant>,
+    /// What the command line asked to be done by itself, each at its moment: for checking
+    /// the app with nobody at the screen.
+    checks: Vec<(Instant, Check)>,
+}
+
+/// Something the command line asked the shell to do by itself.
+#[derive(Debug, Clone)]
+enum Check {
+    /// `--click x,y`: a click at a place on the viewport, in layout pixels.
+    Click(i32, i32),
+    /// `--dump <folder>`: every window written as a picture, and the run ended.
+    Dump(PathBuf),
+    /// `--quit-after <seconds>`: quit, as the menu's Quit does.
+    Quit,
 }
 
 impl Shell {
@@ -106,7 +118,7 @@ impl Shell {
             mouse: (0, 0),
             focused: None,
             active: true,
-            quit_at: None,
+            checks: Vec::new(),
         }
     }
 
@@ -119,6 +131,8 @@ impl Shell {
             .unwrap_or(Area::new(0, 0, 1280, 800));
         let mut app = App::new(&self.args, &self.resources, (main.w, main.h));
         app.set_screens(&screens);
+        // the Preferences are the app's own window, shown as the skin's are
+        app.set_draws_panels(true);
         let (in_menu, owner) = (self.in_menu.clone(), self.owner.clone());
         app.set_menu_handler(Some(Rc::new(move |text: &str| {
             in_menu.set(true);
@@ -126,12 +140,7 @@ impl Shell {
             in_menu.set(false);
             picked
         })));
-        self.quit_at = app
-            .options
-            .quit_after
-            .as_deref()
-            .and_then(|s| s.parse::<f64>().ok())
-            .map(|s| Instant::now() + Duration::from_secs_f64(s.max(0.0)));
+        self.checks = checks(&app, Instant::now());
         app.guarded((), App::start);
         self.app = Some(app);
         self.pump(event_loop, true);
@@ -235,7 +244,8 @@ impl Shell {
         let Some(app) = self.app.as_mut() else {
             return;
         };
-        let frames = app.frames();
+        // the skin's windows and the ones the app draws itself, bottom to top
+        let frames: Vec<(u32, Area)> = app.windows().iter().map(|v| (v.id, v.frame)).collect();
         let (zoom, opacity, on_top) = (app.zoom(), app.opacity(), app.on_top());
         let main = app.main_window();
         // windows that went
@@ -264,10 +274,11 @@ impl Shell {
             self.owner.set(present::handle(&main.window));
         }
         self.place(&frames, main);
-        let Some(skin) = self.app.as_mut().and_then(App::skin) else {
+        let Some(app) = self.app.as_ref() else {
             return;
         };
-        for (window, (id, frame)) in skin.windows().iter().zip(&frames) {
+        for window in app.windows() {
+            let (id, frame) = (&window.id, &window.frame);
             let Some(shown) = self.shown.get_mut(id) else {
                 continue;
             };
@@ -282,9 +293,9 @@ impl Shell {
                     h: c.height,
                 });
                 shown.surface.show(
-                    &window.canvas.pixels,
-                    window.canvas.w,
-                    window.canvas.h,
+                    window.pixels,
+                    window.w,
+                    window.h,
                     zoom,
                     changed,
                     *frame,
@@ -384,13 +395,55 @@ impl Shell {
             let playing = app.player.borrow().status() == Status::Playing;
             playing.then(|| now + UNSEEN_POLL)
         };
-        if let Some(quit) = self.quit_at {
-            wake = Some(wake.map_or(quit, |at| at.min(quit)));
+        if let Some(check) = self.checks.iter().map(|(at, _)| *at).min() {
+            wake = Some(wake.map_or(check, |at| at.min(check)));
         }
         event_loop.set_control_flow(match wake {
             Some(at) => ControlFlow::WaitUntil(at),
             None => ControlFlow::Wait,
         });
+    }
+
+    /// Does what the command line asked for whose moment has come. True when something was
+    /// done.
+    fn run_checks(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        let now = Instant::now();
+        let due: Vec<Check> = self
+            .checks
+            .iter()
+            .filter(|(at, _)| *at <= now)
+            .map(|(_, check)| check.clone())
+            .collect();
+        self.checks.retain(|(at, _)| *at > now);
+        for check in &due {
+            let Some(app) = self.app.as_mut() else {
+                break;
+            };
+            match check {
+                Check::Click(x, y) => {
+                    self.touch += 1;
+                    let (x, y, touch) = (*x, *y, self.touch);
+                    app.guarded((), |app| {
+                        app.pointer_down(x, y, touch);
+                        app.pointer_up(x, y);
+                    });
+                }
+                Check::Dump(folder) => {
+                    app.guarded(0, App::step);
+                    match app.dump(folder) {
+                        Ok(lines) => println!("{}", lines.join("\n")),
+                        Err(message) => eprintln!("alpaca: {message}"),
+                    }
+                    event_loop.exit();
+                    return true;
+                }
+                Check::Quit => app.guarded((), |app| app.command(command::QUIT)),
+            }
+        }
+        if !due.is_empty() {
+            self.pump(event_loop, true);
+        }
+        !due.is_empty()
     }
 
     /// The main window, when it shows.
@@ -512,12 +565,7 @@ impl ApplicationHandler<Wake> for Shell {
 
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
         if let StartCause::ResumeTimeReached { .. } = cause {
-            if self.quit_at.is_some_and(|at| Instant::now() >= at) {
-                self.quit_at = None;
-                if let Some(app) = self.app.as_mut() {
-                    app.guarded((), |app| app.command(command::QUIT));
-                }
-                self.pump(event_loop, false);
+            if self.run_checks(event_loop) {
                 return;
             }
             if self.in_sight() {
@@ -623,6 +671,31 @@ impl ApplicationHandler<Wake> for Shell {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         self.shown.clear();
     }
+}
+
+/// What the command line asks the shell to do by itself, with the moment for each, counted
+/// from `start`: the clicks a second in, a fifth of a second apart; the pictures after two
+/// seconds; the quit when it says.
+fn checks(app: &App, start: Instant) -> Vec<(Instant, Check)> {
+    let after = |seconds: f64| start + Duration::from_secs_f64(seconds.max(0.0));
+    let mut checks = Vec::new();
+    for (n, click) in app.options.clicks.iter().enumerate() {
+        let at: Vec<i32> = click
+            .split(',')
+            .filter_map(|v| v.trim().parse().ok())
+            .collect();
+        if let [x, y] = at[..] {
+            checks.push((after(1.0 + n as f64 * 0.2), Check::Click(x, y)));
+        }
+    }
+    if let Some(folder) = &app.options.dump {
+        checks.push((after(2.0), Check::Dump(PathBuf::from(folder))));
+    }
+    let quit = app.options.quit_after.as_deref();
+    if let Some(seconds) = quit.and_then(|s| s.parse::<f64>().ok()) {
+        checks.push((after(seconds), Check::Quit));
+    }
+    checks
 }
 
 /// A window for one of the skin's at `frame`: no frame of the system's, out of sight until it

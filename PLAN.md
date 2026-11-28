@@ -274,6 +274,16 @@ Updated with every step. Whoever picks this up, person or model, starts here.
     the playlist dragged off it. Measured back to back with the Swift app, noise playing,
     the Mac under other load: 5.6 and 5.7% of a core against 5.5 and 5.9%, 23 MB each; idle
     0.0% with no wakeups. The start was not timed.
+  - [x] The Preferences are drawn by the core (`core/src/panel.rs`), the owner's choice over
+    each system's own controls: one window of tabs and rows for every system, in the colors
+    of the skin worn (a classic skin's `genex.bmp`), a choice opening the system's popup
+    menu. Shown by the desktop shell as one more window; pressed and looked at on the Mac
+    and in the Windows VM. `--dump` and `--click` work in the desktop shell (`App::dump`).
+  - [ ] Wanted from walkit: a host window by any name and title with a client area, framed
+    by the skin (gen.bmp in a classic skin, the standard frame in a modern one), so a panel
+    sits in a window the engine frames, docks and sizes. Today only `ml`, `avs` and `video`
+    exist, with fixed titles, and only a classic skin says where the client area is. A
+    modern skin's panel has the media library's default colors until its own are read.
   - [ ] What the Swift shell has and this one lacks on the Mac, before `apps/mac/Sources` can
     go: file pickers, the Preferences, Effects and Milkdrop windows, file info, tooltips, a
     skin's own cursors, Now Playing and media keys, files from Finder and dropped on a

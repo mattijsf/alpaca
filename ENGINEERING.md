@@ -116,7 +116,8 @@ shell ──▶ ffi ──▶ app ──┬──▶ skin ──▶ host, render
 
 | Path | What it is |
 | --- | --- |
-| `core/src/app/` | The app: `mod.rs` the start, the look and saving; `options.rs` the command line; `request.rs` the commands' numbers, the menus' numbers and what the app asks of a shell; `pointer.rs` the mouse: presses, short taps, hover, tooltips and cursors; `menu.rs` every menu as text; `commands.rs` what each command and each pick does; `playlist.rs` the selection, file info and the list as a web page; `prefs.rs` the preferences as pages of rows and what setting one does; `worn.rs` the skin worn, its windows' places, the step and what the skin's buttons ask; `screens.rs` the screens and the rules that keep a window where one shows it; `visualizer.rs` where the visualizer shows (the skin's visualizer window, a modern skin's place for it, or the Milkdrop window), its presets and keys; `effects.rs` the Effects window as the app sees it. |
+| `core/src/app/` | The app: `mod.rs` the start, the look and saving; `options.rs` the command line; `request.rs` the commands' numbers, the menus' numbers and what the app asks of a shell; `pointer.rs` the mouse: presses, short taps, hover, tooltips and cursors; `menu.rs` every menu as text; `commands.rs` what each command and each pick does; `playlist.rs` the selection, file info and the list as a web page; `prefs.rs` the preferences as pages of rows and what setting one does; `worn.rs` the skin worn, its windows' places, the step and what the skin's buttons ask; `screens.rs` the screens and the rules that keep a window where one shows it; `visualizer.rs` where the visualizer shows (the skin's visualizer window, a modern skin's place for it, or the Milkdrop window), its presets and keys; `effects.rs` the Effects window as the app sees it; `panels.rs` the windows the app draws itself and the mouse on them; `checks.rs` every window written as a picture. |
+| `core/src/panel.rs` | A window of controls the core draws itself: pages of rows, laid out, drawn with the engine's draw commands and answered, with the skin's colors. |
 | `core/src/skin.rs` | The engine running one skin, its windows set out apart, each drawn into its own pixels. |
 | `core/src/host.rs` | What the engine asks of an app: pictures decoded, text measured, actions and switches. |
 | `core/src/fonts.rs` | Arial and Tahoma under every skin: the system's real fonts where it has them, else the stand-ins in `core/resources/fonts`. |
@@ -166,7 +167,9 @@ changes (`core/build.sh`, the Xcode project and the gate all build in `core/`).
   main window is on. A shell turns places into its system's own.
 - **A window of controls is described, not built, by the app.** The preferences are pages of
   rows of a few kinds (a switch, a choice, a slider, a button, text), and the effect rack is
-  JSON of the same sort; a shell draws the kinds and knows nothing of what a row means. A
+  JSON of the same sort. The core draws the rows itself (`panel.rs`) for a shell that shows
+  the app's own windows (`App::set_draws_panels`, `App::windows`), which is the way on from
+  here; the Swift shell still draws the kinds itself and knows nothing of what a row means. A
   new preference is a row and a line in `set_preference`, with a test, and no shell changes.
 - **The shell learns of a change by a request**, not by asking: `skin` when another is worn,
   `look` when the size, the opacity or staying on top changed, `menu` when the bar did.

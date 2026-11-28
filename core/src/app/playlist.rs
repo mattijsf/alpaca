@@ -35,6 +35,9 @@ impl App {
     /// of a wheel, or with `precise` in points of a trackpad, which the list then follows as
     /// far as the fingers move.
     pub fn wheel(&mut self, at: (i32, i32), delta: f32, precise: bool) {
+        if self.panel_at(at.0, at.1) {
+            return;
+        }
         let zoom = self.zoom as f32;
         // a turn of nothing asks the engine whether a list is under the point
         let over_list = self

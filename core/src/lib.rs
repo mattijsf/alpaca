@@ -8,6 +8,7 @@
 //! - [`skin`] runs a skin in the walkit engine with its windows set out apart, [`host`]
 //!   decodes its pictures and fonts, [`fonts`] finds Arial and Tahoma, and [`render`] draws
 //!   each window into a buffer of pixels.
+//! - [`panel`] is a window of controls the core draws itself, as the Preferences are.
 //! - [`player`] is the playlist, decoding and the audio output; [`dsp`] the effects.
 //! - [`settings`] is the file kept between runs, [`vis`] the Visualizer's presets.
 //! - [`ffi`] is the same as a C interface (`include/alpaca_core.h`), for a shell in another
@@ -25,6 +26,7 @@ pub mod dsp;
 pub mod ffi;
 pub mod fonts;
 pub mod host;
+pub mod panel;
 pub mod player;
 pub mod render;
 pub mod settings;

@@ -53,7 +53,7 @@ impl App {
             DOUBLE_SIZE => self.set_zoom(if self.zoom == 1 { 2 } else { 1 }),
             ON_TOP => self.set_on_top(!self.on_top),
             EFFECTS => self.request(Request::Effects),
-            PREFERENCES => self.request(Request::Preferences),
+            PREFERENCES => self.show_preferences(),
             VISUALIZER => self.toggle_visualizer(),
             MILKDROP_WINDOW => self.toggle_milkdrop(),
             RANDOM_PRESETS => self.set_vis_random(!self.vis_random()),
