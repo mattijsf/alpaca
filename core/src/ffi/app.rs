@@ -25,17 +25,12 @@ pub struct AlpacaApp {
     player: AlpacaPlayer,
 }
 
-/// Runs `f` on the app at `app`; a panic gives `fallback`.
+/// Runs `f` on the app at `app`; a panic gives `fallback` and breaks the skin worn
+/// ([`App::guarded`]).
 unsafe fn with_app<T>(app: *mut AlpacaApp, fallback: T, f: impl FnOnce(&mut App) -> T) -> T {
-    let Some(handle) = app.as_mut() else {
-        return fallback;
-    };
-    match catch_unwind(AssertUnwindSafe(|| f(&mut handle.app))) {
-        Ok(v) => v,
-        Err(payload) => {
-            eprintln!("alpaca: {}", panic_text(payload.as_ref()));
-            fallback
-        }
+    match app.as_mut() {
+        Some(handle) => handle.app.guarded(fallback, f),
+        None => fallback,
     }
 }
 
@@ -144,26 +139,7 @@ pub unsafe extern "C" fn alpaca_app_skin_name(app: *mut AlpacaApp) -> *mut c_cha
 /// `app` is null or a live app.
 #[no_mangle]
 pub unsafe extern "C" fn alpaca_app_step(app: *mut AlpacaApp) -> u32 {
-    let broken = app
-        .as_mut()
-        .and_then(|handle| handle.app.skin())
-        .is_some_and(|skin| skin.broken);
-    if broken {
-        return 0;
-    }
-    let Some(handle) = app.as_mut() else {
-        return 0;
-    };
-    match catch_unwind(AssertUnwindSafe(|| handle.app.step())) {
-        Ok(flags) => flags,
-        Err(payload) => {
-            eprintln!("alpaca: {}", panic_text(payload.as_ref()));
-            if let Some(skin) = handle.app.skin() {
-                skin.broken = true;
-            }
-            0
-        }
-    }
+    with_app(app, 0, App::step)
 }
 
 /// Milliseconds until the app next has something to do by itself, and so until the next

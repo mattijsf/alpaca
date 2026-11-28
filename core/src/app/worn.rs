@@ -2,6 +2,7 @@
 
 //! The skin worn: wearing one, where its windows are, running it and answering its buttons.
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
 use super::screens::{self, Area};
@@ -72,6 +73,50 @@ impl App {
                 )
             })
             .collect()
+    }
+
+    /// Every window of the skin on the desktop, in points, bottom to top, by the engine's id,
+    /// as the last step left them: where a shell puts its window for each, `zoom` points to a
+    /// layout pixel.
+    pub fn frames(&self) -> Vec<(u32, Area)> {
+        let (ox, oy) = self.origin();
+        let z = self.zoom;
+        let windows = self.skin.as_ref().map_or(&[][..], |skin| skin.windows());
+        windows
+            .iter()
+            .map(|w| {
+                let r = w.rect;
+                let area = Area::new(ox + r.left * z, oy + r.top * z, r.width * z, r.height * z);
+                (w.id, area)
+            })
+            .collect()
+    }
+
+    /// The place `x`, `y` on the desktop, in points, as the layout pixel of the viewport it is
+    /// in: what the pointer calls take.
+    pub fn layout_point(&self, x: i32, y: i32) -> (i32, i32) {
+        let (ox, oy) = self.origin();
+        (
+            (x - ox).div_euclid(self.zoom),
+            (y - oy).div_euclid(self.zoom),
+        )
+    }
+
+    /// Runs `f` on the app and gives its answer. A panic in it, which is the engine's when it
+    /// comes from the skin, is reported and gives `fallback`, and the skin worn does nothing
+    /// more ([`App::step`] gives 0 for it). A shell makes its calls into the app through this,
+    /// so a skin that breaks the engine does not take the app down with it.
+    pub fn guarded<T>(&mut self, fallback: T, f: impl FnOnce(&mut App) -> T) -> T {
+        match catch_unwind(AssertUnwindSafe(|| f(self))) {
+            Ok(answer) => answer,
+            Err(payload) => {
+                eprintln!("alpaca: {}", panic_text(payload.as_ref()));
+                if let Some(skin) = self.skin.as_mut() {
+                    skin.broken = true;
+                }
+                fallback
+            }
+        }
     }
 
     /// Every window on the desktop, in points, by the engine's id, as the engine has them
@@ -441,8 +486,11 @@ impl App {
     }
 
     /// Runs the skin and answers what its buttons asked for. Says what changed, as
-    /// [`Skin::step`] does.
+    /// [`Skin::step`] does; nothing once the skin broke ([`App::guarded`]).
     pub fn step(&mut self) -> u32 {
+        if self.skin.as_ref().is_some_and(|skin| skin.broken) {
+            return 0;
+        }
         if self.playlist_due == 1 {
             self.playlist_due = 0;
             self.put_back_playlist();
@@ -585,4 +633,13 @@ fn parse_area(text: &str) -> Option<Area> {
     let mut parts = text.split(',').map(|part| part.trim().parse::<i32>().ok());
     let mut next = || parts.next().flatten();
     Some(Area::new(next()?, next()?, next()?, next()?))
+}
+
+/// The text of a panic's payload.
+pub(crate) fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "the engine stopped".into())
 }

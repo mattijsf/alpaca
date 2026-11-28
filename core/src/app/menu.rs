@@ -41,7 +41,86 @@ impl Lines {
     }
 }
 
+/// One item of a menu, as [`menu_items`] reads it from a menu's text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MenuItem {
+    /// A command: its number, its text, its key, whether it is checked and whether it can be
+    /// picked. The key is as [`App::menu`] spells it, empty for none.
+    Command {
+        /// The number the pick goes back as.
+        id: i32,
+        /// What the item says.
+        text: String,
+        /// A letter or a sign, with `shift+` before it when Shift is held; empty for none.
+        key: String,
+        /// Whether it shows a check.
+        checked: bool,
+        /// Whether it can be picked; a grayed item cannot.
+        enabled: bool,
+    },
+    /// A line between items.
+    Separator,
+    /// A submenu, with its text and its items.
+    Sub {
+        /// What the item that opens it says.
+        text: String,
+        /// Its items.
+        items: Vec<MenuItem>,
+    },
+}
+
+/// The items of a menu given as text, as [`App::menu`] and a skin's menu handler give it, with
+/// its submenus as trees: for a shell that builds a menu from items, not from the text. A line
+/// it does not know is passed over.
+pub fn menu_items(text: &str) -> Vec<MenuItem> {
+    let mut stack: Vec<(String, Vec<MenuItem>)> = vec![(String::new(), Vec::new())];
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split('\t').collect();
+        match parts.as_slice() {
+            ["C", id, checked, disabled, text, rest @ ..] => {
+                if let (Ok(id), Some(items)) = (id.parse(), stack.last_mut()) {
+                    items.1.push(MenuItem::Command {
+                        id,
+                        text: (*text).to_string(),
+                        key: rest.first().map_or(String::new(), |k| (*k).to_string()),
+                        checked: *checked == "1",
+                        enabled: *disabled != "1",
+                    });
+                }
+            }
+            ["S", ..] => {
+                if let Some(items) = stack.last_mut() {
+                    items.1.push(MenuItem::Separator);
+                }
+            }
+            [">", text, ..] => stack.push(((*text).to_string(), Vec::new())),
+            ["<", ..] if stack.len() > 1 => {
+                if let Some((text, items)) = stack.pop() {
+                    if let Some(parent) = stack.last_mut() {
+                        parent.1.push(MenuItem::Sub { text, items });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    // a submenu the text did not end is ended here
+    while stack.len() > 1 {
+        if let Some((text, items)) = stack.pop() {
+            if let Some(parent) = stack.last_mut() {
+                parent.1.push(MenuItem::Sub { text, items });
+            }
+        }
+    }
+    stack.pop().map(|(_, items)| items).unwrap_or_default()
+}
+
 impl App {
+    /// One of the app's menus as items, the same as [`App::menu`] spells out.
+    pub fn menu_items(&self, menu: Menu) -> Vec<MenuItem> {
+        menu_items(&self.menu(menu))
+    }
+
     /// One of the app's menus as lines of text, for the shell to build its own from: `C`, the
     /// command's number, 1 when checked, 1 when disabled, the text and the key, with tabs
     /// between, for a command; `S` for a separator; `>` and the text where a submenu starts

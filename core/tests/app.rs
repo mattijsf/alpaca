@@ -6,7 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
-use alpaca_core::app::{command, App, Ask, Cursor, Menu, Options, Request};
+use alpaca_core::app::{
+    command, menu_items, App, Area, Ask, Cursor, Menu, MenuItem, Options, Request,
+};
 use alpaca_core::host::HostAction;
 use alpaca_core::player::Player;
 use alpaca_core::vis::{by_name, Key, Presets};
@@ -217,6 +219,140 @@ fn double_size_keeps_the_main_window_where_it_is() {
     app.step();
     assert_eq!(app.zoom(), 1);
     assert_eq!(main_corner(&mut app), before);
+}
+
+#[test]
+fn a_shell_puts_its_windows_and_reads_the_mouse_in_points() {
+    // a screen off the desktop's corner, at double size: the origin is on a whole layout pixel
+    let mut app = App::with(
+        Options::parse(&args("--zoom 2")),
+        &resources(),
+        (1728, 1000),
+        Some(scratch("frames")),
+        Player::silent(),
+    );
+    app.set_screens(&[Area::new(101, 50, 1600, 900)]);
+    app.start();
+    app.step();
+    assert_eq!(app.origin(), (102, 50));
+    let frames = app.frames();
+    assert_eq!(frames.len(), 3, "main, equalizer and playlist");
+    let windows: Vec<_> = app
+        .skin()
+        .unwrap()
+        .windows()
+        .iter()
+        .map(|w| (w.id, w.rect))
+        .collect();
+    for ((id, area), (wid, rect)) in frames.iter().zip(&windows) {
+        assert_eq!(id, wid, "bottom to top, as the skin has them");
+        assert_eq!(
+            *area,
+            Area::new(
+                102 + rect.left * 2,
+                50 + rect.top * 2,
+                rect.width * 2,
+                rect.height * 2
+            )
+        );
+        // the window's first point is its first layout pixel, the one before it the pixel before
+        assert_eq!(app.layout_point(area.x, area.y), (rect.left, rect.top));
+        assert_eq!(
+            app.layout_point(area.x + 1, area.y + 1),
+            (rect.left, rect.top)
+        );
+        assert_eq!(
+            app.layout_point(area.x - 1, area.y - 1),
+            (rect.left - 1, rect.top - 1)
+        );
+    }
+    // left of the origin is a layout pixel less than zero, not zero
+    assert_eq!(app.layout_point(101, 49), (-1, -1));
+}
+
+#[test]
+fn a_menu_reads_as_items() {
+    let text = "C\t1\t0\t0\tOpen\tl\nS\n>\tSkins\nC\t200\t1\t0\twalkit-classic.wsz\t\n<\nC\t9\t0\t1\tFrom a skin\n?\tunknown\n";
+    assert_eq!(
+        menu_items(text),
+        [
+            MenuItem::Command {
+                id: 1,
+                text: "Open".into(),
+                key: "l".into(),
+                checked: false,
+                enabled: true
+            },
+            MenuItem::Separator,
+            MenuItem::Sub {
+                text: "Skins".into(),
+                items: vec![MenuItem::Command {
+                    id: 200,
+                    text: "walkit-classic.wsz".into(),
+                    key: String::new(),
+                    checked: true,
+                    enabled: true
+                }]
+            },
+            // a skin's menu has no keys; a grayed item
+            MenuItem::Command {
+                id: 9,
+                text: "From a skin".into(),
+                key: String::new(),
+                checked: false,
+                enabled: false
+            },
+        ]
+    );
+    // a submenu the text leaves open still comes back
+    assert_eq!(
+        menu_items(">\tA\nS\n"),
+        [MenuItem::Sub {
+            text: "A".into(),
+            items: vec![MenuItem::Separator]
+        }]
+    );
+    // the app's own menus: as many commands as the text has lines for them
+    let app = start("", &scratch("menu-items"));
+    for menu in Menu::ALL {
+        fn commands(items: &[MenuItem]) -> usize {
+            items
+                .iter()
+                .map(|item| match item {
+                    MenuItem::Command { .. } => 1,
+                    MenuItem::Sub { items, .. } => commands(items),
+                    MenuItem::Separator => 0,
+                })
+                .sum()
+        }
+        let lines = app
+            .menu(menu)
+            .lines()
+            .filter(|l| l.starts_with("C\t"))
+            .count();
+        assert_eq!(commands(&app.menu_items(menu)), lines, "{menu:?}");
+    }
+    let bar = app.menu_items(Menu::Bar);
+    let Some(MenuItem::Sub { text, items }) = bar.first() else {
+        panic!("the bar starts with a submenu: {bar:?}");
+    };
+    assert_eq!(text, "Alpaca");
+    assert!(matches!(items.first(), Some(MenuItem::Command { id, .. }) if *id == command::ABOUT));
+}
+
+#[test]
+fn a_skin_that_breaks_the_engine_does_nothing_more() {
+    let mut app = start("", &scratch("broken"));
+    assert_eq!(app.guarded(1, |_| 2), 2, "no panic: the answer");
+    let before = app.frames();
+    let answer = app.guarded(7, |app| {
+        app.skin().unwrap().move_windows(10, 10);
+        panic!("the engine stopped here");
+    });
+    assert_eq!(answer, 7, "a panic: the fallback");
+    assert!(app.skin().unwrap().broken);
+    assert_eq!(app.step(), 0, "a broken skin is not run");
+    assert_eq!(app.frames(), before, "and its windows stay where they were");
 }
 
 #[test]

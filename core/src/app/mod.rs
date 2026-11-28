@@ -25,10 +25,12 @@ mod screens;
 mod visualizer;
 mod worn;
 
+pub use menu::{menu_items, MenuItem};
 pub use options::Options;
 pub use pointer::Cursor;
 pub use request::{command, Ask, Menu, Request};
 pub use screens::{into_view, seen, Area};
+pub(crate) use worn::panic_text;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;

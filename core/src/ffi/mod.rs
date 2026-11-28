@@ -19,6 +19,8 @@ pub use skin::*;
 
 use std::ffi::{c_char, CStr, CString};
 
+use crate::app::panic_text;
+
 /// The C string at `ptr`, or an empty one for a null pointer.
 unsafe fn string(ptr: *const c_char) -> String {
     if ptr.is_null() {
@@ -26,15 +28,6 @@ unsafe fn string(ptr: *const c_char) -> String {
     } else {
         CStr::from_ptr(ptr).to_string_lossy().into_owned()
     }
-}
-
-/// The text of a panic's payload.
-fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
-    payload
-        .downcast_ref::<&str>()
-        .map(|s| (*s).to_string())
-        .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "the engine stopped".into())
 }
 
 /// Frees text a call gave.
