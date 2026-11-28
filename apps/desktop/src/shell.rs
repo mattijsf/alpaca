@@ -689,6 +689,14 @@ impl ApplicationHandler<Wake> for Shell {
                 }
             }
             WindowEvent::Occluded(_) => self.pump(event_loop, true),
+            // a file dropped on a window: a song to play, or a skin to wear
+            WindowEvent::DroppedFile(file) => {
+                let dropped = [file.to_string_lossy().into_owned()];
+                if let Some(app) = self.app.as_mut() {
+                    app.guarded((), |app| app.open(&dropped));
+                }
+                self.pump(event_loop, true);
+            }
             _ => {}
         }
     }
@@ -700,6 +708,10 @@ impl ApplicationHandler<Wake> for Shell {
             self.active = active;
             if let Some(app) = self.app.as_mut() {
                 app.guarded((), |app| app.set_active(active));
+                // what the next run starts from is kept when the app goes to the background
+                if !active {
+                    app.guarded((), App::save);
+                }
             }
             self.pump(event_loop, false);
         }

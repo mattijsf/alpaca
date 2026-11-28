@@ -350,6 +350,12 @@ fn the_close_box_closes_the_preferences() {
     app.pointer_down(close.0, close.1, 1);
     app.pointer_up(close.0, close.1);
     assert!(!app.preferences_shown());
+    // Escape closes it too, in its own window only
+    app.command(command::PREFERENCES);
+    let main = app.main_window().unwrap();
+    assert!(!app.key_in(main, "escape") && app.preferences_shown());
+    assert!(app.key_in(PREFERENCES_WINDOW, "escape"));
+    assert!(!app.preferences_shown());
     assert_ne!(app.step(), 0, "a window went");
     assert_eq!(app.windows().len(), 3);
 }

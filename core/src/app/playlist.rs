@@ -109,6 +109,10 @@ impl App {
     /// Every other key, and every key in another window, is [`App::key`]'s. False for a key
     /// that is none of these.
     pub fn key_in(&mut self, window: u32, key: &str) -> bool {
+        // in one of the app's own windows Escape closes it; its other keys are the player's
+        if self.panel_key(window, key) {
+            return true;
+        }
         // Shift with a key that moves the selection widens it; with any other it is part of
         // the key, as in Winamp's Shift+L
         let moves = ["up", "down", "pageup", "pagedown", "home", "end"];

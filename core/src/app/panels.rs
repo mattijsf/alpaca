@@ -485,6 +485,17 @@ impl App {
         which.is_some()
     }
 
+    /// A key pressed in window `window`: Escape closes a panel. True when it was a panel's.
+    pub(super) fn panel_key(&mut self, window: u32, key: &str) -> bool {
+        match Which::of(window) {
+            Some(which) if key == "escape" => {
+                self.close_panel(which);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Lets the listener pick one of the options of the choice at `row` of the panel `which`,
     /// from the system's popup menu where the shell shows those, and sets it. Without a way
     /// to show a menu the next option is taken.
