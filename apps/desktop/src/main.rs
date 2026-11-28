@@ -5,7 +5,8 @@
 //! The app decides everything; this shows its windows where it says, hands it the mouse and
 //! the keys, and does what it asks that only the system can do. winit gives the windows and
 //! the events on both systems; [`present`] shows the pixels, which is the one part written for
-//! each: layered windows on Windows, softbuffer elsewhere.
+//! each: layered windows on Windows, a layer and the system's menus on the Mac, softbuffer
+//! elsewhere.
 
 #![deny(unsafe_code)]
 // no console window on Windows; what the app reports still goes to a redirected stderr
@@ -17,22 +18,39 @@ mod shell;
 
 use std::path::PathBuf;
 
+use winit::error::EventLoopError;
 use winit::event_loop::EventLoop;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let event_loop = match EventLoop::new() {
+    let event_loop = match event_loop() {
         Ok(event_loop) => event_loop,
         Err(error) => {
             eprintln!("alpaca: no windows can be shown here: {error}");
             std::process::exit(1);
         }
     };
-    let mut shell = shell::Shell::new(args, resources());
+    let mut shell = shell::Shell::new(args, resources(), event_loop.create_proxy());
     if let Err(error) = event_loop.run_app(&mut shell) {
         eprintln!("alpaca: {error}");
         std::process::exit(1);
     }
+}
+
+/// The event loop, which the menu bar's picks wake.
+#[cfg(not(target_os = "macos"))]
+fn event_loop() -> Result<EventLoop<shell::Wake>, EventLoopError> {
+    EventLoop::with_user_event().build()
+}
+
+/// The event loop, which the menu bar's picks wake. The menu bar is the app's own, not the
+/// one winit would make.
+#[cfg(target_os = "macos")]
+fn event_loop() -> Result<EventLoop<shell::Wake>, EventLoopError> {
+    use winit::platform::macos::EventLoopBuilderExtMacOS;
+    EventLoop::with_user_event()
+        .with_default_menu(false)
+        .build()
 }
 
 /// The folder of what comes with the app: `resources` beside the program, or the core's own

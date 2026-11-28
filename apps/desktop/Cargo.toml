@@ -25,7 +25,17 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_Input_KeyboardAndMouse",
 ] }
 
-[target.'cfg(not(windows))'.dependencies]
+# the Mac shows them through a layer the window server scales, and draws its menus with AppKit
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+objc2-quartz-core = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-io-surface = "0.3"
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 softbuffer = { version = "0.4.6", default-features = false, features = ["x11", "wayland", "wayland-dlopen"] }
 
 # the core's list, for the same reasons

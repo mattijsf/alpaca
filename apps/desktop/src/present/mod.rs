@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What differs from system to system: showing a window's pixels, the screens, the cursor's
-//! place, popup menus and messages. Each system's module has the same names.
+//! place, menus and messages, and whether winit counts the desktop in points or in pixels.
+//! Each system's module has the same names.
 //!
 //! The core draws one pixel for each layout pixel, `0xAARRGGBB` with the color multiplied by
-//! the alpha. A window shows them `zoom` times as large, with nearest pixels ([`scale`]).
+//! the alpha. A window shows them `zoom` times as large, with nearest pixels: the Mac's
+//! window server scales a layer, the others copy each pixel as a square ([`scale`]).
 
 #[cfg(windows)]
 // the one module that calls the system's C functions
@@ -13,9 +15,16 @@ mod windows;
 #[cfg(windows)]
 pub use self::windows::*;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+// AppKit and the surfaces are the system's C and Objective-C
+#[allow(unsafe_code)]
+mod mac;
+#[cfg(target_os = "macos")]
+pub use self::mac::*;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod other;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub use self::other::*;
 
 /// A part of a window's pixels: left, top, width, height.
@@ -27,8 +36,39 @@ pub struct Part {
     pub h: i32,
 }
 
+impl Part {
+    /// The smallest part that holds this one and `other`.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn union(self, other: Part) -> Part {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        let right = (self.x + self.w).max(other.x + other.w);
+        let bottom = (self.y + self.h).max(other.y + other.h);
+        Part {
+            x,
+            y,
+            w: right - x,
+            h: bottom - y,
+        }
+    }
+
+    /// The part of this one inside a picture of `w` by `h`.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn within(self, w: i32, h: i32) -> Part {
+        let (x, y) = (self.x.clamp(0, w), self.y.clamp(0, h));
+        let right = (self.x + self.w).clamp(x, w);
+        let bottom = (self.y + self.h).clamp(y, h);
+        Part {
+            x,
+            y,
+            w: right - x,
+            h: bottom - y,
+        }
+    }
+}
+
 /// Copies the part `part` of `src`, `w` pixels a row, into `dst`, which is `zoom` times as
 /// wide and as high, each pixel a square of `zoom` by `zoom`.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn scale(src: &[u32], w: i32, dst: &mut [u32], zoom: i32, part: Part) {
     let (w, z) = (w as usize, zoom.max(1) as usize);
     let stride = w * z;
@@ -120,5 +160,13 @@ mod tests {
             },
         );
         assert_eq!(one, [0, 0, 0, 0, 0, 6]);
+    }
+
+    #[test]
+    fn parts_join_and_stay_inside_the_picture() {
+        let part = |x, y, w, h| Part { x, y, w, h };
+        assert_eq!(part(2, 3, 4, 1).union(part(0, 3, 1, 5)), part(0, 3, 6, 5));
+        assert_eq!(part(-2, 5, 10, 10).within(6, 8), part(0, 5, 6, 3));
+        assert_eq!(part(9, 9, 2, 2).within(6, 8), part(6, 8, 0, 0));
     }
 }

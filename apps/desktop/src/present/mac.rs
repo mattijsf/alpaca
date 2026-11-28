@@ -1,0 +1,482 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! macOS: a window's pixels go into an `IOSurface` on a layer of the window's view. The
+//! window server scales the layer by whole numbers with nearest pixels and converts its
+//! colors, so every layout pixel is copied once, whatever the zoom and the screen. Menus are
+//! the system's. Places are in points from the main screen's top left corner, y down, where
+//! the system counts up from its bottom.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
+
+use alpaca_core::app::{Area, MenuItem};
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, NSObject};
+use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
+use objc2_app_kit::{
+    NSAlert, NSApplication, NSColor, NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem, NSScreen,
+    NSView, NSWindow, NSWindowAnimationBehavior, NSWindowOrderingMode,
+};
+use objc2_core_foundation::{
+    CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
+};
+use objc2_core_graphics::{kCGColorSpaceSRGB, CGColorSpace};
+use objc2_foundation::{NSPoint, NSString};
+use objc2_io_surface::{
+    kIOSurfaceBytesPerElement, kIOSurfaceColorSpace, kIOSurfaceHeight, kIOSurfacePixelFormat,
+    kIOSurfaceWidth, IOSurfaceLockOptions, IOSurfaceRef,
+};
+use objc2_quartz_core::{kCAFilterNearest, kCAGravityResize, CALayer, CATransaction};
+use winit::dpi::{LogicalPosition, LogicalSize, Position, Size};
+use winit::event_loop::ActiveEventLoop;
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use winit::window::Window;
+
+use super::Part;
+
+/// A window, as the calls here take it: its view.
+pub type Handle = usize;
+
+/// BGRA, 8 bits each: `kCVPixelFormatType_32BGRA`.
+const BGRA: i32 = i32::from_be_bytes(*b"BGRA");
+
+/// A place on the desktop as winit takes it: in points here.
+pub fn position(x: i32, y: i32) -> Position {
+    LogicalPosition::new(x, y).into()
+}
+
+/// A size on the desktop as winit takes it: in points here.
+pub fn size(w: i32, h: i32) -> Size {
+    LogicalSize::new(w.max(1), h.max(1)).into()
+}
+
+/// The view of `window`, as a number.
+pub fn handle(window: &Window) -> Handle {
+    match window.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,
+        _ => 0,
+    }
+}
+
+/// The view behind `handle`, which lives as long as its winit window.
+fn view(handle: Handle) -> Option<Retained<NSView>> {
+    // a handle is a live view's address or 0
+    unsafe { Retained::retain(handle as *mut NSView) }
+}
+
+fn main_thread() -> MainThreadMarker {
+    MainThreadMarker::new().expect("the shell runs on the main thread")
+}
+
+/// The top of the main screen, from its bottom: the desktop here counts down from it.
+fn desktop_top(mtm: MainThreadMarker) -> f64 {
+    NSScreen::screens(mtm)
+        .firstObject()
+        .map_or(900.0, |screen| screen.frame().size.height)
+}
+
+/// The pixels of one window: two surfaces taken in turn, since the window server may still
+/// read the one shown.
+pub struct Surface {
+    window: Rc<Window>,
+    ns_window: Option<Retained<NSWindow>>,
+    layer: Retained<CALayer>,
+    surfaces: Vec<CFRetained<IOSurfaceRef>>,
+    /// For each surface, the part of the picture it does not have yet: what changed while
+    /// the other one was shown.
+    behind: [Option<Part>; 2],
+    shown: usize,
+    /// The picture's size in layout pixels.
+    size: (i32, i32),
+    /// The window's size in points.
+    points: (i32, i32),
+}
+
+impl Surface {
+    /// Makes `window` clear where the skin draws nothing, with no shadow, never moved by the
+    /// system, and gives its view a layer for the pixels.
+    pub fn new(window: &Rc<Window>) -> Surface {
+        let layer = CALayer::new();
+        layer.setOpaque(false);
+        // statics of the system's, always there
+        unsafe {
+            layer.setContentsGravity(kCAGravityResize);
+            layer.setMagnificationFilter(kCAFilterNearest);
+            layer.setMinificationFilter(kCAFilterNearest);
+        }
+        let view = view(handle(window));
+        let ns_window = view.as_ref().and_then(|view| view.window());
+        if let Some(view) = &view {
+            view.setWantsLayer(true);
+            if let Some(backing) = view.layer() {
+                backing.addSublayer(&layer);
+            }
+        }
+        if let Some(ns_window) = &ns_window {
+            ns_window.setOpaque(false);
+            ns_window.setBackgroundColor(Some(&NSColor::clearColor()));
+            ns_window.setHasShadow(false);
+            ns_window.setMovable(false);
+            ns_window.setAnimationBehavior(NSWindowAnimationBehavior::None);
+        }
+        Surface {
+            window: window.clone(),
+            ns_window,
+            layer,
+            surfaces: Vec::new(),
+            behind: [None, None],
+            shown: 0,
+            size: (0, 0),
+            points: (0, 0),
+        }
+    }
+
+    /// Shows `pixels`, `w` by `h`, `zoom` times as large at `frame` on the desktop, `opacity`
+    /// percent of it over what is behind. Only `changed` is copied again when the size is
+    /// the same as before; all of it with `None`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(
+        &mut self,
+        pixels: &[u32],
+        w: i32,
+        h: i32,
+        zoom: i32,
+        changed: Option<Part>,
+        frame: Area,
+        opacity: i32,
+    ) {
+        if w <= 0 || h <= 0 || pixels.len() < (w * h) as usize {
+            return;
+        }
+        let whole = Part { x: 0, y: 0, w, h };
+        let mut changed = changed.unwrap_or(whole);
+        if self.size != (w, h) || self.surfaces.len() < 2 {
+            self.size = (w, h);
+            self.surfaces = (0..2).filter_map(|_| surface(w, h)).collect();
+            self.behind = [None, None];
+            self.shown = 0;
+            changed = whole;
+        }
+        if self.surfaces.len() < 2 {
+            return;
+        }
+        // both surfaces fall behind by what changed; the one written now catches up
+        for behind in &mut self.behind {
+            *behind = Some(behind.map_or(changed, |b| b.union(changed)));
+        }
+        let next = 1 - self.shown;
+        let part = self.behind[next].take().unwrap_or(whole).within(w, h);
+        let surface = &self.surfaces[next];
+        copy(surface, pixels, w, part);
+        let points = (w * zoom, h * zoom);
+        if points != self.points {
+            self.points = points;
+            let _ = self.window.request_inner_size(size(points.0, points.1));
+        }
+        CATransaction::begin();
+        // a change of pixels shows at once, with no fade
+        CATransaction::setDisableActions(true);
+        self.layer.setFrame(CGRect::new(
+            CGPoint::new(0.0, 0.0),
+            CGSize::new(f64::from(points.0), f64::from(points.1)),
+        ));
+        // the layer shows the surface as it is
+        unsafe {
+            let contents: &AnyObject = &*std::ptr::from_ref::<IOSurfaceRef>(surface).cast();
+            self.layer.setContents(Some(contents));
+        }
+        CATransaction::commit();
+        self.shown = next;
+        self.update(frame, opacity);
+    }
+
+    /// Puts the window at `frame`'s corner, `opacity` percent of it over what is behind.
+    pub fn update(&self, frame: Area, opacity: i32) {
+        self.place(frame);
+        if let Some(ns_window) = &self.ns_window {
+            ns_window.setAlphaValue(f64::from(opacity.clamp(0, 100)) / 100.0);
+        }
+    }
+
+    /// Moves the window to `frame`'s corner; its size comes with its pixels.
+    pub fn place(&self, frame: Area) {
+        self.window.set_outer_position(position(frame.x, frame.y));
+    }
+}
+
+impl Drop for Surface {
+    /// A window that goes takes none of the others with it.
+    fn drop(&mut self) {
+        let Some(window) = &self.ns_window else {
+            return;
+        };
+        if let Some(children) = window.childWindows() {
+            for child in children {
+                window.removeChildWindow(&child);
+            }
+        }
+        if let Some(parent) = window.parentWindow() {
+            parent.removeChildWindow(window);
+        }
+    }
+}
+
+/// A surface of `w` by `h` pixels, BGRA, tagged sRGB: the skin's colors are sRGB, and said
+/// once, the window server converts them for the screen.
+fn surface(w: i32, h: i32) -> Option<CFRetained<IOSurfaceRef>> {
+    let numbers = [w, h, 4, BGRA].map(CFNumber::new_i32);
+    // statics of the system's, always there
+    let keys: [&CFString; 4] = unsafe {
+        [
+            kIOSurfaceWidth,
+            kIOSurfaceHeight,
+            kIOSurfaceBytesPerElement,
+            kIOSurfacePixelFormat,
+        ]
+    };
+    let values: Vec<&CFNumber> = numbers.iter().map(|n| &**n).collect();
+    let properties = CFDictionary::<CFString, CFNumber>::from_slices(&keys, &values);
+    let surface = unsafe { IOSurfaceRef::new(properties.as_opaque()) }?;
+    let space = unsafe { CGColorSpace::with_name(Some(kCGColorSpaceSRGB)) };
+    if let Some(list) = space.and_then(|space| space.property_list()) {
+        let value: &CFType = &list;
+        unsafe { surface.set_value(kIOSurfaceColorSpace, value) };
+    }
+    Some(surface)
+}
+
+/// Copies the part `part` of `pixels`, `w` a row, into `surface`.
+fn copy(surface: &IOSurfaceRef, pixels: &[u32], w: i32, part: Part) {
+    if part.w <= 0 || part.h <= 0 {
+        return;
+    }
+    let (w, left, columns) = (w as usize, part.x as usize, part.w as usize);
+    unsafe {
+        surface.lock(IOSurfaceLockOptions(0), std::ptr::null_mut());
+        let row_bytes = surface.bytes_per_row();
+        let base = surface.base_address().as_ptr().cast::<u8>();
+        for row in part.y as usize..(part.y + part.h) as usize {
+            let from = pixels.as_ptr().add(row * w + left).cast::<u8>();
+            // the part lies within both: `Part::within` cut it to the picture
+            std::ptr::copy_nonoverlapping(from, base.add(row * row_bytes + left * 4), columns * 4);
+        }
+        surface.unlock(IOSurfaceLockOptions(0), std::ptr::null_mut());
+    }
+}
+
+/// Puts the windows in this order, the first at the bottom. While the app has the keys they
+/// go to the one on top.
+pub fn order(bottom_to_top: &[Handle]) {
+    let windows = bottom_to_top
+        .iter()
+        .filter_map(|handle| view(*handle).and_then(|view| view.window()));
+    let mut top = None;
+    for window in windows {
+        window.orderFront(None);
+        top = Some(window);
+    }
+    if let Some(top) = top {
+        if NSApplication::sharedApplication(main_thread()).isActive() {
+            top.makeKeyWindow();
+        }
+    }
+}
+
+/// Takes the window `other` into the group around `main`: the system then shows the player
+/// as one in Mission Control, brings its windows forward together, and moves the others
+/// along when the main one moves. `other` must be in sight: joining shows it.
+pub fn hold(main: Handle, other: Handle) {
+    let window = |handle| view(handle).and_then(|view| view.window());
+    let (Some(main), Some(other)) = (window(main), window(other)) else {
+        return;
+    };
+    if other.parentWindow().as_deref() != Some(&*main) {
+        // both are live windows of this app
+        unsafe { main.addChildWindow_ordered(&other, NSWindowOrderingMode::Above) };
+    }
+}
+
+/// Lets `other` go from the group around `main`, so it stays where it is when `main` moves.
+pub fn let_go(main: Handle, other: Handle) {
+    let window = |handle| view(handle).and_then(|view| view.window());
+    if let (Some(main), Some(other)) = (window(main), window(other)) {
+        if other.parentWindow().as_deref() == Some(&*main) {
+            main.removeChildWindow(&other);
+        }
+    }
+}
+
+/// Takes the app's windows out of sight, as the system's Hide does.
+pub fn hide(_main: &Window) {
+    NSApplication::sharedApplication(main_thread()).hide(None);
+}
+
+/// Shows who made the app.
+pub fn about() {
+    NSApplication::sharedApplication(main_thread()).orderFrontStandardAboutPanel(None);
+}
+
+/// The part of each screen the windows move on, less the menu bar and the Dock, in whole
+/// points inside it: the main screen first, the one with the menu bar.
+pub fn screens(_event_loop: &ActiveEventLoop) -> Vec<Area> {
+    let mtm = main_thread();
+    let top = desktop_top(mtm);
+    NSScreen::screens(mtm)
+        .iter()
+        .map(|screen| {
+            let f = screen.visibleFrame();
+            let (left, upper) = (f.origin.x.ceil(), (top - f.origin.y - f.size.height).ceil());
+            let (right, lower) = (
+                (f.origin.x + f.size.width).floor(),
+                (top - f.origin.y).floor(),
+            );
+            Area::new(
+                left as i32,
+                upper as i32,
+                (right - left) as i32,
+                (lower - upper) as i32,
+            )
+        })
+        .collect()
+}
+
+/// Where the mouse is on the desktop.
+// an Option as on the systems that cannot always say
+#[allow(clippy::unnecessary_wraps)]
+pub fn cursor() -> Option<(i32, i32)> {
+    let at = NSEvent::mouseLocation();
+    let top = desktop_top(main_thread());
+    Some((at.x.floor() as i32, (top - at.y).floor() as i32))
+}
+
+/// How soon and how near a second press is to make a double click.
+pub fn double_click() -> (Duration, i32) {
+    (Duration::from_secs_f64(NSEvent::doubleClickInterval()), 4)
+}
+
+/// Told the number of an item picked from the menu bar.
+type Picked = Box<dyn Fn(i32)>;
+
+thread_local! {
+    /// What the item picked from a popup menu carries, while one is open.
+    static PICKED: Cell<Option<i32>> = const { Cell::new(None) };
+    /// Set while a popup menu is open: a pick is its answer, not the menu bar's.
+    static IN_POPUP: Cell<bool> = const { Cell::new(false) };
+    /// Told the number of an item picked from the menu bar.
+    static BAR: RefCell<Option<Picked>> = const { RefCell::new(None) };
+    /// The one object every menu item sends its pick to.
+    static TARGET: Retained<MenuTarget> = MenuTarget::new(main_thread());
+}
+
+define_class!(
+    // every menu item sends its pick here
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AlpacaMenuTarget"]
+    struct MenuTarget;
+
+    impl MenuTarget {
+        #[unsafe(method(pick:))]
+        fn pick(&self, item: &NSMenuItem) {
+            let id = item.tag() as i32;
+            if IN_POPUP.get() {
+                PICKED.set(Some(id));
+            } else {
+                BAR.with_borrow(|bar| {
+                    if let Some(tell) = bar {
+                        tell(id);
+                    }
+                });
+            }
+        }
+    }
+);
+
+impl MenuTarget {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = mtm.alloc::<Self>();
+        unsafe { msg_send![this, init] }
+    }
+}
+
+/// A menu of the system's from `items`. An item carries its number as its tag; its key goes with the
+/// command key, and with Shift when it says `shift+`.
+fn menu(mtm: MainThreadMarker, title: &str, items: &[MenuItem]) -> Retained<NSMenu> {
+    let made = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(title));
+    made.setAutoenablesItems(false);
+    for item in items {
+        match item {
+            MenuItem::Command {
+                id,
+                text,
+                key,
+                checked,
+                enabled,
+            } => {
+                let letter = key.rsplit('+').next().unwrap_or("");
+                let entry = unsafe {
+                    NSMenuItem::initWithTitle_action_keyEquivalent(
+                        mtm.alloc(),
+                        &NSString::from_str(text),
+                        Some(sel!(pick:)),
+                        &NSString::from_str(letter),
+                    )
+                };
+                let mut held = NSEventModifierFlags::Command;
+                if key.starts_with("shift+") {
+                    held |= NSEventModifierFlags::Shift;
+                }
+                entry.setKeyEquivalentModifierMask(held);
+                entry.setTag(*id as isize);
+                entry.setState(isize::from(*checked));
+                entry.setEnabled(*enabled);
+                TARGET.with(|target| unsafe { entry.setTarget(Some(target)) });
+                made.addItem(&entry);
+            }
+            MenuItem::Separator => made.addItem(&NSMenuItem::separatorItem(mtm)),
+            MenuItem::Sub { text, items } => {
+                let entry = NSMenuItem::new(mtm);
+                entry.setTitle(&NSString::from_str(text));
+                entry.setSubmenu(Some(&menu(mtm, text, items)));
+                made.addItem(&entry);
+            }
+        }
+    }
+    made
+}
+
+/// Shows `items` as a popup menu at `at` on the desktop, or at the mouse, and gives the
+/// number picked: 0 for none. It returns when the menu is gone.
+pub fn popup(items: &[MenuItem], at: Option<(i32, i32)>, _owner: Handle) -> i32 {
+    let mtm = main_thread();
+    if items.is_empty() {
+        return 0;
+    }
+    let made = menu(mtm, "", items);
+    let at = match at {
+        Some((x, y)) => NSPoint::new(f64::from(x), desktop_top(mtm) - f64::from(y)),
+        None => NSEvent::mouseLocation(),
+    };
+    PICKED.set(None);
+    IN_POPUP.set(true);
+    made.popUpMenuPositioningItem_atLocation_inView(None, at, None);
+    IN_POPUP.set(false);
+    PICKED.take().unwrap_or(0)
+}
+
+/// Makes `items` the menu bar: its top level is the bar's menus. `picked` is told the number
+/// of an item when the listener picks one, by the mouse or by its key.
+pub fn menu_bar(items: &[MenuItem], picked: Picked) {
+    let mtm = main_thread();
+    BAR.set(Some(picked));
+    let bar = menu(mtm, "", items);
+    NSApplication::sharedApplication(mtm).setMainMenu(Some(&bar));
+}
+
+/// Tells the listener something went wrong.
+pub fn message(text: &str) {
+    let alert = NSAlert::new(main_thread());
+    alert.setMessageText(&NSString::from_str(text));
+    alert.runModal();
+}

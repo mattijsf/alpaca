@@ -9,11 +9,24 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use alpaca_core::app::{Area, MenuItem};
-use winit::dpi::{PhysicalPosition, PhysicalSize};
+use winit::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 
 use super::{scale, Part};
+
+/// A place on the desktop as winit takes it: in pixels here.
+pub fn position(x: i32, y: i32) -> Position {
+    PhysicalPosition::new(x, y).into()
+}
+
+/// A size on the desktop as winit takes it: in pixels here.
+pub fn size(w: i32, h: i32) -> Size {
+    PhysicalSize::new(w.max(1) as u32, h.max(1) as u32).into()
+}
+
+/// The menu bar: this system has none for the player, whose menus are popups.
+pub fn menu_bar(_items: &[MenuItem], _picked: Box<dyn Fn(i32)>) {}
 
 /// A window, as the calls here take it.
 pub type Handle = usize;
@@ -68,9 +81,7 @@ impl Surface {
         } else {
             self.size = size;
             self.pixels = vec![0; (size.0 * size.1).max(0) as usize];
-            let _ = self
-                .window
-                .request_inner_size(PhysicalSize::new(size.0 as u32, size.1 as u32));
+            let _ = self.window.request_inner_size(self::size(size.0, size.1));
             whole
         };
         scale(pixels, w, &mut self.pixels, zoom, part);
@@ -99,8 +110,7 @@ impl Surface {
 
     /// Moves the window to `frame`'s corner.
     pub fn place(&self, frame: Area) {
-        self.window
-            .set_outer_position(PhysicalPosition::new(frame.x, frame.y));
+        self.window.set_outer_position(position(frame.x, frame.y));
     }
 }
 
@@ -142,4 +152,23 @@ pub fn popup(_items: &[MenuItem], _at: Option<(i32, i32)>, _owner: Handle) -> i3
 /// Tells the listener something went wrong.
 pub fn message(text: &str) {
     eprintln!("alpaca: {text}");
+}
+
+/// Takes the window `other` into the group around `main`: nothing to do here, where a window
+/// is owned by the main one from the start, or not grouped at all.
+pub fn hold(_main: Handle, _other: Handle) {}
+
+/// Lets `other` go from the group around `main` before it moves: nothing to do here, where
+/// the system moves no window along with another.
+pub fn let_go(_main: Handle, _other: Handle) {}
+
+/// Takes the app's windows out of sight: the main window is minimized, and what it owns
+/// goes with it.
+pub fn hide(main: &Window) {
+    main.set_minimized(true);
+}
+
+/// Shows who made the app.
+pub fn about() {
+    message("Alpaca");
 }

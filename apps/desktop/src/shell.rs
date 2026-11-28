@@ -14,12 +14,12 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use alpaca_core::app::{command, menu_items, App, Area, Cursor, Request};
+use alpaca_core::app::{command, menu_items, App, Area, Cursor, Menu, Request};
 use alpaca_core::player::Status;
 use winit::application::ApplicationHandler;
-use winit::dpi::{PhysicalPosition, PhysicalSize};
+use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, StartCause, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::ModifiersState;
 use winit::window::{CursorIcon, Window, WindowAttributes, WindowId, WindowLevel};
 
@@ -43,10 +43,19 @@ struct Shown {
     visible: bool,
 }
 
+/// What wakes the shell from outside its windows' events.
+#[derive(Debug, Clone, Copy)]
+pub enum Wake {
+    /// An item of the menu bar was picked: the command's number.
+    Command(i32),
+}
+
 /// The shell: the app, and a window for each of the skin's.
 pub struct Shell {
     args: Vec<String>,
     resources: PathBuf,
+    /// Wakes the event loop, for the menu bar's picks.
+    proxy: EventLoopProxy<Wake>,
     app: Option<App>,
     shown: HashMap<u32, Shown>,
     /// winit's id of each window, to the skin's.
@@ -78,10 +87,11 @@ pub struct Shell {
 impl Shell {
     /// The shell for the command line `args`, with what comes with the app in `resources`.
     /// The app is made when the system is ready for windows.
-    pub fn new(args: Vec<String>, resources: PathBuf) -> Shell {
+    pub fn new(args: Vec<String>, resources: PathBuf, proxy: EventLoopProxy<Wake>) -> Shell {
         Shell {
             args,
             resources,
+            proxy,
             app: None,
             shown: HashMap::new(),
             ids: HashMap::new(),
@@ -181,11 +191,11 @@ impl Shell {
                     return;
                 }
                 Request::Hide => {
-                    // the others are owned by it, and go and come back with it
                     if let Some(main) = self.main() {
-                        main.window.set_minimized(true);
+                        present::hide(&main.window);
                     }
                 }
+                Request::About => present::about(),
                 Request::Popup { menu, at } => {
                     let Some(app) = self.app.as_mut() else {
                         return;
@@ -202,8 +212,19 @@ impl Shell {
                     }
                 }
                 Request::Error(message) => present::message(&message),
-                // the menu bar: Windows has none for the player, whose menus are popups
-                Request::Menu => {}
+                // the menu bar, where the system has one for an app
+                Request::Menu => {
+                    let Some(app) = self.app.as_ref() else {
+                        return;
+                    };
+                    let proxy = self.proxy.clone();
+                    present::menu_bar(
+                        &app.menu_items(Menu::Bar),
+                        Box::new(move |id| {
+                            let _ = proxy.send_event(Wake::Command(id));
+                        }),
+                    );
+                }
                 other => eprintln!("alpaca: not done on this system yet: {}", other.line()),
             }
         }
@@ -242,7 +263,8 @@ impl Shell {
         if let Some(main) = main.and_then(|id| self.shown.get(&id)) {
             self.owner.set(present::handle(&main.window));
         }
-        let Some(skin) = app.skin() else {
+        self.place(&frames, main);
+        let Some(skin) = self.app.as_mut().and_then(App::skin) else {
             return;
         };
         for (window, (id, frame)) in skin.windows().iter().zip(&frames) {
@@ -280,6 +302,15 @@ impl Shell {
                 shown.surface.update(*frame, opacity);
             }
         }
+        // every window in sight is in the group around the main one
+        if let Some(lead) = main.and_then(|id| self.shown.get(&id)) {
+            let lead = present::handle(&lead.window);
+            for (id, shown) in &self.shown {
+                if Some(*id) != main && shown.visible {
+                    present::hold(lead, present::handle(&shown.window));
+                }
+            }
+        }
         // bottom to top, as the skin has them
         let ids: Vec<u32> = frames.iter().map(|(id, _)| *id).collect();
         if ids != self.order {
@@ -290,6 +321,42 @@ impl Shell {
                 .collect();
             present::order(&handles);
             self.order = ids;
+        }
+    }
+
+    /// Moves the windows to their frames, the main window first. Where the system moves a
+    /// group's other windows along with the main one, as the Mac does, a window the engine
+    /// does not move along is let go of before the move; `apply` takes it back after it.
+    fn place(&mut self, frames: &[(u32, Area)], main: Option<u32>) {
+        let lead = main.and_then(|id| self.shown.get(&id));
+        let to = frames.iter().find(|(id, _)| Some(*id) == main);
+        let mut moved = false;
+        if let (Some(lead), Some((_, to))) = (lead, to) {
+            let (dx, dy) = (to.x - lead.frame.x, to.y - lead.frame.y);
+            moved = (dx, dy) != (0, 0);
+            let lead = present::handle(&lead.window);
+            for (id, frame) in frames {
+                let Some(shown) = self.shown.get(id).filter(|_| Some(*id) != main) else {
+                    continue;
+                };
+                let along = shown.frame.moved(dx, dy);
+                if moved && (frame.x, frame.y) != (along.x, along.y) {
+                    present::let_go(lead, present::handle(&shown.window));
+                }
+            }
+        }
+        let mut order: Vec<&(u32, Area)> = frames.iter().collect();
+        order.sort_by_key(|(id, _)| Some(*id) != main);
+        for (id, frame) in order {
+            let Some(shown) = self.shown.get_mut(id).filter(|shown| shown.visible) else {
+                continue;
+            };
+            // when the main window moved, again for one that went along with it: it is
+            // there already
+            if moved || (shown.frame.x, shown.frame.y) != (frame.x, frame.y) {
+                shown.surface.place(*frame);
+                (shown.frame.x, shown.frame.y) = (frame.x, frame.y);
+            }
         }
     }
 
@@ -428,7 +495,15 @@ impl Shell {
     }
 }
 
-impl ApplicationHandler for Shell {
+impl ApplicationHandler<Wake> for Shell {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Wake) {
+        let Wake::Command(id) = event;
+        if let Some(app) = self.app.as_mut() {
+            app.guarded((), |app| app.command(id));
+        }
+        self.pump(event_loop, true);
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.app.is_none() {
             self.start(event_loop);
@@ -565,11 +640,8 @@ fn make_window(
         .with_resizable(false)
         .with_visible(false)
         .with_window_level(level(on_top))
-        .with_position(PhysicalPosition::new(frame.x, frame.y))
-        .with_inner_size(PhysicalSize::new(
-            frame.w.max(1) as u32,
-            frame.h.max(1) as u32,
-        ));
+        .with_position(present::position(frame.x, frame.y))
+        .with_inner_size(present::size(frame.w, frame.h));
     let attributes = owned_by(attributes, owner);
     let window = match event_loop.create_window(attributes) {
         Ok(window) => Rc::new(window),

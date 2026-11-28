@@ -266,6 +266,20 @@ Updated with every step. Whoever picks this up, person or model, starts here.
   - The skin's other windows are owned by the main one, as Winamp's are: one taskbar button,
     minimized and brought back together, and always above the main window, whatever order
     the engine has.
+  - [x] The same shell runs on the Mac (2026-11-28), the first step towards one shell for
+    all three systems: `present/mac.rs` puts the pixels in an `IOSurface` on a layer, as the
+    Swift shell does, with the menu bar and the popups as the system's menus, the windows one
+    group around the main one, Hide and About. Seen on the Mac: walkit-classic at single and
+    double size, the menu bar's commands, a click, a key, the docked group dragged as one and
+    the playlist dragged off it. Measured back to back with the Swift app, noise playing,
+    the Mac under other load: 5.6 and 5.7% of a core against 5.5 and 5.9%, 23 MB each; idle
+    0.0% with no wakeups. The start was not timed.
+  - [ ] What the Swift shell has and this one lacks on the Mac, before `apps/mac/Sources` can
+    go: file pickers, the Preferences, Effects and Milkdrop windows, file info, tooltips, a
+    skin's own cursors, Now Playing and media keys, files from Finder and dropped on a
+    window, Command-` through the windows, hover while another app has the keys, saving when
+    the app goes to the background, `--dump`, `--bench` and `--click`, and the app's bundle
+    with its icon (it runs from a bundle made by hand for now).
   - [ ] Linux builds and passes clippy (`tools/cross-check.sh`) but has not been run: opaque
     windows through softbuffer, no popup menus, no order of windows, not grouped.
   - [ ] Milkdrop on Windows: the VM's display driver (VMware SVGA 3D) has an ARM64 OpenGL
@@ -340,6 +354,14 @@ where the system has no Arial or Tahoma (`core/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-28, the desktop shell on the Mac: the owner wants one shell for every system, with
+  Winamp in the VM (through walkit) and the Android app as the references, not the Swift
+  shell. `present/mac.rs` is the Mac's part. winit counts the desktop in points there and in
+  pixels on Windows, so each system's part says which (`present::position`, `size`). The
+  menu bar's picks come back through the event loop's proxy. A window that the engine does
+  not move with the main one is let go of the group before the move and taken back after
+  it, as in Swift. A run of this shell on a Mac reads and writes the Mac app's own settings
+  folder: give a run for checking its own `HOME`.
 - 2026-11-28, the desktop shell's first step: `apps/desktop`, winit for the windows and the
   events, layered windows (`UpdateLayeredWindow`) for the pixels on Windows, softbuffer
   elsewhere. The core took what a Rust shell would otherwise write again: `App::frames` and

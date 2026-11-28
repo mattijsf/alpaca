@@ -76,19 +76,21 @@ second shell builds its own.
 
 `apps/desktop/` is one shell in Rust for both, on `alpaca_core::app::App` as a crate. winit
 gives the windows and the events on both; `src/present/` is the part written for each system:
-layered windows on Windows, softbuffer elsewhere. `tools/build-windows.sh` builds it for
+layered windows on Windows, softbuffer elsewhere. It runs on the Mac too (`present/mac.rs`: a
+layer with an `IOSurface`, the system's menus, the windows as one group), where it is to take
+the Swift shell's place once it does all that one does (PLAN.md). `tools/build-windows.sh` builds it for
 Windows on ARM from a Mac with zig; the program looks for `resources` beside it.
 
 | A shell's job | In `apps/desktop` |
 | --- | --- |
 | One window for each of the skin's, placed where the core says | `Shell::apply`, from `App::frames`; on Windows the others are owned by the main window, as Winamp's are |
-| The screens | `present::screens`: the monitors' work areas on Windows, winit's monitors elsewhere |
-| Showing a window's pixels, scaled by whole numbers | `present::Surface`, `present::scale` |
+| The screens | `present::screens`: the monitors' work areas on Windows, the screens less the menu bar and the Dock on the Mac, winit's monitors elsewhere |
+| Showing a window's pixels, scaled by whole numbers | `present::Surface`; `present::scale` where the system does not scale them itself |
 | The mouse, hover, the wheel, double clicks | `Shell::window_event`, through `App::layout_point`; a double click by the system's time and distance |
 | The keys | `keys::name` into `App::key_in` |
 | Focus, and the app losing it | `WindowEvent::Focused` into `App::focus` and `App::set_active` |
-| Menus | `present::popup` from `App::menu_items`: `TrackPopupMenu` on Windows, none elsewhere yet |
-| Requests | `Shell::answer`: quit, hide, skin, look, popup, error; the rest are not done yet |
+| Menus | `present::popup` and `present::menu_bar` from `App::menu_items`: `TrackPopupMenu` on Windows, `NSMenu` and the menu bar on the Mac, none on Linux yet |
+| Requests | `Shell::answer`: quit, hide, about, skin, look, menu, popup, error; the rest are not done yet |
 | Sleeping until the next step | `ControlFlow::WaitUntil` from `App::next_due_ms`; while minimized only a playing song is polled |
 | A panic in the engine | every call goes through `App::guarded` |
 

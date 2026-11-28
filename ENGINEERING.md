@@ -5,7 +5,7 @@ modern skins run by the walkit engine, each of a skin's windows a window of its 
 desktop, with a real player behind them. It is built in two parts. `core/` is a Rust crate
 that is the app, the same on every system. A shell is the part written for one system;
 `apps/mac/` is the Mac's, in Swift; `apps/desktop/` is the one for Windows and Linux, in
-Rust, started. `apps/android/` is the Android app, which has its own
+Rust, started, which also runs on the Mac and is to take the Swift shell's place. `apps/android/` is the Android app, which has its own
 build and notes and does not use the core yet; `apps/web/` is kept for a shell on the core
 built for WebAssembly.
 
@@ -129,7 +129,7 @@ shell ──▶ ffi ──▶ app ──┬──▶ skin ──▶ host, render
 | `core/tests/` | The tests, a file to an area: `app`, `windows`, `screens`, `player`, `effects`, `settings`, `fonts`; `plugins/` holds the test plug-ins, with the ones made to be refused. |
 | `core/resources/` | What comes with the app on every system: the built-in skins, the fonts, the wasabi element set and the effect plug-ins. Each shell bundles this folder and hands its path to the app; the tests read it in place. |
 | `apps/mac/Sources/` | The Mac's shell: `main.swift` answers the app's requests and draws its menus; `SkinController.swift` steps the app and places the windows; `SkinWindow.swift` shows pixels; `SkinCursors.swift` shows the cursor the app names; `Tooltip.swift` shows the tooltip the app gives; `WindowCycle.swift` is Command-` through the app's windows; `Preferences.swift`, `Effects.swift`, `Visualizer.swift` and `NowPlaying.swift` are the Mac's own windows and media keys; `Checks.swift` is `--dump` and `--bench`. |
-| `apps/desktop/src/` | The shell for Windows and Linux, in Rust: `shell.rs` makes the app, steps it, places the windows and hands over the mouse and the keys; `keys.rs` names the keys as the app knows them; `present/` is the part written for each system: `windows.rs` layered windows, the screens, popup menus and messages, `other.rs` the same through softbuffer for Linux; `mod.rs` scales pixels by whole numbers. |
+| `apps/desktop/src/` | The shell for Windows and Linux, in Rust: `shell.rs` makes the app, steps it, places the windows and hands over the mouse and the keys; `keys.rs` names the keys as the app knows them; `present/` is the part written for each system: `windows.rs` layered windows, the screens, popup menus and messages, `mac.rs` a layer with an `IOSurface`, the menu bar and the window group, `other.rs` the same through softbuffer for Linux; `mod.rs` scales pixels by whole numbers. |
 | `vis/` | Builds libprojectM from `third_party/projectm` as a library beside the app; `fresh-buffers.h`, included ahead of projectM's sources, gives a vertex buffer new storage before projectM writes it again. |
 | `tools/` | The gate, the cross-check, and `icon.sh`, which makes the Mac's icon from Alpaca's own (`apps/mac/icon/alpaca.svg`). |
 | `spikes/` | Experiments kept for their findings; outside the gate. |
