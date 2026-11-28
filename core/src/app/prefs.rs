@@ -67,6 +67,7 @@ fn slider(id: &str, label: &str, value: i32, range: (i32, i32, i32), unit: &str)
             max,
             step,
             unit: unit.to_string(),
+            text: String::new(),
         },
     )
 }
@@ -354,6 +355,7 @@ impl App {
         ];
         let page = |title: &str, rows: &[Row]| Page {
             title: title.to_string(),
+            lit: false,
             rows: rows.to_vec(),
         };
         vec![
@@ -422,7 +424,7 @@ impl App {
             "milk.mesh" => self
                 .settings
                 .set(id, Some(if value == "coarse" { "coarse" } else { "fine" })),
-            "effects.open" => self.request(Request::Effects),
+            "effects.open" => self.show_effects(),
             "plugins.reveal" => {
                 if let Some(folder) = self.plugins_folder() {
                     // the folder is made when the first plug-in is added: make it now

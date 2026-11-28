@@ -52,7 +52,7 @@ impl App {
             TIME_ELAPSED => self.set_time_remaining(false),
             DOUBLE_SIZE => self.set_zoom(if self.zoom == 1 { 2 } else { 1 }),
             ON_TOP => self.set_on_top(!self.on_top),
-            EFFECTS => self.request(Request::Effects),
+            EFFECTS => self.show_effects(),
             PREFERENCES => self.show_preferences(),
             VISUALIZER => self.toggle_visualizer(),
             MILKDROP_WINDOW => self.toggle_milkdrop(),
@@ -200,6 +200,10 @@ impl App {
                     self.player.borrow_mut().play_index(0);
                 }
             }
+            Ask::Plugin => match self.add_plugin(Path::new(first)) {
+                Ok(index) => self.show_effect_page(index),
+                Err(reason) => self.request(Request::Error(format!("{first}: {reason}"))),
+            },
             Ask::Presets => {
                 self.settings.set("presets", Some(first));
                 self.presets_picked(Path::new(first));

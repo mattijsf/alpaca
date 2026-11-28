@@ -66,7 +66,7 @@ impl App {
     /// the system's for what a press there sizes, else the arrow. While a divider or a
     /// window's edge is dragged it stays that drag's, wherever the mouse is.
     pub fn cursor_at(&mut self, x: i32, y: i32) -> Cursor {
-        if self.panel_pressed || self.panel_at(x, y) {
+        if self.panel_pressed.is_some() || self.panel_at(x, y) {
             return Cursor::Arrow;
         }
         let Some(skin) = self.skin.as_mut() else {
@@ -192,7 +192,7 @@ impl App {
 
     /// The press `touch` at `x`, `y` was the second of a double click.
     pub fn double_click(&mut self, x: i32, y: i32, touch: i32) {
-        if self.panel_pressed || self.panel_at(x, y) {
+        if self.panel_pressed.is_some() || self.panel_at(x, y) {
             return;
         }
         if let Some(skin) = self.skin.as_mut() {

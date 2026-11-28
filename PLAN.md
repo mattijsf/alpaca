@@ -279,6 +279,10 @@ Updated with every step. Whoever picks this up, person or model, starts here.
     of the skin worn (a classic skin's `genex.bmp`), a choice opening the system's popup
     menu. Shown by the desktop shell as one more window; pressed and looked at on the Mac
     and in the Windows VM. `--dump` and `--click` work in the desktop shell (`App::dump`).
+  - [x] The Effects window is drawn by the core too: the rack as pages named down the side,
+    a mark on those that are on; each effect's switch, presets, controls (set as they are
+    dragged), who made it, Add Plug-in… and Remove. Files, folders and skins are picked with
+    the system's own panels on the Mac and on Windows (`Ask::picker` says how).
   - [ ] Wanted from walkit: a host window by any name and title with a client area, framed
     by the skin (gen.bmp in a classic skin, the standard frame in a modern one), so a panel
     sits in a window the engine frames, docks and sizes. Today only `ml`, `avs` and `video`

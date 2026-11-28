@@ -29,7 +29,7 @@ mod worn;
 
 pub use menu::{menu_items, MenuItem};
 pub use options::Options;
-pub use panels::{View, PREFERENCES_WINDOW};
+pub use panels::{View, EFFECTS_WINDOW, PREFERENCES_WINDOW};
 pub use pointer::Cursor;
 pub use request::{command, Ask, Menu, Picker, Request};
 pub use screens::{into_view, seen, Area};
@@ -128,12 +128,12 @@ pub struct App {
     release: Option<pointer::Release>,
     /// Whether the shell shows the windows the app draws itself.
     draws_panels: bool,
-    /// The Preferences window, while the app shows it itself.
-    preferences_panel: Option<panels::PanelWindow>,
+    /// The windows the app shows itself, bottom to top: the Preferences, the Effects.
+    panels: Vec<panels::PanelWindow>,
     /// Set when a panel came, went or moved: the next step says so.
     panels_moved: bool,
-    /// Set while the mouse is down on a panel: it has the mouse until it lets go.
-    panel_pressed: bool,
+    /// The panel the mouse is down on: it has the mouse until it lets go.
+    panel_pressed: Option<panels::Which>,
     /// Whether the app has the keyboard, as the shell last said.
     active: bool,
     /// Set when what a panel's rows show may have changed: the next step reads them again.
@@ -223,9 +223,9 @@ impl App {
             pressed_at: None,
             release: None,
             draws_panels: false,
-            preferences_panel: None,
+            panels: Vec::new(),
             panels_moved: false,
-            panel_pressed: false,
+            panel_pressed: None,
             active: true,
             panels_stale: false,
             panels_read: std::time::Instant::now(),
@@ -284,7 +284,7 @@ impl App {
             self.toggle_visualizer();
         }
         if self.options.show_effects {
-            self.request(Request::Effects);
+            self.show_effects();
         }
         if self.options.show_prefs {
             self.show_preferences();

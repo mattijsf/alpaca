@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use alpaca_core::app::{command, App, Options, Request, PREFERENCES_WINDOW};
+use alpaca_core::app::{command, App, Ask, Options, Request, EFFECTS_WINDOW, PREFERENCES_WINDOW};
 use alpaca_core::panel::{Change, Kind, Outcome, Page, Palette, Panel, Row, Spot};
 use alpaca_core::player::Player;
 
@@ -41,6 +41,7 @@ fn panel() -> Panel {
                 max: 100,
                 step: 10,
                 unit: "%".into(),
+                text: String::new(),
             },
         ),
         row("go", "Go", Kind::Action),
@@ -49,21 +50,29 @@ fn panel() -> Panel {
     let pages = vec![
         Page {
             title: "One".into(),
+            lit: false,
             rows: first,
         },
         Page {
             title: "Two".into(),
+            lit: true,
             rows: second,
         },
     ];
     Panel::new("Things", pages, Palette::default())
 }
 
-/// The middle of row `index`, and the middle of its right half, where its control is.
-fn places(index: usize) -> ((i32, i32), (i32, i32)) {
-    let r = Panel::row_rect(index);
+/// The middle of row `index` of `panel`, and the middle of its right half, where its control
+/// is.
+fn places_in(panel: &Panel, index: usize) -> ((i32, i32), (i32, i32)) {
+    let r = panel.row_rect(index);
     let y = r.top + r.height / 2;
     ((r.left + 5, y), (r.left + r.width * 3 / 4, y))
+}
+
+/// The same in a panel with its pages as tabs, as the Preferences have them.
+fn places(index: usize) -> ((i32, i32), (i32, i32)) {
+    places_in(&panel(), index)
 }
 
 fn click(panel: &mut Panel, at: (i32, i32)) -> Outcome {
@@ -103,25 +112,34 @@ fn a_press_on_a_row_says_what_it_sets() {
 #[test]
 fn a_slider_follows_the_mouse_in_its_steps() {
     let mut panel = panel();
-    let track = Panel::track(Panel::row_rect(3));
+    let track = panel.track(panel.row_rect(3));
     let y = track.top + track.height / 2;
     let end = track.left + track.width - 1;
     let set = |value: &str| {
-        Outcome::Changed(Change {
+        Some(Change {
             id: "level".into(),
             value: value.into(),
         })
     };
-    // the right end is the most, and past it still the most
+    // it is set as it is dragged: the right end is the most, and past it still the most
     panel.press(track.left + 2, y);
-    panel.drag(end + 50, y - 40);
-    assert_eq!(panel.release(end + 50, y - 40), set("100"));
+    assert_eq!(
+        panel.drag(track.left + 2, y),
+        None,
+        "where it stands already"
+    );
+    assert_eq!(panel.drag(end + 50, y - 40), set("100"));
+    assert_eq!(panel.drag(end + 60, y), None, "no further");
     // the middle is the step nearest to it: 70 of 40..100
-    panel.press(track.left + track.width / 2, y);
-    assert_eq!(panel.release(track.left + track.width / 2, y), set("70"));
-    // let go of where it stands already: nothing to set
-    panel.press(track.left, y);
-    assert_eq!(panel.release(track.left, y), Outcome::Nothing);
+    assert_eq!(panel.drag(track.left + track.width / 2, y), set("70"));
+    // letting go sets nothing more
+    assert_eq!(
+        panel.release(track.left + track.width / 2, y),
+        Outcome::Nothing
+    );
+    // a press on the track sets it there at once
+    panel.press(end, y);
+    assert_eq!(panel.drag(end, y), set("100"));
 }
 
 #[test]
@@ -129,7 +147,7 @@ fn tabs_show_pages_and_the_title_has_the_close_box() {
     let mut panel = panel();
     let (w, h) = panel.size();
     assert_eq!(panel.spot(w / 2, 5), Some(Spot::Title));
-    let close = Panel::close_rect();
+    let close = panel.close_rect();
     assert_eq!(panel.spot(close.left + 4, close.top + 4), Some(Spot::Close));
     assert_eq!(
         click(&mut panel, (close.left + 4, close.top + 4)),
@@ -323,7 +341,7 @@ fn the_close_box_closes_the_preferences() {
     let close = {
         let view = app.windows().into_iter().last().unwrap();
         let (ox, oy) = app.origin();
-        let r = Panel::close_rect();
+        let r = Panel::new("", app.preference_pages(), Palette::default()).close_rect();
         (
             view.frame.x - ox + r.left + 4,
             view.frame.y - oy + r.top + 4,
@@ -375,4 +393,157 @@ fn every_window_is_written_as_a_picture() {
     };
     assert_eq!(u32::from_be_bytes(bytes[16..20].try_into().unwrap()), w);
     assert_eq!(u32::from_be_bytes(bytes[20..24].try_into().unwrap()), h);
+}
+
+#[test]
+fn pages_named_at_the_side_are_picked_there() {
+    let mut pages = panel().pages().to_vec();
+    pages.extend(pages.clone());
+    let mut panel = Panel::with_side("Many", pages, Palette::default());
+    let (w, h) = panel.size();
+    assert!(w > 300, "the list of pages is beside the rows: {w}");
+    // the rows start past the list
+    let row = panel.row_rect(1);
+    let tab = panel.tab_rect(3);
+    assert!(tab.right() <= row.left && tab.top >= 16);
+    assert_eq!(panel.spot(tab.left + 5, tab.top + 5), Some(Spot::Tab(3)));
+    assert_eq!(
+        click(&mut panel, (tab.left + 5, tab.top + 5)),
+        Outcome::Nothing
+    );
+    assert_eq!(panel.page(), 3);
+    // a toggle of the first page, pressed in its row
+    panel.show_page(0);
+    let at = places_in(&panel, 1).0;
+    assert_eq!(panel.spot(at.0, at.1), Some(Spot::Row(1)));
+    assert_eq!(panel.size(), (w, h));
+}
+
+/// A plug-in with a switch, a slider, a choice and two presets.
+const PLUGIN: &str = r#"
+plugin {
+  id = "test.gain", name = "Test Gain", version = "1.0", author = "A tester",
+  about = "For the tests.",
+}
+
+local gain = param.number {
+  id = "gain", name = "Gain", min = -12, max = 12, default = 0, unit = "db",
+}
+local flip = param.toggle { id = "flip", name = "Flip", default = false }
+
+presets {
+  { name = "Loud", values = { gain = 6 } },
+  { name = "Soft", values = { gain = -6 } },
+}
+
+function build(g, ctx)
+  local out = {}
+  for ch = 0, ctx.channels - 1 do
+    out[ch] = g.mul(g.input(ch), gain)
+  end
+  return out
+end
+"#;
+
+#[test]
+fn the_effects_are_pages_of_the_rack() {
+    let config = scratch("effects");
+    let plugins = config.join("Plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.set_draws_panels(true);
+    app.start();
+    app.step();
+    app.step();
+    app.take_requests();
+    app.command(command::EFFECTS);
+    assert!(
+        app.take_requests().is_empty(),
+        "nothing is asked of the shell"
+    );
+    assert!(app.effects_shown());
+    app.step();
+    let pages = app.effect_pages();
+    assert!(
+        pages.len() >= 6,
+        "the effects that come with the app: {}",
+        pages.len()
+    );
+    assert!(pages.iter().all(|p| !p.lit), "none is on at first");
+    assert_eq!(pages[0].rows[0].id, "on");
+    assert_eq!(pages[0].rows.last().map(|r| r.id.as_str()), Some("add"));
+    {
+        let views = app.windows();
+        let view = views.last().unwrap();
+        assert_eq!(view.id, EFFECTS_WINDOW);
+        assert!(view.w > 300 && view.pixels.iter().all(|p| p >> 24 == 0xff));
+    }
+
+    // switching the first effect on lights its page
+    app.set_effect_row(0, "on", "1");
+    assert!(app.effect_pages()[0].lit);
+    assert!(app.player.borrow().rack.effects()[0].on);
+
+    // every slider goes from its least to its most over the same steps
+    let slider = pages[0]
+        .rows
+        .iter()
+        .find(|r| matches!(r.kind, Kind::Slider { .. }))
+        .expect("the first effect has a slider");
+    let param: usize = slider.id.strip_prefix("p.").unwrap().parse().unwrap();
+    let (min, max) = {
+        let player = app.player.borrow();
+        let spec = &player.rack.effects()[0].plugin.params[param];
+        (spec.min, spec.max)
+    };
+    app.set_effect_row(0, &slider.id, "200");
+    assert_eq!(app.player.borrow().rack.effects()[0].values[param], max);
+    app.set_effect_row(0, &slider.id, "0");
+    assert_eq!(app.player.borrow().rack.effects()[0].values[param], min);
+
+    // the add button asks for a plug-in file; a picked one is added, shown, and can go again
+    app.set_effect_row(0, "add", "");
+    assert_eq!(app.take_requests(), [Request::Ask(Ask::Plugin)]);
+    let file = config.join("gain.lua");
+    std::fs::write(&file, PLUGIN).unwrap();
+    app.picked(Ask::Plugin, &[file.to_string_lossy().into_owned()]);
+    let requests = app.take_requests();
+    assert!(requests.is_empty(), "the plug-in is taken: {requests:?}");
+    let pages = app.effect_pages();
+    let added = pages.len() - 1;
+    assert_eq!(pages[added].title, "Test Gain");
+    let ids: Vec<&str> = pages[added].rows.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["on", "preset", "p.0", "p.1", "", "remove", "add"]);
+    assert!(
+        matches!(&pages[added].rows[1].kind, Kind::Choice { value, options }
+        if value == "Custom" && options.len() == 2)
+    );
+    assert!(
+        matches!(&pages[added].rows[2].kind, Kind::Slider { value: 100, text, .. }
+        if text.contains("dB"))
+    );
+    // a preset puts the controls where it says, and is then the one shown
+    app.set_effect_row(added, "preset", "0");
+    assert_eq!(app.player.borrow().rack.effects()[added].values[0], 6.0);
+    assert!(
+        matches!(&app.effect_pages()[added].rows[1].kind, Kind::Choice { value, .. } if value == "0")
+    );
+    app.set_effect_row(added, "p.1", "1");
+    assert_eq!(app.player.borrow().rack.effects()[added].values[1], 1.0);
+    app.set_effect_row(added, "remove", "");
+    assert_eq!(app.effect_pages().len(), added);
+
+    // what is not a plug-in is said so
+    std::fs::write(&file, "return 5").unwrap();
+    app.picked(Ask::Plugin, &[file.to_string_lossy().into_owned()]);
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::Error(_)]
+    ));
 }

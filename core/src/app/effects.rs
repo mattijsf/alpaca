@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The effect plug-ins: those that come with the app and the listener's own.
+//! The effect plug-ins: those that come with the app and the listener's own, and the rack as
+//! the pages of the Effects window.
 
 use std::path::{Path, PathBuf};
 
-use super::App;
+use super::{App, Ask, Request};
+use crate::panel::{Kind, Page, Row};
 
 impl App {
     /// Where the listener's own plug-ins are kept: in the app's folder, beside its settings.
@@ -113,6 +115,157 @@ impl App {
         if self.effects_loaded {
             let state = self.player.borrow().rack.state();
             self.settings.set("effects", Some(&state));
+        }
+    }
+}
+
+/// How many places a slider of the Effects window has between a control's least and most.
+const SLIDER_STEPS: i32 = 200;
+
+impl App {
+    /// The rack as pages of rows, a page for each effect: whether it is on, its presets, its
+    /// controls, who made it, and the plug-ins added or taken out. With no effect there is
+    /// one page to add the first from.
+    pub fn effect_pages(&self) -> Vec<Page> {
+        let row = |id: &str, label: &str, kind: Kind| Row {
+            id: id.to_string(),
+            label: label.to_string(),
+            kind,
+        };
+        let add = || row("add", "Add Plug-in…", Kind::Action);
+        let player = self.player.borrow();
+        let effects = player.rack.effects();
+        if effects.is_empty() {
+            return vec![Page {
+                title: "Effects".into(),
+                lit: false,
+                rows: vec![row("", "Plug-ins", Kind::Text("None yet".into())), add()],
+            }];
+        }
+        effects
+            .iter()
+            .map(|effect| {
+                let info = &effect.plugin.info;
+                let mut rows = vec![row("on", "On", Kind::Toggle(effect.on))];
+                let presets = &effect.plugin.presets;
+                if !presets.is_empty() {
+                    // the preset whose every value is where the controls stand
+                    let now = presets.iter().position(|preset| {
+                        preset.values.iter().all(|(index, v)| {
+                            effect
+                                .values
+                                .get(*index)
+                                .is_some_and(|at| (at - v).abs() < 1e-4)
+                        })
+                    });
+                    let options = presets
+                        .iter()
+                        .enumerate()
+                        .map(|(i, preset)| (preset.name.clone(), i.to_string()))
+                        .collect();
+                    let value = now.map_or("Custom".to_string(), |i| i.to_string());
+                    rows.push(row("preset", "Preset", Kind::Choice { value, options }));
+                }
+                for (i, (param, value)) in
+                    effect.plugin.params.iter().zip(&effect.values).enumerate()
+                {
+                    let id = format!("p.{i}");
+                    let kind = match &param.kind {
+                        crate::dsp::lua::Kind::Toggle => Kind::Toggle(*value >= 0.5),
+                        crate::dsp::lua::Kind::Choice(options) => {
+                            // the option nearest to where the control stands
+                            let nearest = options
+                                .iter()
+                                .min_by(|a, b| (a.1 - value).abs().total_cmp(&(b.1 - value).abs()));
+                            Kind::Choice {
+                                value: nearest.map_or(String::new(), |(_, v)| v.to_string()),
+                                options: options
+                                    .iter()
+                                    .map(|(name, v)| (name.clone(), v.to_string()))
+                                    .collect(),
+                            }
+                        }
+                        crate::dsp::lua::Kind::Number => {
+                            let span = param.max - param.min;
+                            let part = if span > 0.0 {
+                                (value - param.min) / span
+                            } else {
+                                0.0
+                            };
+                            Kind::Slider {
+                                value: (part * SLIDER_STEPS as f32).round() as i32,
+                                min: 0,
+                                max: SLIDER_STEPS,
+                                step: 1,
+                                unit: String::new(),
+                                text: param.readout(*value),
+                            }
+                        }
+                    };
+                    rows.push(row(&id, &param.name, kind));
+                }
+                if !effect.error.is_empty() {
+                    rows.push(row("", "Failed", Kind::Text(effect.error.clone())));
+                }
+                let by = [info.author.as_str(), info.version.as_str()]
+                    .into_iter()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                if !by.is_empty() {
+                    rows.push(row("", "By", Kind::Text(by)));
+                }
+                if self.own.contains(&info.id) {
+                    rows.push(row("remove", "Remove Plug-in", Kind::Action));
+                }
+                rows.push(add());
+                Page {
+                    title: info.name.clone(),
+                    lit: effect.on,
+                    rows,
+                }
+            })
+            .collect()
+    }
+
+    /// Sets the row `id` of the Effects' page `effect`, an effect by its place in the rack,
+    /// to `value` as [`App::effect_pages`] spells values out, or does the action `id`.
+    pub fn set_effect_row(&mut self, effect: usize, id: &str, value: &str) {
+        match id {
+            "add" => self.request(Request::Ask(Ask::Plugin)),
+            "remove" => self.remove_plugin(effect),
+            "on" => self.player.borrow_mut().rack.set_on(effect, value == "1"),
+            "preset" => {
+                if let Ok(preset) = value.parse() {
+                    self.player.borrow_mut().rack.apply_preset(effect, preset);
+                }
+            }
+            _ => {
+                let Some(param) = id.strip_prefix("p.").and_then(|n| n.parse::<usize>().ok())
+                else {
+                    return;
+                };
+                let mut player = self.player.borrow_mut();
+                let Some(spec) = player
+                    .rack
+                    .effects()
+                    .get(effect)
+                    .and_then(|e| e.plugin.params.get(param))
+                else {
+                    return;
+                };
+                let Ok(number) = value.parse::<f32>() else {
+                    return;
+                };
+                let to = match &spec.kind {
+                    // a slider's place between the least and the most
+                    crate::dsp::lua::Kind::Number => {
+                        spec.min + (spec.max - spec.min) * number / SLIDER_STEPS as f32
+                    }
+                    crate::dsp::lua::Kind::Toggle | crate::dsp::lua::Kind::Choice(_) => number,
+                };
+                player.rack.set_value(effect, param, to);
+            }
         }
     }
 }

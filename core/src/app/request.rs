@@ -194,10 +194,12 @@ pub enum Ask {
     Url,
     /// Where to write the playlist as a web page.
     SaveHtml,
+    /// An effect plug-in, to add to the rack.
+    Plugin,
 }
 
 impl Ask {
-    const ALL: [(Ask, &'static str); 9] = [
+    const ALL: [(Ask, &'static str); 10] = [
         (Ask::OpenSongs, "open_songs"),
         (Ask::AddSongs, "add_songs"),
         (Ask::AddFolders, "add_folders"),
@@ -207,6 +209,7 @@ impl Ask {
         (Ask::Presets, "presets"),
         (Ask::Url, "url"),
         (Ask::SaveHtml, "save_html"),
+        (Ask::Plugin, "plugin"),
     ];
 
     /// The word the C interface names it by.
@@ -283,6 +286,7 @@ impl Ask {
             Ask::AddFolders => open(false, true, true, &[], "Add Folder"),
             Ask::LoadList => open(true, false, false, &LIST_TYPES, "Load Playlist"),
             Ask::Skin => open(true, false, false, &SKIN_TYPES, "Open Skin"),
+            Ask::Plugin => open(true, false, false, &["lua"], "Add Plug-in"),
             Ask::Presets => open(
                 false,
                 true,

@@ -18,8 +18,12 @@ use walkit::truetype::{em, Style};
 use crate::dsp::describe::json_text;
 use crate::host::Assets;
 
-/// How wide a panel is.
+/// How wide a panel's rows are.
 pub const WIDTH: i32 = 300;
+/// How wide the list of pages is, for a panel that names its pages at its side.
+const SIDE_W: i32 = 130;
+/// The room over the first row of such a panel.
+const SIDE_TOP: i32 = 6;
 /// The title strip's height.
 const TITLE_H: i32 = 16;
 /// The row of tabs under it.
@@ -33,13 +37,15 @@ const CONTROL_X: i32 = 140;
 /// The font size, as a skin gives one: drawn at three quarters of it, 11 pixels.
 const FONT_SIZE: i32 = 15;
 /// How wide a slider's value is shown.
-const VALUE_W: i32 = 34;
+const VALUE_W: i32 = 52;
 
 /// One page of a panel: a title, shown as its tab, and its rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
     /// The page's name.
     pub title: String,
+    /// Whether what the page is about is on: its name shows a mark then.
+    pub lit: bool,
     /// Its rows, top to bottom.
     pub rows: Vec<Row>,
 }
@@ -81,6 +87,8 @@ pub enum Kind {
         step: i32,
         /// What it counts, shown after the number.
         unit: String,
+        /// What to show beside it in place of the number and its unit; empty for those.
+        text: String,
     },
     /// A button.
     Action,
@@ -262,6 +270,9 @@ pub struct Panel {
     hover: Option<Spot>,
     /// A slider's value while it is dragged, by its row: shown in place of the row's own.
     dragged: Option<(usize, i32)>,
+    /// Whether the pages are named down the left side, not as tabs across the top: for more
+    /// pages than a row of tabs holds.
+    side: bool,
 }
 
 impl Panel {
@@ -275,6 +286,16 @@ impl Panel {
             pressed: None,
             hover: None,
             dragged: None,
+            side: false,
+        }
+    }
+
+    /// The same with its pages named down the left side, as Winamp's preferences name
+    /// theirs, for more pages than a row of tabs holds.
+    pub fn with_side(title: &str, pages: Vec<Page>, palette: Palette) -> Panel {
+        Panel {
+            side: true,
+            ..Panel::new(title, pages, palette)
         }
     }
 
@@ -301,10 +322,27 @@ impl Panel {
         }
     }
 
+    /// Where the rows start across: past the list of pages, when that is at the side.
+    fn left(&self) -> i32 {
+        if self.side {
+            SIDE_W
+        } else {
+            0
+        }
+    }
+
+    /// Where the first row starts down: under the title and the tabs.
+    fn top(&self) -> i32 {
+        TITLE_H + if self.side { SIDE_TOP } else { TABS_H }
+    }
+
     /// The panel's size: wide enough for a row, as high as its longest page.
     pub fn size(&self) -> (i32, i32) {
-        let rows = self.pages.iter().map(|p| p.rows.len()).max().unwrap_or(0);
-        (WIDTH, TITLE_H + TABS_H + rows as i32 * ROW_H + PAD)
+        let mut rows = self.pages.iter().map(|p| p.rows.len()).max().unwrap_or(0);
+        if self.side {
+            rows = rows.max(self.pages.len());
+        }
+        (self.left() + WIDTH, self.top() + rows as i32 * ROW_H + PAD)
     }
 
     fn rows(&self) -> &[Row] {
@@ -312,31 +350,41 @@ impl Panel {
     }
 
     /// Where row `index` of a page is.
-    pub fn row_rect(index: usize) -> Rect {
+    pub fn row_rect(&self, index: usize) -> Rect {
         Rect::new(
-            PAD,
-            TITLE_H + TABS_H + index as i32 * ROW_H,
+            self.left() + PAD,
+            self.top() + index as i32 * ROW_H,
             WIDTH - 2 * PAD,
             ROW_H,
         )
     }
 
-    /// Where the tab of page `index` is: the tabs share the width.
+    /// Where a row's control starts, for a row with its label at the left.
+    fn control_x(&self) -> i32 {
+        self.left() + CONTROL_X
+    }
+
+    /// Where the name of page `index` is: one of the tabs, which share the width, or a line
+    /// of the list at the side.
     pub fn tab_rect(&self, index: usize) -> Rect {
+        let i = index as i32;
+        if self.side {
+            return Rect::new(1, self.top() + i * ROW_H, SIDE_W - 2, ROW_H);
+        }
         let count = self.pages.len().max(1) as i32;
         let left = |i: i32| PAD + (WIDTH - 2 * PAD) * i / count;
-        let i = index as i32;
         Rect::new(left(i), TITLE_H, left(i + 1) - left(i), TABS_H)
     }
 
     /// Where the close box is.
-    pub fn close_rect() -> Rect {
-        Rect::new(WIDTH - 13, 3, 9, 9)
+    pub fn close_rect(&self) -> Rect {
+        Rect::new(self.size().0 - 13, 3, 9, 9)
     }
 
     /// A slider's track in its row `row`: its value runs from the left end to the right.
-    pub fn track(row: Rect) -> Rect {
-        Rect::new(CONTROL_X, row.top, row.right() - VALUE_W - CONTROL_X, ROW_H)
+    pub fn track(&self, row: Rect) -> Rect {
+        let x = self.control_x();
+        Rect::new(x, row.top, row.right() - VALUE_W - x, ROW_H)
     }
 
     /// The part of the panel at `x`, `y` that answers the mouse; `None` for the rest.
@@ -346,24 +394,26 @@ impl Panel {
             return None;
         }
         if y < TITLE_H {
-            return Some(if inside(Self::close_rect(), x, y) {
+            return Some(if inside(self.close_rect(), x, y) {
                 Spot::Close
             } else {
                 Spot::Title
             });
         }
-        if y < TITLE_H + TABS_H {
+        if y < self.top() || x < self.left() {
             return (0..self.pages.len())
                 .find(|i| inside(self.tab_rect(*i), x, y))
                 .map(Spot::Tab);
         }
-        let index = ((y - TITLE_H - TABS_H) / ROW_H) as usize;
+        let index = ((y - self.top()) / ROW_H) as usize;
         let row = self.rows().get(index)?;
-        let rect = Self::row_rect(index);
+        let rect = self.row_rect(index);
         let hit = match &row.kind {
             Kind::Heading | Kind::Text(_) => false,
             Kind::Toggle(_) => inside(rect, x, y),
-            Kind::Choice { .. } | Kind::Slider { .. } => x >= CONTROL_X - 4 && x < rect.right(),
+            Kind::Choice { .. } | Kind::Slider { .. } => {
+                x >= self.control_x() - 4 && x < rect.right()
+            }
             Kind::Action => x >= rect.left && x < rect.right(),
         };
         hit.then_some(Spot::Row(index))
@@ -387,25 +437,33 @@ impl Panel {
     /// The mouse went down at `x`, `y`. Gives the spot it went down on.
     pub fn press(&mut self, x: i32, y: i32) -> Option<Spot> {
         self.pressed = self.spot(x, y);
-        self.drag(x, y);
         self.pressed
     }
 
-    /// The mouse moved to `x`, `y` with the button down: a slider pressed follows it.
-    pub fn drag(&mut self, x: i32, _y: i32) {
+    /// The mouse moved to `x`, `y` with the button down, or went down there: a slider
+    /// pressed follows it, and says what it is set to now when that changed.
+    pub fn drag(&mut self, x: i32, _y: i32) -> Option<Change> {
         let Some(Spot::Row(index)) = self.pressed else {
-            return;
+            return None;
         };
-        if let Some(Kind::Slider { min, max, step, .. }) = self.rows().get(index).map(|r| &r.kind) {
-            let track = Self::track(Self::row_rect(index));
-            let span = (track.width - 1).max(1);
-            let part = (x - track.left).clamp(0, span);
-            let step = (*step).max(1);
-            // the nearest step
-            let raw = *min + ((max - min) * part + span / 2) / span;
-            let value = (*min + ((raw - min + step / 2) / step) * step).clamp(*min, *max);
-            self.dragged = Some((index, value));
-        }
+        let row = self.rows().get(index)?;
+        let Kind::Slider { min, max, step, .. } = &row.kind else {
+            return None;
+        };
+        let track = self.track(self.row_rect(index));
+        let span = (track.width - 1).max(1);
+        let part = (x - track.left).clamp(0, span);
+        let step = (*step).max(1);
+        // the nearest step
+        let raw = *min + ((max - min) * part + span / 2) / span;
+        let value = (*min + ((raw - min + step / 2) / step) * step).clamp(*min, *max);
+        let before = self.dragged.map_or(row.value(), |(_, v)| v.to_string());
+        let change = (before != value.to_string()).then(|| Change {
+            id: row.id.clone(),
+            value: value.to_string(),
+        });
+        self.dragged = Some((index, value));
+        change
     }
 
     /// The mouse came up at `x`, `y`: what was pressed is done when the mouse is still on it.
@@ -417,15 +475,9 @@ impl Panel {
         let Some(spot) = pressed else {
             return Outcome::Nothing;
         };
-        // a slider is set to where it was dragged, wherever the mouse came up
-        if let (Spot::Row(index), Some((_, value))) = (spot, dragged) {
-            return match self.rows().get(index) {
-                Some(row) if row.value() != value.to_string() => Outcome::Changed(Change {
-                    id: row.id.clone(),
-                    value: value.to_string(),
-                }),
-                _ => Outcome::Nothing,
-            };
+        // a slider was set as it was dragged, wherever the mouse came up
+        if matches!(spot, Spot::Row(_)) && dragged.is_some() {
+            return Outcome::Nothing;
         }
         if on != Some(spot) {
             return Outcome::Nothing;
@@ -481,28 +533,47 @@ impl Panel {
             title,
             true,
         );
-        let close = Self::close_rect();
+        let close = self.close_rect();
         let lit = self.over(Spot::Close);
         out.cross(close, if lit { p.field_text } else { p.dim });
         out.fill(Rect::new(1, TITLE_H, w - 2, 1), p.dim);
-        // the tabs: the one shown is marked under its name
+        // the pages' names: the one shown is marked, and one whose page is on has a mark
         for (i, page) in self.pages.iter().enumerate() {
             let rect = self.tab_rect(i);
             let shown = i == self.page;
-            let color = if shown || self.over(Spot::Tab(i)) {
-                p.text
+            let over = self.over(Spot::Tab(i));
+            if self.side {
+                if shown {
+                    out.fill(rect, p.field);
+                }
+                let color = match (shown, over) {
+                    (true, _) => p.field_text,
+                    (false, true) => p.text,
+                    (false, false) => p.dim,
+                };
+                let name = Rect::new(rect.left + 7, rect.top, rect.width - 20, rect.height);
+                out.text(&page.title, name, Align::Left, color, false);
+                if page.lit {
+                    let mark = Rect::new(rect.right() - 10, rect.top + ROW_H / 2 - 2, 5, 5);
+                    out.fill(mark, p.mark);
+                }
             } else {
-                p.dim
-            };
-            out.text(&page.title, rect, Align::Center, color, shown);
-            if shown {
-                out.fill(
-                    Rect::new(rect.left + 4, rect.bottom() - 3, rect.width - 8, 1),
-                    p.mark,
-                );
+                let color = if shown || over { p.text } else { p.dim };
+                out.text(&page.title, rect, Align::Center, color, shown);
+                if shown {
+                    let line = Rect::new(rect.left + 4, rect.bottom() - 3, rect.width - 8, 1);
+                    out.fill(line, p.mark);
+                }
             }
         }
-        out.fill(Rect::new(PAD, TITLE_H + TABS_H - 1, w - 2 * PAD, 1), p.dim);
+        if self.side {
+            out.fill(
+                Rect::new(SIDE_W - 1, TITLE_H + 1, 1, h - TITLE_H - 2),
+                p.dim,
+            );
+        } else {
+            out.fill(Rect::new(PAD, TITLE_H + TABS_H - 1, w - 2 * PAD, 1), p.dim);
+        }
         for (i, row) in self.rows().iter().enumerate() {
             self.draw_row(&mut out, i, row);
         }
@@ -519,10 +590,11 @@ impl Panel {
 
     fn draw_row(&self, out: &mut Pen, index: usize, row: &Row) {
         let p = self.palette;
-        let rect = Self::row_rect(index);
+        let rect = self.row_rect(index);
+        let control = self.control_x();
         let lit = self.over(Spot::Row(index));
         let held = self.pressed == Some(Spot::Row(index)) && lit;
-        let label = Rect::new(rect.left, rect.top, CONTROL_X - rect.left - 6, ROW_H);
+        let label = Rect::new(rect.left, rect.top, control - rect.left - 6, ROW_H);
         match &row.kind {
             Kind::Heading => {
                 out.text(&row.label, rect, Align::Left, p.field_text, true);
@@ -547,9 +619,10 @@ impl Panel {
             }
             Kind::Choice { value, options } => {
                 out.text(&row.label, label, Align::Left, p.text, false);
-                let b = Rect::new(CONTROL_X, rect.top + 2, rect.right() - CONTROL_X, ROW_H - 4);
+                let b = Rect::new(control, rect.top + 2, rect.right() - control, ROW_H - 4);
                 out.fill(b, p.field);
                 out.frame(b, if lit { p.text } else { p.dim });
+                // a value that is none of the options shows as it is
                 let name = options
                     .iter()
                     .find(|(_, v)| v == value)
@@ -567,6 +640,7 @@ impl Panel {
                 min,
                 max,
                 unit,
+                text,
                 ..
             } => {
                 out.text(&row.label, label, Align::Left, p.text, false);
@@ -574,7 +648,7 @@ impl Panel {
                     Some((dragged, value)) if dragged == index => value,
                     _ => *value,
                 };
-                let track = Self::track(rect);
+                let track = self.track(rect);
                 let line = Rect::new(track.left, rect.top + ROW_H / 2 - 1, track.width, 3);
                 out.fill(line, p.field);
                 out.frame(line, p.dim);
@@ -584,13 +658,12 @@ impl Panel {
                 out.fill(thumb, p.mark);
                 out.frame(thumb, if lit { p.text } else { p.dim });
                 let shown = Rect::new(rect.right() - VALUE_W, rect.top, VALUE_W, ROW_H);
-                out.text(
-                    &format!("{value}{unit}"),
-                    shown,
-                    Align::Right,
-                    p.text,
-                    false,
-                );
+                let said = if text.is_empty() {
+                    format!("{value}{unit}")
+                } else {
+                    text.clone()
+                };
+                out.text(&said, shown, Align::Right, p.text, false);
             }
             Kind::Action => {
                 let width = out.width(&row.label, false) + 18;
@@ -602,7 +675,7 @@ impl Panel {
             Kind::Text(value) => {
                 out.text(&row.label, label, Align::Left, p.text, false);
                 // a long path shows its end
-                let text = Rect::new(CONTROL_X, rect.top, rect.right() - CONTROL_X, ROW_H);
+                let text = Rect::new(control, rect.top, rect.right() - control, ROW_H);
                 let fits = out.width(value, false) <= text.width;
                 let align = if fits { Align::Left } else { Align::Right };
                 out.text(value, text, align, p.dim, false);
