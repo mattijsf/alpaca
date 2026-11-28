@@ -30,8 +30,13 @@ impl App {
             STOP_AFTER_CURRENT, STOP_FADE, TIME_TOGGLE, TRACKS_BACK, TRACKS_FORWARD,
         };
         let skins = SKIN..SKIN + super::command::SKINS as i32;
+        let sources =
+            super::command::SOURCE..super::command::SOURCE + super::command::SOURCES as i32;
         let presets = EQ_PRESET..=EQ_PRESET + EQ_PRESETS.len() as i32;
         match id {
+            id if sources.contains(&id) => {
+                self.play_source((id - super::command::SOURCE) as usize);
+            }
             OPEN_FILES => self.request(Request::Ask(Ask::OpenSongs)),
             ADD_FILES => self.request(Request::Ask(Ask::AddSongs)),
             ADD_URL => self.request(Request::Ask(Ask::Url)),

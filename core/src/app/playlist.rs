@@ -289,7 +289,8 @@ impl App {
         let row = *self.selection().first()?;
         let player = self.player.borrow();
         let path = &player.entries().get(row)?.path;
-        (!decode::is_url(path)).then(|| path.clone())
+        // a file has a folder to be shown in; a stream and a source's track have none
+        (!decode::is_url(path) && crate::sources::parts(path).is_none()).then(|| path.clone())
     }
 
     /// What is known of the playlist's entry at `row`, for a shell to show: its title on the

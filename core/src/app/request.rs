@@ -126,6 +126,10 @@ pub mod command {
     pub const EQUALIZER: i32 = 79;
     /// Show the time left where the time played shows, and the other way round.
     pub const TIME_TOGGLE: i32 = 80;
+    /// Play everything the first music source has, and one more for each source after it.
+    pub const SOURCE: i32 = 400;
+    /// How many sources have a number.
+    pub const SOURCES: usize = 50;
     /// Opacity 100 %, and one more for every 10 % less, down to 40 %.
     pub const OPACITY: i32 = 100;
     /// The first skin the menu offers, and one more for each after it: those that come with

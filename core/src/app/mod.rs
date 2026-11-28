@@ -24,6 +24,7 @@ mod pointer;
 mod prefs;
 mod request;
 mod screens;
+mod sources;
 mod visualizer;
 mod worn;
 
@@ -126,6 +127,8 @@ pub struct App {
     pressed_at: Option<std::time::Instant>,
     /// A release the skin has not been told of yet: the press was too short to be seen.
     release: Option<pointer::Release>,
+    /// Set once the listener's music sources were looked for.
+    sources_found: bool,
     /// Set when the skin showed a menu of its own, by the handler: a right click that showed
     /// none gets the main menu.
     menu_shown: Rc<Cell<bool>>,
@@ -227,6 +230,7 @@ impl App {
             key_anchor: None,
             pressed_at: None,
             release: None,
+            sources_found: false,
             menu_shown: Rc::default(),
             fade: None,
             draws_panels: false,
@@ -267,6 +271,7 @@ impl App {
     /// Wears the first skin. The playlist comes back at the second [`App::step`] after it, so
     /// the skin shows before the songs are read.
     pub fn start(&mut self) {
+        self.find_sources();
         let builtin = self.builtin(if self.options.modern {
             MODERN_SKIN
         } else {
@@ -309,11 +314,15 @@ impl App {
             self.open(&waiting);
         } else {
             let songs = self.settings.get("songs").unwrap_or("").to_string();
+            let kept_tracks = self.kept_source_tracks();
             let mut player = self.player.borrow_mut();
             for song in songs.lines() {
                 let location = Path::new(song);
                 if is_url(song) || location.exists() {
                     player.add_location(location);
+                } else if let Some(entry) = kept_tracks.get(song) {
+                    // a source's track, as the list had it
+                    player.add_entry(entry.clone());
                 }
             }
             player.select(number_of(&self.settings, "song").unwrap_or(0).max(0) as usize);
@@ -510,6 +519,22 @@ impl App {
             self.settings
                 .set("volume", Some(&player.volume().to_string()));
             self.settings.set("songs", Some(&songs.join("\n")));
+            // a source's track keeps what the list shows of it: nothing is asked at a start
+            let tracks: Vec<String> = player
+                .entries()
+                .iter()
+                .filter(|e| crate::sources::parts(&e.path).is_some())
+                .map(|e| {
+                    let plain = e.title.replace(['\t', '\n'], " ");
+                    format!(
+                        "{}\t{}\t{plain}",
+                        e.path.to_string_lossy(),
+                        e.info.length_ms
+                    )
+                })
+                .collect();
+            self.settings
+                .set("sources.tracks", Some(&tracks.join("\n")));
             self.settings.set("song", Some(&player.index().to_string()));
             self.settings.set("player", Some(&player.state()));
         }

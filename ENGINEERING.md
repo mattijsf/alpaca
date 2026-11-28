@@ -124,6 +124,7 @@ shell ──▶ ffi ──▶ app ──┬──▶ skin ──▶ host, render
 | `core/src/render.rs` | A window's draw list into pixels: only what changed, with shapes as runs of rows. |
 | `core/src/player/` | The playlist and transport (`mod.rs`), decoding and radio (`decode.rs`), what the audio thread runs (`output.rs`), the audio device (`device/`). |
 | `core/src/dsp/` | Effects: Lua plug-ins (`lua.rs`) describe a graph, `graph.rs` runs it, `rack.rs` is the chain the audio passes through, `describe.rs` spells the rack out for an Effects window. |
+| `core/src/sources.rs` | Music from somewhere else than a file: what the player needs of a source, and a source that is a program of its own, asked in lines of text and read as plain samples. |
 | `core/src/settings.rs` | The one file kept between runs. |
 | `core/src/vis.rs` | The Visualizer's presets: which shows, how long, what its keys do. |
 | `core/src/ffi/` | The C interface, by what it takes: `app.rs`, `player.rs`, `skin.rs`. `core/include/alpaca_core.h` is written by hand, in step with it. |

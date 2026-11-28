@@ -182,6 +182,16 @@ Updated with every step. Whoever picks this up, person or model, starts here.
     evaluator in C. A port, not started.
 - [ ] 7. The App Store
 - [ ] 8. Music sources
+  - [x] A first slice in the core (`core/src/sources.rs`), the same on every system: a
+    source is a program in a folder of the listener's `Sources` folder that lists its tracks
+    and writes a track's sound as plain samples; the player plays it through the same chain
+    as a file, gapless, with seeking; its tracks stay in the playlist between runs. The main
+    menu's Play names each source and plays all it has. Played on the Mac with the example
+    `core/examples/sources/tones`. Not run on Windows.
+  - [ ] Open: the contract's final shape (a program per question now), the App Store's
+    sandbox (ExtensionKit there, `spikes/`), a source's account and settings, the version
+    check, and a Media Library window to browse a source in: today all of a source is played
+    or none.
 
 ### The repository
 

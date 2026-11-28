@@ -355,6 +355,90 @@ pub fn spawn(
 }
 
 /// Decodes the file or stream into `ring` until it ends or the stream is cancelled.
+/// What opens a source's sound when its turn has come, on the thread that reads it.
+pub type Opener = Box<dyn FnOnce() -> Result<Box<dyn Read + Send>, String> + Send>;
+
+/// Starts reading plain sound from what `open` gives, on its own thread, as [`spawn`] does
+/// for a file: 16-bit samples, two channels, the low byte first, at `sample_rate`. `what`
+/// names it when something goes wrong.
+pub fn spawn_plain(
+    open: Opener,
+    sample_rate: u32,
+    what: String,
+) -> (Arc<Stream>, rtrb::Consumer<f32>) {
+    let (mut ring, consumer) = rtrb::RingBuffer::new(RING_SAMPLES);
+    let stream = Arc::new(Stream {
+        frames_played: AtomicU64::new(0),
+        decoded_all: AtomicBool::new(false),
+        ended: AtomicBool::new(false),
+        cancel: AtomicBool::new(false),
+        sample_rate: AtomicU32::new(sample_rate),
+        news: Mutex::new(News::default()),
+    });
+    let state = stream.clone();
+    let spawned = std::thread::Builder::new()
+        .name("alpaca-source".into())
+        .spawn(move || {
+            let read = open().and_then(|mut sound| plain(&mut sound, &mut ring, &state));
+            if let Err(message) = read {
+                eprintln!("alpaca: {what}: {message}");
+            }
+            state.decoded_all.store(true, Ordering::Release);
+        });
+    if spawned.is_err() {
+        stream.decoded_all.store(true, Ordering::Release);
+    }
+    (stream, consumer)
+}
+
+/// Reads plain 16-bit stereo samples from `sound` into the ring until it is over.
+fn plain(
+    sound: &mut dyn Read,
+    ring: &mut rtrb::Producer<f32>,
+    stream: &Arc<Stream>,
+) -> Result<(), String> {
+    let mut bytes = [0u8; 16 * 1024];
+    // what is left of a frame the last read cut in two
+    let mut held = 0;
+    let mut samples: Vec<f32> = Vec::with_capacity(bytes.len() / 2);
+    loop {
+        if stream.cancel.load(Ordering::Acquire) || ring.is_abandoned() {
+            return Ok(());
+        }
+        let got = match sound.read(&mut bytes[held..]) {
+            Ok(0) => return Ok(()),
+            Ok(got) => got,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.to_string()),
+        };
+        // whole frames of four bytes; the rest waits for the next read
+        let have = held + got;
+        let whole = have - have % 4;
+        samples.clear();
+        samples.extend(
+            bytes[..whole]
+                .chunks_exact(2)
+                .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0),
+        );
+        bytes.copy_within(whole..have, 0);
+        held = have - whole;
+        let mut rest: &[f32] = &samples;
+        while !rest.is_empty() {
+            if stream.cancel.load(Ordering::Acquire) || ring.is_abandoned() {
+                return Ok(());
+            }
+            let room = ring.slots() & !1;
+            if room < FILL_AT.min(rest.len()) {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+            let (now, later) = rest.split_at(room.min(rest.len()));
+            let _ = ring.push_partial_slice(now);
+            rest = later;
+        }
+    }
+}
+
 fn decode(
     location: &Path,
     start_ms: i32,

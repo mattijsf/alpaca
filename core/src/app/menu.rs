@@ -166,6 +166,20 @@ impl App {
                 m.item(command::ADD_FILES, "Add Files…", "l", false);
                 m.item(command::ADD_FOLDER, "Add Folder…", "shift+l", false);
                 m.item(command::ADD_URL, "Add Radio Stream…", "u", false);
+                // each music source the listener has: everything it has, played
+                for (n, name) in self
+                    .source_names()
+                    .iter()
+                    .take(command::SOURCES)
+                    .enumerate()
+                {
+                    m.item(
+                        command::SOURCE + n as i32,
+                        &format!("Play {name}"),
+                        "",
+                        false,
+                    );
+                }
                 m.separator();
                 m.item(command::LOAD_LIST, "Load Playlist…", "", false);
                 m.item(command::SAVE_LIST, "Save Playlist…", "s", false);
@@ -222,6 +236,14 @@ impl App {
                 m.item(command::OPEN_FILES, "File...", "l", false);
                 m.item(command::ADD_URL, "URL...", "ctrl+l", false);
                 m.item(command::ADD_FOLDER, "Folder...", "shift+l", false);
+                // each music source the listener has: everything it has, played
+                let sources = self.source_names();
+                if !sources.is_empty() {
+                    m.separator();
+                }
+                for (n, name) in sources.iter().take(command::SOURCES).enumerate() {
+                    m.item(command::SOURCE + n as i32, name, "", false);
+                }
                 m.end();
                 m.keyed(command::FILE_INFO, "View file info...", "alt+3", some);
                 m.separator();
