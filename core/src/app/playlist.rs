@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use super::App;
+use super::{App, Menu};
 use crate::player::{decode, Player};
 use crate::skin::Skin;
 
@@ -109,9 +109,12 @@ impl App {
     /// Every other key, and every key in another window, is [`App::key`]'s. False for a key
     /// that is none of these.
     pub fn key_in(&mut self, window: u32, key: &str) -> bool {
+        // Shift with a key that moves the selection widens it; with any other it is part of
+        // the key, as in Winamp's Shift+L
+        let moves = ["up", "down", "pageup", "pagedown", "home", "end"];
         let (range, plain) = match key.strip_prefix("shift+") {
-            Some(plain) => (true, plain),
-            None => (false, key),
+            Some(plain) if moves.contains(&plain) => (true, plain),
+            _ => (false, key),
         };
         // in the visualizer's own window the arrows, R and space change the preset, as in the
         // Milkdrop window
@@ -120,6 +123,22 @@ impl App {
         }
         if self.list_window() != Some(window) && !self.playlist_has_keys(window) {
             return self.key(plain);
+        }
+        // the playlist's own keys, as its menus show them: Ctrl+A selects all here, where in
+        // the other windows it keeps the player on top
+        let own = [
+            Menu::PlaylistRow,
+            Menu::PlaylistSelect,
+            Menu::PlaylistRemove,
+            Menu::PlaylistMisc,
+            Menu::PlaylistList,
+        ];
+        if let Some(id) = own.iter().find_map(|menu| self.shortcut(*menu, plain)) {
+            // delete and return go on to mean what they mean with nothing selected too
+            if !matches!(plain, "delete" | "return") {
+                self.command(id);
+                return true;
+            }
         }
         let screen = self.rows_in_view();
         let last = self.player.borrow().entries().len() as i32 - 1;

@@ -126,6 +126,11 @@ pub struct App {
     pressed_at: Option<std::time::Instant>,
     /// A release the skin has not been told of yet: the press was too short to be seen.
     release: Option<pointer::Release>,
+    /// Set when the skin showed a menu of its own, by the handler: a right click that showed
+    /// none gets the main menu.
+    menu_shown: Rc<Cell<bool>>,
+    /// A stop that fades: when it began, and the volume to put back when it is done.
+    fade: Option<(std::time::Instant, i32)>,
     /// Whether the shell shows the windows the app draws itself.
     draws_panels: bool,
     /// The windows the app shows itself, bottom to top: the Preferences, the Effects.
@@ -222,6 +227,8 @@ impl App {
             key_anchor: None,
             pressed_at: None,
             release: None,
+            menu_shown: Rc::default(),
+            fade: None,
             draws_panels: false,
             panels: Vec::new(),
             panels_moved: false,

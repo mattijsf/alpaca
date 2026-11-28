@@ -191,6 +191,8 @@ pub struct Player {
     volume: i32,
     pan: i32,
     shuffle: bool,
+    /// Set to stop when the song that plays is over, in place of going on to the next.
+    stop_after: bool,
     repeat: bool,
     crossfade: bool,
     eq_bands: [i32; 10],
@@ -233,6 +235,7 @@ impl Player {
             volume: FIRST_VOLUME,
             pan: 0,
             shuffle: false,
+            stop_after: false,
             repeat: false,
             crossfade: false,
             eq_bands: [128; 10],
@@ -664,6 +667,20 @@ impl Player {
         self.shared.tap.clear();
     }
 
+    /// Whether the player stops when the song that plays is over.
+    pub fn stop_after_current(&self) -> bool {
+        self.stop_after
+    }
+
+    /// Stops when the song that plays is over, in place of going on to the next, or not.
+    /// It holds for that one song.
+    pub fn set_stop_after_current(&mut self, on: bool) {
+        self.stop_after = on;
+        if on {
+            self.forget_next();
+        }
+    }
+
     /// Lets go of the song picked to follow: the playlist or its order changed.
     fn forget_next(&mut self) {
         if let Some(stream) = self.next.take().and_then(|n| n.stream) {
@@ -679,6 +696,7 @@ impl Player {
             return;
         };
         let ready = self.status == Status::Playing
+            && !self.stop_after
             && self.next.is_none()
             && playing.waiting.is_none()
             && playing.stream.decoded_all.load(Ordering::Acquire)
@@ -906,6 +924,15 @@ impl Player {
                 .is_some_and(|p| p.stream.ended.load(Ordering::Acquire));
         if !ended {
             self.decode_ahead();
+            return;
+        }
+        // asked to stop after this song: it is the next one that waits, not playing
+        if std::mem::take(&mut self.stop_after) {
+            let next = self.following();
+            self.stop();
+            if let Some(next) = next {
+                self.index = next;
+            }
             return;
         }
         if let Some(next) = self.next.take() {

@@ -6,8 +6,11 @@ use std::path::Path;
 
 use walkit::classic::vis::VisMode;
 
-use super::{is_url, App, Ask, Request};
+use super::{is_url, App, Ask, Menu, Request};
 use crate::player::{location_kind, LocationKind, EQ_PRESETS};
+
+/// How long a stop with a fade takes.
+const FADE_SECONDS: f32 = 1.5;
 
 impl App {
     /// Does the command with number `id`: what a pick from a menu, or a key that stands for
@@ -21,6 +24,10 @@ impl App {
             REMOVE_SELECTED, REPEAT, REREAD, REVEAL, REVERSE, SAVE_LIST, SELECT_ALL, SELECT_INVERT,
             SELECT_NONE, SHUFFLE, SKIN, SORT_FILENAME, SORT_PATH, SORT_TITLE, STOP, TIME_ELAPSED,
             TIME_REMAINING, VISUALIZER, VIS_ANALYZER, VIS_OFF, VIS_SCOPE,
+        };
+        use super::command::{
+            BACK_5, END_OF_LIST, EQUALIZER, FORWARD_5, PLAYLIST_EDITOR, START_OF_LIST,
+            STOP_AFTER_CURRENT, STOP_FADE, TIME_TOGGLE, TRACKS_BACK, TRACKS_FORWARD,
         };
         let skins = SKIN..SKIN + super::command::SKINS as i32;
         let presets = EQ_PRESET..=EQ_PRESET + EQ_PRESETS.len() as i32;
@@ -57,6 +64,46 @@ impl App {
             VISUALIZER => self.toggle_visualizer(),
             MILKDROP_WINDOW => self.toggle_milkdrop(),
             RANDOM_PRESETS => self.set_vis_random(!self.vis_random()),
+            BACK_5 | FORWARD_5 => {
+                let mut player = self.player.borrow_mut();
+                let at = player.position_ms();
+                player.seek_to(if id == BACK_5 {
+                    at.saturating_sub(5000)
+                } else {
+                    at.saturating_add(5000)
+                });
+            }
+            START_OF_LIST | END_OF_LIST | TRACKS_BACK | TRACKS_FORWARD => {
+                let mut player = self.player.borrow_mut();
+                let last = player.entries().len().saturating_sub(1);
+                let to = match id {
+                    START_OF_LIST => 0,
+                    END_OF_LIST => last,
+                    TRACKS_BACK => player.index().saturating_sub(10),
+                    _ => (player.index() + 10).min(last),
+                };
+                if !player.entries().is_empty() {
+                    player.play_index(to);
+                }
+            }
+            STOP_AFTER_CURRENT => {
+                let on = !self.player.borrow().stop_after_current();
+                self.player.borrow_mut().set_stop_after_current(on);
+                self.request(Request::Menu);
+            }
+            STOP_FADE => self.stop_with_fade(),
+            PLAYLIST_EDITOR | EQUALIZER => {
+                let container = if id == EQUALIZER {
+                    "equalizer"
+                } else {
+                    "pledit"
+                };
+                if let Some(skin) = self.skin.as_mut() {
+                    skin.toggle_window(container);
+                }
+                self.request(Request::Menu);
+            }
+            TIME_TOGGLE => self.set_time_remaining(!self.time_remaining()),
             VIS_ANALYZER => self.set_vis_mode(VisMode::Analyzer),
             VIS_SCOPE => self.set_vis_mode(VisMode::Scope),
             VIS_OFF => self.set_vis_mode(VisMode::Off),
@@ -154,8 +201,39 @@ impl App {
         match key {
             "delete" => self.command(super::command::REMOVE_SELECTED),
             "return" => self.command(super::command::PLAY_SELECTED),
-            _ => return self.player.borrow_mut().key(key),
+            "ctrl+t" => self.command(super::command::TIME_TOGGLE),
+            _ => match self.shortcut(Menu::Popup, key) {
+                // the keys Winamp's main menu shows beside its items
+                Some(id) => self.command(id),
+                None => return self.player.borrow_mut().key(key),
+            },
         }
+        true
+    }
+
+    /// Stops the song, the sound fading out over a moment first, as Winamp's Stop w/ fadeout.
+    pub(super) fn stop_with_fade(&mut self) {
+        let player = self.player.borrow();
+        if player.status() == walkit::player::Status::Playing && self.fade.is_none() {
+            self.fade = Some((std::time::Instant::now(), player.volume()));
+        }
+    }
+
+    /// Brings the sound down while a stop fades, and stops when it is out. True while one
+    /// fades.
+    pub(super) fn fade_step(&mut self) -> bool {
+        let Some((began, volume)) = self.fade else {
+            return false;
+        };
+        let part = began.elapsed().as_secs_f32() / FADE_SECONDS;
+        let mut player = self.player.borrow_mut();
+        if part >= 1.0 {
+            player.stop();
+            player.set_volume(volume);
+            self.fade = None;
+            return false;
+        }
+        player.set_volume((volume as f32 * (1.0 - part)) as i32);
         true
     }
 

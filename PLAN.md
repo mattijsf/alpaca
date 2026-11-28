@@ -283,6 +283,18 @@ Updated with every step. Whoever picks this up, person or model, starts here.
     a mark on those that are on; each effect's switch, presets, controls (set as they are
     dragged), who made it, Add Plug-in… and Remove. Files, folders and skins are picked with
     the system's own panels on the Mac and on Windows (`Ask::picker` says how).
+  - [x] The menus are Winamp's (5.666 in the VM, and the Android app's): a right click
+    anywhere with no menu of its own shows the main menu, item for item where the app has
+    the thing (Play, View file info, the windows, Options, Playback, Visualization, Skins,
+    Exit), the playlist's menus in Winamp's words, and the keys the menus show do what
+    their items do (L, Ctrl+L, Shift+L, Alt+3, Alt+E, Alt+G, Ctrl+P, Ctrl+T, Ctrl+A, Ctrl+D,
+    R, S, Shift+V, Ctrl+V, Ctrl+Z, Ctrl+B, the playlist's Ctrl+A, Ctrl+I, Ctrl+R and the
+    rest). New with it: Stop w/ fadeout, Stop after current, the list's start and end, ten
+    tracks back and on, the playlist's and the equalizer's windows closed and shown.
+  - [ ] Not in the menus yet, as Winamp has them: Bookmarks, Jump to time, Jump to file,
+    the Media Library and Video windows, EasyMove, the Skin Browser. Wanted from walkit: a
+    right click that does not press first (a press moves a slider; the volume and the
+    balance are put back, the seek bar is not).
   - [ ] Wanted from walkit: a host window by any name and title with a client area, framed
     by the skin (gen.bmp in a classic skin, the standard frame in a modern one), so a panel
     sits in a window the engine frames, docks and sizes. Today only `ml`, `avs` and `video`

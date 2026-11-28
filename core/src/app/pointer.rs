@@ -10,7 +10,7 @@
 use std::time::{Duration, Instant};
 use walkit::host::PointerShape;
 
-use super::App;
+use super::{App, Menu, Request};
 
 /// How long a press shows at least.
 const SHORTEST_PRESS: Duration = Duration::from_millis(90);
@@ -206,10 +206,36 @@ impl App {
         if self.panel_at(x, y) {
             return;
         }
-        if let Some(skin) = self.skin.as_mut() {
-            skin.runtime.pointer_down(x, y, touch);
-            skin.runtime.right_click(touch);
-            skin.runtime.pointer_up(x, y);
+        // the engine takes a right click as one on what a press lands on, and a press moves a
+        // slider: the volume and the balance go back to where they were
+        let (volume, pan) = {
+            let player = self.player.borrow();
+            (player.volume(), player.pan())
+        };
+        self.menu_shown.set(false);
+        let Some(skin) = self.skin.as_mut() else {
+            return;
+        };
+        let asked = skin.asked();
+        skin.runtime.pointer_down(x, y, touch);
+        skin.runtime.right_click(touch);
+        skin.runtime.pointer_up(x, y);
+        let answered = skin.asked() != asked || self.menu_shown.get();
+        {
+            let mut player = self.player.borrow_mut();
+            if player.volume() != volume {
+                player.set_volume(volume);
+            }
+            if player.pan() != pan {
+                player.set_pan(pan);
+            }
+        }
+        // what has no menu of its own shows the main menu, as anywhere on Winamp's windows
+        if !answered {
+            self.request(Request::Popup {
+                menu: Menu::Popup,
+                at: None,
+            });
         }
     }
 

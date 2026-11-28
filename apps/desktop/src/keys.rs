@@ -2,41 +2,62 @@
 
 //! A key as the app names it.
 
-use winit::keyboard::{Key, ModifiersState, NamedKey};
+use winit::event::KeyEvent;
+use winit::keyboard::{Key, KeyLocation, ModifiersState, NamedKey};
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
-/// The name the app knows `key` by (`App::key_in`), with `shift+` before the keys that move
-/// the playlist's selection while Shift is held; `None` for a key it has no name for, and for
-/// any key with Control, Alt or the system key held, which are the system's.
-pub fn name(key: &Key, held: ModifiersState) -> Option<String> {
-    if held.control_key() || held.alt_key() || held.super_key() {
+/// The name the app knows the key of `event` by (`App::key_in`): the key itself, a letter in
+/// lowercase or a word for a key with no letter (`left`, `delete`, `f1`, `num1` for a digit
+/// of the number pad), with `ctrl+`, `alt+` and `shift+` before it, in that order, for those
+/// held. `None` for a key it has no name for, and for any key with the system key held
+/// (Command on a Mac), which is the system's or the menu bar's.
+pub fn name(event: &KeyEvent, held: ModifiersState) -> Option<String> {
+    if held.super_key() {
         return None;
     }
-    let name = match key {
+    // the key as it is with nothing held: Shift+1 is 1, not what Shift makes of it
+    let name = match event.key_without_modifiers() {
         Key::Named(named) => match named {
-            NamedKey::ArrowUp => "up",
-            NamedKey::ArrowDown => "down",
-            NamedKey::ArrowLeft => "left",
-            NamedKey::ArrowRight => "right",
-            NamedKey::Space => "space",
-            NamedKey::Backspace | NamedKey::Delete => "delete",
-            NamedKey::Enter => "return",
-            NamedKey::PageUp => "pageup",
-            NamedKey::PageDown => "pagedown",
-            NamedKey::Home => "home",
-            NamedKey::End => "end",
+            NamedKey::ArrowUp => "up".to_string(),
+            NamedKey::ArrowDown => "down".into(),
+            NamedKey::ArrowLeft => "left".into(),
+            NamedKey::ArrowRight => "right".into(),
+            NamedKey::Space => "space".into(),
+            NamedKey::Backspace | NamedKey::Delete => "delete".into(),
+            NamedKey::Enter => "return".into(),
+            NamedKey::PageUp => "pageup".into(),
+            NamedKey::PageDown => "pagedown".into(),
+            NamedKey::Home => "home".into(),
+            NamedKey::End => "end".into(),
+            NamedKey::Insert => "insert".into(),
+            NamedKey::F1 => "f1".into(),
+            NamedKey::F2 => "f2".into(),
+            NamedKey::F3 => "f3".into(),
+            NamedKey::F4 => "f4".into(),
+            NamedKey::F5 => "f5".into(),
             _ => return None,
+        },
+        Key::Character(text) => {
+            let text = text.to_lowercase();
+            let digit = text.len() == 1 && text.as_bytes()[0].is_ascii_digit();
+            if digit && event.location == KeyLocation::Numpad {
+                format!("num{text}")
+            } else {
+                text
+            }
         }
-        .to_string(),
-        Key::Character(text) => text.to_lowercase(),
         _ => return None,
     };
-    let moves = matches!(
-        name.as_str(),
-        "up" | "down" | "pageup" | "pagedown" | "home" | "end"
-    );
-    Some(if moves && held.shift_key() {
-        format!("shift+{name}")
-    } else {
-        name
-    })
+    let mut key = String::new();
+    for (down, word) in [
+        (held.control_key(), "ctrl+"),
+        (held.alt_key(), "alt+"),
+        (held.shift_key(), "shift+"),
+    ] {
+        if down {
+            key.push_str(word);
+        }
+    }
+    key.push_str(&name);
+    Some(key)
 }

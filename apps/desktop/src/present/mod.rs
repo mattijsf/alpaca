@@ -27,6 +27,32 @@ mod other;
 #[cfg(not(any(windows, target_os = "macos")))]
 pub use self::other::*;
 
+/// A key as a menu shows it beside its item, from how the app spells it: `ctrl+shift+k` is
+/// "Ctrl+Shift+K", `num1` "Num. 1", `return` "Enter".
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn key_label(key: &str) -> String {
+    let parts: Vec<String> = key
+        .split('+')
+        .map(|part| match part {
+            "ctrl" => "Ctrl".to_string(),
+            "alt" => "Alt".into(),
+            "shift" => "Shift".into(),
+            "return" => "Enter".into(),
+            digit if digit.len() == 4 && digit.starts_with("num") => {
+                format!("Num. {}", &digit[3..])
+            }
+            // a word with its first letter large, a letter large
+            other => {
+                let mut letters = other.chars();
+                letters.next().map_or(String::new(), |first| {
+                    first.to_uppercase().chain(letters).collect()
+                })
+            }
+        })
+        .collect();
+    parts.join("+")
+}
+
 /// Tells the listener something went wrong.
 pub fn message(text: &str) {
     info(text, "");
@@ -186,6 +212,18 @@ mod tests {
             },
         );
         assert_eq!(one, [0, 0, 0, 0, 0, 6]);
+    }
+
+    #[test]
+    fn keys_read_as_a_menu_shows_them() {
+        use super::key_label;
+        assert_eq!(key_label("ctrl+shift+k"), "Ctrl+Shift+K");
+        assert_eq!(key_label("l"), "L");
+        assert_eq!(key_label("num1"), "Num. 1");
+        assert_eq!(key_label("alt+f4"), "Alt+F4");
+        assert_eq!(key_label("left"), "Left");
+        assert_eq!(key_label("return"), "Enter");
+        assert_eq!(key_label("ctrl+delete"), "Ctrl+Delete");
     }
 
     #[test]

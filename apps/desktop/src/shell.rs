@@ -665,7 +665,7 @@ impl ApplicationHandler<Wake> for Shell {
                 self.pump(event_loop, true);
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                let Some(key) = keys::name(&event.logical_key, self.held) else {
+                let Some(key) = keys::name(&event, self.held) else {
                     return;
                 };
                 let took = self

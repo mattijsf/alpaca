@@ -9,8 +9,9 @@ use walkit::classic::vis::VisMode;
 use super::{command, App, Menu};
 use crate::player::EQ_PRESETS;
 
-/// A menu being spelled out, a line for each item.
-struct Lines(String);
+/// A menu being spelled out, a line for each item. In the menu bar, whose keys go with the
+/// command key, the parts it shares with Winamp's menus leave their Winamp keys out.
+struct Lines(String, bool);
 
 impl Lines {
     /// A command: its number, its text, its key and whether it is checked.
@@ -18,6 +19,21 @@ impl Lines {
         self.0.push_str(&format!(
             "C\t{id}\t{}\t0\t{text}\t{key}\n",
             u8::from(checked)
+        ));
+    }
+
+    /// A command with one of Winamp's keys and whether it is checked.
+    fn winamp(&mut self, id: i32, text: &str, key: &str, checked: bool) {
+        let key = if self.1 { "" } else { key };
+        self.item(id, text, key, checked);
+    }
+
+    /// A command with its key, grayed unless `enabled`.
+    fn keyed(&mut self, id: i32, text: &str, key: &str, enabled: bool) {
+        let key = if self.1 { "" } else { key };
+        self.0.push_str(&format!(
+            "C\t{id}\t0\t{}\t{text}\t{key}\n",
+            u8::from(!enabled)
         ));
     }
 
@@ -124,10 +140,14 @@ impl App {
     /// One of the app's menus as lines of text, for the shell to build its own from: `C`, the
     /// command's number, 1 when checked, 1 when disabled, the text and the key, with tabs
     /// between, for a command; `S` for a separator; `>` and the text where a submenu starts
-    /// and `<` where it ends. A key is a letter or a sign, with `shift+` before it when Shift
-    /// is held, and goes with the system's own command key; most items have none.
+    /// and `<` where it ends. In the menu bar a key is a letter or a sign, with `shift+`
+    /// before it when Shift is held, and goes with the system's own command key. In every
+    /// other menu a key is spelled out whole, as Winamp has it: `ctrl+`, `alt+` and `shift+`
+    /// before the key, in that order, a bare key with none, and `left`, `delete`, `num1` and
+    /// the like for the keys with no letter. Those keys do what their item does
+    /// ([`App::key_in`]).
     pub fn menu(&self, menu: Menu) -> String {
-        let mut m = Lines(String::new());
+        let mut m = Lines(String::new(), menu == Menu::Bar);
         // what the playlist's commands would act on
         let rows = self.player.borrow().entries().len();
         let some = rows > 0;
@@ -194,25 +214,48 @@ impl App {
                 m.end();
                 m.end();
             }
+            // Winamp's main menu, item for item where the app has the thing, with its keys
             Menu::Popup => {
-                m.item(command::OPEN_FILES, "Open Files…", "", false);
-                m.item(command::ADD_FILES, "Add Files…", "", false);
-                m.item(command::ADD_URL, "Add Radio Stream…", "", false);
+                m.item(command::ABOUT, "Alpaca...", "", false);
                 m.separator();
-                m.item(command::OPEN_SKIN, "Open Skin…", "", false);
+                m.sub("Play");
+                m.item(command::OPEN_FILES, "File...", "l", false);
+                m.item(command::ADD_URL, "URL...", "ctrl+l", false);
+                m.item(command::ADD_FOLDER, "Folder...", "shift+l", false);
+                m.end();
+                m.keyed(command::FILE_INFO, "View file info...", "alt+3", some);
+                m.separator();
+                let shown = |container: &str| {
+                    self.skin.as_ref().is_some_and(|skin| {
+                        let window = skin.runtime.window_of(container);
+                        window.is_some_and(|w| skin.windows().iter().any(|s| s.id == w.0))
+                    })
+                };
+                m.item(
+                    command::PLAYLIST_EDITOR,
+                    "Playlist Editor",
+                    "alt+e",
+                    shown("pledit"),
+                );
+                m.item(command::EQUALIZER, "Equalizer", "alt+g", shown("equalizer"));
+                m.item(command::EFFECTS, "Effects", "", self.effects_shown());
+                m.separator();
+                m.sub("Options");
+                self.options(&mut m);
+                m.end();
+                m.sub("Playback");
+                self.playback(&mut m);
+                m.end();
+                m.sub("Visualization");
+                self.visualization(&mut m);
+                m.end();
                 m.sub("Skins");
+                m.item(command::OPEN_SKIN, "Load skin...", "", false);
+                m.separator();
                 self.skin_items(&mut m);
                 m.end();
                 m.separator();
-                m.item(command::DOUBLE_SIZE, "Double Size", "", self.zoom > 1);
-                m.item(command::ON_TOP, "Always on Top", "", self.on_top);
-                self.opacities(&mut m);
-                m.item(command::EFFECTS, "Effects…", "", false);
-                m.item(command::VISUALIZER, "Visualizer", "", self.vis_running());
-                m.separator();
-                m.item(command::PREFERENCES, "Preferences…", "", false);
-                m.separator();
-                m.item(command::QUIT, "Quit Alpaca", "", false);
+                m.item(command::QUIT, "Exit", "alt+f4", false);
             }
             Menu::Equalizer => {
                 m.item(command::EQ_PRESET, "Flat", "", false);
@@ -221,66 +264,51 @@ impl App {
                     m.item(command::EQ_PRESET + 1 + n as i32, name, "", false);
                 }
             }
-            Menu::Options => {
-                m.item(command::PREFERENCES, "Preferences…", "", false);
-                m.separator();
-                m.sub("Skins");
-                self.skin_items(&mut m);
-                m.end();
-                m.separator();
-                let left = self.time_remaining();
-                m.item(command::TIME_ELAPSED, "Time Elapsed", "", !left);
-                m.item(command::TIME_REMAINING, "Time Remaining", "", left);
-                m.separator();
-                m.item(command::DOUBLE_SIZE, "Double Size", "", self.zoom > 1);
-                m.item(command::ON_TOP, "Always on Top", "", self.on_top);
-                self.opacities(&mut m);
-                m.separator();
-                self.modes(&mut m, "", "");
-            }
+            Menu::Options => self.options(&mut m),
             Menu::Visualization => self.visualization(&mut m),
+            // the playlist's buttons, each a stack in Winamp, top to bottom
             Menu::PlaylistAdd => {
-                m.item(command::ADD_FILES, "Add Files…", "", false);
-                m.item(command::ADD_FOLDER, "Add Folder…", "", false);
-                m.item(command::ADD_URL, "Add Radio Stream…", "", false);
+                m.item(command::ADD_URL, "Add URL...", "ctrl+l", false);
+                m.item(command::ADD_FOLDER, "Add folder...", "shift+l", false);
+                m.item(command::ADD_FILES, "Add file(s)...", "l", false);
             }
             Menu::PlaylistRemove => self.removals(&mut m, picked, some),
             Menu::PlaylistSelect => {
-                m.plain(command::SELECT_ALL, "Select All", some);
-                m.plain(command::SELECT_NONE, "Select None", picked);
-                m.plain(command::SELECT_INVERT, "Invert Selection", some);
+                m.keyed(command::SELECT_INVERT, "Invert selection", "ctrl+i", some);
+                m.keyed(command::SELECT_NONE, "Select none", "", picked);
+                m.keyed(command::SELECT_ALL, "Select all", "ctrl+a", some);
             }
             Menu::PlaylistMisc => {
-                m.sub("Sort List");
+                m.sub("Sort list");
                 Self::sorts(&mut m, rows > 1);
                 m.end();
-                m.plain(command::FILE_INFO, "File Info…", some);
-                m.sub("Misc Options");
+                m.keyed(command::FILE_INFO, "File info...", "alt+3", some);
+                m.sub("Misc options");
                 Self::misc_options(&mut m, some);
                 m.end();
             }
             Menu::PlaylistList => {
-                m.item(command::LOAD_LIST, "Load Playlist…", "", false);
-                m.plain(command::SAVE_LIST, "Save Playlist…", some);
-                m.plain(command::CLEAR, "New Playlist", some);
+                m.keyed(command::CLEAR, "New list", "ctrl+n", some);
+                m.keyed(command::SAVE_LIST, "Save list...", "ctrl+s", some);
+                m.item(command::LOAD_LIST, "Load list...", "ctrl+o", false);
             }
             Menu::PlaylistRow => {
-                m.plain(command::PLAY_SELECTED, "Play", picked);
-                m.plain(command::FILE_INFO, "File Info…", picked);
-                m.plain(
+                m.keyed(command::PLAY_SELECTED, "Play item(s)", "return", picked);
+                m.separator();
+                m.keyed(command::REMOVE_SELECTED, "Remove item(s)", "delete", picked);
+                m.keyed(command::CROP, "Crop files", "ctrl+delete", picked);
+                m.separator();
+                m.keyed(command::FILE_INFO, "View file info...", "alt+3", picked);
+                m.separator();
+                m.keyed(
                     command::REVEAL,
-                    "Show in Folder",
+                    "Explore item(s) folder",
+                    "ctrl+f",
                     self.selected_file().is_some(),
                 );
-                m.separator();
-                m.plain(command::REMOVE_SELECTED, "Remove", picked);
-                m.plain(command::CROP, "Crop", picked);
             }
             Menu::Sort => Self::sorts(&mut m, rows > 1),
-            Menu::RemoveMisc => {
-                m.plain(command::REMOVE_DEAD, "Remove Dead Files", some);
-                m.plain(command::REMOVE_DUPLICATES, "Remove Duplicates", rows > 1);
-            }
+            Menu::RemoveMisc => Self::remove_misc(&mut m, some, rows > 1),
             Menu::MiscOptions => Self::misc_options(&mut m, some),
         }
         m.0
@@ -329,36 +357,156 @@ impl App {
         m.item(command::SHUFFLE, "Shuffle", shuffle, player.shuffle());
     }
 
-    /// What takes entries out of the playlist.
+    /// Winamp's Options: the preferences, the skins, the time shown, the size, and shuffle
+    /// and repeat.
+    fn options(&self, m: &mut Lines) {
+        m.item(command::PREFERENCES, "Preferences...", "ctrl+p", false);
+        m.sub("Skins");
+        m.item(command::OPEN_SKIN, "Load skin...", "", false);
+        m.separator();
+        self.skin_items(m);
+        m.end();
+        m.separator();
+        // Winamp's Ctrl+T goes to the other of the two
+        let left = self.time_remaining();
+        m.item(command::TIME_ELAPSED, "Time elapsed", "", !left);
+        m.item(command::TIME_REMAINING, "Time remaining", "", left);
+        m.separator();
+        m.item(command::ON_TOP, "Always On Top", "ctrl+a", self.on_top);
+        m.item(command::DOUBLE_SIZE, "Double Size", "ctrl+d", self.zoom > 1);
+        self.opacities(m);
+        m.separator();
+        self.modes(m, "r", "s");
+    }
+
+    /// Winamp's Playback: the transport, and the ways through the song and the list.
+    fn playback(&self, m: &mut Lines) {
+        m.item(command::PREVIOUS, "Previous", "z", false);
+        m.item(command::PLAY, "Play", "x", false);
+        m.item(command::PAUSE, "Pause", "c", false);
+        m.item(command::STOP, "Stop", "v", false);
+        m.item(command::NEXT, "Next", "b", false);
+        m.separator();
+        let after = self.player.borrow().stop_after_current();
+        m.item(command::STOP_FADE, "Stop w/ fadeout", "shift+v", false);
+        m.item(
+            command::STOP_AFTER_CURRENT,
+            "Stop after current",
+            "ctrl+v",
+            after,
+        );
+        m.item(command::BACK_5, "Back 5 seconds", "left", false);
+        m.item(command::FORWARD_5, "Fwd 5 seconds", "right", false);
+        m.item(command::START_OF_LIST, "Start of list", "ctrl+z", false);
+        m.item(command::END_OF_LIST, "End of list", "ctrl+b", false);
+        m.item(command::TRACKS_BACK, "10 tracks back", "num1", false);
+        m.item(command::TRACKS_FORWARD, "10 tracks fwd", "num3", false);
+    }
+
+    /// What takes entries out of the playlist: Winamp's Remove stack, top to bottom.
     fn removals(&self, m: &mut Lines, picked: bool, some: bool) {
         let rows = self.player.borrow().entries().len();
-        m.plain(command::REMOVE_SELECTED, "Remove Selected", picked);
-        m.plain(command::CROP, "Crop Selected", picked);
-        m.plain(command::CLEAR, "Clear Playlist", some);
-        m.separator();
-        m.plain(command::REMOVE_DEAD, "Remove Dead Files", some);
-        m.plain(command::REMOVE_DUPLICATES, "Remove Duplicates", rows > 1);
+        m.sub("Remove misc");
+        Self::remove_misc(m, some, rows > 1);
+        m.end();
+        m.keyed(command::CLEAR, "Remove all", "ctrl+shift+delete", some);
+        m.keyed(command::CROP, "Crop selected", "ctrl+delete", picked);
+        m.keyed(
+            command::REMOVE_SELECTED,
+            "Remove selected",
+            "delete",
+            picked,
+        );
+    }
+
+    /// The playlist's less common removals.
+    fn remove_misc(m: &mut Lines, some: bool, several: bool) {
+        m.keyed(
+            command::REMOVE_DEAD,
+            "Remove all dead files",
+            "alt+delete",
+            some,
+        );
+        m.keyed(
+            command::REMOVE_DUPLICATES,
+            "Remove duplicate entries",
+            "",
+            several,
+        );
     }
 
     /// The ways to sort the playlist.
     fn sorts(m: &mut Lines, enabled: bool) {
-        m.plain(command::SORT_TITLE, "Sort by Title", enabled);
-        m.plain(command::SORT_FILENAME, "Sort by File Name", enabled);
-        m.plain(command::SORT_PATH, "Sort by Path and File Name", enabled);
+        m.keyed(
+            command::SORT_TITLE,
+            "Sort list by title",
+            "ctrl+shift+1",
+            enabled,
+        );
+        m.keyed(
+            command::SORT_FILENAME,
+            "Sort list by filename",
+            "ctrl+shift+2",
+            enabled,
+        );
+        m.keyed(
+            command::SORT_PATH,
+            "Sort list by path and filename",
+            "ctrl+shift+3",
+            enabled,
+        );
         m.separator();
-        m.plain(command::REVERSE, "Reverse List", enabled);
-        m.plain(command::RANDOMIZE, "Randomize List", enabled);
+        m.keyed(command::REVERSE, "Reverse list", "ctrl+r", enabled);
+        m.keyed(
+            command::RANDOMIZE,
+            "Randomize list",
+            "ctrl+shift+r",
+            enabled,
+        );
     }
 
     /// The playlist's other options.
     fn misc_options(m: &mut Lines, some: bool) {
-        m.plain(command::HTML_LIST, "Generate HTML Playlist…", some);
-        m.plain(command::REREAD, "Read File Info Again", some);
+        m.keyed(
+            command::HTML_LIST,
+            "Generate HTML playlist",
+            "ctrl+alt+g",
+            some,
+        );
+        m.keyed(command::REREAD, "Read extended info on selection", "", some);
+    }
+
+    /// The command the key `key` stands for in `menu` and the menus inside it, when the
+    /// item it is on can be picked: Winamp's keys are the ones its menus show.
+    pub(super) fn shortcut(&self, menu: Menu, key: &str) -> Option<i32> {
+        fn find(items: &[MenuItem], key: &str) -> Option<i32> {
+            items.iter().find_map(|item| match item {
+                MenuItem::Command {
+                    id,
+                    key: its,
+                    enabled: true,
+                    ..
+                } if its == key => Some(*id),
+                MenuItem::Sub { items, .. } => find(items, key),
+                _ => None,
+            })
+        }
+        if key.is_empty() {
+            return None;
+        }
+        find(&self.menu_items(menu), key)
     }
 
     /// What a classic skin's visualizer shows, and the Milkdrop window.
     fn visualization(&self, m: &mut Lines) {
         let mode = self.vis_mode();
+        m.winamp(
+            command::VISUALIZER,
+            "Start/Stop plug-in",
+            "ctrl+shift+k",
+            self.vis_running(),
+        );
+        m.separator();
         m.item(
             command::VIS_ANALYZER,
             "Spectrum Analyzer",
@@ -387,7 +535,7 @@ impl App {
         );
         m.item(
             command::CHOOSE_PRESETS,
-            "Choose Milkdrop Presets…",
+            "Choose Milkdrop presets...",
             "",
             false,
         );

@@ -104,6 +104,28 @@ pub mod command {
     pub const VIS_SCOPE: i32 = 61;
     /// The classic visualizer off.
     pub const VIS_OFF: i32 = 62;
+    /// Back five seconds in the song.
+    pub const BACK_5: i32 = 70;
+    /// On five seconds in the song.
+    pub const FORWARD_5: i32 = 71;
+    /// The first song of the list.
+    pub const START_OF_LIST: i32 = 72;
+    /// The last song of the list.
+    pub const END_OF_LIST: i32 = 73;
+    /// Ten songs back in the list.
+    pub const TRACKS_BACK: i32 = 74;
+    /// Ten songs on in the list.
+    pub const TRACKS_FORWARD: i32 = 75;
+    /// Stop when the song that plays is over, or not after all.
+    pub const STOP_AFTER_CURRENT: i32 = 76;
+    /// Stop, the sound fading out first.
+    pub const STOP_FADE: i32 = 77;
+    /// Show the playlist's window, or close it.
+    pub const PLAYLIST_EDITOR: i32 = 78;
+    /// Show the equalizer's window, or close it.
+    pub const EQUALIZER: i32 = 79;
+    /// Show the time left where the time played shows, and the other way round.
+    pub const TIME_TOGGLE: i32 = 80;
     /// Opacity 100 %, and one more for every 10 % less, down to 40 %.
     pub const OPACITY: i32 = 100;
     /// The first skin the menu offers, and one more for each after it: those that come with

@@ -467,10 +467,13 @@ impl App {
     fn give_menu_handler(&mut self) {
         let handler = self.menu_handler.clone();
         if let Some(skin) = self.skin.as_mut() {
-            skin.set_menu_handler(
-                handler
-                    .map(|show| -> crate::host::MenuHandler { Box::new(move |menu| show(menu)) }),
-            );
+            let shown = self.menu_shown.clone();
+            skin.set_menu_handler(handler.map(|show| -> crate::host::MenuHandler {
+                Box::new(move |menu| {
+                    shown.set(true);
+                    show(menu)
+                })
+            }));
         }
     }
 
@@ -500,6 +503,7 @@ impl App {
             self.put_back_playlist();
         }
         self.let_go_when_due();
+        self.fade_step();
         let mut flags = self.skin.as_mut().map_or(0, |skin| skin.step());
         flags |= self.step_panels();
         // after a drag, or when the screens changed: the windows are kept in view, stepped
@@ -534,6 +538,10 @@ impl App {
     pub fn next_due_ms(&mut self) -> i64 {
         if self.playlist_due > 0 {
             return 0;
+        }
+        // a stop that fades is stepped as a screen draws
+        if self.fade.is_some() {
+            return 16;
         }
         let skin = self.skin.as_mut().map_or(-1, |skin| skin.next_due_ms());
         // a release held back is told when its press has shown long enough

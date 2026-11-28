@@ -10,7 +10,7 @@ use alpaca_core::app::{
     command, menu_items, App, Area, Ask, Cursor, Menu, MenuItem, Options, Picker, Request,
 };
 use alpaca_core::host::HostAction;
-use alpaca_core::player::Player;
+use alpaca_core::player::{Player, Status};
 use alpaca_core::vis::{by_name, Key, Presets};
 
 fn resources() -> PathBuf {
@@ -183,7 +183,7 @@ fn the_menu_shows_the_skins_and_the_switches() {
     assert_eq!(app.skin_name(), "walkit-modern.wal");
     let popup = app.menu(Menu::Popup);
     for line in [
-        "C\t21\t1\t0\tAlways on Top\t",
+        "C\t21\t1\t0\tAlways On Top\tctrl+a",
         "C\t103\t1\t0\t70 %\t",
         "C\t201\t1\t0\twalkit-modern\t",
     ] {
@@ -268,6 +268,180 @@ fn a_shell_puts_its_windows_and_reads_the_mouse_in_points() {
     }
     // left of the origin is a layout pixel less than zero, not zero
     assert_eq!(app.layout_point(101, 49), (-1, -1));
+}
+
+/// The texts of a menu's top level, a line for a separator.
+fn top_level(app: &App, menu: Menu) -> Vec<String> {
+    app.menu_items(menu)
+        .iter()
+        .map(|item| match item {
+            MenuItem::Command { text, .. } | MenuItem::Sub { text, .. } => text.clone(),
+            MenuItem::Separator => "-".into(),
+        })
+        .collect()
+}
+
+#[test]
+fn the_main_menu_is_winamps() {
+    let dir = scratch("winamp-menu");
+    let a = song(&dir, "a.wav");
+    let mut app = start(&format!("{a} --volume 0"), &dir);
+    // Winamp 5.666's main menu, less what the app has not: its order and its words
+    assert_eq!(
+        top_level(&app, Menu::Popup),
+        [
+            "Alpaca...",
+            "-",
+            "Play",
+            "View file info...",
+            "-",
+            "Playlist Editor",
+            "Equalizer",
+            "Effects",
+            "-",
+            "Options",
+            "Playback",
+            "Visualization",
+            "Skins",
+            "-",
+            "Exit",
+        ]
+    );
+    let popup = app.menu(Menu::Popup);
+    for line in [
+        "C\t1\t0\t0\tFile...\tl",
+        "C\t3\t0\t0\tURL...\tctrl+l",
+        "C\t5\t0\t0\tFolder...\tshift+l",
+        "C\t53\t0\t0\tView file info...\talt+3",
+        "C\t78\t1\t0\tPlaylist Editor\talt+e",
+        "C\t79\t1\t0\tEqualizer\talt+g",
+        "C\t28\t0\t0\tPreferences...\tctrl+p",
+        "C\t33\t1\t0\tTime elapsed\t",
+        "C\t20\t0\t0\tDouble Size\tctrl+d",
+        "C\t77\t0\t0\tStop w/ fadeout\tshift+v",
+        "C\t76\t0\t0\tStop after current\tctrl+v",
+        "C\t70\t0\t0\tBack 5 seconds\tleft",
+        "C\t75\t0\t0\t10 tracks fwd\tnum3",
+        "C\t23\t0\t0\tStart/Stop plug-in\tctrl+shift+k",
+        "C\t4\t0\t0\tLoad skin...\t",
+        "C\t26\t0\t0\tExit\talt+f4",
+    ] {
+        assert!(popup.lines().any(|l| l == line), "{line:?} in:\n{popup}");
+    }
+    // the playlist's row menu, in Winamp's words
+    assert_eq!(
+        top_level(&app, Menu::PlaylistRow),
+        [
+            "Play item(s)",
+            "-",
+            "Remove item(s)",
+            "Crop files",
+            "-",
+            "View file info...",
+            "-",
+            "Explore item(s) folder",
+        ]
+    );
+    // the menu bar keeps its own keys, which go with the command key: none of Winamp's
+    assert!(!app.menu(Menu::Bar).contains("ctrl+"));
+
+    // the keys the menu shows do what their items do, in any window but the playlist's
+    let main = app.main_window().unwrap();
+    assert!(app.key_in(main, "ctrl+d"));
+    assert_eq!(app.zoom(), 2);
+    assert!(app.key_in(main, "ctrl+d"));
+    assert!(app.key_in(main, "s") && app.player.borrow().shuffle());
+    assert!(app.key_in(main, "r") && app.player.borrow().repeat());
+    assert!(app.key_in(main, "ctrl+t") && app.time_remaining());
+    app.take_requests();
+    assert!(app.key_in(main, "ctrl+p"));
+    assert_eq!(app.take_requests(), [Request::Preferences]);
+    assert!(app.key_in(main, "shift+l"));
+    assert_eq!(app.take_requests(), [Request::Ask(Ask::AddFolders)]);
+    assert!(!app.key_in(main, "ctrl+q"), "a key no item has");
+
+    // the playlist's and the equalizer's windows close and come back
+    app.step();
+    assert_eq!(app.frames().len(), 3);
+    assert!(app.key_in(main, "alt+g"));
+    app.step();
+    assert_eq!(app.frames().len(), 2, "the equalizer went");
+    assert!(app
+        .menu(Menu::Popup)
+        .lines()
+        .any(|l| l == "C\t79\t0\t0\tEqualizer\talt+g"));
+    app.command(command::EQUALIZER);
+    app.step();
+    assert_eq!(app.frames().len(), 3);
+}
+
+#[test]
+fn a_right_click_on_what_has_no_menu_shows_the_main_menu() {
+    let dir = scratch("right-click");
+    let a = song(&dir, "a.wav");
+    let mut app = start(&format!("{a} --volume 0"), &dir);
+    app.player.borrow_mut().set_volume(100);
+    app.take_requests();
+    let (x, y) = main_corner(&mut app);
+    // on the main window's body, by the stereo lights: nothing there has a menu of its own
+    app.right_click(x + 230, y + 45, 1);
+    app.step();
+    assert_eq!(
+        app.take_requests(),
+        [Request::Popup {
+            menu: Menu::Popup,
+            at: None
+        }]
+    );
+    // on the volume slider the same, and the volume stays where it was
+    app.right_click(x + 150, y + 62, 2);
+    app.step();
+    assert_eq!(app.player.borrow().volume(), 100);
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::Popup {
+            menu: Menu::Popup,
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn playback_goes_through_the_song_and_the_list() {
+    let dir = scratch("playback");
+    let names: Vec<String> = (0..12)
+        .map(|n| song(&dir, &format!("{n:02}.wav")))
+        .collect();
+    let mut app = start(&format!("{} --volume 0", names.join(" ")), &dir);
+    assert_eq!(app.player.borrow().index(), 0);
+    app.command(command::END_OF_LIST);
+    assert_eq!(app.player.borrow().index(), 11);
+    app.command(command::TRACKS_BACK);
+    assert_eq!(app.player.borrow().index(), 1);
+    app.command(command::TRACKS_BACK);
+    assert_eq!(app.player.borrow().index(), 0, "not before the first");
+    app.command(command::TRACKS_FORWARD);
+    assert_eq!(app.player.borrow().index(), 10);
+    app.command(command::TRACKS_FORWARD);
+    assert_eq!(app.player.borrow().index(), 11, "not past the last");
+    app.command(command::START_OF_LIST);
+    assert_eq!(app.player.borrow().index(), 0);
+
+    // stop after current: checked in the menu, and the song's end stops on the next one
+    app.command(command::STOP_AFTER_CURRENT);
+    assert!(app
+        .menu(Menu::Popup)
+        .lines()
+        .any(|l| l == "C\t76\t1\t0\tStop after current\tctrl+v"));
+    let over = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.player.borrow().status() == Status::Playing && std::time::Instant::now() < over {
+        app.player.borrow_mut().poll();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let player = app.player.borrow();
+    assert_eq!(player.status(), Status::Stopped);
+    assert_eq!(player.index(), 1, "the next song waits");
+    assert!(!player.stop_after_current(), "it held for the one song");
 }
 
 #[test]
@@ -1800,7 +1974,7 @@ fn sorting_keeps_the_song_that_is_current() {
     let sort = app.menu(Menu::Sort);
     assert!(
         sort.lines()
-            .any(|l| l == "C\t49\t0\t0\tSort by File Name\t"),
+            .any(|l| l == "C\t49\t0\t0\tSort list by filename\tctrl+shift+2"),
         "{sort}"
     );
 }
@@ -1958,7 +2132,7 @@ fn a_skins_other_buttons_reach_their_menus() {
     assert!(
         remove
             .lines()
-            .any(|l| l == "C\t40\t0\t1\tRemove Selected\t"),
+            .any(|l| l == "C\t40\t0\t1\tRemove selected\tdelete"),
         "{remove}"
     );
     app.select(&[0]);
@@ -1966,7 +2140,7 @@ fn a_skins_other_buttons_reach_their_menus() {
     assert!(
         remove
             .lines()
-            .any(|l| l == "C\t40\t0\t0\tRemove Selected\t"),
+            .any(|l| l == "C\t40\t0\t0\tRemove selected\tdelete"),
         "{remove}"
     );
     // shuffle and repeat show in the options, and turn with their commands
@@ -1974,11 +2148,11 @@ fn a_skins_other_buttons_reach_their_menus() {
     assert!(app.player.borrow().shuffle());
     let options = app.menu(Menu::Options);
     assert!(
-        options.lines().any(|l| l == "C\t30\t1\t0\tShuffle\t"),
+        options.lines().any(|l| l == "C\t30\t1\t0\tShuffle\ts"),
         "{options}"
     );
     assert!(
-        options.lines().any(|l| l == "C\t31\t0\t0\tRepeat\t"),
+        options.lines().any(|l| l == "C\t31\t0\t0\tRepeat\tr"),
         "{options}"
     );
 }

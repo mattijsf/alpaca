@@ -407,9 +407,49 @@ impl MenuTarget {
     }
 }
 
-/// A menu of the system's from `items`. An item carries its number as its tag; its key goes with the
-/// command key, and with Shift when it says `shift+`.
-fn menu(mtm: MainThreadMarker, title: &str, items: &[MenuItem]) -> Retained<NSMenu> {
+/// The key of a menu item as the system takes it: the key, and what is held with it. In the
+/// menu bar a key goes with the command key, and with Shift when it says `shift+`. In a
+/// popup it is spelled out whole, as Winamp has it, and only shown beside its item.
+fn key_equivalent(key: &str, bar: bool) -> (String, NSEventModifierFlags) {
+    let mut held = NSEventModifierFlags::empty();
+    let Some(last) = key.rsplit('+').next().filter(|last| !last.is_empty()) else {
+        return (String::new(), held);
+    };
+    if bar {
+        held |= NSEventModifierFlags::Command;
+        if key.starts_with("shift+") {
+            held |= NSEventModifierFlags::Shift;
+        }
+        return (last.to_string(), held);
+    }
+    for part in key.split('+') {
+        held |= match part {
+            "ctrl" => NSEventModifierFlags::Control,
+            "alt" => NSEventModifierFlags::Option,
+            "shift" => NSEventModifierFlags::Shift,
+            _ => NSEventModifierFlags::empty(),
+        };
+    }
+    // the keys with no letter, as the system numbers them
+    let function = |n: u32| char::from_u32(0xF703 + n).map(String::from);
+    let shown = match last {
+        "up" => Some("\u{F700}".to_string()),
+        "down" => Some("\u{F701}".into()),
+        "left" => Some("\u{F702}".into()),
+        "right" => Some("\u{F703}".into()),
+        "delete" => Some("\u{8}".into()),
+        "return" => Some("\r".into()),
+        one if one.chars().count() == 1 => Some(one.to_string()),
+        pad if pad.len() == 4 && pad.starts_with("num") => Some(pad[3..].to_string()),
+        f if f.starts_with('f') => f[1..].parse().ok().and_then(function),
+        _ => None,
+    };
+    (shown.unwrap_or_default(), held)
+}
+
+/// A menu of the system's from `items`, for the menu bar or as a popup. An item carries its
+/// number as its tag.
+fn menu(mtm: MainThreadMarker, title: &str, items: &[MenuItem], bar: bool) -> Retained<NSMenu> {
     let made = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(title));
     made.setAutoenablesItems(false);
     for item in items {
@@ -421,19 +461,15 @@ fn menu(mtm: MainThreadMarker, title: &str, items: &[MenuItem]) -> Retained<NSMe
                 checked,
                 enabled,
             } => {
-                let letter = key.rsplit('+').next().unwrap_or("");
+                let (letter, held) = key_equivalent(key, bar);
                 let entry = unsafe {
                     NSMenuItem::initWithTitle_action_keyEquivalent(
                         mtm.alloc(),
                         &NSString::from_str(text),
                         Some(sel!(pick:)),
-                        &NSString::from_str(letter),
+                        &NSString::from_str(&letter),
                     )
                 };
-                let mut held = NSEventModifierFlags::Command;
-                if key.starts_with("shift+") {
-                    held |= NSEventModifierFlags::Shift;
-                }
                 entry.setKeyEquivalentModifierMask(held);
                 entry.setTag(*id as isize);
                 entry.setState(isize::from(*checked));
@@ -445,7 +481,7 @@ fn menu(mtm: MainThreadMarker, title: &str, items: &[MenuItem]) -> Retained<NSMe
             MenuItem::Sub { text, items } => {
                 let entry = NSMenuItem::new(mtm);
                 entry.setTitle(&NSString::from_str(text));
-                entry.setSubmenu(Some(&menu(mtm, text, items)));
+                entry.setSubmenu(Some(&menu(mtm, text, items, bar)));
                 made.addItem(&entry);
             }
         }
@@ -460,7 +496,7 @@ pub fn popup(items: &[MenuItem], at: Option<(i32, i32)>, _owner: Handle) -> i32 
     if items.is_empty() {
         return 0;
     }
-    let made = menu(mtm, "", items);
+    let made = menu(mtm, "", items, false);
     let at = match at {
         Some((x, y)) => NSPoint::new(f64::from(x), desktop_top(mtm) - f64::from(y)),
         None => NSEvent::mouseLocation(),
@@ -477,7 +513,7 @@ pub fn popup(items: &[MenuItem], at: Option<(i32, i32)>, _owner: Handle) -> i32 
 pub fn menu_bar(items: &[MenuItem], picked: Picked) {
     let mtm = main_thread();
     BAR.set(Some(picked));
-    let bar = menu(mtm, "", items);
+    let bar = menu(mtm, "", items, true);
     NSApplication::sharedApplication(mtm).setMainMenu(Some(&bar));
 }
 

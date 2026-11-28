@@ -37,7 +37,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
-use super::{scale, Part};
+use super::{key_label, scale, Part};
 
 /// A place on the desktop as winit takes it: in pixels here.
 pub fn position(x: i32, y: i32) -> Position {
@@ -337,9 +337,9 @@ pub fn popup(items: &[MenuItem], at: Option<(i32, i32)>, owner: Handle) -> i32 {
                 MenuItem::Command {
                     id,
                     text,
+                    key,
                     checked,
                     enabled,
-                    ..
                 } => {
                     let mut flags = MF_STRING;
                     if *checked {
@@ -348,8 +348,13 @@ pub fn popup(items: &[MenuItem], at: Option<(i32, i32)>, owner: Handle) -> i32 {
                     if !*enabled {
                         flags |= MF_GRAYED;
                     }
-                    // a & in the text would mark the next letter as the item's key
-                    let text = wide(&text.replace('&', "&&"));
+                    // a & in the text would mark the next letter as the item's key; what
+                    // follows a tab shows at the right, as a key does
+                    let mut text = text.replace('&', "&&");
+                    if !key.is_empty() {
+                        text = format!("{text}\t{}", key_label(key));
+                    }
+                    let text = wide(&text);
                     unsafe { AppendMenuW(menu, flags, *id as usize, text.as_ptr()) };
                 }
                 MenuItem::Separator => unsafe {
