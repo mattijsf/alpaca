@@ -272,7 +272,7 @@ fn the_rack_is_left_and_put_back_and_a_control_reads_as_the_reference_says() {
     use alpaca_core::dsp::rack::Rack;
     let mut rack = Rack::default();
     let loaded = rack.add_folder(&folder("resources/plugins"));
-    assert_eq!(loaded.len(), 6);
+    assert_eq!(loaded.len(), 11);
     assert!(
         loaded.iter().all(|(_, result)| result.is_ok()),
         "{loaded:?}"
@@ -437,4 +437,112 @@ fn a_block_is_as_long_as_the_shortest_delay_and_a_frame_with_feedback() {
         refused.as_ref().is_err_and(|e| e.contains("maxTime")),
         "{refused:?}"
     );
+}
+
+/// The plug-in `name` of those that come with the app, with its engine for stereo at 44.1 kHz
+/// and the place of its control `param`.
+fn shipped(name: &str, param: &str) -> (Engine, usize) {
+    let plugin = load(&folder(&format!("resources/plugins/{name}.lua"))).unwrap();
+    let at = plugin.params.iter().position(|p| p.id == param).unwrap();
+    (Engine::new(plugin.build(44_100, 2).unwrap()), at)
+}
+
+/// How loud `samples` are, as the root of their mean square.
+fn rms(samples: &[f32]) -> f32 {
+    (samples.iter().map(|v| v * v).sum::<f32>() / samples.len().max(1) as f32).sqrt()
+}
+
+#[test]
+fn the_reverb_rings_and_fades_in_the_time_it_says() {
+    let (mut engine, level) = shipped("reverb", "level");
+    let (_, decay) = shipped("reverb", "decay");
+    // all room, and a decay of a second
+    engine.set_parameter(level, 1.0);
+    engine.set_parameter(decay, 1.0);
+    engine.settle();
+    // a click, then silence: what comes out is the room alone
+    let mut heard = Vec::new();
+    for i in 0..(3 * 44_100) {
+        let v = if i < 32 { 0.5 } else { 0.0 };
+        let mut frame = [v, v];
+        engine.process(&mut frame);
+        assert!(
+            frame[0].is_finite() && frame[0].abs() <= 1.3,
+            "at {i}: {}",
+            frame[0]
+        );
+        heard.push(frame[0]);
+    }
+    let window =
+        |from: f32, to: f32| rms(&heard[(from * 44_100.0) as usize..(to * 44_100.0) as usize]);
+    let early = window(0.1, 0.3);
+    assert!(early > 1e-4, "the room rings after the click: {early}");
+    // a second later the tail is 60 dB down by its own word: between 40 and 80 here
+    let later = window(1.1, 1.3);
+    let fall = 20.0 * (early / later.max(1e-12)).log10();
+    assert!(
+        (40.0..80.0).contains(&fall),
+        "a second on it fell {fall} dB"
+    );
+    assert!(window(2.7, 3.0) < early / 10_000.0, "and it goes on fading");
+
+    // with no room at all the sound goes through as it came
+    let (mut dry, level) = shipped("reverb", "level");
+    dry.set_parameter(level, 0.0);
+    dry.settle();
+    let mut frame = [0.25, -0.5];
+    dry.process(&mut frame);
+    assert_eq!(frame, [0.25, -0.5]);
+}
+
+#[test]
+fn the_swept_effects_move_the_sound_and_leave_it_alone_at_no_level() {
+    for name in ["chorus", "flanger", "phaser"] {
+        let (mut engine, level) = shipped(name, "level");
+        let tone = |i: usize| (2.0 * PI * 440.0 * i as f32 / 44_100.0).sin() * 0.5;
+        let (mut out, mut dry) = (Vec::new(), Vec::new());
+        for i in 0..44_100 {
+            let mut frame = [tone(i), tone(i)];
+            engine.process(&mut frame);
+            assert!(
+                frame[0].is_finite() && frame[0].abs() <= 1.5,
+                "{name} at {i}"
+            );
+            out.push(frame[0]);
+            dry.push(tone(i));
+        }
+        let moved: Vec<f32> = out.iter().zip(&dry).map(|(a, b)| a - b).collect();
+        assert!(
+            rms(&moved[4410..]) > 0.01,
+            "{name} changes the sound: {}",
+            rms(&moved)
+        );
+        // the two sides are swept apart from each other
+        let mut sides = [0.5, 0.5];
+        engine.process(&mut sides);
+        assert_ne!(sides[0], sides[1], "{name}");
+        engine.set_parameter(level, 0.0);
+        engine.settle();
+        let mut frame = [0.25, -0.25];
+        engine.process(&mut frame);
+        assert_eq!(frame, [0.25, -0.25], "{name} at no level");
+    }
+}
+
+#[test]
+fn karaoke_takes_out_what_both_sides_share() {
+    let (mut engine, _) = shipped("karaoke", "level");
+    // a voice in the middle, at 1 kHz, above the low end that is kept
+    let fall = gain_db(&mut engine, 1000.0, 0.5);
+    assert!(fall < -40.0, "the middle is gone: {fall} dB");
+    // what is on one side only stays
+    let (mut engine, _) = shipped("karaoke", "level");
+    let mut side = Vec::new();
+    for i in 0..22_050 {
+        let v = (2.0 * PI * 1000.0 * i as f32 / 44_100.0).sin() * 0.5;
+        let mut frame = [v, 0.0];
+        engine.process(&mut frame);
+        side.push(frame[0]);
+    }
+    assert!(rms(&side[11_025..]) > 0.1, "a side stays: {}", rms(&side));
 }

@@ -133,7 +133,15 @@ Updated with every step. Whoever picks this up, person or model, starts here.
   Add Plug-in….
   - [ ] The `ui` block is read but not laid out: controls show in the order declared.
     `enabledBy` is not checked against the graph.
-  - [ ] Alpaca's built-in Karaoke, Modulation and Reverb are Kotlin graphs, not ported.
+  - [x] The Android app's built-in Karaoke, Pitch Modulation and Reverb come with the app
+    as plug-ins (`core/resources/plugins`): `karaoke.lua`, `reverb.lua`, and the modulation
+    as three, `chorus.lua`, `flanger.lua` and `phaser.lua`, since a plug-in has no control
+    that changes which nodes exist, as Android's Mode does. The arithmetic is the Kotlin
+    graphs'; a feedback pair is a frame long in a plug-in, so the reverb's lines are read a
+    frame earlier. Tested by what they do to a signal (the tail falls about 60 dB in the
+    decay time, level 0 is the dry sound), not against Android's samples. Cost on the M1:
+    Reverb 3.9% of a core, with its feedback a frame at a time, Phaser 1.3%, Chorus and
+    Flanger 0.5%, Karaoke 0.1%.
   - [x] The block runner: a buffer runs through the effects a block of frames per
     instruction, with the same samples as a frame at a time.
 - [ ] 6. Milkdrop and AVS
