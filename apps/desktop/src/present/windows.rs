@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Windows: each of the skin's windows is a layered window (`WS_EX_LAYERED`) whose pixels go
+//! to the system with `UpdateLayeredWindow`. It takes the core's pixels as they are, BGRA in
+//! memory with the color multiplied by the alpha, shows what is behind through the clear
+//! parts, and sends a click on a clear pixel to the window under it.
+
+use std::ffi::c_void;
+use std::time::Duration;
+
+use alpaca_core::app::{Area, MenuItem};
+use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT, SIZE};
+use windows_sys::Win32::Graphics::Gdi::{
+    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayMonitors,
+    GetMonitorInfoW, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, HMONITOR, MONITORINFO,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW,
+    MessageBoxW, PostMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    TrackPopupMenu, UpdateLayeredWindow, GWL_EXSTYLE, HMENU, HWND_TOP, MB_ICONWARNING, MB_OK,
+    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY, SM_CXDOUBLECLK,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    ULW_ALPHA, WM_NULL, WS_EX_LAYERED,
+};
+use winit::event_loop::ActiveEventLoop;
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use winit::window::Window;
+
+use super::{scale, Part};
+
+/// A window's handle, as the system's calls take it.
+pub type Handle = isize;
+
+/// The system's handle of `window`.
+pub fn handle(window: &Window) -> Handle {
+    match window.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+        _ => 0,
+    }
+}
+
+fn hwnd(handle: Handle) -> HWND {
+    handle as HWND
+}
+
+/// The pixels of one window and the bitmap the system takes them from.
+pub struct Surface {
+    hwnd: HWND,
+    dc: HDC,
+    bitmap: HBITMAP,
+    bits: *mut u32,
+    /// The bitmap's size in pixels: the window's, `zoom` times as large.
+    size: (i32, i32),
+}
+
+impl Surface {
+    /// Makes `window` a layered window, to be shown with [`Surface::show`]. It stays out of
+    /// sight until then.
+    pub fn new(window: &Window) -> Surface {
+        let hwnd = hwnd(handle(window));
+        layered(hwnd);
+        Surface {
+            hwnd,
+            dc: unsafe { CreateCompatibleDC(std::ptr::null_mut()) },
+            bitmap: std::ptr::null_mut(),
+            bits: std::ptr::null_mut(),
+            size: (0, 0),
+        }
+    }
+
+    /// Shows `pixels`, `w` by `h`, `zoom` times as large at `frame` on the desktop, `opacity`
+    /// percent of it over what is behind. Only `changed` is copied again when the size is
+    /// the same as before; all of it with `None`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(
+        &mut self,
+        pixels: &[u32],
+        w: i32,
+        h: i32,
+        zoom: i32,
+        changed: Option<Part>,
+        frame: Area,
+        opacity: i32,
+    ) {
+        let size = (w * zoom, h * zoom);
+        let whole = Part { x: 0, y: 0, w, h };
+        let part = if size == self.size && !self.bits.is_null() {
+            changed.unwrap_or(whole)
+        } else {
+            self.resize(size);
+            whole
+        };
+        if self.bits.is_null() {
+            return;
+        }
+        // the bitmap is the DIB section's memory, which lives until the bitmap is deleted
+        let dst =
+            unsafe { std::slice::from_raw_parts_mut(self.bits, (size.0 * size.1).max(0) as usize) };
+        scale(pixels, w, dst, zoom, part);
+        self.update(frame, opacity);
+    }
+
+    /// Gives the system the bitmap as it is, at `frame` and `opacity` percent.
+    pub fn update(&self, frame: Area, opacity: i32) {
+        if self.bits.is_null() {
+            return;
+        }
+        layered(self.hwnd);
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: (opacity.clamp(0, 100) * 255 / 100) as u8,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        let at = POINT {
+            x: frame.x,
+            y: frame.y,
+        };
+        let size = SIZE {
+            cx: self.size.0,
+            cy: self.size.1,
+        };
+        let from = POINT { x: 0, y: 0 };
+        unsafe {
+            UpdateLayeredWindow(
+                self.hwnd,
+                std::ptr::null_mut(),
+                &raw const at,
+                &raw const size,
+                self.dc,
+                &raw const from,
+                0,
+                &raw const blend,
+                ULW_ALPHA,
+            );
+        }
+    }
+
+    /// Moves the window to `frame`'s corner; its size comes with its pixels.
+    pub fn place(&self, frame: Area) {
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                std::ptr::null_mut(),
+                frame.x,
+                frame.y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    fn resize(&mut self, size: (i32, i32)) {
+        self.free_bitmap();
+        self.size = size;
+        if size.0 <= 0 || size.1 <= 0 {
+            return;
+        }
+        // the window takes its new size through the system's usual path first: a layered
+        // window grown by UpdateLayeredWindow alone kept showing only its first size
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                size.0,
+                size.1,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: size.0,
+                // rows top first, as the core has them
+                biHeight: -size.1,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                biSizeImage: 0,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            },
+            bmiColors: [unsafe { std::mem::zeroed() }],
+        };
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        unsafe {
+            let bitmap = CreateDIBSection(
+                self.dc,
+                &raw const info,
+                DIB_RGB_COLORS,
+                &raw mut bits,
+                std::ptr::null_mut(),
+                0,
+            );
+            if bitmap.is_null() || bits.is_null() {
+                return;
+            }
+            SelectObject(self.dc, bitmap);
+            self.bitmap = bitmap;
+            self.bits = bits.cast();
+        }
+    }
+
+    fn free_bitmap(&mut self) {
+        if !self.bitmap.is_null() {
+            unsafe { DeleteObject(self.bitmap) };
+        }
+        self.bitmap = std::ptr::null_mut();
+        self.bits = std::ptr::null_mut();
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        self.free_bitmap();
+        unsafe { DeleteDC(self.dc) };
+    }
+}
+
+/// Makes `hwnd` a layered window, again when it was one before. winit writes a window's
+/// extended style anew whenever it changes one of its own flags (shown, on top, minimized),
+/// which takes the layered style away and with it what the window showed.
+fn layered(hwnd: HWND) {
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        if style & WS_EX_LAYERED as isize == 0 {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED as isize);
+        }
+    }
+}
+
+/// Puts the windows in this order, the first at the bottom, without taking the focus.
+pub fn order(bottom_to_top: &[Handle]) {
+    for handle in bottom_to_top {
+        unsafe {
+            SetWindowPos(
+                hwnd(*handle),
+                HWND_TOP,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+}
+
+/// The part of each screen the windows move on, less the taskbar, on the desktop: the main
+/// screen first. Windows counts the desktop from the main screen's top left, y down, which
+/// is the core's space as it is.
+pub fn screens(_event_loop: &ActiveEventLoop) -> Vec<Area> {
+    unsafe extern "system" fn each(
+        monitor: HMONITOR,
+        _dc: HDC,
+        _rect: *mut RECT,
+        data: LPARAM,
+    ) -> BOOL {
+        let found = unsafe { &mut *(data as *mut Vec<(bool, Area)>) };
+        let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if unsafe { GetMonitorInfoW(monitor, &raw mut info) } != 0 {
+            let r = info.rcWork;
+            let main = info.dwFlags & MONITORINFOF_PRIMARY != 0;
+            found.push((
+                main,
+                Area::new(r.left, r.top, r.right - r.left, r.bottom - r.top),
+            ));
+        }
+        1
+    }
+    let mut found: Vec<(bool, Area)> = Vec::new();
+    unsafe {
+        EnumDisplayMonitors(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            Some(each),
+            &raw mut found as LPARAM,
+        );
+    }
+    // the main screen first
+    found.sort_by_key(|(main, _)| !*main);
+    found.into_iter().map(|(_, area)| area).collect()
+}
+
+/// Where the mouse is on the desktop.
+pub fn cursor() -> Option<(i32, i32)> {
+    let mut at = POINT { x: 0, y: 0 };
+    (unsafe { GetCursorPos(&raw mut at) } != 0).then_some((at.x, at.y))
+}
+
+/// How soon and how near a second press is to make a double click.
+pub fn double_click() -> (Duration, i32) {
+    let ms = unsafe { GetDoubleClickTime() };
+    let reach = unsafe { GetSystemMetrics(SM_CXDOUBLECLK) } / 2;
+    (Duration::from_millis(u64::from(ms)), reach.max(1))
+}
+
+/// Shows `items` as a popup menu at `at` on the desktop, or at the mouse, for the window
+/// `owner`, and gives the number picked: 0 for none. It returns when the menu is gone.
+pub fn popup(items: &[MenuItem], at: Option<(i32, i32)>, owner: Handle) -> i32 {
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(Some(0)).collect()
+    }
+    fn fill(menu: HMENU, items: &[MenuItem]) {
+        for item in items {
+            match item {
+                MenuItem::Command {
+                    id,
+                    text,
+                    checked,
+                    enabled,
+                    ..
+                } => {
+                    let mut flags = MF_STRING;
+                    if *checked {
+                        flags |= MF_CHECKED;
+                    }
+                    if !*enabled {
+                        flags |= MF_GRAYED;
+                    }
+                    // a & in the text would mark the next letter as the item's key
+                    let text = wide(&text.replace('&', "&&"));
+                    unsafe { AppendMenuW(menu, flags, *id as usize, text.as_ptr()) };
+                }
+                MenuItem::Separator => unsafe {
+                    AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+                },
+                MenuItem::Sub { text, items } => {
+                    let sub = unsafe { CreatePopupMenu() };
+                    fill(sub, items);
+                    let text = wide(&text.replace('&', "&&"));
+                    unsafe { AppendMenuW(menu, MF_STRING | MF_POPUP, sub as usize, text.as_ptr()) };
+                }
+            }
+        }
+    }
+    let Some((x, y)) = at.or_else(cursor) else {
+        return 0;
+    };
+    unsafe {
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return 0;
+        }
+        fill(menu, items);
+        let owner = hwnd(owner);
+        // a popup menu closes as it should only when its window is the one in front
+        SetForegroundWindow(owner);
+        let picked = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            x,
+            y,
+            0,
+            owner,
+            std::ptr::null(),
+        );
+        PostMessageW(owner, WM_NULL, 0, 0);
+        // the submenus go with it
+        DestroyMenu(menu);
+        picked
+    }
+}
+
+/// Tells the listener something went wrong.
+pub fn message(text: &str) {
+    let text: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+    let title: Vec<u16> = "Alpaca".encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONWARNING,
+        );
+    }
+}

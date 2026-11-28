@@ -253,7 +253,24 @@ Updated with every step. Whoever picks this up, person or model, starts here.
   as one, and the app has Alpaca's icon.
 - [x] The Mac's shell tells the app where its screens are, and again when one comes, goes or
   changes (`alpaca_app_set_screens`).
-- [ ] A shell for Windows: not started. PORTING.md has what is known.
+- [ ] A shell for Windows and Linux (`apps/desktop`, Rust, on `alpaca_core::app::App` as a
+  crate). First step done (2026-11-28): run in the Windows 11 ARM VM, built on the Mac by
+  `tools/build-windows.sh` for `aarch64-pc-windows-gnullvm`. walkit-classic and
+  walkit-modern show as layered windows with their shapes; drags, docking and undocking by
+  the engine; clicks, Winamp's keys, the skin's menu button as a Windows popup menu, double
+  size both ways, minimize and back from the taskbar, another skin from the menu; a song plays through WASAPI (the portable device, first run on another
+  system than the Mac; at volume 0, the analyzer moving from the device's blocks). Playing 4.4% of a core in the VM, idle 0.0%, 27 MB.
+  - [ ] Not yet: file pickers, the Preferences and Effects windows, Milkdrop, tooltips, a
+    skin's own cursors, drag and drop, media keys (SMTC), keyboard shortcuts of the menu
+    (Control and a letter), `--dump` and `--bench`, choosing the size from the screen's DPI.
+  - The skin's other windows are owned by the main one, as Winamp's are: one taskbar button,
+    minimized and brought back together, and always above the main window, whatever order
+    the engine has.
+  - [ ] Linux builds and passes clippy (`tools/cross-check.sh`) but has not been run: opaque
+    windows through softbuffer, no popup menus, no order of windows, not grouped.
+  - [ ] Milkdrop on Windows: the VM's display driver (VMware SVGA 3D) has an ARM64 OpenGL
+    driver (`vm3dgl64.dll`); projectM wants a 3.3 context through WGL and a C++ build of
+    projectM for ARM64 (zig or llvm-mingw). Not tried.
 - [ ] The portable device's sample rate converter draws straight lines between samples; a
   better one can take its place behind the same two calls.
 
@@ -323,6 +340,19 @@ where the system has no Arial or Tahoma (`core/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-28, the desktop shell's first step: `apps/desktop`, winit for the windows and the
+  events, layered windows (`UpdateLayeredWindow`) for the pixels on Windows, softbuffer
+  elsewhere. The core took what a Rust shell would otherwise write again: `App::frames` and
+  `App::layout_point` (places in points), `menu_items` (menus as trees), `App::guarded` (a
+  panic breaks the skin, not the app; the C interface goes through it too). Two traps on
+  Windows: winit writes a window's extended style anew whenever one of its flags changes,
+  which drops `WS_EX_LAYERED`, so the shell sets it again before each update; and a layered
+  window grown by `UpdateLayeredWindow` alone kept showing only the size it was made at, so
+  the shell sizes it with `SetWindowPos` first. zig's MinGW for ARM64 has no `sincos`,
+  which Rust's standard library calls; `tools/build-windows.sh` brings it. Seen in the VM
+  over VNC, beside Winamp 5.666. A right click on the main window opens no menu, and one on
+  the volume slider moves it: the press goes to the engine first (`App::right_click`), the
+  same on the Mac.
 - 2026-11-28, the skin's own visualizers rest while Milkdrop shows: Winamp 5.666 in the VM
   (base skin, MilkDrop 2.25c, noise playing) leaves the main window's analyzer flat while
   MilkDrop runs and brings it back when it closes. The skin now gets silence from

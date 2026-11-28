@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # The push gate: formatting, lints with warnings as errors, the docs' links, every test, that
-# the C header and the Rust behind it name the same functions, and the Swift shell's format.
+# the C header and the Rust behind it name the same functions, and the shells' format and lints.
 # The pre-push hook runs it (lefthook.yml); CI runs it only when started by hand.
 set -eu
 cd "$(dirname "$0")/.."
@@ -22,6 +22,14 @@ export PATH="$HOME/.cargo/bin:$PATH"
     cargo test --release
 )
 
+# the shell for Windows and Linux, as it builds here; tools/cross-check.sh lints it for those
+(
+    cd apps/desktop
+    cargo fmt -- --check
+    cargo clippy --release --all-targets -- -D warnings
+    cargo test --release
+)
+
 # every function behind the C interface is in the header, and the other way round
 tools/check-header.sh
 
@@ -30,7 +38,8 @@ if command -v xcrun >/dev/null 2>&1 && xcrun --find swift-format >/dev/null 2>&1
     xcrun swift-format lint --strict -r apps/mac/Sources
 fi
 
-# the core still compiles for Windows and Linux, where zig is there to be their C compiler
+# the core and the desktop shell still compile for Windows and Linux, where zig is there to be
+# their C compiler
 if [ -n "${ZIG:-}" ] || command -v zig >/dev/null 2>&1; then
     tools/cross-check.sh
 fi

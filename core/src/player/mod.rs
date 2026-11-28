@@ -21,7 +21,9 @@ use std::sync::Arc;
 
 use rustfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
-use walkit::player::{Status, Track};
+/// Whether the player plays, is paused or stopped, as [`Player::status`] says.
+pub use walkit::player::Status;
+use walkit::player::Track;
 
 use crate::dsp::rack::Rack;
 use decode::{FileInfo, Stream};

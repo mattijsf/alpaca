@@ -1,5 +1,6 @@
 /build/
 /apps/mac/Alpaca.xcodeproj/
 /core/target/
+/apps/desktop/target/
 .DS_Store
 /apps/mac/Info.plist

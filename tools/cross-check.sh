@@ -1,9 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Type-checks the core, its tests and its examples for Windows and Linux from a Mac, so a
-# line that only compiles on a Mac is found here and not on the other system. It compiles
-# everything and links nothing: that a build runs is for CI (.github/workflows/ci.yml) to say.
+# Type-checks the core, its tests and its examples, and the desktop shell (apps/desktop) with
+# its lints, for Windows and Linux from a Mac, so a line that only compiles on a Mac is found
+# here and not on the other system. It compiles everything and links nothing: that a build
+# runs is for CI (.github/workflows/desktop-ci.yml) and tools/build-windows.sh to say.
 #
 # It needs rustup (the targets are added when missing) and zig, which is the C compiler for
 # the other systems: the Lua interpreter and the TLS library are C. `ZIG` names another zig
@@ -59,4 +60,16 @@ CC_x86_64_unknown_linux_gnu="$work/cc-linux" AR_x86_64_unknown_linux_gnu="$work/
     PKG_CONFIG="$work/pkg-config" PKG_CONFIG_ALLOW_CROSS=1 \
     cargo check --release --tests --examples --target x86_64-unknown-linux-gnu
 
-echo "the core compiles for Windows and Linux"
+# the desktop shell, with clippy, since the Windows part of it builds nowhere else
+cd ../apps/desktop
+
+echo "== the desktop shell for Windows (x86_64-pc-windows-gnu)"
+CC_x86_64_pc_windows_gnu="$work/cc-windows" AR_x86_64_pc_windows_gnu="$work/ar-windows" \
+    cargo clippy --release --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+
+echo "== the desktop shell for Linux (x86_64-unknown-linux-gnu)"
+CC_x86_64_unknown_linux_gnu="$work/cc-linux" AR_x86_64_unknown_linux_gnu="$work/ar-linux" \
+    PKG_CONFIG="$work/pkg-config" PKG_CONFIG_ALLOW_CROSS=1 \
+    cargo clippy --release --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
+
+echo "the core and the desktop shell compile for Windows and Linux"
