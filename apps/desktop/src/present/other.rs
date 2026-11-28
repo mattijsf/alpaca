@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::time::Duration;
 
-use alpaca_core::app::{Area, MenuItem};
+use alpaca_core::app::{Area, MenuItem, Picker};
 use winit::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
@@ -149,10 +149,22 @@ pub fn popup(_items: &[MenuItem], _at: Option<(i32, i32)>, _owner: Handle) -> i3
     0
 }
 
-/// Tells the listener something went wrong.
-pub fn message(text: &str) {
-    eprintln!("alpaca: {text}");
+/// Tells the listener something: `title`, and `text` under it. On the terminal for now.
+pub fn info(title: &str, text: &str) {
+    eprintln!("alpaca: {title}\n{text}");
 }
+
+/// Lets the listener pick what `picker` asks for: not done here yet, so nothing.
+pub fn ask(_picker: &Picker, _owner: Handle) -> Vec<String> {
+    eprintln!("alpaca: nothing can be picked on this system yet");
+    Vec::new()
+}
+
+/// The program that opens a file with what the system opens it with, and the one that shows
+/// a file in its folder, which here opens the file too.
+pub const OPEN: (&str, &[&str]) = ("xdg-open", &[]);
+/// See [`OPEN`].
+pub const REVEAL: (&str, &[&str]) = ("xdg-open", &[]);
 
 /// Takes the window `other` into the group around `main`: nothing to do here, where a window
 /// is owned by the main one from the start, or not grouped at all.
@@ -170,5 +182,5 @@ pub fn hide(main: &Window) {
 
 /// Shows who made the app.
 pub fn about() {
-    message("Alpaca");
+    info("Alpaca", concat!("Version ", env!("CARGO_PKG_VERSION")));
 }

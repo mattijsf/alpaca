@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use alpaca_core::app::{
-    command, menu_items, App, Area, Ask, Cursor, Menu, MenuItem, Options, Request,
+    command, menu_items, App, Area, Ask, Cursor, Menu, MenuItem, Options, Picker, Request,
 };
 use alpaca_core::host::HostAction;
 use alpaca_core::player::Player;
@@ -268,6 +268,64 @@ fn a_shell_puts_its_windows_and_reads_the_mouse_in_points() {
     }
     // left of the origin is a layout pixel less than zero, not zero
     assert_eq!(app.layout_point(101, 49), (-1, -1));
+}
+
+#[test]
+fn every_ask_says_how_it_is_picked() {
+    // songs: files and folders, many, by the endings the player reads
+    let Picker::Open {
+        files,
+        folders,
+        many,
+        endings,
+        ..
+    } = Ask::AddSongs.picker()
+    else {
+        panic!("songs are picked from what is there");
+    };
+    assert!(files && folders && many);
+    assert!(endings.contains(&"mp3") && endings.contains(&"flac") && !endings.contains(&"wsz"));
+    assert!(matches!(
+        Ask::Skin.picker(),
+        Picker::Open { files: true, folders: false, many: false, endings, .. } if endings.contains(&"wal")
+    ));
+    assert!(matches!(
+        Ask::AddFolders.picker(),
+        Picker::Open {
+            files: false,
+            folders: true,
+            many: true,
+            ..
+        }
+    ));
+    assert!(matches!(
+        Ask::Presets.picker(),
+        Picker::Open {
+            files: false,
+            folders: true,
+            many: false,
+            ..
+        }
+    ));
+    assert!(matches!(
+        Ask::SaveList.picker(),
+        Picker::Save {
+            ending: "m3u8",
+            name: "Playlist.m3u8",
+            ..
+        }
+    ));
+    assert!(matches!(
+        Ask::SaveHtml.picker(),
+        Picker::Save { ending: "html", .. }
+    ));
+    assert!(matches!(
+        Ask::Url.picker(),
+        Picker::Text {
+            placeholder: "https://",
+            ..
+        }
+    ));
 }
 
 #[test]

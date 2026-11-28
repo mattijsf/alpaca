@@ -27,6 +27,32 @@ mod other;
 #[cfg(not(any(windows, target_os = "macos")))]
 pub use self::other::*;
 
+/// Tells the listener something went wrong.
+pub fn message(text: &str) {
+    info(text, "");
+}
+
+/// Opens `file` with whatever the system opens it with.
+pub fn open(file: &std::path::Path) {
+    run(OPEN, file);
+}
+
+/// Shows `file` in its folder.
+pub fn reveal(file: &std::path::Path) {
+    run(REVEAL, file);
+}
+
+/// Starts the system's program `how` names, with `file` after what goes before it.
+fn run(how: (&str, &[&str]), file: &std::path::Path) {
+    let started = std::process::Command::new(how.0)
+        .args(how.1)
+        .arg(file)
+        .spawn();
+    if let Err(error) = started {
+        eprintln!("alpaca: {}: {error}", how.0);
+    }
+}
+
 /// A part of a window's pixels: left, top, width, height.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Part {

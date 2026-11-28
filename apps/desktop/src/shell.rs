@@ -64,6 +64,8 @@ pub struct Shell {
     order: Vec<u32>,
     /// Set when every window is to be shown again, whatever the app says changed.
     stale: bool,
+    /// Set when an answer to the app changed it: it is stepped again at once.
+    answered: bool,
     /// Set while a popup menu is open: the app waits for the pick inside a mouse call, and is
     /// not called again until it has it.
     in_menu: Rc<Cell<bool>>,
@@ -109,6 +111,7 @@ impl Shell {
             ids: HashMap::new(),
             order: Vec::new(),
             stale: false,
+            answered: false,
             in_menu: Rc::default(),
             owner: Rc::default(),
             touch: 0,
@@ -154,8 +157,19 @@ impl Shell {
         let Some(app) = self.app.as_mut() else {
             return;
         };
-        let changed = app.guarded(0, App::step);
+        let mut changed = app.guarded(0, App::step);
         self.answer(event_loop);
+        // an answer can have changed the app (a pick from a menu, files picked): it is stepped
+        // again, and what that asks is answered too
+        for _ in 0..3 {
+            if !std::mem::take(&mut self.answered) {
+                break;
+            }
+            if let Some(app) = self.app.as_mut() {
+                changed |= app.guarded(0, App::step);
+            }
+            self.answer(event_loop);
+        }
         if changed != 0 || force || self.stale {
             self.apply(event_loop);
         }
@@ -218,9 +232,32 @@ impl Shell {
                             app.guarded((), |app| app.command(picked));
                         }
                         self.stale = true;
+                        self.answered = true;
                     }
                 }
                 Request::Error(message) => present::message(&message),
+                Request::Ask(ask) => {
+                    // the panel runs its own loop: the app is not called until it is gone
+                    self.in_menu.set(true);
+                    let answer = present::ask(&ask.picker(), self.owner.get());
+                    self.in_menu.set(false);
+                    if let (Some(app), false) = (self.app.as_mut(), answer.is_empty()) {
+                        app.guarded((), |app| app.picked(ask, &answer));
+                        self.stale = true;
+                        self.answered = true;
+                    }
+                }
+                Request::Info(row) => {
+                    let text = self.app.as_ref().and_then(|app| app.file_info(row));
+                    if let Some(text) = text {
+                        let (title, rest) = text.split_once('\n').unwrap_or((&text, ""));
+                        self.in_menu.set(true);
+                        present::info(title, rest);
+                        self.in_menu.set(false);
+                    }
+                }
+                Request::Open(file) => present::open(&file),
+                Request::Reveal(file) => present::reveal(&file),
                 // the menu bar, where the system has one for an app
                 Request::Menu => {
                     let Some(app) = self.app.as_ref() else {

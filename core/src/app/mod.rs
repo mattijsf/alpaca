@@ -31,7 +31,7 @@ pub use menu::{menu_items, MenuItem};
 pub use options::Options;
 pub use panels::{View, PREFERENCES_WINDOW};
 pub use pointer::Cursor;
-pub use request::{command, Ask, Menu, Request};
+pub use request::{command, Ask, Menu, Picker, Request};
 pub use screens::{into_view, seen, Area};
 pub(crate) use worn::panic_text;
 

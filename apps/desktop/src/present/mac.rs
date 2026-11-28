@@ -10,19 +10,20 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use alpaca_core::app::{Area, MenuItem};
+use alpaca_core::app::{Area, MenuItem, Picker};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSAlert, NSApplication, NSColor, NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem, NSScreen,
-    NSView, NSWindow, NSWindowAnimationBehavior, NSWindowOrderingMode,
+    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSColor, NSEvent, NSEventModifierFlags,
+    NSMenu, NSMenuItem, NSModalResponseOK, NSOpenPanel, NSSavePanel, NSScreen, NSTextField, NSView,
+    NSWindow, NSWindowAnimationBehavior, NSWindowOrderingMode,
 };
 use objc2_core_foundation::{
     CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
 };
 use objc2_core_graphics::{kCGColorSpaceSRGB, CGColorSpace};
-use objc2_foundation::{NSPoint, NSString};
+use objc2_foundation::{NSArray, NSPoint, NSString, NSURL};
 use objc2_io_surface::{
     kIOSurfaceBytesPerElement, kIOSurfaceColorSpace, kIOSurfaceHeight, kIOSurfacePixelFormat,
     kIOSurfaceWidth, IOSurfaceLockOptions, IOSurfaceRef,
@@ -317,6 +318,12 @@ pub fn about() {
     NSApplication::sharedApplication(main_thread()).orderFrontStandardAboutPanel(None);
 }
 
+/// The program that opens a file with what the system opens it with, and the one that shows
+/// a file in its folder, each with what goes before the file.
+pub const OPEN: (&str, &[&str]) = ("open", &[]);
+/// See [`OPEN`].
+pub const REVEAL: (&str, &[&str]) = ("open", &["-R"]);
+
 /// The part of each screen the windows move on, less the menu bar and the Dock, in whole
 /// points inside it: the main screen first, the one with the menu bar.
 pub fn screens(_event_loop: &ActiveEventLoop) -> Vec<Area> {
@@ -474,9 +481,87 @@ pub fn menu_bar(items: &[MenuItem], picked: Picked) {
     NSApplication::sharedApplication(mtm).setMainMenu(Some(&bar));
 }
 
-/// Tells the listener something went wrong.
-pub fn message(text: &str) {
+/// Tells the listener something: `title`, and `text` under it.
+pub fn info(title: &str, text: &str) {
     let alert = NSAlert::new(main_thread());
-    alert.setMessageText(&NSString::from_str(text));
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(text));
     alert.runModal();
+}
+
+/// Lets the listener pick what `picker` asks for, with the system's panel for it, and gives
+/// what they picked: paths, or the text typed; nothing when they picked nothing.
+pub fn ask(picker: &Picker, _owner: Handle) -> Vec<String> {
+    let mtm = main_thread();
+    let text = NSString::from_str;
+    let endings = |endings: &[&str]| {
+        let all: Vec<Retained<NSString>> = endings.iter().map(|e| text(e)).collect();
+        NSArray::from_retained_slice(&all)
+    };
+    let path = |url: Retained<NSURL>| url.path().map(|p| p.to_string());
+    match *picker {
+        Picker::Open {
+            files,
+            folders,
+            many,
+            endings: allowed,
+            title,
+        } => {
+            let panel = NSOpenPanel::openPanel(mtm);
+            panel.setCanChooseFiles(files);
+            panel.setCanChooseDirectories(folders);
+            panel.setAllowsMultipleSelection(many);
+            panel.setMessage(Some(&text(title)));
+            if files && !allowed.is_empty() {
+                // by endings, as the app knows its files, not by the system's types
+                #[allow(deprecated)]
+                panel.setAllowedFileTypes(Some(&endings(allowed)));
+            }
+            if panel.runModal() != NSModalResponseOK {
+                return Vec::new();
+            }
+            panel.URLs().into_iter().filter_map(path).collect()
+        }
+        Picker::Save {
+            ending,
+            name,
+            title,
+        } => {
+            let panel = NSSavePanel::savePanel(mtm);
+            panel.setMessage(Some(&text(title)));
+            panel.setNameFieldStringValue(&text(name));
+            #[allow(deprecated)]
+            panel.setAllowedFileTypes(Some(&endings(&[ending])));
+            if panel.runModal() != NSModalResponseOK {
+                return Vec::new();
+            }
+            panel.URL().and_then(path).into_iter().collect()
+        }
+        Picker::Text {
+            title,
+            hint,
+            placeholder,
+            done,
+        } => {
+            let alert = NSAlert::new(mtm);
+            alert.setMessageText(&text(title));
+            alert.setInformativeText(&text(hint));
+            let frame = CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(360.0, 24.0));
+            let field = NSTextField::initWithFrame(mtm.alloc(), frame);
+            field.setPlaceholderString(Some(&text(placeholder)));
+            alert.setAccessoryView(Some(&field));
+            alert.addButtonWithTitle(&text(done));
+            alert.addButtonWithTitle(&text("Cancel"));
+            alert.window().setInitialFirstResponder(Some(&field));
+            if alert.runModal() != NSAlertFirstButtonReturn {
+                return Vec::new();
+            }
+            let typed = field.stringValue().to_string();
+            if typed.trim().is_empty() {
+                Vec::new()
+            } else {
+                vec![typed]
+            }
+        }
+    }
 }

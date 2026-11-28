@@ -226,6 +226,90 @@ impl Ask {
     }
 }
 
+/// How the listener picks what an [`Ask`] asks for: what the system's panel for it lets them
+/// choose, so every shell asks the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Picker {
+    /// Files or folders that are there.
+    Open {
+        /// Whether files can be picked.
+        files: bool,
+        /// Whether folders can be picked.
+        folders: bool,
+        /// Whether more than one can be picked.
+        many: bool,
+        /// The file name endings that can be picked, lowercase, without the dot; none for
+        /// any file.
+        endings: &'static [&'static str],
+        /// What the panel is for, in a few words.
+        title: &'static str,
+    },
+    /// A file to write.
+    Save {
+        /// The file name ending it gets.
+        ending: &'static str,
+        /// The name the panel starts with.
+        name: &'static str,
+        /// What the panel is for.
+        title: &'static str,
+    },
+    /// A line of text to type.
+    Text {
+        /// What is asked.
+        title: &'static str,
+        /// What to type, in a sentence.
+        hint: &'static str,
+        /// What the empty field shows.
+        placeholder: &'static str,
+        /// What the button that takes the text says.
+        done: &'static str,
+    },
+}
+
+impl Ask {
+    /// How the listener picks it.
+    pub fn picker(self) -> Picker {
+        use crate::player::{AUDIO_TYPES, LIST_TYPES, SKIN_TYPES};
+        let open = |files, folders, many, endings, title| Picker::Open {
+            files,
+            folders,
+            many,
+            endings,
+            title,
+        };
+        match self {
+            Ask::OpenSongs => open(true, true, true, &AUDIO_TYPES, "Open Files"),
+            Ask::AddSongs => open(true, true, true, &AUDIO_TYPES, "Add Files"),
+            Ask::AddFolders => open(false, true, true, &[], "Add Folder"),
+            Ask::LoadList => open(true, false, false, &LIST_TYPES, "Load Playlist"),
+            Ask::Skin => open(true, false, false, &SKIN_TYPES, "Open Skin"),
+            Ask::Presets => open(
+                false,
+                true,
+                false,
+                &[],
+                "A folder of Milkdrop presets (.milk files)",
+            ),
+            Ask::SaveList => Picker::Save {
+                ending: "m3u8",
+                name: "Playlist.m3u8",
+                title: "Save Playlist",
+            },
+            Ask::SaveHtml => Picker::Save {
+                ending: "html",
+                name: "Playlist.html",
+                title: "Save Playlist as a Web Page",
+            },
+            Ask::Url => Picker::Text {
+                title: "Add a radio stream",
+                hint: "The address of the stream, starting with http:// or https://",
+                placeholder: "https://",
+                done: "Add",
+            },
+        }
+    }
+}
+
 /// What the app asks of its shell: the things only the system can do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {

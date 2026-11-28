@@ -8,19 +8,27 @@
 use std::ffi::c_void;
 use std::time::Duration;
 
-use alpaca_core::app::{Area, MenuItem};
+use alpaca_core::app::{Area, MenuItem, Picker};
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayMonitors,
     GetMonitorInfoW, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
     BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, HMONITOR, MONITORINFO,
 };
+use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::UI::Controls::Dialogs::{
+    GetOpenFileNameW, GetSaveFileNameW, OFN_ALLOWMULTISELECT, OFN_EXPLORER, OFN_FILEMUSTEXIST,
+    OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
+use windows_sys::Win32::UI::Shell::{
+    SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW,
     MessageBoxW, PostMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-    TrackPopupMenu, UpdateLayeredWindow, GWL_EXSTYLE, HMENU, HWND_TOP, MB_ICONWARNING, MB_OK,
-    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY, SM_CXDOUBLECLK,
+    TrackPopupMenu, UpdateLayeredWindow, GWL_EXSTYLE, HMENU, HWND_TOP, MB_OK, MF_CHECKED,
+    MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY, SM_CXDOUBLECLK,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     ULW_ALPHA, WM_NULL, WS_EX_LAYERED,
 };
@@ -384,19 +392,144 @@ pub fn popup(items: &[MenuItem], at: Option<(i32, i32)>, owner: Handle) -> i32 {
     }
 }
 
-/// Tells the listener something went wrong.
-pub fn message(text: &str) {
-    let text: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
-    let title: Vec<u16> = "Alpaca".encode_utf16().chain(Some(0)).collect();
+/// Tells the listener something: `title`, and `text` under it.
+pub fn info(title: &str, text: &str) {
+    // a box with no text of its own says its title as the text
+    let (title, text) = if text.is_empty() {
+        ("Alpaca", title)
+    } else {
+        (title, text)
+    };
+    let (title, text) = (wide(title), wide(text));
     unsafe {
-        MessageBoxW(
-            std::ptr::null_mut(),
-            text.as_ptr(),
-            title.as_ptr(),
-            MB_OK | MB_ICONWARNING,
-        );
+        MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK);
     }
 }
+
+/// `text` as the system takes it: UTF-16 with a zero after it.
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(Some(0)).collect()
+}
+
+/// The text in `buffer` up to its first zero.
+fn narrow(buffer: &[u16]) -> String {
+    let end = buffer.iter().position(|c| *c == 0).unwrap_or(buffer.len());
+    String::from_utf16_lossy(&buffer[..end])
+}
+
+/// Lets the listener pick what `picker` asks for, with the system's panel for it, and gives
+/// what they picked: paths; nothing when they picked nothing. A panel for files here cannot
+/// also pick folders, so songs are picked as files; a line of text cannot be asked for yet.
+pub fn ask(picker: &Picker, owner: Handle) -> Vec<String> {
+    match *picker {
+        Picker::Open {
+            files: true,
+            many,
+            endings,
+            title,
+            ..
+        } => files(owner, title, endings, many, None),
+        Picker::Open { title, .. } => folder(owner, title).into_iter().collect(),
+        Picker::Save {
+            ending,
+            name,
+            title,
+        } => files(owner, title, &[ending], false, Some(name)),
+        Picker::Text { .. } => {
+            eprintln!("alpaca: text cannot be asked for on this system yet");
+            Vec::new()
+        }
+    }
+}
+
+/// The system's panel for files to open, or with `save` a file to write, which starts with
+/// that name. The files have one of `endings`; with none, any file.
+fn files(
+    owner: Handle,
+    title: &str,
+    endings: &[&str],
+    many: bool,
+    save: Option<&str>,
+) -> Vec<String> {
+    // the filter: a name and its patterns, each with a zero after it, and one more at the end
+    let patterns: Vec<String> = endings.iter().map(|e| format!("*.{e}")).collect();
+    let mut filter: Vec<u16> = Vec::new();
+    if !patterns.is_empty() {
+        filter.extend(wide(&patterns.join(", ")));
+        filter.extend(wide(&patterns.join(";")));
+    }
+    filter.extend(wide("All files"));
+    filter.extend(wide("*.*"));
+    filter.push(0);
+    let title = wide(title);
+    let ending = wide(endings.first().copied().unwrap_or(""));
+    // room for many paths: the folder, then each name
+    let mut buffer = vec![0u16; 64 * 1024];
+    if let Some(name) = save {
+        for (to, from) in buffer.iter_mut().zip(name.encode_utf16()) {
+            *to = from;
+        }
+    }
+    let mut asked: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    asked.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    asked.hwndOwner = hwnd(owner);
+    asked.lpstrFilter = filter.as_ptr();
+    asked.lpstrFile = buffer.as_mut_ptr();
+    asked.nMaxFile = buffer.len() as u32;
+    asked.lpstrTitle = title.as_ptr();
+    asked.lpstrDefExt = ending.as_ptr();
+    asked.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+    let picked = if save.is_some() {
+        asked.Flags |= OFN_OVERWRITEPROMPT;
+        unsafe { GetSaveFileNameW(&raw mut asked) }
+    } else {
+        asked.Flags |= OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+        if many {
+            asked.Flags |= OFN_ALLOWMULTISELECT;
+        }
+        unsafe { GetOpenFileNameW(&raw mut asked) }
+    };
+    if picked == 0 {
+        return Vec::new();
+    }
+    // one file is its whole path; several are their folder and then each name
+    let parts: Vec<String> = buffer
+        .split(|c| *c == 0)
+        .take_while(|part| !part.is_empty())
+        .map(String::from_utf16_lossy)
+        .collect();
+    match parts.as_slice() {
+        [] => Vec::new(),
+        [one] => vec![one.clone()],
+        [folder, names @ ..] => names
+            .iter()
+            .map(|name| format!("{}\\{name}", folder.trim_end_matches('\\')))
+            .collect(),
+    }
+}
+
+/// The system's panel for a folder.
+fn folder(owner: Handle, title: &str) -> Option<String> {
+    let title = wide(title);
+    let mut asked: BROWSEINFOW = unsafe { std::mem::zeroed() };
+    asked.hwndOwner = hwnd(owner);
+    asked.lpszTitle = title.as_ptr();
+    asked.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    let picked = unsafe { SHBrowseForFolderW(&raw const asked) };
+    if picked.is_null() {
+        return None;
+    }
+    let mut path = [0u16; 1024];
+    let found = unsafe { SHGetPathFromIDListW(picked, path.as_mut_ptr()) };
+    unsafe { CoTaskMemFree(picked.cast()) };
+    (found != 0).then(|| narrow(&path))
+}
+
+/// The program that opens a file with what the system opens it with, and the one that shows
+/// a file in its folder, each with what goes before the file.
+pub const OPEN: (&str, &[&str]) = ("explorer", &[]);
+/// See [`OPEN`].
+pub const REVEAL: (&str, &[&str]) = ("explorer", &["/select,"]);
 
 /// Takes the window `other` into the group around `main`: nothing to do here, where a window
 /// is owned by the main one from the start, or not grouped at all.
@@ -414,5 +547,5 @@ pub fn hide(main: &Window) {
 
 /// Shows who made the app.
 pub fn about() {
-    message("Alpaca");
+    info("Alpaca", concat!("Version ", env!("CARGO_PKG_VERSION")));
 }

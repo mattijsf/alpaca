@@ -72,12 +72,12 @@ pub const EQ_PRESETS: [(&str, i32, [i32; 10]); 17] = [
 ];
 
 /// The file name endings of the audio files a folder is searched for.
-const AUDIO_TYPES: [&str; 13] = [
+pub(crate) const AUDIO_TYPES: [&str; 13] = [
     "mp3", "m4a", "m4b", "mp4", "aac", "flac", "ogg", "oga", "wav", "wave", "aif", "aiff", "caf",
 ];
 /// The file name endings of a playlist file, and of a skin.
-const LIST_TYPES: [&str; 3] = ["m3u", "m3u8", "pls"];
-const SKIN_TYPES: [&str; 3] = ["wsz", "wal", "zip"];
+pub(crate) const LIST_TYPES: [&str; 3] = ["m3u", "m3u8", "pls"];
+pub(crate) const SKIN_TYPES: [&str; 3] = ["wsz", "wal", "zip"];
 
 /// What a file or an address the listener opens is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
