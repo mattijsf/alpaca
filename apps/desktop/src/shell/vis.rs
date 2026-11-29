@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use alpaca_app::{App, Area, MILKDROP_SMALLEST};
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
-use winit::window::{WindowAttributes, WindowId};
+use winit::window::{Window, WindowAttributes, WindowId};
 
 use super::{level, Shell};
 use crate::keys;
@@ -67,6 +67,9 @@ pub(super) struct Vis {
     covered: bool,
     /// Whether the Milkdrop window has the keys.
     pub(super) focused: bool,
+    /// Whether the mouse was last seen in Milkdrop's window, on a system that sends it
+    /// the mouse while it is over the skin.
+    pub(super) mouse_in: bool,
 }
 
 impl Vis {
@@ -75,6 +78,15 @@ impl Vis {
         self.milkdrop
             .as_ref()
             .is_some_and(|milkdrop| milkdrop.window().id() == window)
+    }
+
+    /// Milkdrop's window while the mouse is in it: the skin's cursor for that place has
+    /// to be set on it, since it is the window the system asks.
+    pub(super) fn under_mouse(&self) -> Option<&Rc<Window>> {
+        self.milkdrop
+            .as_ref()
+            .filter(|_| self.mouse_in)
+            .map(Milkdrop::window)
     }
 
     /// When it next has a frame to draw or a preset to change; `None` while it rests.

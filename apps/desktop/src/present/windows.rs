@@ -32,11 +32,11 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW,
-    MessageBoxW, PostMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-    TrackPopupMenu, UpdateLayeredWindow, GWL_EXSTYLE, HMENU, HWND_TOP, MB_OK, MF_CHECKED,
-    MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY, SM_CXDOUBLECLK,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    ULW_ALPHA, WM_NULL, WS_EX_LAYERED,
+    MessageBoxW, PostMessageW, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongPtrW,
+    SetWindowPos, TrackPopupMenu, UpdateLayeredWindow, GWL_EXSTYLE, HMENU, HWND_TOP, LWA_ALPHA,
+    MB_OK, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY,
+    SM_CXDOUBLECLK, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, ULW_ALPHA, WM_NULL, WS_EX_LAYERED,
 };
 use winit::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use winit::event_loop::ActiveEventLoop;
@@ -587,10 +587,30 @@ pub(crate) fn gl_size(window: &Window) -> (u32, u32) {
     (size.width, size.height)
 }
 
-/// Shows `opacity` percent of a window OpenGL draws in over what is behind it. Nothing
-/// here: a window that lets what is behind it through is a layered one, which shows
-/// nothing OpenGL draws.
-pub(crate) fn fade(_window: &Window, _opacity: i32) {}
+/// Shows `opacity` percent of a window OpenGL draws in over what is behind it. The window
+/// is a layered one only while it is faded: with one opacity for the whole window the
+/// system still composes what OpenGL draws, which it does not for a layered window that
+/// is given its pixels.
+pub(crate) fn fade(window: &Window, opacity: i32) {
+    let hwnd = hwnd(handle(window));
+    let layered = WS_EX_LAYERED as isize;
+    // SAFETY: the window is alive, since the caller holds it; the calls read and set its
+    // extended style and its opacity
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        if opacity >= 100 {
+            if style & layered != 0 {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & !layered);
+            }
+        } else {
+            if style & layered == 0 {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | layered);
+            }
+            let part = (opacity.clamp(0, 100) * 255 / 100) as u8;
+            SetLayeredWindowAttributes(hwnd, 0, part, LWA_ALPHA);
+        }
+    }
+}
 
 /// Shows a window OpenGL draws in over one of the skin's, without the keys. Its mouse is
 /// not let through: that takes a layered window here, which shows nothing OpenGL draws. The

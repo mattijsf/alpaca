@@ -80,7 +80,8 @@ impl Shell {
             return;
         };
         let cursor = app.guarded(Cursor::Arrow, |app| app.cursor_at(x, y));
-        self.cursors.show(event_loop, app, &shown.window, cursor);
+        let under = self.vis.under_mouse().unwrap_or(&shown.window);
+        self.cursors.show(event_loop, app, under, cursor);
     }
 
     pub(super) fn mouse_button(

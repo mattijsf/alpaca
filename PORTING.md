@@ -96,7 +96,11 @@ server with no screen, to look at a change from a Mac.
 - **Milkdrop in the skin**: the window over the skin cannot let the mouse through, which
   takes a layered window, and a layered window shows nothing OpenGL draws. It is a plain
   window owned by the skin's, and the shell treats its mouse, keys and focus as the skin's
-  window's (`Shell::skin_window_for`). For the same reason it does not fade with the skin.
+  window's (`Shell::skin_window_for`), and sets the skin's cursor for the place on it
+  while the mouse is in it. It fades with the skin: while the opacity is under 100 it is
+  a layered window with one opacity for the whole (`SetLayeredWindowAttributes`), which
+  the system does compose OpenGL into. That such a window shows OpenGL may make the
+  rerouting needless (a layered window can also let the mouse through); not tried.
 - **Media keys**: the System Media Transport Controls belong to a window, the skin's main
   one; a skin that is put on makes a new window, and the shell makes the controls again
   for it (`present::media_window`). Windows names the player by its program,

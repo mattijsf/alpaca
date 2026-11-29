@@ -625,6 +625,9 @@ impl ApplicationHandler<Wake> for Shell {
         if self.in_menu.get() {
             return;
         }
+        if matches!(event, WindowEvent::CursorMoved { .. }) {
+            self.vis.mouse_in = self.vis.is(window);
+        }
         let window = if self.vis.is(window) {
             // over the skin, what its window gets is the skin's window's
             let Some(host) = self.skin_window_for(&event) else {

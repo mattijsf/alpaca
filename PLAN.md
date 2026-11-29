@@ -119,7 +119,9 @@ they come back in this order (What to do next has it too):
 - [x] Milkdrop: in the skin's place for the visualizer and in the Milkdrop window, with its
   keys, its settings and the window's place kept. Seen on the Mac, with the x86-64 build
   in the Windows VM, and on Linux in the container. On Windows the window over the skin
-  does not fade with the skin and shows the system's arrow, not the skin's cursor.
+  fades with the skin (seen in the VM at 60%, Milkdrop still moving). It is given the
+  skin's cursor for the place; no skin at hand has a cursor there, so only the arrow
+  was seen.
 - [x] going through the app's windows by a key: Command-` on the Mac, Ctrl+Tab as in Winamp
   everywhere, Shift for back. Pressed in the Windows VM; on the Mac the windows were gone
   through with `--cycle`, the key itself was not pressed.
@@ -502,6 +504,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, Windows: Milkdrop in the skin fades with View > Opacity, and its window
+  takes the skin's cursor.
 - 2026-11-30, Linux: the windows have a 32-bit visual, so a compositor blends partly
   clear pixels (round corners, soft edges), and View > Opacity works through
   `_NET_WM_WINDOW_OPACITY`. Seen in the container with picom.
