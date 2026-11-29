@@ -50,6 +50,8 @@ struct Shown {
 pub(crate) enum Wake {
     /// An item of the menu bar was picked: the command's number.
     Command(i32),
+    /// The system asked the app to open files: `present::take_opened` has them.
+    Opened,
 }
 
 /// The shell: the app, and a window for each of the skin's.
@@ -160,6 +162,11 @@ impl Shell {
             picked
         })));
         self.checks = checks(&app, Instant::now());
+        // what the system started the app to open, which the app keeps for its start
+        let files = present::take_opened();
+        if !files.is_empty() {
+            app.open(&files);
+        }
         app.guarded((), App::start);
         self.app = Some(app);
         self.pump(event_loop, true);
@@ -652,9 +659,16 @@ impl Shell {
 
 impl ApplicationHandler<Wake> for Shell {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Wake) {
-        let Wake::Command(id) = event;
-        if let Some(app) = self.app.as_mut() {
-            app.guarded((), |app| app.command(id));
+        // before the start the files wait where they are: the start takes them
+        let Some(app) = self.app.as_mut() else {
+            return;
+        };
+        match event {
+            Wake::Command(id) => app.guarded((), |app| app.command(id)),
+            Wake::Opened => {
+                let files = present::take_opened();
+                app.guarded((), |app| app.open(&files));
+            }
         }
         self.pump(event_loop, true);
     }

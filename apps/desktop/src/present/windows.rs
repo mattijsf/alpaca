@@ -58,6 +58,15 @@ pub(crate) fn size(w: i32, h: i32) -> Size {
 /// What is set before the app starts: nothing here.
 pub(crate) fn prepare() {}
 
+/// Files the system asks a running app to open: on this system they come on the command
+/// line of a new start.
+pub(crate) fn accept_files(_opened: Box<dyn Fn()>) {}
+
+/// The files the system asked the app to open since the last call: none here.
+pub(crate) fn take_opened() -> Vec<String> {
+    Vec::new()
+}
+
 /// The menu bar: this system has none for the player, whose menus are popups.
 pub(crate) fn menu_bar(_items: &[MenuItem], _picked: Box<dyn Fn(i32)>) {}
 

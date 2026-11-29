@@ -15,16 +15,19 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSColor, NSControl, NSEvent,
-    NSEventModifierFlags, NSMenu, NSMenuItem, NSModalResponseOK, NSOpenPanel, NSResponder,
-    NSSavePanel, NSScreen, NSTextField, NSView, NSWindow, NSWindowAnimationBehavior,
-    NSWindowOrderingMode,
+    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicationWillFinishLaunchingNotification,
+    NSColor, NSControl, NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem, NSModalResponseOK,
+    NSOpenPanel, NSResponder, NSSavePanel, NSScreen, NSTextField, NSView, NSWindow,
+    NSWindowAnimationBehavior, NSWindowOrderingMode,
 };
 use objc2_core_foundation::{
     CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
 };
 use objc2_core_graphics::{kCGColorSpaceSRGB, CGColorSpace};
-use objc2_foundation::{NSArray, NSPoint, NSString, NSUserDefaults, NSURL};
+use objc2_foundation::{
+    NSAppleEventDescriptor, NSAppleEventManager, NSArray, NSNotification, NSNotificationCenter,
+    NSPoint, NSString, NSUserDefaults, NSURL,
+};
 use objc2_io_surface::{
     kIOSurfaceBytesPerElement, kIOSurfaceColorSpace, kIOSurfaceHeight, kIOSurfacePixelFormat,
     kIOSurfaceWidth, IOSurfaceLockOptions, IOSurfaceRef,
@@ -581,6 +584,100 @@ pub(crate) fn popup(items: &[MenuItem], at: Option<(i32, i32)>, _owner: Handle) 
 pub(crate) fn prepare() {
     NSUserDefaults::standardUserDefaults()
         .setBool_forKey(false, &NSString::from_str("NSFullScreenMenuItemEverywhere"));
+}
+
+thread_local! {
+    /// What the system asked the app to open and the shell has not taken yet.
+    static OPENED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// Told when something joins [`OPENED`].
+    static ON_OPENED: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+    /// The object the system's event is sent to, kept for as long as the app runs.
+    static OPEN_TARGET: RefCell<Option<Retained<OpenTarget>>> = const { RefCell::new(None) };
+}
+
+define_class!(
+    // the system's "open documents" event comes here: files from Finder, the Dock or
+    // `open -a`, at the start and later. winit's app delegate takes none
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AlpacaOpenTarget"]
+    struct OpenTarget;
+
+    impl OpenTarget {
+        // the app is about to finish its start: from now the event is this object's. The
+        // app takes the event for itself earlier in its start, and hands it out right after
+        #[unsafe(method(launching:))]
+        fn launching(&self, _note: &NSNotification) {
+            let manager = NSAppleEventManager::sharedAppleEventManager();
+            unsafe {
+                let _: () = msg_send![
+                    &*manager,
+                    setEventHandler: self,
+                    andSelector: sel!(open:reply:),
+                    forEventClass: CORE_EVENTS,
+                    andEventID: OPEN_DOCUMENTS,
+                ];
+            }
+        }
+
+        #[unsafe(method(open:reply:))]
+        fn open(&self, event: &NSAppleEventDescriptor, _reply: &NSAppleEventDescriptor) {
+            // asked by name: the typed calls need the system's whole event framework
+            let list: Option<Retained<NSAppleEventDescriptor>> =
+                unsafe { msg_send![event, paramDescriptorForKeyword: DIRECT_OBJECT] };
+            let Some(list) = list else {
+                return;
+            };
+            let count: isize = unsafe { msg_send![&*list, numberOfItems] };
+            // the event's items count from one
+            let files: Vec<String> = (1..=count)
+                .filter_map(|at| {
+                    let item: Option<Retained<NSAppleEventDescriptor>> =
+                        unsafe { msg_send![&*list, descriptorAtIndex: at] };
+                    let url: Option<Retained<NSURL>> =
+                        unsafe { msg_send![&*item?, fileURLValue] };
+                    url?.path()
+                })
+                .map(|path| path.to_string())
+                .collect();
+            OPENED.with_borrow_mut(|opened| opened.extend(files));
+            ON_OPENED.with_borrow(|tell| {
+                if let Some(tell) = tell {
+                    tell();
+                }
+            });
+        }
+    }
+);
+
+/// The four letters of the "open documents" event, its class and its list of files, as the
+/// system numbers them: `aevt`, `odoc` and `----`.
+const CORE_EVENTS: u32 = u32::from_be_bytes(*b"aevt");
+const OPEN_DOCUMENTS: u32 = u32::from_be_bytes(*b"odoc");
+const DIRECT_OBJECT: u32 = u32::from_be_bytes(*b"----");
+
+/// Has the system hand over the files it asks the app to open, at the start and later, and
+/// calls `opened` each time some came ([`take_opened`] gives them). To be called before the
+/// event loop runs, so that a start with files is not missed.
+pub(crate) fn accept_files(opened: Box<dyn Fn()>) {
+    ON_OPENED.set(Some(opened));
+    let target: Retained<OpenTarget> =
+        unsafe { msg_send![main_thread().alloc::<OpenTarget>(), init] };
+    unsafe {
+        NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+            &target,
+            sel!(launching:),
+            Some(NSApplicationWillFinishLaunchingNotification),
+            None,
+        );
+    }
+    // the manager does not keep its target alive
+    OPEN_TARGET.set(Some(target));
+}
+
+/// The files the system asked the app to open since the last call.
+pub(crate) fn take_opened() -> Vec<String> {
+    OPENED.take()
 }
 
 /// Makes `items` the menu bar: its top level is the bar's menus. `picked` is told the number

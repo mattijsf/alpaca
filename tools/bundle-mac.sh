@@ -1,0 +1,40 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Makes the Mac's app, target/Alpaca.app, from the desktop shell: the program, what comes
+# with it (core/resources), the icon and apps/mac/Info.plist, signed for this Mac only. The
+# program is built for this Mac's processor.
+#
+#   tools/bundle-mac.sh         target/Alpaca.app
+#   tools/bundle-mac.sh --dev   target/Alpaca Dev.app, with an id of its own, to run beside
+#                               the app in use; give it its own HOME as well, or it reads
+#                               and writes the same settings
+set -eu
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+
+name="Alpaca"
+id="nl.mattix.alpaca.mac"
+if [ "${1:-}" = "--dev" ]; then
+    name="Alpaca Dev"
+    id="nl.mattix.alpaca.desktop.dev"
+fi
+
+cargo build --release -p alpaca-desktop
+app="target/$name.app"
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp target/release/alpaca "$app/Contents/MacOS/alpaca"
+cp apps/mac/Resources/AppIcon.icns "$app/Contents/Resources/"
+cp -R core/resources/skins core/resources/fonts core/resources/wasabi core/resources/plugins \
+    "$app/Contents/Resources/"
+cp apps/mac/Info.plist "$app/Contents/Info.plist"
+# the version is the workspace's
+version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+plist="$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" "$plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleName $name" "$plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $name" "$plist"
+codesign --force --sign - "$app" >/dev/null 2>&1
+echo "$(pwd)/$app"

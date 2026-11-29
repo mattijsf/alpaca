@@ -16,7 +16,7 @@ mod keys;
 mod present;
 mod shell;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use winit::error::EventLoopError;
 use winit::event_loop::EventLoop;
@@ -31,6 +31,10 @@ fn main() {
             std::process::exit(1);
         }
     };
+    let wake = event_loop.create_proxy();
+    present::accept_files(Box::new(move || {
+        let _ = wake.send_event(shell::Wake::Opened);
+    }));
     let mut shell = shell::Shell::new(args, resources(), event_loop.create_proxy());
     if let Err(error) = event_loop.run_app(&mut shell) {
         eprintln!("alpaca: {error}");
@@ -54,14 +58,17 @@ fn event_loop() -> Result<EventLoop<shell::Wake>, EventLoopError> {
         .build()
 }
 
-/// The folder of what comes with the app: `resources` beside the program, or the core's own
-/// folder in the repository for a program run from where it was built.
+/// The folder of what comes with the app: `resources` beside the program, the `Resources`
+/// of a Mac's app bundle, or the core's own folder in the repository for a program run from
+/// where it was built.
 fn resources() -> PathBuf {
-    let beside = std::env::current_exe()
+    let folder = std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("resources")));
-    match beside {
-        Some(dir) if dir.is_dir() => dir,
-        _ => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../core/resources"),
-    }
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let found = folder.and_then(|dir| {
+        [dir.join("resources"), dir.join("../Resources")]
+            .into_iter()
+            .find(|resources| resources.join("skins").is_dir())
+    });
+    found.unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../core/resources"))
 }
