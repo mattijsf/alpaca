@@ -42,7 +42,7 @@ fn gain_db(engine: &mut Engine, hz: f32, seconds: f32) -> f32 {
 #[test]
 fn the_plug_ins_that_come_with_the_app_load_and_build() {
     let mut found = 0;
-    for dir in [folder("resources/plugins"), folder("tests/plugins")] {
+    for dir in [folder("../resources/plugins"), folder("tests/plugins")] {
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
             let path = entry.path();
             if path.extension().is_some_and(|e| e == "lua") {
@@ -271,7 +271,7 @@ fn the_rack_runs_what_is_on_and_fades_what_is_switched() {
 fn the_rack_is_left_and_put_back_and_a_control_reads_as_the_reference_says() {
     use alpaca_core::dsp::rack::Rack;
     let mut rack = Rack::default();
-    let loaded = rack.add_folder(&folder("resources/plugins"));
+    let loaded = rack.add_folder(&folder("../resources/plugins"));
     assert_eq!(loaded.len(), 11);
     assert!(
         loaded.iter().all(|(_, result)| result.is_ok()),
@@ -287,7 +287,7 @@ fn the_rack_is_left_and_put_back_and_a_control_reads_as_the_reference_says() {
     let left = rack.state();
 
     let mut next = Rack::default();
-    next.add_folder(&folder("resources/plugins"));
+    next.add_folder(&folder("../resources/plugins"));
     next.restore(&left);
     next.restore("an.effect.that.is.gone\t1\tx=1\nrubbish");
     let effect = &next.effects()[tone];
@@ -336,7 +336,7 @@ const EVERY_PRIMITIVE: &str = r#"plugin { id = "t.every", name = "Every", versio
 #[test]
 fn a_buffer_run_a_block_at_a_time_sounds_as_it_does_a_frame_at_a_time() {
     let mut sources = vec![("every primitive".to_string(), EVERY_PRIMITIVE.to_string())];
-    for dir in ["resources/plugins", "tests/plugins"] {
+    for dir in ["../resources/plugins", "tests/plugins"] {
         let mut files: Vec<_> = std::fs::read_dir(folder(dir))
             .unwrap()
             .flatten()
@@ -442,7 +442,7 @@ fn a_block_is_as_long_as_the_shortest_delay_and_a_frame_with_feedback() {
 /// The plug-in `name` of those that come with the app, with its engine for stereo at 44.1 kHz
 /// and the place of its control `param`.
 fn shipped(name: &str, param: &str) -> (Engine, usize) {
-    let plugin = load(&folder(&format!("resources/plugins/{name}.lua"))).unwrap();
+    let plugin = load(&folder(&format!("../resources/plugins/{name}.lua"))).unwrap();
     let at = plugin.params.iter().position(|p| p.id == param).unwrap();
     (Engine::new(plugin.build(44_100, 2).unwrap()), at)
 }

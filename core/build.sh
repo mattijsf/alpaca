@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Builds the alpaca-core static library for the architectures Xcode builds (ARCHS; this Mac's
-# own when run by hand) and puts one library for all of them at target/macos/libalpaca_core.a,
-# where the Xcode project links it from. Xcode runs it before compiling the Swift sources.
+# own when run by hand) and puts one library for all of them at target/macos/libalpaca_core.a
+# in the repository's folder, where the Xcode project links it from. Xcode runs it before compiling the Swift sources.
 set -eu
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 # a build phase gets a short PATH: rustup's cargo lives in ~/.cargo/bin
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -22,7 +22,7 @@ for arch in ${ARCHS:-$(uname -m)}; do
         *) echo "build.sh: no Rust target for $arch" >&2; exit 1 ;;
     esac
     # ALPACA_CORE_FEATURES names cargo features to build with, such as portable-output
-    cargo build --release --target "$target" ${ALPACA_CORE_FEATURES:+--features "$ALPACA_CORE_FEATURES"}
+    cargo build --release -p alpaca-core --target "$target" ${ALPACA_CORE_FEATURES:+--features "$ALPACA_CORE_FEATURES"}
     libs="$libs target/$target/release/libalpaca_core.a"
 done
 

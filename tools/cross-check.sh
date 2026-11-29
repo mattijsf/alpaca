@@ -10,7 +10,7 @@
 # the other systems: the Lua interpreter and the TLS library are C. `ZIG` names another zig
 # than the one on the PATH, such as "python3 -m ziglang".
 set -eu
-cd "$(dirname "$0")/../core"
+cd "$(dirname "$0")/.."
 
 # rustup's toolchain has the other systems' libraries; another cargo on the PATH has not
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -53,23 +53,22 @@ rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-gnu >/dev/null
 
 echo "== Windows (x86_64-pc-windows-gnu)"
 CC_x86_64_pc_windows_gnu="$work/cc-windows" AR_x86_64_pc_windows_gnu="$work/ar-windows" \
-    cargo check --release --tests --examples --target x86_64-pc-windows-gnu
+    cargo check --release -p alpaca-core --tests --examples --target x86_64-pc-windows-gnu
 
 echo "== Linux (x86_64-unknown-linux-gnu)"
 CC_x86_64_unknown_linux_gnu="$work/cc-linux" AR_x86_64_unknown_linux_gnu="$work/ar-linux" \
     PKG_CONFIG="$work/pkg-config" PKG_CONFIG_ALLOW_CROSS=1 \
-    cargo check --release --tests --examples --target x86_64-unknown-linux-gnu
+    cargo check --release -p alpaca-core --tests --examples --target x86_64-unknown-linux-gnu
 
 # the desktop shell, with clippy, since the Windows part of it builds nowhere else
-cd ../apps/desktop
 
 echo "== the desktop shell for Windows (x86_64-pc-windows-gnu)"
 CC_x86_64_pc_windows_gnu="$work/cc-windows" AR_x86_64_pc_windows_gnu="$work/ar-windows" \
-    cargo clippy --release --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+    cargo clippy --release -p alpaca-desktop --all-targets --target x86_64-pc-windows-gnu -- -D warnings
 
 echo "== the desktop shell for Linux (x86_64-unknown-linux-gnu)"
 CC_x86_64_unknown_linux_gnu="$work/cc-linux" AR_x86_64_unknown_linux_gnu="$work/ar-linux" \
     PKG_CONFIG="$work/pkg-config" PKG_CONFIG_ALLOW_CROSS=1 \
-    cargo clippy --release --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
+    cargo clippy --release -p alpaca-desktop --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
 
 echo "the core and the desktop shell compile for Windows and Linux"

@@ -12,12 +12,12 @@ settings file, and the app itself (`app.rs`): the command line, the menu and wha
 items does, what the skin's buttons ask for, the Visualizer's presets, what a start puts back
 and what a quit keeps. It has no line that knows its system outside two places:
 
-- `core/src/player/device/`: the audio device. `coreaudio.rs` is the Mac's output unit;
+- `core/app/src/player/device/`: the audio device. `coreaudio.rs` is the Mac's output unit;
   `portable.rs` is the `cpal` crate (WASAPI on Windows, ALSA on Linux) with a converter for a
   song at another sample rate than the device's. Both are the same four lines to the rest:
   open for a rate with something to fill blocks, start, stop.
-- `core/src/host.rs`: the list of system fonts to fall back to when the app brought none.
-  And `core/src/settings.rs` names the app's folder on each system.
+- `core/app/src/host.rs`: the list of system fonts to fall back to when the app brought none.
+  And `core/app/src/settings.rs` names the app's folder on each system.
 
 `cargo test --release` runs the same tests everywhere; none opens the audio device or a window.
 `tools/cross-check.sh` type-checks the core for Windows and Linux from a Mac, and

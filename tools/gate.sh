@@ -9,26 +9,17 @@ cd "$(dirname "$0")/.."
 # rustup's toolchain, not another cargo on the PATH
 export PATH="$HOME/.cargo/bin:$PATH"
 
-(
-    cd core
-    cargo fmt -- --check
-    cargo clippy --release --all-targets -- -D warnings
-    # the audio device every other system uses also builds on a Mac
-    if [ "$(uname)" = Darwin ]; then
-        cargo clippy --release --features portable-output -- -D warnings
-    fi
-    RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --quiet
-    # in release: with debug assertions the engine's own check stops two window tests (PLAN.md)
-    cargo test --release
-)
-
-# the shell for Windows and Linux, as it builds here; tools/cross-check.sh lints it for those
-(
-    cd apps/desktop
-    cargo fmt -- --check
-    cargo clippy --release --all-targets -- -D warnings
-    cargo test --release
-)
+# every crate of the workspace: the core's and the desktop shell, as they build here;
+# tools/cross-check.sh lints them for the other systems
+cargo fmt --all -- --check
+cargo clippy --workspace --release --all-targets -- -D warnings
+# the audio device every other system uses also builds on a Mac
+if [ "$(uname)" = Darwin ]; then
+    cargo clippy --release -p alpaca-core --features portable-output -- -D warnings
+fi
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --quiet
+# in release: with debug assertions the engine's own check stops two window tests (PLAN.md)
+cargo test --workspace --release
 
 # every function behind the C interface is in the header, and the other way round
 tools/check-header.sh

@@ -4,24 +4,19 @@
 # apps/android. Each hook runs only for the part a commit or push touches.
 #
 # pre-commit: fast format checks on what a commit touches. Nothing is rewritten: fix with
-# `(cd core && cargo fmt)`, `(cd apps/desktop && cargo fmt)` or
+# `cargo fmt --all` or
 # `xcrun swift-format format -i -r apps/mac/Sources` and commit again.
 pre-commit:
   parallel: true
   commands:
     rustfmt:
-      glob: "*.rs"
-      root: "core/"
-      run: cargo fmt -- --check
-    rustfmt-desktop:
-      glob: "*.rs"
-      root: "apps/desktop/"
-      run: cargo fmt -- --check
+      glob: "{core,apps/desktop}/**/*.rs"
+      run: cargo fmt --all -- --check
     swift-format:
       glob: "apps/mac/*.swift"
       run: xcrun swift-format lint --strict {staged_files}
     c-header:
-      glob: "{core/src/ffi/*.rs,core/include/*.h}"
+      glob: "{core/app/src/ffi/*.rs,core/include/*.h}"
       run: tools/check-header.sh
 
 commit-msg:
@@ -37,7 +32,7 @@ pre-push:
   commands:
     gate:
       # the core and the desktop: tools/gate.sh
-      glob: "{core/**,apps/mac/**,apps/desktop/**,tools/**,vis/**,rust-toolchain.toml}"
+      glob: "{core/**,apps/mac/**,apps/desktop/**,tools/**,vis/**,Cargo.toml,Cargo.lock,rust-toolchain.toml}"
       run: tools/gate.sh
     android-gate:
       # `gate` is defined in apps/android/build.gradle.kts: formatting, detekt in every module,

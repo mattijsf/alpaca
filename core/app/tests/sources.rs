@@ -237,7 +237,7 @@ fn a_program_is_a_source() {
 fn the_play_menu_names_the_sources_and_plays_all_of_one() {
     let config = scratch("app");
     program(&config.join("Sources"));
-    let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources");
+    let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources");
     let start = |config: &Path| {
         let mut app = App::with(
             Options::default(),

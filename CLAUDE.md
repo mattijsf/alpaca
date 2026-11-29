@@ -13,7 +13,7 @@ says where things stand; update Status and its log with every step you finish.
 - The player is for macOS, Windows and Linux ([PORTING.md](PORTING.md)). Whatever a second
   shell would have to write again goes in `core/`, with a test; a shell (`apps/mac/` is the
   Mac's) draws, opens panels and answers the app's requests, and decides nothing.
-- The engine is `walkit` from its git repository, by release tag in `core/Cargo.toml`, not
+- The engine is `walkit` from its git repository, by release tag in the root `Cargo.toml`, not
   crates.io; between its releases it may take a revision of walkit's main branch. Do not
   change the engine from here; work with what it offers and note what is missing in PLAN.md.
 - The shell is zsh: an unquoted `$var` with several words is not split. Run loops over such
@@ -22,7 +22,7 @@ says where things stand; update Status and its log with every step you finish.
 - Check a change yourself before saying it works: `tools/gate.sh`, then the app with
   `--dump <folder>` and look at the pictures, or `--bench <seconds>` for cost. Run the app
   with `--volume 0` unless the owner asks to hear it.
-- The gate builds a lot: when the disk is nearly full, `cargo clean` in `core/` gives back
+- The gate builds a lot: when the disk is nearly full, `cargo clean` gives back
   several gigabytes.
 - Commits: conventional type, then a sentence that says what is now true, as in the history.
   No attribution lines. Branches are `type/topic`. Nothing is pushed unless asked.

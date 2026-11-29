@@ -167,7 +167,7 @@ fn the_list_shows_pages_and_the_top_has_the_close_button() {
 }
 
 fn resources() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("resources")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources")
 }
 
 fn scratch(name: &str) -> PathBuf {

@@ -14,7 +14,7 @@ use alpaca_core::player::{Player, Status};
 use alpaca_core::vis::{by_name, Key, Presets};
 
 fn resources() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("resources")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources")
 }
 
 fn scratch(name: &str) -> PathBuf {
