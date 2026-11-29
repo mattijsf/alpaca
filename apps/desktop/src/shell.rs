@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use alpaca_app::{command, menu_items, App, Area, Cursor, Menu, Request};
+use alpaca_app::{command, menu_items, App, Area, Cursor, MediaKey, Menu, Request};
 use alpaca_player::Status;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
@@ -59,6 +59,8 @@ pub(crate) enum Wake {
     Command(i32),
     /// The system asked the app to open files: `present::take_opened` has them.
     Opened,
+    /// A key for the player from the system's media controls.
+    Media(MediaKey),
 }
 
 /// The shell: the app, and a window for each of the skin's.
@@ -203,7 +205,16 @@ impl Shell {
             self.update_all();
         }
         self.stale = false;
+        self.tell_now_playing();
         self.schedule(event_loop);
+    }
+
+    /// Tells the system the song that plays, when that changed.
+    fn tell_now_playing(&mut self) {
+        let change = self.app.as_mut().and_then(App::now_playing_change);
+        if let Some(song) = change {
+            present::tell_now_playing(song.as_ref());
+        }
     }
 
     /// Does what the app asked: what concerns the windows here, the rest by the system.
@@ -632,6 +643,7 @@ impl ApplicationHandler<Wake> for Shell {
                 let files = present::take_opened();
                 app.guarded((), |app| app.open(&files));
             }
+            Wake::Media(key) => app.guarded((), |app| app.media_key(key)),
         }
         self.pump(event_loop, true);
     }
@@ -652,6 +664,7 @@ impl ApplicationHandler<Wake> for Shell {
                 self.pump(event_loop, false);
             } else if let Some(app) = self.app.as_mut() {
                 app.player.borrow_mut().poll();
+                self.tell_now_playing();
                 self.schedule(event_loop);
             }
         }

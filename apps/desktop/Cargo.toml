@@ -45,6 +45,17 @@ objc2-core-graphics = "0.3"
 objc2-io-surface = "0.3"
 # the process's processor time and start, for --bench
 libc = "0.2"
+# the song in Control Center and the media keys
+objc2-media-player = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "MPMediaItem",
+    "MPNowPlayingInfoCenter",
+    "MPRemoteCommand",
+    "MPRemoteCommandCenter",
+    "MPRemoteCommandEvent",
+] }
+block2 = "0.6"
 
 [target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 softbuffer = { version = "0.4.6", default-features = false, features = ["x11", "wayland", "wayland-dlopen"] }

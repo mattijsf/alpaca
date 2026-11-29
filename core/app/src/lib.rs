@@ -26,6 +26,7 @@ mod checks;
 mod commands;
 mod effects;
 mod menu;
+mod now_playing;
 mod options;
 mod panels;
 mod playlist;
@@ -42,6 +43,7 @@ mod worn;
 
 pub use checks::{Cost, Run};
 pub use menu::{menu_items, MenuItem};
+pub use now_playing::{MediaKey, NowPlaying};
 pub use options::Options;
 pub use panels::{View, EFFECTS_WINDOW, PREFERENCES_WINDOW};
 pub use pointer::{Cursor, CursorImage, SkinCursor};
@@ -170,6 +172,8 @@ pub struct App {
     mouse: Option<(i32, i32)>,
     /// Where the mouse last was with no button down, on the desktop in points.
     hovered: (i32, i32),
+    /// What the system was last told of the song that plays.
+    told: Option<now_playing::Told>,
     /// The tooltip, while one shows.
     tip: Option<tips::Tip>,
     /// How many tooltips were drawn.
@@ -270,6 +274,7 @@ impl App {
             ui_fonts: None,
             mouse: None,
             hovered: (0, 0),
+            told: None,
             tip: None,
             tips_drawn: 0,
             settings,

@@ -98,7 +98,11 @@ they come back in this order (What to do next has it too):
 - [x] tooltips, drawn by the core in the panels' look as one more window, on every system
 - [x] a skin's cursors, moving ones too. The path was run on the Mac and in the Windows VM;
   the cursor itself was not seen, since neither a background run nor VNC shows one.
-- [ ] the media keys and Now Playing on the Mac, the same on Windows (SMTC)
+- [x] Now Playing and the media keys on the Mac. The system shows the app, the song, its
+  length and whether it plays (read back from the system with a song playing). The keys
+  were not pressed: nothing here may send one, so play, pause, next and previous from the
+  keyboard or Control Center still want a try by hand.
+- [ ] the same on Windows (SMTC) and Linux (MPRIS)
 - [ ] the Milkdrop window (libprojectM; `vis/` still builds it)
 - [ ] Command-` through the app's windows on the Mac
 
@@ -439,6 +443,12 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-29, Now Playing and the media keys in the desktop shell, on the Mac. The core
+  says what to tell the system and when (`App::now_playing_change`: another song, the
+  transport, a seek of more than a second and a half), and takes the keys
+  (`App::media_key`); `present/media.rs` is the Mac's part, on `objc2-media-player`. A
+  key's handler only wakes the event loop, so it does not matter which thread the system
+  calls it on.
 - 2026-11-29, tooltips, skin cursors and `--bench` in the desktop shell. The tooltip is a
   window the core draws (`alpaca_ui::tip`, placed by `core/app/src/tips.rs` just above the
   mouse, under it at a screen's top): a shell shows it without giving it the keys. On the

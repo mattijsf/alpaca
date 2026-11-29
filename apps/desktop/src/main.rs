@@ -35,6 +35,10 @@ fn main() {
     present::accept_files(Box::new(move || {
         let _ = wake.send_event(shell::Wake::Opened);
     }));
+    let wake = event_loop.create_proxy();
+    present::take_media_keys(std::sync::Arc::new(move |key| {
+        let _ = wake.send_event(shell::Wake::Media(key));
+    }));
     let mut shell = shell::Shell::new(args, resources(), event_loop.create_proxy());
     if let Err(error) = event_loop.run_app(&mut shell) {
         eprintln!("alpaca: {error}");

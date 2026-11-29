@@ -5,7 +5,7 @@
 
 mod common;
 
-use alpaca_app::{command, App, Ask, Menu, Request};
+use alpaca_app::{command, App, Ask, MediaKey, Menu, Request};
 use alpaca_player::Status;
 
 use common::*;
@@ -704,4 +704,37 @@ fn the_skin_itself_selects_a_row_and_its_button_removes_it() {
     app.step();
     assert_eq!(titles(&app), ["a", "c"]);
     assert!(app.selection().is_empty());
+}
+
+#[test]
+fn the_system_is_told_of_the_song_when_something_changed() {
+    let (mut app, _dir) = with_songs("now-playing", &["a.wav", "b.wav"]);
+    // nothing plays: said once
+    assert_eq!(app.now_playing_change(), Some(None));
+    assert_eq!(app.now_playing_change(), None);
+
+    // the one key for play and pause
+    app.media_key(MediaKey::PlayPause);
+    let song = app.now_playing_change().flatten().expect("a song plays");
+    assert_eq!((song.title.as_str(), song.playing), ("a", true));
+    assert_eq!((song.artist.as_str(), song.length_ms), ("", 1000));
+    assert_eq!(app.now_playing_change(), None, "nothing changed since");
+    app.media_key(MediaKey::PlayPause);
+    let song = app
+        .now_playing_change()
+        .flatten()
+        .expect("the song, paused");
+    assert!(!song.playing);
+    // a pause when nothing plays changes nothing
+    app.media_key(MediaKey::Pause);
+    assert_eq!(app.now_playing_change(), None);
+
+    app.media_key(MediaKey::Play);
+    app.media_key(MediaKey::Next);
+    let song = app.now_playing_change().flatten().expect("the next song");
+    assert_eq!((song.title.as_str(), song.playing), ("b", true));
+    app.media_key(MediaKey::Previous);
+    assert_eq!(app.now_playing_change().flatten().unwrap().title, "a");
+    app.media_key(MediaKey::Stop);
+    assert_eq!(app.now_playing_change(), Some(None), "nothing plays");
 }
