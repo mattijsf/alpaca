@@ -73,6 +73,9 @@ pub struct View<'a> {
     /// Whether the window has the system's shadow under it, where the system gives one: the
     /// app's own windows have, a skin's have not.
     pub shadow: bool,
+    /// How much of it shows over what is behind, in percent: a skin's window as the listener
+    /// set it ([`App::opacity`]), one of the app's own all of it.
+    pub opacity: i32,
 }
 
 /// How large a panel is shown: the pixels a unit of it is, and the pixels a point of the
@@ -412,6 +415,7 @@ impl App {
                     window.changed.height,
                 ),
                 shadow: false,
+                opacity: self.opacity,
             })
             .collect();
         let look = self.panel_look;
@@ -430,6 +434,7 @@ impl App {
                 generation: window.generation,
                 changed: window.changed,
                 shadow: true,
+                opacity: 100,
             });
         }
         views

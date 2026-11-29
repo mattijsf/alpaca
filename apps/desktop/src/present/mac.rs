@@ -15,15 +15,16 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSColor, NSEvent, NSEventModifierFlags,
-    NSMenu, NSMenuItem, NSModalResponseOK, NSOpenPanel, NSSavePanel, NSScreen, NSTextField, NSView,
-    NSWindow, NSWindowAnimationBehavior, NSWindowOrderingMode,
+    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSColor, NSControl, NSEvent,
+    NSEventModifierFlags, NSMenu, NSMenuItem, NSModalResponseOK, NSOpenPanel, NSResponder,
+    NSSavePanel, NSScreen, NSTextField, NSView, NSWindow, NSWindowAnimationBehavior,
+    NSWindowOrderingMode,
 };
 use objc2_core_foundation::{
     CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
 };
 use objc2_core_graphics::{kCGColorSpaceSRGB, CGColorSpace};
-use objc2_foundation::{NSArray, NSPoint, NSString, NSURL};
+use objc2_foundation::{NSArray, NSPoint, NSString, NSUserDefaults, NSURL};
 use objc2_io_surface::{
     kIOSurfaceBytesPerElement, kIOSurfaceColorSpace, kIOSurfaceHeight, kIOSurfacePixelFormat,
     kIOSurfaceWidth, IOSurfaceLockOptions, IOSurfaceRef,
@@ -423,6 +424,50 @@ define_class!(
     }
 );
 
+define_class!(
+    // a field to type in whose editing keys are its own. The menu bar has Command-X, C, V, A
+    // and Z for the player, as Winamp has those letters, and no Edit menu: without this a
+    // paste into the field would stop the song
+    #[unsafe(super(NSTextField, NSControl, NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AlpacaEditField"]
+    struct EditField;
+
+    impl EditField {
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            let held = event
+                .modifierFlags()
+                .intersection(NSEventModifierFlags::DeviceIndependentFlagsMask);
+            let key = event
+                .charactersIgnoringModifiers()
+                .map(|key| key.to_string().to_lowercase());
+            let edit = match (held == NSEventModifierFlags::Command, key.as_deref()) {
+                (true, Some("x")) => Some(sel!(cut:)),
+                (true, Some("c")) => Some(sel!(copy:)),
+                (true, Some("v")) => Some(sel!(paste:)),
+                (true, Some("a")) => Some(sel!(selectAll:)),
+                (true, Some("z")) => Some(sel!(undo:)),
+                _ => None,
+            };
+            match edit {
+                // to whatever edits the text now: the window's editor for this field
+                Some(edit) => {
+                    let app = NSApplication::sharedApplication(self.mtm());
+                    unsafe { app.sendAction_to_from(edit, None, Some(self)) }
+                }
+                None => unsafe { msg_send![super(self), performKeyEquivalent: event] },
+            }
+        }
+    }
+);
+
+impl EditField {
+    fn new(mtm: MainThreadMarker, frame: CGRect) -> Retained<Self> {
+        unsafe { msg_send![mtm.alloc::<EditField>(), initWithFrame: frame] }
+    }
+}
+
 impl MenuTarget {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = mtm.alloc::<Self>();
@@ -531,6 +576,13 @@ pub(crate) fn popup(items: &[MenuItem], at: Option<(i32, i32)>, _owner: Handle) 
     PICKED.take().unwrap_or(0)
 }
 
+/// What is set before the app starts. The system puts "Enter Full Screen" into a menu called
+/// View unless told not to before then: a skin's windows have no full screen.
+pub(crate) fn prepare() {
+    NSUserDefaults::standardUserDefaults()
+        .setBool_forKey(false, &NSString::from_str("NSFullScreenMenuItemEverywhere"));
+}
+
 /// Makes `items` the menu bar: its top level is the bar's menus. `picked` is told the number
 /// of an item when the listener picks one, by the mouse or by its key.
 pub(crate) fn menu_bar(items: &[MenuItem], picked: Picked) {
@@ -606,7 +658,7 @@ pub(crate) fn ask(picker: &Picker, _owner: Handle) -> Vec<String> {
             alert.setMessageText(&text(title));
             alert.setInformativeText(&text(hint));
             let frame = CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(360.0, 24.0));
-            let field = NSTextField::initWithFrame(mtm.alloc(), frame);
+            let field = EditField::new(mtm, frame);
             field.setPlaceholderString(Some(&text(placeholder)));
             alert.setAccessoryView(Some(&field));
             alert.addButtonWithTitle(&text(done));

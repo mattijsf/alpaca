@@ -41,6 +41,8 @@ struct Shown {
     generation: u64,
     /// Set once it has shown pixels and is in sight.
     visible: bool,
+    /// How much of it shows over what is behind, in percent, as the app last said.
+    opacity: i32,
 }
 
 /// What wakes the shell from outside its windows' events.
@@ -78,6 +80,11 @@ pub(crate) struct Shell {
     held: ModifiersState,
     /// Where the mouse is on the desktop, as last seen.
     mouse: (i32, i32),
+    /// Whether the input now comes from another program, not the system's mouse: see
+    /// [`Shell::mouse_at`].
+    sent: bool,
+    /// The corner of the window such input counts from, kept while its button is down.
+    sent_corner: Option<(i32, i32)>,
     /// The skin's window the keys go to, while one of the app's windows has the focus.
     focused: Option<u32>,
     /// Whether the app has the focus, as the app was last told.
@@ -119,6 +126,8 @@ impl Shell {
             last_press: None,
             held: ModifiersState::empty(),
             mouse: (0, 0),
+            sent: false,
+            sent_corner: None,
             focused: None,
             active: true,
             checks: Vec::new(),
@@ -293,7 +302,7 @@ impl Shell {
         let frames: Vec<(u32, Area)> = views.iter().map(|v| (v.id, v.frame)).collect();
         let shadows: Vec<u32> = views.iter().filter(|v| v.shadow).map(|v| v.id).collect();
         drop(views);
-        let (opacity, on_top) = (app.opacity(), app.on_top());
+        let on_top = app.on_top();
         let main = app.main_window();
         // windows that went
         self.shown
@@ -330,6 +339,9 @@ impl Shell {
             let Some(shown) = self.shown.get_mut(id) else {
                 continue;
             };
+            let opacity = window.opacity;
+            let faded = shown.opacity != opacity;
+            shown.opacity = opacity;
             if shown.generation != window.generation {
                 // the drawing right after the one shown differs from it only where it says
                 let next = shown.generation != 0 && shown.generation + 1 == window.generation;
@@ -357,6 +369,8 @@ impl Shell {
             } else if shown.frame != *frame {
                 shown.surface.place(*frame);
                 shown.frame = *frame;
+            } else if faded && shown.visible {
+                shown.surface.update(*frame, opacity);
             }
             if !shown.visible {
                 shown.window.set_visible(true);
@@ -424,9 +438,8 @@ impl Shell {
 
     /// Gives the system every window's pixels again, as they are.
     fn update_all(&mut self) {
-        let opacity = self.app.as_ref().map_or(100, App::opacity);
         for shown in self.shown.values_mut() {
-            shown.surface.update(shown.frame, opacity);
+            shown.surface.update(shown.frame, shown.opacity);
         }
     }
 
@@ -511,13 +524,44 @@ impl Shell {
             .is_none_or(|main| main.window.is_minimized() != Some(true))
     }
 
-    /// The mouse's place on the desktop, from the system or else from `at` in `window`.
+    /// The mouse's place on the desktop for an event at `at` in `window`. It is where the
+    /// system has the mouse, which stays right while a window moves under it. Input that
+    /// another program sends the window (a check, a remote hand) comes while the system's
+    /// mouse is somewhere else: then the place is the event's own, and stays so until the
+    /// button that went down with it is up.
     fn mouse_at(&mut self, window: WindowId, at: PhysicalPosition<f64>) -> (i32, i32) {
-        let from_window = || {
-            let frame = self.ids.get(&window).and_then(|id| self.shown.get(id))?;
-            Some((frame.frame.x + at.x as i32, frame.frame.y + at.y as i32))
+        let pressed = self.pressed;
+        let held_at = self.sent_corner;
+        let in_window = self
+            .ids
+            .get(&window)
+            .and_then(|id| self.shown.get(id))
+            .map(|shown| {
+                let density = present::density(shown.window.scale_factor());
+                let frame = shown.frame;
+                // sent input counts from the window, which may move under a press: its
+                // corner stays where it was when the button went down
+                let corner = held_at.filter(|_| pressed).unwrap_or((frame.x, frame.y));
+                let point = (
+                    corner.0 + (at.x / density) as i32,
+                    corner.1 + (at.y / density) as i32,
+                );
+                (frame, corner, point)
+            });
+        let system = present::cursor();
+        if !self.pressed {
+            self.sent = match (system, in_window) {
+                (Some(mouse), Some((frame, _, _))) => !present::holds(frame, mouse),
+                _ => false,
+            };
+            self.sent_corner = in_window.map(|(_, corner, _)| corner);
+        }
+        let point = match (self.sent, system, in_window) {
+            (false, Some(mouse), _) => Some(mouse),
+            (_, _, Some((_, _, point))) => Some(point),
+            _ => None,
         };
-        if let Some(point) = present::cursor().or_else(from_window) {
+        if let Some(point) = point {
             self.mouse = point;
         }
         self.mouse
@@ -526,7 +570,11 @@ impl Shell {
     /// The mouse's place as the app takes it, in layout pixels. The app is told the point
     /// as well, for its own windows.
     fn layout_mouse(&mut self) -> (i32, i32) {
-        let mouse = present::cursor().unwrap_or(self.mouse);
+        let mouse = if self.sent {
+            self.mouse
+        } else {
+            present::cursor().unwrap_or(self.mouse)
+        };
         self.app.as_mut().map_or((0, 0), |app| {
             app.set_pointer_point(mouse.0, mouse.1);
             app.layout_point(mouse.0, mouse.1)
@@ -810,6 +858,7 @@ fn make_window(
         frame,
         generation: 0,
         visible: false,
+        opacity: 100,
     })
 }
 

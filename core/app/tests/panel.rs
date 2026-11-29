@@ -164,6 +164,15 @@ fn a_panel_has_the_screens_pixels_and_the_systems_colors() {
         (view.frame, view.w, view.h, view.pixels.to_vec())
     };
     assert!(app.windows()[3].shadow && !app.windows()[0].shadow);
+    // the listener's opacity is the skin's: the app's own window stays whole
+    app.set_preference("opacity", "60");
+    app.step();
+    assert_eq!(
+        (app.windows()[0].opacity, app.windows()[3].opacity),
+        (60, 100)
+    );
+    app.set_preference("opacity", "100");
+    app.step();
     // a screen twice as sharp whose points are two pixels, as a Mac's: the same frame, four
     // times the pixels
     app.set_panel_scale(2.0, 2.0);

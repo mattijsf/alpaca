@@ -55,6 +55,9 @@ pub(crate) fn size(w: i32, h: i32) -> Size {
     PhysicalSize::new(w.max(1) as u32, h.max(1) as u32).into()
 }
 
+/// What is set before the app starts: nothing here.
+pub(crate) fn prepare() {}
+
 /// The menu bar: this system has none for the player, whose menus are popups.
 pub(crate) fn menu_bar(_items: &[MenuItem], _picked: Box<dyn Fn(i32)>) {}
 

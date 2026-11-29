@@ -118,6 +118,11 @@ impl Part {
     }
 }
 
+/// Whether the place `at` on the desktop is on a window at `frame`.
+pub(crate) fn holds(frame: alpaca_app::Area, at: (i32, i32)) -> bool {
+    at.0 >= frame.x && at.0 < frame.x + frame.w && at.1 >= frame.y && at.1 < frame.y + frame.h
+}
+
 /// Copies the part `part` of `src`, `w` pixels a row, into `dst`, which is `zoom` times as
 /// wide and as high, each pixel a square of `zoom` by `zoom`.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
@@ -155,7 +160,15 @@ pub(crate) fn scale(src: &[u32], w: i32, dst: &mut [u32], zoom: i32, part: Part)
 
 #[cfg(test)]
 mod tests {
-    use super::{scale, Part};
+    use super::{holds, scale, Part};
+    use alpaca_app::Area;
+
+    #[test]
+    fn a_place_is_on_a_window_inside_its_frame_only() {
+        let frame = Area::new(100, 50, 275, 116);
+        assert!(holds(frame, (100, 50)) && holds(frame, (374, 165)));
+        assert!(!holds(frame, (99, 50)) && !holds(frame, (375, 100)) && !holds(frame, (200, 166)));
+    }
 
     #[test]
     fn pixels_become_squares_only_where_they_changed() {
