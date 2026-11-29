@@ -57,8 +57,8 @@ picks from the menu, and it answers what the app asks of it. It decides nothing.
 | The song in the system's media controls, and their keys | `present::tell_now_playing` with what `App::now_playing_change` gives after a step, and `present::take_media_keys` into `App::media_key`: `present/media/` has a module for each system. The Mac: Control Center, the lock screen and the keyboard's keys (`MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`). Windows: the System Media Transport Controls of the main window, through souvlaki. Linux: MPRIS on the session bus, written on zbus |
 | Going through the app's windows by a key | `Shell::cycle` gives the keys to the window `App::window_after` names: Ctrl+Tab as in Winamp (`keys::cycles`), and on the Mac Command and backtick, which `present::take_cycle_key` takes before the system's own cycling, since that leaves out the windows of a group |
 | Focus, and the app losing it | `WindowEvent::Focused` into `App::focus` and `App::set_active` |
-| Menus | `present::popup` and `present::menu_bar` from `App::menu_items`: `TrackPopupMenu` on Windows, `NSMenu` and the menu bar on the Mac, none on Linux yet |
-| Letting the listener pick files, folders, a stream's address | `present::ask` from `Ask::picker`: the system's panels on the Mac and on Windows |
+| Menus | `present::popup` and `present::menu_bar` from `App::menu_items`: `TrackPopupMenu` on Windows, `NSMenu` and the menu bar on the Mac. Linux has no menus of its own: the app draws them (`alpaca_app::MenuPainter`, in the look of its own windows) and the shell shows each as an X window and follows the mouse and the keys (`present/other/menu.rs`) |
+| Letting the listener pick files, folders, a stream's address | `present::ask` from `Ask::picker`: the system's panels on the Mac and on Windows, the desktop's `zenity` or `kdialog` on Linux |
 | What the system opens, and what is dropped on a window | the command line, `WindowEvent::DroppedFile` and, on the Mac, the system's "open documents" event (`present::accept_files`), into `App::open` |
 | Requests | `Shell::answer`: quit, hide, about, skin, look, menu, popup, error, ask, info, open, reveal, vis, visarea, preset |
 | Milkdrop | `shell/vis.rs` and `milkdrop/`: libprojectM, loaded when the visualizer first shows, drawing in a window with an OpenGL context from glutin. The app says where (`Request::Vis` for the Milkdrop window, `App::vis_area` for the skin's place), which preset and how long it stays; the shell feeds each frame `Player::take_wave` and calls `App::vis_tick` when a stay is over. In the skin it is a window with no frame over that part of the skin's window |
@@ -66,8 +66,8 @@ picks from the menu, and it answers what the app asks of it. It decides nothing.
 | A panic in the engine | every call goes through `App::guarded` |
 | Saving when the app goes to the background or ends | `App::save` when the focus leaves the app, and at quit |
 
-On Linux the shell lacks what PLAN.md lists under its Status: menus, the panels that pick
-files, windows with holes.
+`tools/linux-run.sh` builds the shell for Linux in a container and runs it there on an X
+server with no screen, to look at a change from a Mac.
 
 ## Windows
 
@@ -104,10 +104,31 @@ files, windows with holes.
 
 ## Linux
 
-- **Windows with holes**: on X11, a 32-bit visual and a compositor. On Wayland a client cannot
-  say where its windows go, so several windows that dock to each other are not possible
-  there: either X11 (through XWayland), or one surface that holds all of the skin's windows,
-  which the core can also lay out (`Presentation::free_windows` off).
+- **Windows with holes**: on X11 a window gets the shape of what the skin draws (the Shape
+  extension, as boxes worked out from the pixels' alpha, `present::solid_boxes`): where the
+  skin is clear, what is behind shows and takes the mouse, with or without a compositor.
+  A pixel that is partly clear shows over black; a 32-bit visual and a compositor would
+  blend it, and softbuffer does not hand alpha over. The shell asks the X server for
+  shapes over a second connection (`present/other/x11.rs`, on x11rb), since winit keeps
+  its own to itself. On Wayland a client cannot say where its windows go, so several
+  windows that dock to each other are not possible there: either X11 (through XWayland),
+  or one surface that holds all of the skin's windows, which the core can also lay out
+  (`Presentation::free_windows` off).
+- **Menus**: X has none. Each menu is a window the window manager leaves alone
+  (override-redirect), with the mouse and the keys grabbed while it is open, as a menu
+  holds them on every system. A menu that opens under a held button waits for the button:
+  until it is let go the X server keeps the mouse with the window pressed.
+- **The windows together**: the skin's other windows name the main one as the window they
+  go with (`WM_TRANSIENT_FOR`), so a window manager keeps them above it and lists the
+  player once; their order is set by raising them in turn.
+- **Windows a window manager must leave alone**: a tooltip is made override-redirect, or
+  the window manager hands it the keys when it shows and the skin, no longer in front,
+  takes the tooltip away again. Milkdrop over the skin is a window inside the skin's
+  window (an X child window): it moves with it, has its shape, and its mouse goes to the
+  skin through an empty input shape.
+- **Picking files, messages**: the desktop's own program, `zenity` or `kdialog`, the one of
+  the desktop in use first. With neither installed nothing can be picked, and a message
+  goes to the terminal.
 - **Audio**: ALSA through `cpal`, which PipeWire and PulseAudio both answer. Building needs
   ALSA's headers (`libasound2-dev`).
 - **Build**: beside ALSA's headers, those of Xlib and its XCB side (`libx11-dev`,
@@ -117,8 +138,8 @@ files, windows with holes.
   connection's thread sleeps until the bus has something: an idle app is not woken.
   souvlaki's MPRIS wakes a hundred times a second, which is why the shell has its own.
 - **Milkdrop**: glutin makes the context through GLX or EGL; libprojectM is looked for beside
-  the program, in `lib/` there, and among the system's libraries (`libprojectM-4.so`). Not
-  run yet.
+  the program, in `lib/` there, and among the system's libraries (`libprojectM-4.so`).
+  `vis/build-projectm.sh` builds it on Linux too.
 - **Fonts**: the core reads Arial and Tahoma where Microsoft's core fonts are installed
   (`fonts.rs` lists the folders; Linux has no Tahoma of its own) and draws the stand-ins that
   come with the app, as on the Mac, for what it does not find; `host.rs` lists where a system

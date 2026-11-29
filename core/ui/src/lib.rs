@@ -8,6 +8,7 @@
 //!   which part of a window two lists of shapes differ in.
 //! - [`text`] has the fonts and lays the letters.
 //! - [`tip`] is a tooltip: a line of text in a small box.
+//! - [`menu`] is a popup menu, for a system that has none of its own to show.
 //!
 //! This crate depends on no other crate of Alpaca. It opens no file and no window: it is
 //! handed the fonts' bytes and the mouse's places, and gives pixels.
@@ -43,6 +44,7 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod menu;
 pub mod paint;
 pub mod panel;
 pub mod text;

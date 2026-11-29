@@ -2,11 +2,12 @@
 
 //! A panel drawn, held against the pictures in `tests/golden`: one of every kind of row, in
 //! the font the app brings, dark and light, for a screen of the usual sharpness and a sharp
-//! one. `ALPACA_GOLDEN=write cargo test -p alpaca-ui --test golden` keeps what is drawn now;
+//! one. A popup menu with every kind of row likewise. `ALPACA_GOLDEN=write cargo test -p alpaca-ui --test golden` keeps what is drawn now;
 //! look at the pictures before committing them.
 
 use std::path::{Path, PathBuf};
 
+use alpaca_ui::menu::{self, Sheet};
 use alpaca_ui::paint::draw;
 use alpaca_ui::panel::{Kind, Page, Palette, Panel, Row};
 use alpaca_ui::text::UiFonts;
@@ -95,6 +96,38 @@ fn check(name: &str, palette: Palette, scale: f32) {
     let mut fonts = fonts();
     let shapes = panel.draw(&mut fonts, true, scale);
     draw(&mut canvas, &mut fonts, &shapes, None);
+    held(name, &canvas);
+}
+
+/// A menu with a command of every kind, the second one lit.
+fn check_menu(name: &str, palette: Palette, scale: f32) {
+    let command = |text: &str, key: &str, checked, enabled, opens| menu::Row::Command {
+        text: text.into(),
+        key: key.into(),
+        checked,
+        enabled,
+        opens,
+    };
+    let rows = vec![
+        command("Play File…", "L", false, true, false),
+        command("Play Folder…", "Shift+L", false, true, false),
+        menu::Row::Line,
+        command("Repeat", "R", true, true, false),
+        command("Remove Dead Files", "", false, false, false),
+        command("Skins", "", false, true, true),
+    ];
+    let mut fonts = fonts();
+    let sheet = Sheet::new(&mut fonts, rows, scale);
+    let (w, h) = sheet.size();
+    let mut canvas = Canvas::new(w, h);
+    let shapes = sheet.draw(&mut fonts, &palette, Some(1));
+    draw(&mut canvas, &mut fonts, &shapes, None);
+    held(name, &canvas);
+}
+
+/// Holds what was drawn against the picture `name`, or keeps it as that.
+fn held(name: &str, canvas: &Canvas) {
+    let (w, h) = (canvas.w, canvas.h);
     // as a PNG has them: red, green, blue, alpha, the color multiplied by the alpha as drawn
     let drawn: Vec<u8> = canvas
         .pixels
@@ -135,4 +168,10 @@ fn a_dark_panel_is_drawn_as_kept() {
 fn a_light_panel_is_drawn_as_kept() {
     check("light-1x", Palette::light(), 1.0);
     check("light-150", Palette::light(), 1.5);
+}
+
+#[test]
+fn a_menu_is_drawn_as_kept() {
+    check_menu("menu-dark-1x", Palette::dark(), 1.0);
+    check_menu("menu-light-2x", Palette::light(), 2.0);
 }

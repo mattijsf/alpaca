@@ -377,13 +377,18 @@ they come back in this order (What to do next has it too):
   - [x] What only the Swift shell used is out of the crates: the preferences and the rack
     as JSON, the requests that asked a shell to show a window of controls
     (`set_draws_panels`), a menu and a command line option looked up by a number or a name.
-  - [ ] Linux runs, on X11: first in a container under Xvfb (2026-11-29), with a sound
-    server that plays into nothing. Seen there: the skin's windows drawn and dragged, a
-    song playing, Milkdrop in the skin on Mesa's software OpenGL with the mouse going
-    through to the skin, MPRIS. Not there yet: windows with holes (they are opaque
-    through softbuffer), popup menus and the menu a skin opens, the panels that pick
-    files, messages, the order of the windows and their grouping. Wayland and a real
-    desktop with a window manager were not tried.
+  - [x] Linux, on X11: run in a container (`tools/linux-run.sh`: Xvfb, Mesa's software
+    OpenGL, a sound server that plays into nothing, a session bus, openbox). Seen there:
+    the skin's windows drawn, dragged and shaped as the skin is, with the mouse going
+    through their clear parts; a song playing; Milkdrop in the skin; MPRIS; popup menus
+    by the mouse and by the keys, with their submenus, from a right click and from the
+    skin's menu button; zenity picking files; under openbox the windows where the app
+    puts them, with no frames, the others named as going with the main one.
+  - [ ] Linux, still: a real desktop (GNOME, KDE) and real hardware were not tried, nor
+    Wayland, where the shell needs XWayland. A partly clear pixel shows over black. The
+    menu bar a modern skin draws opens the app's menus as popups, which is what Linux
+    has. The screens are whole screens: a panel of the desktop is not left out. A line
+    of text (a stream's address) is asked for through zenity or kdialog.
   - [x] Milkdrop on Windows: `vis/build-projectm-windows.sh` builds libprojectM and GLEW
     with zig, for ARM64 and x86-64. The VM's display driver (VMware SVGA 3D) has an OpenGL
     driver for x86-64 and 32-bit programs only (`vm3dgl64.dll` is an x86-64 library), so the
@@ -461,6 +466,18 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-29, Linux made whole on X11. Popup menus: the UI crate lays a menu out and
+  draws it (`alpaca_ui::menu`), the app turns a menu's items into one
+  (`alpaca_app::MenuPainter`), and the shell shows it in windows of its own on a second
+  connection to the X server, in a loop that ends with the pick, as `TrackPopupMenu` and
+  `NSMenu` do. winit's connection cannot be used for it, and its loop cannot be run from
+  inside itself. A grab of the mouse fails while a button is held on one of winit's
+  windows, so a menu from a button waits for the release, asking every 15 ms for at most
+  three seconds. Shapes: softbuffer shows no alpha, so a window is cut to what the skin
+  draws with the Shape extension, from the runs of solid pixels in each row; only the rows
+  that were drawn again are looked at, and the server is told only when the boxes differ.
+  `tools/linux-run.sh` keeps the container and its parts in the repository: `build`,
+  `test`, `projectm`, `run`, `shot`, `sh`.
 - 2026-11-29, media controls on Windows and Linux. Windows goes through souvlaki, which
   wraps the System Media Transport Controls without a thread of its own. Its MPRIS
   backends, on zbus and on libdbus alike, wait on a channel for 10 ms at a time, so an

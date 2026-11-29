@@ -36,7 +36,7 @@ use objc2_quartz_core::{kCAFilterNearest, kCAGravityResize, CALayer, CATransacti
 use winit::dpi::{LogicalPosition, LogicalSize, Position, Size};
 use winit::event_loop::ActiveEventLoop;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use winit::window::Window;
+use winit::window::{Window, WindowAttributes};
 
 use super::Part;
 
@@ -372,6 +372,31 @@ pub(crate) fn fade(window: &Window, opacity: i32) {
 pub(crate) fn show_over(window: &Window) {
     show_passive(window);
 }
+
+/// What a window that only shows, as a tooltip does, is made with: nothing more here.
+pub(crate) fn passive(attributes: WindowAttributes) -> WindowAttributes {
+    attributes
+}
+
+/// What a window OpenGL draws in over a part of `host` is made with: its place on the
+/// desktop. It joins `host` once it shows ([`hold`]).
+pub(crate) fn over(
+    attributes: WindowAttributes,
+    _host: &Window,
+    frame: Area,
+    inside: (i32, i32),
+) -> WindowAttributes {
+    attributes.with_position(over_place(frame, inside))
+}
+
+/// Where such a window goes: `frame` on the desktop.
+pub(crate) fn over_place(frame: Area, _inside: (i32, i32)) -> Position {
+    position(frame.x, frame.y)
+}
+
+/// Says what the app's own menus look like: nothing here, where the system draws the
+/// menus.
+pub(crate) fn look(_resources: &std::path::Path, _scale: f64, _dark: bool) {}
 
 /// Gives the keys to `window` and leaves the windows in their order.
 pub(crate) fn give_keys(window: &Window) {

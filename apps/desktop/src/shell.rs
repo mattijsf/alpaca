@@ -32,7 +32,7 @@ mod shown;
 mod vis;
 
 use checks::Check;
-use shown::{level, make_window, owned_by, Shown};
+use shown::{level, make_window, Shown};
 
 /// The soonest the app is stepped again: a frame of a fast screen.
 const SOONEST: Duration = Duration::from_millis(8);
@@ -100,6 +100,9 @@ pub(crate) struct Shell {
     vis: vis::Vis,
     /// When the app next has something to do by itself, as last worked out.
     app_due: Option<Instant>,
+    /// How sharp the screen is and whether the system is dark, as last seen: what a menu
+    /// the app draws itself looks like.
+    look: (f64, bool),
 }
 
 impl Shell {
@@ -132,6 +135,7 @@ impl Shell {
             cursors: cursors::Cursors::default(),
             vis: vis::Vis::default(),
             app_due: None,
+            look: (1.0, true),
         }
     }
 
@@ -151,7 +155,10 @@ impl Shell {
             .or_else(|| event_loop.available_monitors().next())
             .map_or(1.0, |monitor| monitor.scale_factor());
         app.set_panel_scale(scale as f32, present::density(scale) as f32);
-        app.set_dark(event_loop.system_theme() != Some(Theme::Light));
+        let dark = event_loop.system_theme() != Some(Theme::Light);
+        app.set_dark(dark);
+        self.look = (scale, dark);
+        present::look(&self.resources, scale, dark);
         let (in_menu, owner) = (self.in_menu.clone(), self.owner.clone());
         app.set_menu_handler(Some(Rc::new(move |text: &str| {
             in_menu.set(true);
@@ -621,12 +628,16 @@ impl ApplicationHandler<Wake> for Shell {
                     let density = present::density(scale_factor);
                     app.set_panel_scale(scale_factor as f32, density as f32);
                 }
+                self.look.0 = scale_factor;
+                present::look(&self.resources, self.look.0, self.look.1);
                 self.pump(event_loop, true);
             }
             WindowEvent::ThemeChanged(theme) => {
                 if let Some(app) = self.app.as_mut() {
                     app.set_dark(theme != Theme::Light);
                 }
+                self.look.1 = theme != Theme::Light;
+                present::look(&self.resources, self.look.0, self.look.1);
                 self.pump(event_loop, true);
             }
             WindowEvent::CursorMoved { position, .. } => {

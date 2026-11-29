@@ -70,6 +70,7 @@ dependencies = [
  "souvlaki",
  "windows-sys 0.59.0",
  "winit",
+ "x11rb",
  "zbus",
 ]
 

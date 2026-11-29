@@ -35,7 +35,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use winit::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use winit::event_loop::ActiveEventLoop;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use winit::window::Window;
+use winit::window::{Window, WindowAttributes};
 
 use super::{key_label, scale, Part};
 
@@ -593,6 +593,34 @@ pub(crate) fn fade(_window: &Window, _opacity: i32) {}
 pub(crate) fn show_over(window: &Window) {
     window.set_visible(true);
 }
+
+/// What a window that only shows, as a tooltip does, is made with: nothing more here.
+pub(crate) fn passive(attributes: WindowAttributes) -> WindowAttributes {
+    attributes
+}
+
+/// What a window OpenGL draws in over a part of `host` is made with: its place on the
+/// desktop, and `host` as the window that owns it, which keeps it above `host`.
+pub(crate) fn over(
+    attributes: WindowAttributes,
+    host: &Window,
+    frame: Area,
+    inside: (i32, i32),
+) -> WindowAttributes {
+    use winit::platform::windows::WindowAttributesExtWindows;
+    attributes
+        .with_owner_window(handle(host))
+        .with_position(over_place(frame, inside))
+}
+
+/// Where such a window goes: `frame` on the desktop.
+pub(crate) fn over_place(frame: Area, _inside: (i32, i32)) -> Position {
+    position(frame.x, frame.y)
+}
+
+/// Says what the app's own menus look like: nothing here, where the system draws the
+/// menus.
+pub(crate) fn look(_resources: &std::path::Path, _scale: f64, _dark: bool) {}
 
 /// Gives the keys to `window`.
 pub(crate) fn give_keys(window: &Window) {

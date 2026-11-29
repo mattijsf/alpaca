@@ -4,8 +4,11 @@
 //! its file is found, else the font the app brings. The windows' crate reads no file, so
 //! the files are read here.
 
+use std::rc::Rc;
+
 use super::App;
 use alpaca_skin::font_files;
+use alpaca_skin::fonts::Fonts;
 use alpaca_ui::text::UiFonts;
 
 /// The system's font for its windows, the first that is there.
@@ -40,16 +43,22 @@ const OWN_REGULAR: &str = "fonts/LiberationSans.ttf";
 /// Its bold cut.
 const OWN_BOLD: &str = "fonts/LiberationSans-Bold.ttf";
 
+/// Reads the fonts for the app's own windows, with the app's fonts in `fonts` for a system
+/// that has none of the ones looked for. The app's bold cut goes with the app's font only:
+/// a system font with no bold file has its regular letters thickened.
+pub(super) fn read(fonts: &Rc<Fonts>) -> UiFonts {
+    let read = |paths: &[&str]| paths.iter().find_map(|path| std::fs::read(path).ok());
+    if let Some(regular) = read(SYSTEM_REGULAR) {
+        return UiFonts::new(Some(regular), read(SYSTEM_BOLD));
+    }
+    let own = font_files(fonts);
+    let bytes = |file: &str| own.read(file).map(|bytes| bytes.to_vec());
+    UiFonts::new(bytes(OWN_REGULAR), bytes(OWN_BOLD))
+}
+
 impl App {
-    /// Reads the fonts for the app's own windows. The app's bold cut goes with the app's
-    /// font only: a system font with no bold file has its regular letters thickened.
+    /// Reads the fonts for the app's own windows.
     pub(super) fn ui_fonts(&self) -> UiFonts {
-        let read = |paths: &[&str]| paths.iter().find_map(|path| std::fs::read(path).ok());
-        if let Some(regular) = read(SYSTEM_REGULAR) {
-            return UiFonts::new(Some(regular), read(SYSTEM_BOLD));
-        }
-        let own = font_files(&self.fonts);
-        let bytes = |file: &str| own.read(file).map(|bytes| bytes.to_vec());
-        UiFonts::new(bytes(OWN_REGULAR), bytes(OWN_BOLD))
+        read(&self.fonts)
     }
 }

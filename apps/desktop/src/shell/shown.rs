@@ -46,6 +46,11 @@ pub(super) fn make_window(
         .with_position(present::position(frame.x, frame.y))
         .with_inner_size(present::size(frame.w, frame.h));
     let attributes = owned_by(attributes, owner);
+    let attributes = if passive {
+        present::passive(attributes)
+    } else {
+        attributes
+    };
     let window = match event_loop.create_window(attributes) {
         Ok(window) => Rc::new(window),
         Err(error) => {
@@ -66,10 +71,7 @@ pub(super) fn make_window(
 }
 
 #[cfg(windows)]
-pub(super) fn owned_by(
-    attributes: WindowAttributes,
-    owner: Option<present::Handle>,
-) -> WindowAttributes {
+fn owned_by(attributes: WindowAttributes, owner: Option<present::Handle>) -> WindowAttributes {
     use winit::platform::windows::WindowAttributesExtWindows;
     match owner {
         Some(owner) => attributes.with_owner_window(owner),
@@ -79,10 +81,7 @@ pub(super) fn owned_by(
 
 // not grouped elsewhere yet
 #[cfg(not(windows))]
-pub(super) fn owned_by(
-    attributes: WindowAttributes,
-    _owner: Option<present::Handle>,
-) -> WindowAttributes {
+fn owned_by(attributes: WindowAttributes, _owner: Option<present::Handle>) -> WindowAttributes {
     attributes
 }
 

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Linux, and any other system winit and softbuffer know: the pixels through softbuffer. The
-//! windows are opaque for now: a 32-bit visual and a shape for the clicks are to come
-//! (PORTING.md, Linux). Popup menus are not shown yet.
+//! Linux, and any other system winit and softbuffer know: the pixels through softbuffer.
+//! On X a window has the shape of what the skin draws: where the skin is clear, what is
+//! behind the window shows and takes the mouse. A pixel that is partly clear shows over
+//! black. [`x11`] asks the X server for that and for the order of the windows; [`menu`]
+//! shows popup menus, which the app draws; [`ask`] has the boxes that pick files.
 
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -11,9 +13,19 @@ use std::time::Duration;
 use alpaca_app::{Area, MenuItem, Picker};
 use winit::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use winit::event_loop::ActiveEventLoop;
-use winit::window::Window;
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use winit::window::{Window, WindowAttributes};
 
-use super::{scale, Part};
+use super::{scale, solid_boxes, solid_runs, Part};
+
+mod ask;
+// a window inside another is made from the other's raw handle
+#[allow(unsafe_code)]
+mod child;
+mod menu;
+mod x11;
+
+pub(crate) use menu::{look, popup};
 
 /// A place on the desktop as winit takes it: in pixels here.
 pub(crate) fn position(x: i32, y: i32) -> Position {
@@ -46,12 +58,21 @@ pub(crate) fn take_opened() -> Vec<String> {
 /// The menu bar: this system has none for the player, whose menus are popups.
 pub(crate) fn menu_bar(_items: &[MenuItem], _picked: Box<dyn Fn(i32)>) {}
 
-/// A window, as the calls here take it.
+/// A window, as the calls here take it: the number X has for it, and 0 for a window that
+/// is not an X window.
 pub(crate) type Handle = usize;
 
-/// A number for `window`, the same for as long as it lives.
+/// The number X has for `window`; 0 under Wayland.
 pub(crate) fn handle(window: &Window) -> Handle {
-    u64::from(window.id()) as usize
+    let number = match window.window_handle().map(|handle| handle.as_raw()) {
+        Ok(RawWindowHandle::Xlib(handle)) => handle.window as usize,
+        Ok(RawWindowHandle::Xcb(handle)) => handle.window.get() as usize,
+        _ => 0,
+    };
+    if number != 0 {
+        x11::windows_are_x();
+    }
+    number
 }
 
 /// The pixels of one window.
@@ -61,6 +82,10 @@ pub(crate) struct Surface {
     /// The pixels as last shown, `zoom` times as large.
     pixels: Vec<u32>,
     size: (i32, i32),
+    /// The stretches of each row of the skin's picture that are not clear, as last seen.
+    solid: Vec<Vec<(i32, i32)>>,
+    /// The shape the window was last given; `None` for the box it starts as.
+    shape: Option<Vec<Part>>,
 }
 
 impl Surface {
@@ -75,6 +100,44 @@ impl Surface {
             buffer,
             pixels: Vec::new(),
             size: (0, 0),
+            solid: Vec::new(),
+            shape: None,
+        }
+    }
+
+    /// Gives the window the shape of what is not clear in `pixels`, `w` a row, when the
+    /// rows of `part` changed that. A picture with no clear pixel leaves the window the
+    /// box it is.
+    fn reshape(&mut self, pixels: &[u32], w: i32, zoom: i32, part: Part) {
+        let Some(server) = x11::server() else {
+            return;
+        };
+        let width = w.max(1) as usize;
+        let rows = pixels.len() / width;
+        self.solid.resize(rows, Vec::new());
+        let mut changed = false;
+        let last = ((part.y + part.h).max(0) as usize).min(rows);
+        for y in (part.y.max(0) as usize)..last {
+            let runs = solid_runs(&pixels[y * width..(y + 1) * width]);
+            if runs != self.solid[y] {
+                self.solid[y] = runs;
+                changed = true;
+            }
+        }
+        if !changed {
+            return;
+        }
+        let boxes = solid_boxes(&self.solid, zoom);
+        let whole = [Part {
+            x: 0,
+            y: 0,
+            w: w * zoom,
+            h: rows as i32 * zoom,
+        }];
+        let plain = self.shape.is_none() && boxes == whole;
+        if !plain && self.shape.as_ref() != Some(&boxes) {
+            server.shape(handle(&self.window) as u32, &boxes);
+            self.shape = Some(boxes);
         }
     }
 
@@ -103,9 +166,11 @@ impl Surface {
         } else {
             self.size = size;
             self.pixels = vec![0; (size.0 * size.1).max(0) as usize];
+            self.solid.clear();
             let _ = self.window.request_inner_size(self::size(size.0, size.1));
             whole
         };
+        self.reshape(pixels, w, zoom, part);
         scale(pixels, w, &mut self.pixels, zoom, part);
         self.place(frame);
         self.update(frame, 100);
@@ -136,8 +201,21 @@ impl Surface {
     }
 }
 
-/// Puts the windows in this order, the first at the bottom: not done here yet.
-pub(crate) fn order(_bottom_to_top: &[Handle]) {}
+impl Drop for Surface {
+    fn drop(&mut self) {
+        if let Some(server) = x11::server() {
+            server.gone(handle(&self.window) as u32);
+        }
+    }
+}
+
+/// Puts the windows in this order, the first at the bottom.
+pub(crate) fn order(bottom_to_top: &[Handle]) {
+    if let Some(server) = x11::server() {
+        let windows: Vec<u32> = bottom_to_top.iter().map(|window| *window as u32).collect();
+        server.order(&windows);
+    }
+}
 
 /// The screens, as winit knows them: the main one first. They are whole screens, with any
 /// panels on them.
@@ -165,21 +243,15 @@ pub(crate) fn double_click() -> (Duration, i32) {
     (Duration::from_millis(500), 4)
 }
 
-/// Shows `items` as a popup menu and gives the number picked: not done here yet, so none.
-pub(crate) fn popup(_items: &[MenuItem], _at: Option<(i32, i32)>, _owner: Handle) -> i32 {
-    eprintln!("alpaca: popup menus are not shown on this system yet");
-    0
-}
-
-/// Tells the listener something: `title`, and `text` under it. On the terminal for now.
+/// Tells the listener something: `title`, and `text` under it.
 pub(crate) fn info(title: &str, text: &str) {
-    eprintln!("alpaca: {title}\n{text}");
+    ask::info(title, text);
 }
 
-/// Lets the listener pick what `picker` asks for: not done here yet, so nothing.
-pub(crate) fn ask(_picker: &Picker, _owner: Handle) -> Vec<String> {
-    eprintln!("alpaca: nothing can be picked on this system yet");
-    Vec::new()
+/// Lets the listener pick what `picker` asks for, and gives what they picked: paths, or a
+/// line of text; nothing when they picked nothing.
+pub(crate) fn ask(picker: &Picker, _owner: Handle) -> Vec<String> {
+    ask::ask(picker)
 }
 
 /// The program that opens a file with what the system opens it with, and the one that shows
@@ -188,9 +260,13 @@ pub(crate) const OPEN: (&str, &[&str]) = ("xdg-open", &[]);
 /// See [`OPEN`].
 pub(crate) const REVEAL: (&str, &[&str]) = ("xdg-open", &[]);
 
-/// Takes the window `other` into the group around `main`: nothing to do here, where a window
-/// is owned by the main one from the start, or not grouped at all.
-pub(crate) fn hold(_main: Handle, _other: Handle) {}
+/// Takes the window `other` into the group around `main`: a window manager keeps it above
+/// `main` and lists the two as one.
+pub(crate) fn hold(main: Handle, other: Handle) {
+    if let (Some(server), true) = (x11::server(), main != 0 && other != 0) {
+        server.goes_with(other as u32, main as u32);
+    }
+}
 
 /// Lets `other` go from the group around `main` before it moves: nothing to do here, where
 /// the system moves no window along with another.
@@ -219,6 +295,40 @@ pub(crate) fn fade(_window: &Window, _opacity: i32) {}
 /// goes to the skin's window under it.
 pub(crate) fn show_over(window: &Window) {
     show_passive(window);
+}
+
+/// What a window that only shows, as a tooltip does, is made with: on X it is a window the
+/// window manager leaves alone, which would otherwise hand it the keys when it shows.
+pub(crate) fn passive(attributes: WindowAttributes) -> WindowAttributes {
+    use winit::platform::x11::{WindowAttributesExtX11, WindowType};
+    attributes
+        .with_override_redirect(true)
+        .with_x11_window_type(vec![WindowType::Tooltip])
+}
+
+/// What a window OpenGL draws in over a part of `host` is made with. On X it is a window
+/// inside `host`, at `inside` from its corner: it moves with `host`, has its shape and is
+/// none of the window manager's. Elsewhere it is a window at `frame` on the desktop.
+pub(crate) fn over(
+    attributes: WindowAttributes,
+    host: &Window,
+    frame: Area,
+    inside: (i32, i32),
+) -> WindowAttributes {
+    let attributes = attributes.with_position(over_place(frame, inside));
+    match host.window_handle() {
+        Ok(inside_of) if handle(host) != 0 => child::of(attributes, inside_of.as_raw()),
+        _ => attributes,
+    }
+}
+
+/// Where such a window goes: `inside` its host on X, `frame` on the desktop elsewhere.
+pub(crate) fn over_place(frame: Area, inside: (i32, i32)) -> Position {
+    if x11::server().is_some() {
+        position(inside.0, inside.1)
+    } else {
+        position(frame.x, frame.y)
+    }
 }
 
 /// Gives the keys to `window`.

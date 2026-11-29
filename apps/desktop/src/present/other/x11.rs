@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The X server, asked directly for what winit and softbuffer do not do: a window's shape,
+//! the order of the windows, which window goes with which, and the windows of a popup menu.
+//! It is a second connection to the server, made the first time it is needed and only when
+//! the app's windows are X windows. Under Wayland there is none, and what needs it is left
+//! out.
+
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use x11rb::connection::Connection;
+use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
+use x11rb::protocol::xproto::{
+    AtomEnum, ClipOrdering, ConfigureWindowAux, ConnectionExt as _, PropMode, Rectangle, Screen,
+    StackMode, Window,
+};
+use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
+
+use crate::present::Part;
+
+/// The connection, and what the server said of itself.
+pub(super) struct Server {
+    pub(super) conn: RustConnection,
+    screen: usize,
+    /// Whether the server can give a window another shape than a box.
+    shapes: bool,
+    /// Which window each window was last said to go with.
+    kept: RefCell<HashMap<Window, Window>>,
+}
+
+thread_local! {
+    /// Set once a window of the app is seen to be an X window.
+    static ON_X: Cell<bool> = const { Cell::new(false) };
+    static SERVER: OnceCell<Option<Rc<Server>>> = const { OnceCell::new() };
+}
+
+/// Says the app's windows are X windows: from then on [`server`] gives the connection.
+pub(super) fn windows_are_x() {
+    ON_X.set(true);
+}
+
+/// The connection to the X server; `None` when the app's windows are not X windows, or the
+/// server could not be reached a second time.
+pub(super) fn server() -> Option<Rc<Server>> {
+    if !ON_X.get() {
+        return None;
+    }
+    SERVER.with(|server| {
+        server
+            .get_or_init(|| {
+                let (conn, screen) = x11rb::connect(None)
+                    .map_err(|error| eprintln!("alpaca: the X server: {error}"))
+                    .ok()?;
+                let shapes = conn
+                    .shape_query_version()
+                    .ok()
+                    .and_then(|asked| asked.reply().ok())
+                    .is_some();
+                Some(Rc::new(Server {
+                    conn,
+                    screen,
+                    shapes,
+                    kept: RefCell::default(),
+                }))
+            })
+            .clone()
+    })
+}
+
+impl Server {
+    /// The screen the app is on, as the server describes it.
+    pub(super) fn screen(&self) -> &Screen {
+        &self.conn.setup().roots[self.screen]
+    }
+
+    /// Sends what was asked, and takes what the server has said in the meantime off the
+    /// connection: an error for a window that went away in between, which nothing waits for.
+    pub(super) fn done(&self) {
+        let _ = self.conn.flush();
+        while let Ok(Some(_)) = self.conn.poll_for_event() {}
+    }
+
+    /// Gives `window` the shape of `boxes`: it shows there and takes the mouse there, and
+    /// what is behind it shows and takes the mouse everywhere else.
+    pub(super) fn shape(&self, window: Window, boxes: &[Part]) {
+        if !self.shapes {
+            return;
+        }
+        let far = |n: i32| n.clamp(0, i32::from(u16::MAX)) as u16;
+        let near = |n: i32| n.clamp(0, i32::from(i16::MAX)) as i16;
+        let boxes: Vec<Rectangle> = boxes
+            .iter()
+            .map(|part| Rectangle {
+                x: near(part.x),
+                y: near(part.y),
+                width: far(part.w),
+                height: far(part.h),
+            })
+            .collect();
+        let order = ClipOrdering::YX_BANDED;
+        let _ = self
+            .conn
+            .shape_rectangles(SO::SET, SK::BOUNDING, order, window, 0, 0, &boxes);
+        self.done();
+    }
+
+    /// Puts the windows in this order, the first at the bottom, by raising each in turn.
+    pub(super) fn order(&self, bottom_to_top: &[Window]) {
+        let above = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);
+        for window in bottom_to_top {
+            let _ = self.conn.configure_window(*window, &above);
+        }
+        self.done();
+    }
+
+    /// Says `window` goes with `main`: a window manager then keeps it above `main`, shows
+    /// one entry for both where it lists windows, and takes it along when `main` is
+    /// minimized.
+    pub(super) fn goes_with(&self, window: Window, main: Window) {
+        if self.kept.borrow_mut().insert(window, main) == Some(main) {
+            return;
+        }
+        let _ = self.conn.change_property32(
+            PropMode::REPLACE,
+            window,
+            AtomEnum::WM_TRANSIENT_FOR,
+            AtomEnum::WINDOW,
+            &[main],
+        );
+        self.done();
+    }
+
+    /// The window `window` is gone: what was kept of it is forgotten.
+    pub(super) fn gone(&self, window: Window) {
+        self.kept.borrow_mut().remove(&window);
+    }
+}

@@ -37,7 +37,7 @@ pub(crate) use self::usage::usage;
 
 /// A key as a menu shows it beside its item, from how the app spells it: `ctrl+shift+k` is
 /// "Ctrl+Shift+K", `num1` "Num. 1", `return` "Enter".
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) fn key_label(key: &str) -> String {
     let parts: Vec<String> = key
         .split('+')
@@ -126,6 +126,53 @@ impl Part {
     }
 }
 
+/// The stretches of a row of pixels that are not clear, each by its first pixel and the
+/// one after its last.
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+pub(crate) fn solid_runs(row: &[u32]) -> Vec<(i32, i32)> {
+    let mut runs = Vec::new();
+    let mut from = None;
+    for (x, pixel) in row.iter().enumerate() {
+        match (pixel >> 24 != 0, from) {
+            (true, None) => from = Some(x as i32),
+            (false, Some(start)) => {
+                runs.push((start, x as i32));
+                from = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(start) = from {
+        runs.push((start, row.len() as i32));
+    }
+    runs
+}
+
+/// The solid part of a picture as boxes, from the solid stretches of each of its rows
+/// ([`solid_runs`]): rows one under the other with the same stretches share their boxes.
+/// The boxes are `zoom` times as large as the picture's pixels.
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+pub(crate) fn solid_boxes(rows: &[Vec<(i32, i32)>], zoom: i32) -> Vec<Part> {
+    let mut boxes = Vec::new();
+    let mut top = 0;
+    while top < rows.len() {
+        let same = rows[top..]
+            .iter()
+            .take_while(|row| **row == rows[top])
+            .count();
+        for (from, to) in &rows[top] {
+            boxes.push(Part {
+                x: from * zoom,
+                y: top as i32 * zoom,
+                w: (to - from) * zoom,
+                h: same as i32 * zoom,
+            });
+        }
+        top += same;
+    }
+    boxes
+}
+
 /// Whether the place `at` on the desktop is on a window at `frame`.
 pub(crate) fn holds(frame: alpaca_app::Area, at: (i32, i32)) -> bool {
     at.0 >= frame.x && at.0 < frame.x + frame.w && at.1 >= frame.y && at.1 < frame.y + frame.h
@@ -168,7 +215,7 @@ pub(crate) fn scale(src: &[u32], w: i32, dst: &mut [u32], zoom: i32, part: Part)
 
 #[cfg(test)]
 mod tests {
-    use super::{holds, scale, Part};
+    use super::{holds, scale, solid_boxes, solid_runs, Part};
     use alpaca_app::Area;
 
     #[test]
@@ -233,6 +280,22 @@ mod tests {
             },
         );
         assert_eq!(one, [0, 0, 0, 0, 0, 6]);
+    }
+
+    #[test]
+    fn the_solid_part_of_a_picture_is_a_few_boxes() {
+        let (o, x) = (0u32, 0xff00_0000u32);
+        assert_eq!(solid_runs(&[o, x, x, o, 0x0100_0000, o]), [(1, 3), (4, 5)]);
+        assert_eq!(solid_runs(&[x, x]), [(0, 2)]);
+        assert!(solid_runs(&[o, o]).is_empty());
+
+        // a picture of four by four with a notch out of its top right corner
+        let picture = [[x, x, o, o], [x, x, o, o], [x, x, x, x], [o, o, o, o]];
+        let rows: Vec<Vec<(i32, i32)>> = picture.iter().map(|row| solid_runs(row)).collect();
+        let part = |x, y, w, h| Part { x, y, w, h };
+        assert_eq!(solid_boxes(&rows, 1), [part(0, 0, 2, 2), part(0, 2, 4, 1)]);
+        assert_eq!(solid_boxes(&rows, 2), [part(0, 0, 4, 4), part(0, 4, 8, 2)]);
+        assert!(solid_boxes(&[], 1).is_empty());
     }
 
     #[test]

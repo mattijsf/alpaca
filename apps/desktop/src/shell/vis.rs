@@ -18,7 +18,7 @@ use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{WindowAttributes, WindowId};
 
-use super::{level, owned_by, Shell};
+use super::{level, Shell};
 use crate::keys;
 use crate::milkdrop::{Library, Milkdrop};
 use crate::present;
@@ -114,10 +114,12 @@ impl Vis {
         };
     }
 
-    /// The skin's windows are made anew: one that Milkdrop was over is gone.
+    /// The skin's windows are made anew. Milkdrop over one of them ends with it, before
+    /// the window goes: where its window is inside the skin's, the system takes the two
+    /// away together.
     pub(super) fn skin_changed(&mut self) {
         if let Some(Place::Skin(_)) = self.place {
-            self.place = None;
+            self.end();
         }
     }
 }
@@ -251,9 +253,10 @@ impl Shell {
                 part.width * zoom,
                 part.height * zoom,
             );
-            Some((host, frame, present::handle(&shown.window), shown.opacity))
+            let inside = (part.left * zoom, part.top * zoom);
+            Some((host, frame, inside, shown.window.clone(), shown.opacity))
         });
-        let Some((host, frame, owner, opacity)) = spot else {
+        let Some((host, frame, inside, host_window, opacity)) = spot else {
             self.vis.place = None;
             return;
         };
@@ -267,13 +270,14 @@ impl Shell {
                 .with_visible(false)
                 .with_active(false)
                 .with_window_level(level(on_top))
-                .with_position(present::position(frame.x, frame.y))
                 .with_inner_size(present::size(frame.w, frame.h));
-            if !self.milkdrop_into(event_loop, owned_by(attributes, Some(owner))) {
+            let attributes = present::over(attributes, &host_window, frame, inside);
+            if !self.milkdrop_into(event_loop, attributes) {
                 return;
             }
             if let Some(milkdrop) = &self.vis.milkdrop {
                 present::show_over(milkdrop.window());
+                let owner = present::handle(&host_window);
                 present::hold(owner, present::handle(milkdrop.window()));
             }
             self.vis.place = Some(Place::Skin(host));
@@ -281,7 +285,7 @@ impl Shell {
             self.vis.opacity = 100;
         } else if let (true, Some(milkdrop)) = (frame != self.vis.frame, &self.vis.milkdrop) {
             let window = milkdrop.window();
-            window.set_outer_position(present::position(frame.x, frame.y));
+            window.set_outer_position(present::over_place(frame, inside));
             if (frame.w, frame.h) != (self.vis.frame.w, self.vis.frame.h) {
                 let _ = window.request_inner_size(present::size(frame.w, frame.h));
                 milkdrop.resized();
