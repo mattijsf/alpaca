@@ -371,6 +371,7 @@ impl Shell {
         }
         if let Some(main) = main.and_then(|id| self.shown.get(&id)) {
             self.owner.set(present::handle(&main.window));
+            present::media_window(self.owner.get());
         }
         self.place(&frames, main);
         let Some(app) = self.app.as_ref() else {

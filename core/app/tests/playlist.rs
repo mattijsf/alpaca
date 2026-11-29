@@ -738,3 +738,22 @@ fn the_system_is_told_of_the_song_when_something_changed() {
     app.media_key(MediaKey::Stop);
     assert_eq!(app.now_playing_change(), Some(None), "nothing plays");
 }
+
+#[test]
+fn keys_from_outside_move_in_the_song_and_end_the_app() {
+    let (mut app, _dir) = with_songs("media-seek", &["a.wav"]);
+    app.media_key(MediaKey::Play);
+    app.media_key(MediaKey::Pause);
+    app.media_key(MediaKey::Seek(400));
+    assert_eq!(app.player.borrow().position_ms(), 400);
+    app.media_key(MediaKey::SeekBy(300));
+    assert_eq!(app.player.borrow().position_ms(), 700);
+    app.media_key(MediaKey::SeekBy(-5000));
+    assert_eq!(app.player.borrow().position_ms(), 0, "not before its start");
+    app.media_key(MediaKey::SeekBy(5000));
+    assert_eq!(app.player.borrow().position_ms(), 1000, "not past its end");
+
+    app.take_requests();
+    app.media_key(MediaKey::Quit);
+    assert!(app.take_requests().contains(&Request::Quit));
+}

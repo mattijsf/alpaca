@@ -54,7 +54,7 @@ picks from the menu, and it answers what the app asks of it. It decides nothing.
 | The cursor | `shell/cursors.rs`: the system's for what `App::cursor_at` names, a skin's (`App::skin_cursor`) made into the system's kind once, a moving one stepped through its pictures |
 | The mouse, hover, the wheel, double clicks | `Shell::window_event`, through `App::layout_point`; a double click by the system's time and distance. Input another program sends a window counts from that window (`Shell::mouse_at`) |
 | The keys | `keys::name` into `App::key_in` |
-| The song in the system's media controls, and their keys | `present::tell_now_playing` with what `App::now_playing_change` gives after a step, and `present::take_media_keys` into `App::media_key`: Control Center, the lock screen and the keyboard's keys on the Mac (`MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`); not on Windows (SMTC) and Linux (MPRIS) yet |
+| The song in the system's media controls, and their keys | `present::tell_now_playing` with what `App::now_playing_change` gives after a step, and `present::take_media_keys` into `App::media_key`: `present/media/` has a module for each system. The Mac: Control Center, the lock screen and the keyboard's keys (`MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`). Windows: the System Media Transport Controls of the main window, through souvlaki. Linux: MPRIS on the session bus, written on zbus |
 | Going through the app's windows by a key | `Shell::cycle` gives the keys to the window `App::window_after` names: Ctrl+Tab as in Winamp (`keys::cycles`), and on the Mac Command and backtick, which `present::take_cycle_key` takes before the system's own cycling, since that leaves out the windows of a group |
 | Focus, and the app losing it | `WindowEvent::Focused` into `App::focus` and `App::set_active` |
 | Menus | `present::popup` and `present::menu_bar` from `App::menu_items`: `TrackPopupMenu` on Windows, `NSMenu` and the menu bar on the Mac, none on Linux yet |
@@ -66,8 +66,8 @@ picks from the menu, and it answers what the app asks of it. It decides nothing.
 | A panic in the engine | every call goes through `App::guarded` |
 | Saving when the app goes to the background or ends | `App::save` when the focus leaves the app, and at quit |
 
-Not done in the shell yet, a job a shell has: the media controls of Windows and Linux.
-PLAN.md has their order.
+On Linux the shell lacks what PLAN.md lists under its Status: menus, the panels that pick
+files, windows with holes.
 
 ## Windows
 
@@ -95,7 +95,10 @@ PLAN.md has their order.
   takes a layered window, and a layered window shows nothing OpenGL draws. It is a plain
   window owned by the skin's, and the shell treats its mouse, keys and focus as the skin's
   window's (`Shell::skin_window_for`). For the same reason it does not fade with the skin.
-- **Media keys**: the System Media Transport Controls.
+- **Media keys**: the System Media Transport Controls belong to a window, the skin's main
+  one; a skin that is put on makes a new window, and the shell makes the controls again
+  for it (`present::media_window`). Windows names the player by its program,
+  `alpaca.exe`, while the app has no identity of its own there.
 - **Build**: `cargo build --release` in `core/` needs a C compiler for the Lua interpreter and
   for the TLS library under internet radio; MSVC's or MinGW's both do.
 
@@ -107,7 +110,12 @@ PLAN.md has their order.
   which the core can also lay out (`Presentation::free_windows` off).
 - **Audio**: ALSA through `cpal`, which PipeWire and PulseAudio both answer. Building needs
   ALSA's headers (`libasound2-dev`).
-- **Media keys**: MPRIS over D-Bus.
+- **Build**: beside ALSA's headers, those of Xlib and its XCB side (`libx11-dev`,
+  `libx11-xcb-dev`, `libxcb1-dev`), which softbuffer links.
+- **Media keys**: MPRIS on the session bus, as `org.mpris.MediaPlayer2.alpaca`, from the
+  first song played; a second Alpaca adds `.instance` and its process number. The
+  connection's thread sleeps until the bus has something: an idle app is not woken.
+  souvlaki's MPRIS wakes a hundred times a second, which is why the shell has its own.
 - **Milkdrop**: glutin makes the context through GLX or EGL; libprojectM is looked for beside
   the program, in `lib/` there, and among the system's libraries (`libprojectM-4.so`). Not
   run yet.

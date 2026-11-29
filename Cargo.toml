@@ -19,7 +19,7 @@ version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false
-rust-version = "1.85"
+rust-version = "1.89"
 
 [workspace.dependencies]
 # from git by tag, not crates.io: it changes too often for a publish each time. Main after
@@ -59,6 +59,8 @@ format_push_string = "allow"
 format_collect = "allow"
 match_same_arms = "allow"
 float_cmp = "allow"
+# samples are walked a frame of two at a time; a slice of pairs reads no better
+chunks_exact_to_as_chunks = "allow"
 assert_is_empty = "allow"
 # the inner loops of the renderer, the equalizer and the effects are measured with it
 inline_always = "allow"

@@ -28,9 +28,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      # cpal talks to ALSA on Linux
+      # cpal talks to ALSA on Linux, softbuffer links Xlib
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev libx11-xcb-dev libxcb1-dev
       # no test opens the audio device or a window, so the same tests run everywhere
       - run: cargo test --release --workspace --exclude alpaca-desktop
 

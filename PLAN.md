@@ -103,7 +103,11 @@ they come back in this order (What to do next has it too):
   length and whether it plays (read back from the system with a song playing). The keys
   were not pressed: nothing here may send one, so play, pause, next and previous from the
   keyboard or Control Center still want a try by hand.
-- [ ] the same on Windows (SMTC) and Linux (MPRIS)
+- [x] the same on Windows (the System Media Transport Controls) and Linux (MPRIS). In the
+  Windows VM the system's media session showed the song and its state, and pause, play,
+  next and stop sent through it reached the player, also after another skin was put on.
+  On Linux, in a container with a session bus, `playerctl` read the song and sent the
+  same keys and seeks. No keyboard's media key was pressed on either.
 - [x] Milkdrop: in the skin's place for the visualizer and in the Milkdrop window, with its
   keys, its settings and the window's place kept. Seen on the Mac and, with the x86-64
   build, in the Windows VM; not run on Linux. On Windows the window over the skin does not
@@ -373,8 +377,13 @@ they come back in this order (What to do next has it too):
   - [x] What only the Swift shell used is out of the crates: the preferences and the rack
     as JSON, the requests that asked a shell to show a window of controls
     (`set_draws_panels`), a menu and a command line option looked up by a number or a name.
-  - [ ] Linux builds and passes clippy (`tools/cross-check.sh`) but has not been run: opaque
-    windows through softbuffer, no popup menus, no order of windows, not grouped.
+  - [ ] Linux runs, on X11: first in a container under Xvfb (2026-11-29), with a sound
+    server that plays into nothing. Seen there: the skin's windows drawn and dragged, a
+    song playing, Milkdrop in the skin on Mesa's software OpenGL with the mouse going
+    through to the skin, MPRIS. Not there yet: windows with holes (they are opaque
+    through softbuffer), popup menus and the menu a skin opens, the panels that pick
+    files, messages, the order of the windows and their grouping. Wayland and a real
+    desktop with a window manager were not tried.
   - [x] Milkdrop on Windows: `vis/build-projectm-windows.sh` builds libprojectM and GLEW
     with zig, for ARM64 and x86-64. The VM's display driver (VMware SVGA 3D) has an OpenGL
     driver for x86-64 and 32-bit programs only (`vm3dgl64.dll` is an x86-64 library), so the
@@ -452,6 +461,22 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-29, media controls on Windows and Linux. Windows goes through souvlaki, which
+  wraps the System Media Transport Controls without a thread of its own. Its MPRIS
+  backends, on zbus and on libdbus alike, wait on a channel for 10 ms at a time, so an
+  idle player would wake a hundred times a second; the Linux side is written on zbus 6
+  directly (`present/media/mpris.rs`: the two MPRIS interfaces, the song handed over
+  with `zbus::block_on`). Measured in the container, nothing playing: no thread of the
+  app woke in ten seconds. The app goes on the bus with the first song, so a start
+  connects to nothing. The core's media keys gained a seek by an amount and a quit
+  (`MediaKey::SeekBy`, `MediaKey::Quit`), which those systems send. zbus 6 wants Rust
+  1.89: the workspace says so now, and clippy's new advice for that version to walk
+  samples with `as_chunks` is switched off, as the other lints that fight sample code are.
+- 2026-11-29, Linux run for the first time, in a container: Debian with Xvfb, Mesa,
+  PulseAudio with a null sink behind ALSA, and a session bus. softbuffer's X11 side needs
+  `libx11-xcb` to build, beside ALSA's headers. The skin's windows come up where the core
+  puts them with no window manager; a drag by the title bar moves all of them, the
+  Milkdrop window over the skin included.
 - 2026-11-29, Milkdrop in the desktop shell. libprojectM is loaded when the visualizer
   first shows (`milkdrop/engine.rs`, by libloading); glutin makes the OpenGL context
   (`milkdrop/canvas.rs`), which goes along to a new window when Milkdrop moves between the

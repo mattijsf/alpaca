@@ -27,10 +27,8 @@ mod other;
 #[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) use self::other::*;
 
-// the Mac's media controls are Objective-C
-#[cfg_attr(target_os = "macos", allow(unsafe_code))]
 mod media;
-pub(crate) use self::media::{take_media_keys, tell_now_playing};
+pub(crate) use self::media::{media_window, take_media_keys, tell_now_playing};
 
 // getrusage and GetProcessTimes are the system's C functions
 #[cfg_attr(any(windows, target_os = "macos"), allow(unsafe_code))]

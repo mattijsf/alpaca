@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The song as a system shows it outside the app's windows (Control Center and the lock
-//! screen on a Mac, the media overlay on Windows), and the keys such a place sends back:
-//! the keyboard's and the headphones' play, pause, next and previous.
+//! screen on a Mac, the media overlay on Windows, a desktop's media controls on Linux), and
+//! the keys such a place sends back: the keyboard's and the headphones' play, pause, next
+//! and previous.
 
 use std::time::Instant;
 
@@ -48,6 +49,10 @@ pub enum MediaKey {
     Previous,
     /// To a place in the song, in milliseconds.
     Seek(i32),
+    /// On in the song by this many milliseconds, or back by them when below zero.
+    SeekBy(i32),
+    /// End the app, which a desktop's media controls can ask for.
+    Quit,
 }
 
 /// What the system was last told, and when.
@@ -114,6 +119,12 @@ impl App {
             MediaKey::Next => self.command(command::NEXT),
             MediaKey::Previous => self.command(command::PREVIOUS),
             MediaKey::Seek(ms) => self.player.borrow_mut().seek_to(ms),
+            MediaKey::SeekBy(ms) => {
+                let mut player = self.player.borrow_mut();
+                let to = player.position_ms().saturating_add(ms).max(0);
+                player.seek_to(to);
+            }
+            MediaKey::Quit => self.command(command::QUIT),
         }
     }
 }
