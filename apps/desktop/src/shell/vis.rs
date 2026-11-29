@@ -414,9 +414,11 @@ impl Shell {
             }
             WindowEvent::Moved(_) => self.keep_milkdrop_frame(),
             WindowEvent::ModifiersChanged(modifiers) => self.held = modifiers.state(),
-            WindowEvent::KeyboardInput { event, .. }
-                if in_window && event.state == ElementState::Pressed =>
-            {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if in_window && event.state == ElementState::Pressed => {
                 if let Some(back) = keys::cycles(&event, self.held) {
                     self.cycle(back);
                 } else if let (Some(key), Some(app)) =

@@ -24,6 +24,7 @@ pub mod vis;
 
 mod checks;
 mod commands;
+mod dialogs;
 mod effects;
 mod menu;
 mod now_playing;
@@ -43,6 +44,7 @@ mod visualizer;
 mod worn;
 
 pub use checks::{milkdrop_line, Cost, Picture, Run};
+pub use dialogs::DIALOG_WINDOW;
 pub use menu::{menu_items, MenuItem};
 pub use now_playing::{MediaKey, NowPlaying};
 pub use options::Options;
@@ -104,6 +106,9 @@ pub struct App {
     /// the size or of the screens.
     unsettled: bool,
     zoom: i32,
+    /// Whether the size is still to be chosen from how sharp the screen is: the listener
+    /// has not chosen one.
+    zoom_open: bool,
     on_top: bool,
     /// How much of the windows shows over what is behind them, in percent.
     opacity: i32,
@@ -158,6 +163,10 @@ pub struct App {
     panels_moved: bool,
     /// The panel the mouse is down on: it has the mouse until it lets go.
     panel_pressed: Option<panels::Which>,
+    /// The window that asks for something, while it is open, and whether it came, went or
+    /// moved since the last step.
+    dialog: Option<dialogs::DialogWindow>,
+    dialog_moved: bool,
     /// Whether the app has the keyboard, as the shell last said.
     active: bool,
     /// Set when what a panel's rows show may have changed: the next step reads them again.
@@ -218,11 +227,11 @@ impl App {
             _ => Settings::none(),
         };
         let number = |key: &str| settings.get(key).and_then(|v| v.parse::<f64>().ok());
-        let zoom = options
-            .zoom
-            .or(number("zoom").map(|z| z as i32))
-            .unwrap_or(1)
-            .max(1);
+        let chosen = options.zoom.or(number("zoom").map(|z| z as i32));
+        // a listener who never chose a size gets the one the screen asks for, once the
+        // shell says how sharp it is; a run that only looks or measures stays single
+        let zoom_open = chosen.is_none() && options.kept();
+        let zoom = chosen.unwrap_or(1).max(1);
         // kept as a part of one before it was kept in percent
         let opacity = match number("opacity") {
             Some(part) if part <= 1.0 => (part * 100.0).round() as i32,
@@ -241,6 +250,7 @@ impl App {
             before: Vec::new(),
             unsettled: false,
             zoom,
+            zoom_open,
             on_top: settings.get("ontop") == Some("1"),
             opacity: if opacity >= 20 { opacity.min(100) } else { 100 },
             vis_open: false,
@@ -269,6 +279,8 @@ impl App {
             panels: Vec::new(),
             panels_moved: false,
             panel_pressed: None,
+            dialog: None,
+            dialog_moved: false,
             active: true,
             panels_stale: false,
             panels_read: std::time::Instant::now(),

@@ -2,11 +2,12 @@
 
 //! A panel drawn, held against the pictures in `tests/golden`: one of every kind of row, in
 //! the font the app brings, dark and light, for a screen of the usual sharpness and a sharp
-//! one. A popup menu with every kind of row likewise. `ALPACA_GOLDEN=write cargo test -p alpaca-ui --test golden` keeps what is drawn now;
+//! one. A popup menu with every kind of row likewise, and a dialog with and without a list. `ALPACA_GOLDEN=write cargo test -p alpaca-ui --test golden` keeps what is drawn now;
 //! look at the pictures before committing them.
 
 use std::path::{Path, PathBuf};
 
+use alpaca_ui::dialog::{Dialog, Entry};
 use alpaca_ui::menu::{self, Sheet};
 use alpaca_ui::paint::draw;
 use alpaca_ui::panel::{Kind, Page, Palette, Panel, Row};
@@ -125,6 +126,36 @@ fn check_menu(name: &str, palette: Palette, scale: f32) {
     held(name, &canvas);
 }
 
+/// A dialog with text typed and a part of it selected; with `list`, a list longer than shows.
+fn check_dialog(name: &str, palette: Palette, scale: f32, list: bool) {
+    let mut dialog = Dialog::new(
+        "Jump to file",
+        "Type a part of its name",
+        "Jump",
+        list,
+        palette,
+    );
+    dialog.set_close_left(false);
+    dialog.placeholder = "Search".into();
+    dialog.set_rows(14);
+    if list {
+        dialog.typed("blue mon");
+        dialog.key("shift+left");
+        dialog.key("shift+left");
+        dialog.key("down");
+    }
+    let row = |row: usize| Entry {
+        text: format!("{}. A Band - A Song with the Number {row}", row + 1),
+        aside: format!("{}:0{}", 3 + row % 3, row % 10),
+    };
+    let mut fonts = fonts();
+    let (w, h) = dialog.pixels(scale);
+    let mut canvas = Canvas::new(w, h);
+    let shapes = dialog.draw(&mut fonts, true, scale, &row);
+    draw(&mut canvas, &mut fonts, &shapes, None);
+    held(name, &canvas);
+}
+
 /// Holds what was drawn against the picture `name`, or keeps it as that.
 fn held(name: &str, canvas: &Canvas) {
     let (w, h) = (canvas.w, canvas.h);
@@ -174,4 +205,10 @@ fn a_light_panel_is_drawn_as_kept() {
 fn a_menu_is_drawn_as_kept() {
     check_menu("menu-dark-1x", Palette::dark(), 1.0);
     check_menu("menu-light-2x", Palette::light(), 2.0);
+}
+
+#[test]
+fn a_dialog_is_drawn_as_kept() {
+    check_dialog("dialog-list-dark-1x", Palette::dark(), 1.0, true);
+    check_dialog("dialog-plain-light-2x", Palette::light(), 2.0, false);
 }

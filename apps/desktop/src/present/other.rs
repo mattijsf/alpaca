@@ -16,7 +16,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowAttributes};
 
-use super::{scale, solid_boxes, solid_runs, Part};
+use super::{scale, solid_boxes, solid_runs, Edit, Part};
 
 mod ask;
 // a window inside another is made from the other's raw handle
@@ -248,8 +248,8 @@ pub(crate) fn info(title: &str, text: &str) {
     ask::info(title, text);
 }
 
-/// Lets the listener pick what `picker` asks for, and gives what they picked: paths, or a
-/// line of text; nothing when they picked nothing.
+/// Lets the listener pick what `picker` asks for, and gives what they picked: paths;
+/// nothing when they picked nothing.
 pub(crate) fn ask(picker: &Picker, _owner: Handle) -> Vec<String> {
     ask::ask(picker)
 }
@@ -336,9 +336,21 @@ pub(crate) fn give_keys(window: &Window) {
     window.focus_window();
 }
 
-/// The system has no key of its own for the app's next window here: Ctrl+Tab is read from
-/// the keys a window gets.
-pub(crate) fn take_cycle_key(_pressed: Box<dyn Fn(bool)>) {}
+/// The system keeps no key from a window here: Ctrl+Tab and the keys that edit a field are
+/// read from the keys a window gets.
+pub(crate) fn take_keys(_cycle: Box<dyn Fn(bool)>, _edit: Box<dyn Fn(Edit)>) {}
+
+/// Says whether the window the keys go to has a field being typed in: nothing to do here.
+pub(crate) fn typing(_on: bool) {}
+
+/// The text on the clipboard, when it holds text and the windows are X windows.
+pub(crate) fn clipboard() -> Option<String> {
+    x11::server()?.clipboard()
+}
+
+/// Puts `text` on the clipboard: not done here, where the text stays with the app that
+/// has it and is handed over when another asks, for which the app would have to listen.
+pub(crate) fn set_clipboard(_text: &str) {}
 
 /// Takes the app's windows out of sight: the main window is minimized, and what it owns
 /// goes with it.

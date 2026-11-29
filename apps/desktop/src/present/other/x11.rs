@@ -13,9 +13,10 @@ use std::rc::Rc;
 use x11rb::connection::Connection;
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
 use x11rb::protocol::xproto::{
-    AtomEnum, ClipOrdering, ConfigureWindowAux, ConnectionExt as _, PropMode, Rectangle, Screen,
-    StackMode, Window,
+    AtomEnum, ClipOrdering, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, PropMode,
+    Rectangle, Screen, StackMode, Window, WindowClass,
 };
+use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
@@ -29,6 +30,8 @@ pub(super) struct Server {
     shapes: bool,
     /// Which window each window was last said to go with.
     kept: RefCell<HashMap<Window, Window>>,
+    /// The window the clipboard's text is asked onto, once there is one.
+    asker: Cell<Option<Window>>,
 }
 
 thread_local! {
@@ -64,6 +67,7 @@ pub(super) fn server() -> Option<Rc<Server>> {
                     screen,
                     shapes,
                     kept: RefCell::default(),
+                    asker: Cell::new(None),
                 }))
             })
             .clone()
@@ -131,6 +135,49 @@ impl Server {
             &[main],
         );
         self.done();
+    }
+
+    /// The text on the clipboard, asked of whichever program has it; `None` when none has
+    /// text, or it does not answer in half a second.
+    pub(super) fn clipboard(&self) -> Option<String> {
+        let conn = &self.conn;
+        let atom = |name: &[u8]| Some(conn.intern_atom(false, name).ok()?.reply().ok()?.atom);
+        let (board, utf8) = (atom(b"CLIPBOARD")?, atom(b"UTF8_STRING")?);
+        let answer = atom(b"ALPACA_CLIPBOARD")?;
+        // the program that has the text writes it onto a window of the one that asks
+        let window = if let Some(window) = self.asker.get() {
+            window
+        } else {
+            let window = conn.generate_id().ok()?;
+            let root = self.screen().root;
+            let (class, made) = (WindowClass::INPUT_ONLY, CreateWindowAux::new());
+            conn.create_window(0, window, root, 0, 0, 1, 1, 0, class, 0, &made)
+                .ok()?;
+            self.asker.set(Some(window));
+            window
+        };
+        conn.convert_selection(window, board, utf8, answer, x11rb::CURRENT_TIME)
+            .ok()?;
+        conn.flush().ok()?;
+        for _ in 0..50 {
+            match conn.poll_for_event().ok()? {
+                Some(Event::SelectionNotify(told)) if told.requestor == window => {
+                    if told.property == x11rb::NONE {
+                        return None;
+                    }
+                    let whole = u32::MAX / 4;
+                    let read = conn
+                        .get_property(true, window, answer, AtomEnum::ANY, 0, whole)
+                        .ok()?
+                        .reply()
+                        .ok()?;
+                    return Some(String::from_utf8_lossy(&read.value).into_owned());
+                }
+                Some(_) => {}
+                None => std::thread::sleep(std::time::Duration::from_millis(10)),
+            }
+        }
+        None
     }
 
     /// The window `window` is gone: what was kept of it is forgotten.

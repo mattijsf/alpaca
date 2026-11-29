@@ -237,13 +237,6 @@ fn every_ask_says_how_it_is_picked() {
         Ask::SaveHtml.picker(),
         Picker::Save { ending: "html", .. }
     ));
-    assert!(matches!(
-        Ask::Url.picker(),
-        Picker::Text {
-            placeholder: "https://",
-            ..
-        }
-    ));
 }
 
 #[test]
@@ -382,12 +375,6 @@ fn what_the_listener_picks_is_done() {
     app.command(command::STOP);
     assert_eq!(app.player.borrow().status(), alpaca_player::Status::Stopped);
 
-    app.picked(Ask::Url, &["ftp://not.a.stream/".into()]);
-    assert_eq!(
-        app.player.borrow().entries().len(),
-        2,
-        "not an address of a stream"
-    );
     app.picked(Ask::OpenSongs, &[]);
     assert_eq!(
         app.player.borrow().entries().len(),

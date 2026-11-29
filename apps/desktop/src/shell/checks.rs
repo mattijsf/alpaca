@@ -24,6 +24,10 @@ pub(super) enum Check {
     Hover(i32, i32),
     /// `--cycle <times>`: the keys given to the app's next window, that many times.
     Cycle(u32),
+    /// `--key <name>`: a key pressed in the window that has the keys.
+    Key(String),
+    /// `--type <text>`: text typed into the window that has the keys.
+    Type(String),
     /// `--press-pref <id>`: the row of the Preferences with that id pressed, or switched on.
     Pref(String),
     /// `--key-window <id>`: the keys given to the skin's window with that id.
@@ -64,7 +68,7 @@ impl Bench {
 
 /// What the command line asks the shell to do by itself, with the moment for each, counted
 /// from `start`: a second in, the clicks, a fifth of a second apart, the mouse moved, the
-/// rows of the Preferences pressed, the keys given to a window, a second skin worn and the
+/// rows of the Preferences pressed, keys pressed and text typed a little later, the keys given to a window, a second skin worn and the
 /// app hidden; the pictures after two seconds; the stretch to measure after one; the quit
 /// when it says.
 pub(super) fn planned(app: &App, start: Instant) -> Vec<(Instant, Check)> {
@@ -84,6 +88,14 @@ pub(super) fn planned(app: &App, start: Instant) -> Vec<(Instant, Check)> {
     }
     if let Some(times) = app.options.cycle.as_deref().and_then(|n| n.parse().ok()) {
         checks.push((after(1.0), Check::Cycle(times)));
+    }
+    // the keys a little after the clicks, and the text after the keys: a key that opens
+    // a window with a field has it open by then
+    for (n, key) in app.options.keys.iter().enumerate() {
+        checks.push((after(1.2 + n as f64 * 0.1), Check::Key(key.clone())));
+    }
+    if let Some(text) = &app.options.typed {
+        checks.push((after(1.6), Check::Type(text.clone())));
     }
     for id in &app.options.pref_presses {
         checks.push((after(1.0), Check::Pref(id.clone())));
@@ -130,6 +142,7 @@ impl Shell {
         self.checks.retain(|(at, _)| *at > now);
         let mut acted = false;
         for check in &due {
+            let keys_window = self.keys_window();
             let Some(app) = self.app.as_mut() else {
                 break;
             };
@@ -152,6 +165,14 @@ impl Shell {
                     for _ in 0..*times {
                         self.cycle(false);
                     }
+                    acted = true;
+                }
+                Check::Key(key) => {
+                    app.guarded(false, |app| app.key_in(keys_window, key));
+                    acted = true;
+                }
+                Check::Type(text) => {
+                    app.guarded(false, |app| app.type_text(keys_window, text));
                     acted = true;
                 }
                 Check::Pref(id) => {
@@ -199,28 +220,7 @@ impl Shell {
                     self.bench.milkdrop = self.vis.cost();
                 }
                 Check::BenchTo => {
-                    if let Some((at, from)) = self.bench.from.take() {
-                        let spent = present::usage();
-                        let to = app.cost(spent.user, spent.system);
-                        let run = Run {
-                            memory_bytes: spent.memory_bytes,
-                            ..self.bench.run
-                        };
-                        let seconds = at.elapsed().as_secs_f64();
-                        let line = app.bench_line(from, to, seconds, run);
-                        let (frames, spent) = self.vis.cost();
-                        let (frames, spent) = (
-                            frames.saturating_sub(self.bench.milkdrop.0),
-                            spent - self.bench.milkdrop.1,
-                        );
-                        #[expect(clippy::print_stdout, reason = "--bench says what it measured")]
-                        {
-                            println!("{line}");
-                            if frames > 0 {
-                                println!("{}", milkdrop_line(frames, spent, seconds));
-                            }
-                        }
-                    }
+                    self.print_bench();
                     event_loop.exit();
                     return true;
                 }
@@ -234,5 +234,32 @@ impl Shell {
             self.pump(event_loop, true);
         }
         acted
+    }
+
+    /// Prints what the stretch `--bench` measured cost, and Milkdrop's frames in it.
+    fn print_bench(&mut self) {
+        let (Some(app), Some((at, from))) = (self.app.as_ref(), self.bench.from.take()) else {
+            return;
+        };
+        let spent = present::usage();
+        let to = app.cost(spent.user, spent.system);
+        let run = Run {
+            memory_bytes: spent.memory_bytes,
+            ..self.bench.run
+        };
+        let seconds = at.elapsed().as_secs_f64();
+        let line = app.bench_line(from, to, seconds, run);
+        let (frames, spent) = self.vis.cost();
+        let (frames, spent) = (
+            frames.saturating_sub(self.bench.milkdrop.0),
+            spent - self.bench.milkdrop.1,
+        );
+        #[expect(clippy::print_stdout, reason = "--bench says what it measured")]
+        {
+            println!("{line}");
+            if frames > 0 {
+                println!("{}", milkdrop_line(frames, spent, seconds));
+            }
+        }
     }
 }

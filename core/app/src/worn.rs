@@ -27,7 +27,8 @@ impl App {
     /// another way than a press on it: the skin shows it as the one in front, and the window
     /// that was as one behind.
     pub fn focus(&mut self, window: u32) {
-        if self.panel_focus(window) {
+        let dialog = self.dialog_focus(window);
+        if self.panel_focus(window) || dialog {
             return;
         }
         if let Some(skin) = self.skin.as_mut() {
@@ -508,6 +509,7 @@ impl App {
         self.fade_step();
         let mut flags = self.skin.as_mut().map_or(0, |skin| skin.step());
         flags |= self.step_panels();
+        flags |= self.step_dialog();
         flags |= self.step_tip();
         // after a drag, or when the screens changed: the windows are kept in view, stepped
         // again where they were put elsewhere, so the shell has their places now

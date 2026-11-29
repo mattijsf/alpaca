@@ -6,6 +6,8 @@ use winit::event::KeyEvent;
 use winit::keyboard::{Key, KeyLocation, ModifiersState, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
+use crate::present::Edit;
+
 /// Whether `event` is the key that goes on to the next of the app's windows, and if so
 /// whether it goes back: Ctrl+Tab as in Winamp, with Shift for back. On a Mac it is the
 /// system's Command and backtick, which `present::take_cycle_key` takes before a window
@@ -71,4 +73,32 @@ pub(crate) fn name(event: &KeyEvent, held: ModifiersState) -> Option<String> {
     }
     key.push_str(&name);
     Some(key)
+}
+
+/// What `event` types into a field: the letters it makes with the keys held, as the
+/// keyboard is laid out. `None` for a key that types nothing, and while a key is held that
+/// makes a command of it: the system's, or Control without Alt (the two together are `AltGr`
+/// on a Windows keyboard, which types a letter).
+pub(crate) fn typed(event: &KeyEvent, held: ModifiersState) -> Option<String> {
+    let command = held.super_key() || (held.control_key() && !held.alt_key());
+    let text = event.text.as_ref().filter(|_| !command)?;
+    (!text.is_empty() && !text.chars().any(char::is_control)).then(|| text.to_string())
+}
+
+/// What `event` asks of a field being typed in, where it is one of the keys for that:
+/// Control with X, C, V or A. On a Mac those go with Command, which the menu bar has for
+/// the player: `present::take_keys` takes them before it does.
+pub(crate) fn edits(event: &KeyEvent, held: ModifiersState) -> Option<Edit> {
+    let only_control = held.control_key() && !held.alt_key() && !held.shift_key();
+    let Key::Character(letter) = event.key_without_modifiers() else {
+        return None;
+    };
+    match letter.to_lowercase().as_str() {
+        _ if !only_control || held.super_key() => None,
+        "x" => Some(Edit::Cut),
+        "c" => Some(Edit::Copy),
+        "v" => Some(Edit::Paste),
+        "a" => Some(Edit::All),
+        _ => None,
+    }
 }

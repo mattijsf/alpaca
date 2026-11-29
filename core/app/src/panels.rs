@@ -105,7 +105,7 @@ impl Look {
     }
 
     /// The unit of a panel that is `points` points from its corner.
-    fn units(self, points: i32) -> i32 {
+    pub(super) fn units(self, points: i32) -> i32 {
         ((points as f32 + 0.5) * self.density / self.scale).floor() as i32
     }
 }
@@ -177,11 +177,23 @@ impl App {
     /// system shows everything, and `density` pixels to a point of the desktop as the shell
     /// counts points. A Mac has both the same, 2 on its sharp screens; where a point is a
     /// pixel the density is 1. Until it is said both are 1.
+    ///
+    /// Said before the first skin is worn, it also chooses the skin's size for a listener
+    /// who never chose one: double where a point of the desktop is a pixel and the system
+    /// shows everything half as large again or more, as a sharp screen on Windows and
+    /// Linux does. On a Mac a point is already as large as the system wants it.
     pub fn set_panel_scale(&mut self, scale: f32, density: f32) {
         let look = Look {
             scale: scale.clamp(0.5, 8.0),
             density: density.clamp(0.5, 8.0),
         };
+        if std::mem::take(&mut self.zoom_open) && self.skin.is_none() {
+            self.zoom = if look.scale / look.density >= 1.5 {
+                2
+            } else {
+                1
+            };
+        }
         if look != self.panel_look {
             self.panel_look = look;
             self.panels_moved = true;
@@ -376,7 +388,7 @@ impl App {
     }
 
     /// Every window the shell shows, bottom to top: the skin's as the last step left them,
-    /// then the app's own, which lie over them, and the tooltip over all. Each with where it is on the desktop in
+    /// then the app's own, which lie over them, the dialog over those, and the tooltip over all. Each with where it is on the desktop in
     /// points and its pixels.
     pub fn windows(&self) -> Vec<View<'_>> {
         let (ox, oy) = self.origin();
@@ -425,6 +437,7 @@ impl App {
                 passive: false,
             });
         }
+        views.extend(self.dialog_view());
         if let Some(tip) = &self.tip {
             views.push(View {
                 id: TOOLTIP_WINDOW,

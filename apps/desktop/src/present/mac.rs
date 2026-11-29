@@ -10,15 +10,15 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use alpaca_app::{Area, MenuItem, Picker};
+use alpaca_app::{Area, Picker};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicationWillFinishLaunchingNotification,
-    NSColor, NSControl, NSEvent, NSEventMask, NSEventModifierFlags, NSMenu, NSMenuItem,
-    NSModalResponseOK, NSOpenPanel, NSResponder, NSSavePanel, NSScreen, NSTextField, NSView,
-    NSWindow, NSWindowAnimationBehavior, NSWindowOrderingMode,
+    NSAlert, NSApplication, NSApplicationWillFinishLaunchingNotification, NSColor, NSEvent,
+    NSEventMask, NSEventModifierFlags, NSModalResponseOK, NSOpenPanel, NSPasteboard,
+    NSPasteboardTypeString, NSSavePanel, NSScreen, NSView, NSWindow, NSWindowAnimationBehavior,
+    NSWindowOrderingMode,
 };
 use objc2_core_foundation::{
     CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
@@ -26,7 +26,7 @@ use objc2_core_foundation::{
 use objc2_core_graphics::{kCGColorSpaceSRGB, CGColorSpace};
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventManager, NSArray, NSNotification, NSNotificationCenter,
-    NSPoint, NSString, NSUserDefaults, NSURL,
+    NSString, NSUserDefaults, NSURL,
 };
 use objc2_io_surface::{
     kIOSurfaceBytesPerElement, kIOSurfaceColorSpace, kIOSurfaceHeight, kIOSurfacePixelFormat,
@@ -38,7 +38,11 @@ use winit::event_loop::ActiveEventLoop;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowAttributes};
 
-use super::Part;
+use super::{Edit, Part};
+
+mod menu;
+
+pub(crate) use menu::{menu_bar, popup};
 
 /// A window, as the calls here take it: its view.
 pub(crate) type Handle = usize;
@@ -410,11 +414,27 @@ thread_local! {
     static CYCLE_MONITOR: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
 }
 
-/// Takes Command and backtick, the system's key for an app's next window, and with Shift
-/// its way back: `pressed` is called with whether it goes back. The system's cycling leaves
-/// out a window that belongs to another's group, and the skin's windows are one group, so
-/// the app goes through them itself.
-pub(crate) fn take_cycle_key(pressed: Box<dyn Fn(bool)>) {
+thread_local! {
+    /// Whether the window the keys go to has a field being typed in.
+    static TYPING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Says whether the window the keys go to has a field being typed in: while it has,
+/// Command with X, C, V and A is the field's ([`take_keys`]).
+pub(crate) fn typing(on: bool) {
+    TYPING.set(on);
+}
+
+/// Takes the keys the system would give to something else before a window sees them.
+///
+/// Command and backtick is the system's key for an app's next window, with Shift its way
+/// back: `cycle` is called with whether it goes back. The system's cycling leaves out a
+/// window that belongs to another's group, and the skin's windows are one group, so the
+/// app goes through them itself.
+///
+/// Command with X, C, V and A are the menu bar's, for the player, as Winamp has those
+/// letters. While a field is typed in ([`typing`]) they are the field's: `edit` is called.
+pub(crate) fn take_keys(cycle: Box<dyn Fn(bool)>, edit: Box<dyn Fn(Edit)>) {
     /// The key left of 1 on a keyboard laid out as in the United States.
     const GRAVE: u16 = 50;
     let handler = block2::RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| {
@@ -427,8 +447,24 @@ pub(crate) fn take_cycle_key(pressed: Box<dyn Fn(bool)>) {
                 | NSEventModifierFlags::Shift);
         let back = NSEventModifierFlags::Command | NSEventModifierFlags::Shift;
         if key.keyCode() == GRAVE && (held == NSEventModifierFlags::Command || held == back) {
-            pressed(held == back);
+            cycle(held == back);
             return std::ptr::null_mut();
+        }
+        if TYPING.get() && held == NSEventModifierFlags::Command {
+            let letter = key
+                .charactersIgnoringModifiers()
+                .map(|letter| letter.to_string().to_lowercase());
+            let asked = match letter.as_deref() {
+                Some("x") => Some(Edit::Cut),
+                Some("c") => Some(Edit::Copy),
+                Some("v") => Some(Edit::Paste),
+                Some("a") => Some(Edit::All),
+                _ => None,
+            };
+            if let Some(asked) = asked {
+                edit(asked);
+                return std::ptr::null_mut();
+            }
         }
         event.as_ptr()
     });
@@ -438,6 +474,22 @@ pub(crate) fn take_cycle_key(pressed: Box<dyn Fn(bool)>) {
         NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &handler)
     };
     CYCLE_MONITOR.with(|kept| *kept.borrow_mut() = monitor);
+}
+
+/// The text on the clipboard, when it holds text.
+pub(crate) fn clipboard() -> Option<String> {
+    let board = NSPasteboard::generalPasteboard();
+    // SAFETY: the type is the framework's constant name for plain text
+    let text = board.stringForType(unsafe { NSPasteboardTypeString })?;
+    Some(text.to_string())
+}
+
+/// Puts `text` on the clipboard.
+pub(crate) fn set_clipboard(text: &str) {
+    let board = NSPasteboard::generalPasteboard();
+    board.clearContents();
+    // SAFETY: as in `clipboard`
+    board.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString });
 }
 
 /// Takes the app's windows out of sight, as the system's Hide does.
@@ -492,196 +544,6 @@ pub(crate) fn cursor() -> Option<(i32, i32)> {
 /// How soon and how near a second press is to make a double click.
 pub(crate) fn double_click() -> (Duration, i32) {
     (Duration::from_secs_f64(NSEvent::doubleClickInterval()), 4)
-}
-
-/// Told the number of an item picked from the menu bar.
-type Picked = Box<dyn Fn(i32)>;
-
-thread_local! {
-    /// What the item picked from a popup menu carries, while one is open.
-    static PICKED: Cell<Option<i32>> = const { Cell::new(None) };
-    /// Set while a popup menu is open: a pick is its answer, not the menu bar's.
-    static IN_POPUP: Cell<bool> = const { Cell::new(false) };
-    /// Told the number of an item picked from the menu bar.
-    static BAR: RefCell<Option<Picked>> = const { RefCell::new(None) };
-    /// The one object every menu item sends its pick to.
-    static TARGET: Retained<MenuTarget> = MenuTarget::new(main_thread());
-}
-
-define_class!(
-    // every menu item sends its pick here
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "AlpacaMenuTarget"]
-    struct MenuTarget;
-
-    impl MenuTarget {
-        #[unsafe(method(pick:))]
-        fn pick(&self, item: &NSMenuItem) {
-            let id = item.tag() as i32;
-            if IN_POPUP.get() {
-                PICKED.set(Some(id));
-            } else {
-                BAR.with_borrow(|bar| {
-                    if let Some(tell) = bar {
-                        tell(id);
-                    }
-                });
-            }
-        }
-    }
-);
-
-define_class!(
-    // a field to type in whose editing keys are its own. The menu bar has Command-X, C, V, A
-    // and Z for the player, as Winamp has those letters, and no Edit menu: without this a
-    // paste into the field would stop the song
-    #[unsafe(super(NSTextField, NSControl, NSView, NSResponder, NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "AlpacaEditField"]
-    struct EditField;
-
-    impl EditField {
-        #[unsafe(method(performKeyEquivalent:))]
-        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
-            let held = event
-                .modifierFlags()
-                .intersection(NSEventModifierFlags::DeviceIndependentFlagsMask);
-            let key = event
-                .charactersIgnoringModifiers()
-                .map(|key| key.to_string().to_lowercase());
-            let edit = match (held == NSEventModifierFlags::Command, key.as_deref()) {
-                (true, Some("x")) => Some(sel!(cut:)),
-                (true, Some("c")) => Some(sel!(copy:)),
-                (true, Some("v")) => Some(sel!(paste:)),
-                (true, Some("a")) => Some(sel!(selectAll:)),
-                (true, Some("z")) => Some(sel!(undo:)),
-                _ => None,
-            };
-            match edit {
-                // to whatever edits the text now: the window's editor for this field
-                Some(edit) => {
-                    let app = NSApplication::sharedApplication(self.mtm());
-                    unsafe { app.sendAction_to_from(edit, None, Some(self)) }
-                }
-                None => unsafe { msg_send![super(self), performKeyEquivalent: event] },
-            }
-        }
-    }
-);
-
-impl EditField {
-    fn new(mtm: MainThreadMarker, frame: CGRect) -> Retained<Self> {
-        unsafe { msg_send![mtm.alloc::<EditField>(), initWithFrame: frame] }
-    }
-}
-
-impl MenuTarget {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = mtm.alloc::<Self>();
-        unsafe { msg_send![this, init] }
-    }
-}
-
-/// The key of a menu item as the system takes it: the key, and what is held with it. In the
-/// menu bar a key goes with the command key, and with Shift when it says `shift+`. In a
-/// popup it is spelled out whole, as Winamp has it, and only shown beside its item.
-fn key_equivalent(key: &str, bar: bool) -> (String, NSEventModifierFlags) {
-    let mut held = NSEventModifierFlags::empty();
-    let Some(last) = key.rsplit('+').next().filter(|last| !last.is_empty()) else {
-        return (String::new(), held);
-    };
-    if bar {
-        held |= NSEventModifierFlags::Command;
-        if key.starts_with("shift+") {
-            held |= NSEventModifierFlags::Shift;
-        }
-        return (last.to_string(), held);
-    }
-    for part in key.split('+') {
-        held |= match part {
-            "ctrl" => NSEventModifierFlags::Control,
-            "alt" => NSEventModifierFlags::Option,
-            "shift" => NSEventModifierFlags::Shift,
-            _ => NSEventModifierFlags::empty(),
-        };
-    }
-    // the keys with no letter, as the system numbers them
-    let function = |n: u32| char::from_u32(0xF703 + n).map(String::from);
-    let shown = match last {
-        "up" => Some("\u{F700}".to_string()),
-        "down" => Some("\u{F701}".into()),
-        "left" => Some("\u{F702}".into()),
-        "right" => Some("\u{F703}".into()),
-        "delete" => Some("\u{8}".into()),
-        "return" => Some("\r".into()),
-        one if one.chars().count() == 1 => Some(one.to_string()),
-        pad if pad.len() == 4 && pad.starts_with("num") => Some(pad[3..].to_string()),
-        f if f.starts_with('f') => f[1..].parse().ok().and_then(function),
-        _ => None,
-    };
-    (shown.unwrap_or_default(), held)
-}
-
-/// A menu of the system's from `items`, for the menu bar or as a popup. An item carries its
-/// number as its tag.
-fn menu(mtm: MainThreadMarker, title: &str, items: &[MenuItem], bar: bool) -> Retained<NSMenu> {
-    let made = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(title));
-    made.setAutoenablesItems(false);
-    for item in items {
-        match item {
-            MenuItem::Command {
-                id,
-                text,
-                key,
-                checked,
-                enabled,
-            } => {
-                let (letter, held) = key_equivalent(key, bar);
-                let entry = unsafe {
-                    NSMenuItem::initWithTitle_action_keyEquivalent(
-                        mtm.alloc(),
-                        &NSString::from_str(text),
-                        Some(sel!(pick:)),
-                        &NSString::from_str(&letter),
-                    )
-                };
-                entry.setKeyEquivalentModifierMask(held);
-                entry.setTag(*id as isize);
-                entry.setState(isize::from(*checked));
-                entry.setEnabled(*enabled);
-                TARGET.with(|target| unsafe { entry.setTarget(Some(target)) });
-                made.addItem(&entry);
-            }
-            MenuItem::Separator => made.addItem(&NSMenuItem::separatorItem(mtm)),
-            MenuItem::Sub { text, items } => {
-                let entry = NSMenuItem::new(mtm);
-                entry.setTitle(&NSString::from_str(text));
-                entry.setSubmenu(Some(&menu(mtm, text, items, bar)));
-                made.addItem(&entry);
-            }
-        }
-    }
-    made
-}
-
-/// Shows `items` as a popup menu at `at` on the desktop, or at the mouse, and gives the
-/// number picked: 0 for none. It returns when the menu is gone.
-pub(crate) fn popup(items: &[MenuItem], at: Option<(i32, i32)>, _owner: Handle) -> i32 {
-    let mtm = main_thread();
-    if items.is_empty() {
-        return 0;
-    }
-    let made = menu(mtm, "", items, false);
-    let at = match at {
-        Some((x, y)) => NSPoint::new(f64::from(x), desktop_top(mtm) - f64::from(y)),
-        None => NSEvent::mouseLocation(),
-    };
-    PICKED.set(None);
-    IN_POPUP.set(true);
-    made.popUpMenuPositioningItem_atLocation_inView(None, at, None);
-    IN_POPUP.set(false);
-    PICKED.take().unwrap_or(0)
 }
 
 /// What is set before the app starts. The system puts "Enter Full Screen" into a menu called
@@ -785,15 +647,6 @@ pub(crate) fn take_opened() -> Vec<String> {
     OPENED.take()
 }
 
-/// Makes `items` the menu bar: its top level is the bar's menus. `picked` is told the number
-/// of an item when the listener picks one, by the mouse or by its key.
-pub(crate) fn menu_bar(items: &[MenuItem], picked: Picked) {
-    let mtm = main_thread();
-    BAR.set(Some(picked));
-    let bar = menu(mtm, "", items, true);
-    NSApplication::sharedApplication(mtm).setMainMenu(Some(&bar));
-}
-
 /// Tells the listener something: `title`, and `text` under it.
 pub(crate) fn info(title: &str, text: &str) {
     let alert = NSAlert::new(main_thread());
@@ -849,32 +702,6 @@ pub(crate) fn ask(picker: &Picker, _owner: Handle) -> Vec<String> {
                 return Vec::new();
             }
             panel.URL().and_then(path).into_iter().collect()
-        }
-        Picker::Text {
-            title,
-            hint,
-            placeholder,
-            done,
-        } => {
-            let alert = NSAlert::new(mtm);
-            alert.setMessageText(&text(title));
-            alert.setInformativeText(&text(hint));
-            let frame = CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(360.0, 24.0));
-            let field = EditField::new(mtm, frame);
-            field.setPlaceholderString(Some(&text(placeholder)));
-            alert.setAccessoryView(Some(&field));
-            alert.addButtonWithTitle(&text(done));
-            alert.addButtonWithTitle(&text("Cancel"));
-            alert.window().setInitialFirstResponder(Some(&field));
-            if alert.runModal() != NSAlertFirstButtonReturn {
-                return Vec::new();
-            }
-            let typed = field.stringValue().to_string();
-            if typed.trim().is_empty() {
-                Vec::new()
-            } else {
-                vec![typed]
-            }
         }
     }
 }

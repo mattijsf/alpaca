@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libx11-dev libx11-xcb-dev libxcb1-dev libgl-dev libglx-dev libopengl-dev libegl-dev \
     libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 \
     libxcursor1 libxi6 libxrandr2 libxfixes3 libxkbcommon0 libxkbcommon-x11-0 \
-    xvfb xauth x11-utils x11-xserver-utils imagemagick xdotool wmctrl openbox zenity \
+    xvfb xauth x11-utils x11-xserver-utils imagemagick xdotool xclip wmctrl openbox zenity \
     dbus dbus-x11 playerctl \
     pulseaudio pulseaudio-utils libasound2-plugins alsa-utils \
     fonts-liberation fonts-dejavu-core \

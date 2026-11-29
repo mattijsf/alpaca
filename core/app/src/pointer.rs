@@ -73,7 +73,7 @@ impl App {
     /// the system's for what a press there sizes, else the arrow. While a divider or a
     /// window's edge is dragged it stays that drag's, wherever the mouse is.
     pub fn cursor_at(&mut self, x: i32, y: i32) -> Cursor {
-        if self.panel_pressed.is_some() || self.panel_at(x, y) {
+        if self.panel_pressed.is_some() || self.dialog_at(x, y) || self.panel_at(x, y) {
             return Cursor::Arrow;
         }
         let Some(skin) = self.skin.as_mut() else {
@@ -124,7 +124,7 @@ impl App {
     /// press.
     pub fn pointer_down(&mut self, x: i32, y: i32, touch: i32) {
         self.let_go();
-        if self.panel_down(x, y) {
+        if self.dialog_down(x, y) || self.panel_down(x, y) {
             return;
         }
         if let Some(skin) = self.skin.as_mut() {
@@ -146,6 +146,10 @@ impl App {
     /// in Winamp, and a modern skin's button shows its hover picture.
     pub fn hover(&mut self, x: i32, y: i32) {
         self.hovered = self.point(x, y);
+        if self.dialog_hover(x, y) {
+            self.panel_leave();
+            return;
+        }
         if self.panel_hover(x, y) {
             return;
         }
@@ -166,6 +170,7 @@ impl App {
     /// The mouse left the skin's windows.
     pub fn pointer_leave(&mut self) {
         self.panel_leave();
+        self.dialog_leave();
         if let Some(skin) = self.skin.as_mut() {
             skin.runtime.pointer_leave();
         }
@@ -173,7 +178,7 @@ impl App {
 
     /// The mouse moved to `x`, `y` while down.
     pub fn pointer_move(&mut self, x: i32, y: i32) {
-        if self.panel_move(x, y) {
+        if self.dialog_move(x, y) || self.panel_move(x, y) {
             return;
         }
         // after the mouse let go there is nothing to drag, also while the skin does not know yet
@@ -189,7 +194,7 @@ impl App {
     /// told when it has shown long enough: at the next [`App::step`] after that moment, which
     /// [`App::next_due_ms`] counts down to.
     pub fn pointer_up(&mut self, x: i32, y: i32) {
-        if self.panel_up(x, y) {
+        if self.dialog_up(x, y) || self.panel_up(x, y) {
             return;
         }
         // a window dragged is kept where a screen shows it once the skin has the release
@@ -207,7 +212,7 @@ impl App {
 
     /// The press `touch` at `x`, `y` was the second of a double click.
     pub fn double_click(&mut self, x: i32, y: i32, touch: i32) {
-        if self.panel_pressed.is_some() || self.panel_at(x, y) {
+        if self.panel_pressed.is_some() || self.dialog_at(x, y) || self.panel_at(x, y) {
             return;
         }
         if let Some(skin) = self.skin.as_mut() {
@@ -218,7 +223,7 @@ impl App {
     /// A click of the other mouse button at `x`, `y`: what is under it shows its menu.
     pub fn right_click(&mut self, x: i32, y: i32, touch: i32) {
         self.let_go();
-        if self.panel_at(x, y) {
+        if self.dialog_at(x, y) || self.panel_at(x, y) {
             return;
         }
         // the engine takes a right click as one on what a press lands on, and a press moves a

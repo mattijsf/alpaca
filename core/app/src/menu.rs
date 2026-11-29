@@ -258,6 +258,9 @@ impl App {
         m.item(command::STOP, "Stop", "v", false);
         m.item(command::NEXT, "Next", "b", false);
         m.separator();
+        m.item(command::JUMP_TO_FILE, "Jump to File…", "j", false);
+        m.item(command::JUMP_TO_TIME, "Jump to Time…", "shift+j", false);
+        m.separator();
         self.modes(m, "r", "shift+s");
         m.end();
         m.sub("Playlist");
@@ -434,6 +437,8 @@ impl App {
         m.item(command::END_OF_LIST, "End of list", "ctrl+b", false);
         m.item(command::TRACKS_BACK, "10 tracks back", "num1", false);
         m.item(command::TRACKS_FORWARD, "10 tracks fwd", "num3", false);
+        m.item(command::JUMP_TO_TIME, "Jump to time...", "ctrl+j", false);
+        m.item(command::JUMP_TO_FILE, "Jump to file...", "j", false);
     }
 
     /// What takes entries out of the playlist: Winamp's Remove stack, top to bottom.

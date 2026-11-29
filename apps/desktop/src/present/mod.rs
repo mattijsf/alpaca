@@ -35,6 +35,19 @@ pub(crate) use self::media::{media_window, take_media_keys, tell_now_playing};
 mod usage;
 pub(crate) use self::usage::usage;
 
+/// What a key asks of a field being typed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Edit {
+    /// Take the selected text out, onto the clipboard.
+    Cut,
+    /// Put the selected text on the clipboard.
+    Copy,
+    /// Put the clipboard's text in.
+    Paste,
+    /// Select all of the text.
+    All,
+}
+
 /// A key as a menu shows it beside its item, from how the app spells it: `ctrl+shift+k` is
 /// "Ctrl+Shift+K", `num1` "Num. 1", `return` "Enter".
 #[cfg_attr(target_os = "macos", allow(dead_code))]

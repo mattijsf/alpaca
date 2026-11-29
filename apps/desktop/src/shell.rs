@@ -22,13 +22,13 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::ModifiersState;
 use winit::window::{Theme, WindowId};
 
-use crate::keys;
 use crate::present::{self, Part};
 
 mod checks;
 mod cursors;
 mod mouse;
 mod shown;
+mod typing;
 mod vis;
 
 use checks::Check;
@@ -50,6 +50,8 @@ pub(crate) enum Wake {
     Media(MediaKey),
     /// The system's key for the app's next window was pressed; `true` goes back.
     Cycle(bool),
+    /// A key that edits the field being typed in, which the system keeps from a window.
+    Edit(present::Edit),
 }
 
 /// The shell: the app, and a window for each of the skin's.
@@ -207,6 +209,11 @@ impl Shell {
             self.update_all();
         }
         self.stale = false;
+        // the system's editing keys are the field's while one is typed in
+        let typing = self
+            .focused
+            .is_some_and(|window| self.app.as_ref().is_some_and(|app| app.takes_text(window)));
+        present::typing(typing);
         self.settle_vis();
         self.tell_now_playing();
         self.schedule(event_loop);
@@ -567,6 +574,7 @@ impl ApplicationHandler<Wake> for Shell {
             }
             Wake::Media(key) => app.guarded((), |app| app.media_key(key)),
             Wake::Cycle(back) => self.cycle(back),
+            Wake::Edit(edit) => self.edit(edit),
         }
         self.pump(event_loop, true);
     }
@@ -677,22 +685,14 @@ impl ApplicationHandler<Wake> for Shell {
                 }
                 self.pump(event_loop, true);
             }
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                if let Some(back) = keys::cycles(&event, self.held) {
-                    self.cycle(back);
-                    self.pump(event_loop, true);
-                    return;
-                }
-                let Some(key) = keys::name(&event, self.held) else {
-                    return;
-                };
-                let took = self
-                    .app
-                    .as_mut()
-                    .is_some_and(|app| app.guarded(false, |app| app.key_in(id, &key)));
-                if took {
-                    self.pump(event_loop, true);
-                }
+            // a key that was down when the window got the keys is told again by some
+            // systems: it was another window's
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if event.state == ElementState::Pressed => {
+                self.key_pressed(event_loop, id, &event);
             }
             WindowEvent::Focused(true) => {
                 self.focused = Some(id);

@@ -53,12 +53,12 @@ picks from the menu, and it answers what the app asks of it. It decides nothing.
 | The tooltip of what the mouse is on | one more window from `App::windows`, drawn by the core beside the mouse; it only shows (`View::passive`): the shell shows it in front without giving it the keys (`present::show_passive`) and lets the mouse through it |
 | The cursor | `shell/cursors.rs`: the system's for what `App::cursor_at` names, a skin's (`App::skin_cursor`) made into the system's kind once, a moving one stepped through its pictures |
 | The mouse, hover, the wheel, double clicks | `Shell::window_event`, through `App::layout_point`; a double click by the system's time and distance. Input another program sends a window counts from that window (`Shell::mouse_at`) |
-| The keys | `keys::name` into `App::key_in` |
+| The keys | `keys::name` into `App::key_in`. In a window with a field to type in (`App::takes_text`) what a key types goes to `App::type_text` first (`keys::typed`), and cut, copy, paste and select all go by the system's keys for them (`keys::edits`, `Shell::edit`) to `present::clipboard` and `present::set_clipboard` |
 | The song in the system's media controls, and their keys | `present::tell_now_playing` with what `App::now_playing_change` gives after a step, and `present::take_media_keys` into `App::media_key`: `present/media/` has a module for each system. The Mac: Control Center, the lock screen and the keyboard's keys (`MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`). Windows: the System Media Transport Controls of the main window, through souvlaki. Linux: MPRIS on the session bus, written on zbus |
-| Going through the app's windows by a key | `Shell::cycle` gives the keys to the window `App::window_after` names: Ctrl+Tab as in Winamp (`keys::cycles`), and on the Mac Command and backtick, which `present::take_cycle_key` takes before the system's own cycling, since that leaves out the windows of a group |
+| Going through the app's windows by a key | `Shell::cycle` gives the keys to the window `App::window_after` names: Ctrl+Tab as in Winamp (`keys::cycles`), and on the Mac Command and backtick, which `present::take_keys` takes before the system's own cycling, since that leaves out the windows of a group. The same watch takes Command with X, C, V and A while a field is typed in: the menu bar has those letters for the player |
 | Focus, and the app losing it | `WindowEvent::Focused` into `App::focus` and `App::set_active` |
 | Menus | `present::popup` and `present::menu_bar` from `App::menu_items`: `TrackPopupMenu` on Windows, `NSMenu` and the menu bar on the Mac. Linux has no menus of its own: the app draws them (`alpaca_app::MenuPainter`, in the look of its own windows) and the shell shows each as an X window and follows the mouse and the keys (`present/other/menu.rs`) |
-| Letting the listener pick files, folders, a stream's address | `present::ask` from `Ask::picker`: the system's panels on the Mac and on Windows, the desktop's `zenity` or `kdialog` on Linux |
+| Letting the listener pick files and folders | `present::ask` from `Ask::picker`: the system's panels on the Mac and on Windows, the desktop's `zenity` or `kdialog` on Linux. A line of text is asked for by the app itself, in a window it draws (`core/app/src/dialogs.rs`): a shell only shows that window and hands it what is typed |
 | What the system opens, and what is dropped on a window | the command line, `WindowEvent::DroppedFile` and, on the Mac, the system's "open documents" event (`present::accept_files`), into `App::open` |
 | Requests | `Shell::answer`: quit, hide, about, skin, look, menu, popup, error, ask, info, open, reveal, vis, visarea, preset |
 | Milkdrop | `shell/vis.rs` and `milkdrop/`: libprojectM, loaded when the visualizer first shows, drawing in a window with an OpenGL context from glutin. The app says where (`Request::Vis` for the Milkdrop window, `App::vis_area` for the skin's place), which preset and how long it stays; the shell feeds each frame `Player::take_wave` and calls `App::vis_tick` when a stay is over. In the skin it is a window with no frame over that part of the skin's window |
@@ -126,6 +126,9 @@ server with no screen, to look at a change from a Mac.
   takes the tooltip away again. Milkdrop over the skin is a window inside the skin's
   window (an X child window): it moves with it, has its shape, and its mouse goes to the
   skin through an empty input shape.
+- **The clipboard**: pasting asks whichever program has the text for it, over the second
+  connection (`Server::clipboard`). Copying out of a field is not done: on X the text stays
+  with the app until another asks for it, and nothing here listens for that.
 - **Picking files, messages**: the desktop's own program, `zenity` or `kdialog`, the one of
   the desktop in use first. With neither installed nothing can be picked, and a message
   goes to the terminal.

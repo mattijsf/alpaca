@@ -9,6 +9,8 @@
 //! - [`text`] has the fonts and lays the letters.
 //! - [`tip`] is a tooltip: a line of text in a small box.
 //! - [`menu`] is a popup menu, for a system that has none of its own to show.
+//! - [`dialog`] is a small window that asks for a line of text or a row of a list, and
+//!   [`field`] the line being typed.
 //!
 //! This crate depends on no other crate of Alpaca. It opens no file and no window: it is
 //! handed the fonts' bytes and the mouse's places, and gives pixels.
@@ -44,9 +46,12 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod dialog;
+pub mod field;
 pub mod menu;
 pub mod paint;
 pub mod panel;
+mod pen;
 pub mod text;
 pub mod tip;
 

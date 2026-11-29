@@ -35,7 +35,7 @@ impl App {
     /// of a wheel, or with `precise` in points of a trackpad, which the list then follows as
     /// far as the fingers move.
     pub fn wheel(&mut self, at: (i32, i32), delta: f32, precise: bool) {
-        if self.panel_at(at.0, at.1) {
+        if self.dialog_wheel(at, delta, precise) || self.panel_at(at.0, at.1) {
             return;
         }
         let zoom = self.zoom as f32;
@@ -110,7 +110,7 @@ impl App {
     /// that is none of these.
     pub fn key_in(&mut self, window: u32, key: &str) -> bool {
         // in one of the app's own windows Escape closes it; its other keys are the player's
-        if self.panel_key(window, key) {
+        if self.dialog_key(window, key) || self.panel_key(window, key) {
             return true;
         }
         // Shift with a key that moves the selection widens it; with any other it is part of

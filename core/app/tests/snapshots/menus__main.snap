@@ -57,6 +57,8 @@ C	72	0	0	Start of list	ctrl+z
 C	73	0	0	End of list	ctrl+b
 C	74	0	0	10 tracks back	num1
 C	75	0	0	10 tracks fwd	num3
+C	82	0	0	Jump to time...	ctrl+j
+C	81	0	0	Jump to file...	j
 <
 >	Visualization
 C	23	0	0	Start/Stop plug-in	ctrl+shift+k

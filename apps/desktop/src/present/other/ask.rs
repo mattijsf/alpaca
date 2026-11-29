@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What the listener is asked and told in a box: files, folders and a line of text to
-//! pick, and a message. A Linux desktop brings a program for this, `zenity` where GNOME's
+//! What the listener is asked and told in a box: files and folders to pick, and a message. A Linux desktop brings a program for this, `zenity` where GNOME's
 //! toolkit is at home and `kdialog` on KDE; the one of the desktop in use is tried first.
 //! The app waits for the program to end, as it waits for a system's own panel.
 
@@ -77,9 +76,6 @@ impl Tool {
                 args.push(format!("--file-filter=*.{ending}"));
                 args
             }
-            (Tool::Zenity, Picker::Text { title, hint, .. }) => {
-                words(&["--entry", "--title", title, "--text", hint])
-            }
             (
                 Tool::Kdialog,
                 Picker::Open {
@@ -116,9 +112,6 @@ impl Tool {
                 args.push(format!("*.{ending}"));
                 args
             }
-            (Tool::Kdialog, Picker::Text { title, hint, .. }) => {
-                words(&["--title", title, "--inputbox", hint])
-            }
         }
     }
 
@@ -153,8 +146,8 @@ fn run(args: impl Fn(Tool) -> Vec<String>) -> Option<Vec<String>> {
     None
 }
 
-/// Lets the listener pick what `picker` asks for, and gives what they picked: paths, or a
-/// line of text; nothing when they picked nothing.
+/// Lets the listener pick what `picker` asks for, and gives what they picked: paths;
+/// nothing when they picked nothing.
 pub(crate) fn ask(picker: &Picker) -> Vec<String> {
     run(|tool| tool.picking(picker)).unwrap_or_else(|| {
         eprintln!("alpaca: to pick files here, install zenity or kdialog");
@@ -235,15 +228,6 @@ mod tests {
             Tool::Kdialog.picking(&list)[2..],
             ["--getsavefilename", "playlist.m3u", "*.m3u"]
         );
-
-        let address = Picker::Text {
-            title: "Add URL",
-            hint: "A stream's address",
-            placeholder: "",
-            done: "Add",
-        };
-        assert_eq!(Tool::Zenity.picking(&address)[0], "--entry");
-        assert_eq!(Tool::Kdialog.picking(&address)[2], "--inputbox");
     }
 
     #[test]

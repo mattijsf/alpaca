@@ -24,7 +24,8 @@ use alpaca_player::{location_kind, LocationKind};
 ///
 /// Songs named on the command line play at once. The rest is for checking and measuring, and
 /// the shell does it: `--click x,y` and `--press-pref <id>` (each may be given more than once),
-/// `--hover x,y`, `--cycle <times>`,
+/// `--hover x,y`, `--cycle <times>`, `--key <name>` and `--type <text>` (a key pressed
+/// in the window that has the keys, and text typed there),
 /// `--key-window <id>`, `--quit-after <seconds>`, `--dump <folder>`, `--bench <seconds>`, `--then-skin <file>` and
 /// `--hidden`.
 #[derive(Debug, Default, Clone)]
@@ -69,6 +70,10 @@ pub struct Options {
     pub hover: Option<String>,
     /// `--cycle`: how many times the shell goes on to the next of the app's windows.
     pub cycle: Option<String>,
+    /// `--key`: keys the shell presses in the window that has the keys, by their names.
+    pub keys: Vec<String>,
+    /// `--type`: text the shell types into the window that has the keys.
+    pub typed: Option<String>,
     /// `--press-pref`: rows of the Preferences window the shell presses, by their id.
     pub pref_presses: Vec<String>,
     /// `--key-window`: the skin's window, by the engine's id, the shell gives the keys to.
@@ -97,6 +102,8 @@ impl Options {
                 "--click" => options.clicks.extend(value()),
                 "--hover" => options.hover = value(),
                 "--cycle" => options.cycle = value(),
+                "--key" => options.keys.extend(value()),
+                "--type" => options.typed = value(),
                 "--press-pref" => options.pref_presses.extend(value()),
                 "--key-window" => options.key_window = value(),
                 "--bench" => options.bench = value(),
@@ -133,6 +140,8 @@ impl Options {
             && self.clicks.is_empty()
             && self.hover.is_none()
             && self.cycle.is_none()
+            && self.keys.is_empty()
+            && self.typed.is_none()
             && self.pref_presses.is_empty()
             && self.key_window.is_none()
     }

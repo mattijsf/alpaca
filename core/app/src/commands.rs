@@ -6,6 +6,7 @@ use std::path::Path;
 
 use walkit::classic::vis::VisMode;
 
+use super::dialogs::Asked;
 use super::{is_url, App, Ask, Menu, Request};
 use alpaca_player::{location_kind, LocationKind, EQ_PRESETS};
 
@@ -30,8 +31,8 @@ impl App {
             TIME_REMAINING, VISUALIZER, VIS_ANALYZER, VIS_OFF, VIS_SCOPE,
         };
         use super::command::{
-            BACK_5, END_OF_LIST, EQUALIZER, FORWARD_5, PLAYLIST_EDITOR, START_OF_LIST,
-            STOP_AFTER_CURRENT, STOP_FADE, TIME_TOGGLE, TRACKS_BACK, TRACKS_FORWARD,
+            BACK_5, END_OF_LIST, EQUALIZER, FORWARD_5, JUMP_TO_FILE, JUMP_TO_TIME, PLAYLIST_EDITOR,
+            START_OF_LIST, STOP_AFTER_CURRENT, STOP_FADE, TIME_TOGGLE, TRACKS_BACK, TRACKS_FORWARD,
         };
         let skins = SKIN..SKIN + super::command::SKINS as i32;
         let sources =
@@ -43,7 +44,9 @@ impl App {
             }
             OPEN_FILES => self.request(Request::Ask(Ask::OpenSongs)),
             ADD_FILES => self.request(Request::Ask(Ask::AddSongs)),
-            ADD_URL => self.request(Request::Ask(Ask::Url)),
+            ADD_URL => self.ask(Asked::Url),
+            JUMP_TO_FILE => self.ask(Asked::JumpToFile),
+            JUMP_TO_TIME => self.ask(Asked::JumpToTime),
             OPEN_SKIN => self.request(Request::Ask(Ask::Skin)),
             ADD_FOLDER => self.request(Request::Ask(Ask::AddFolders)),
             LOAD_LIST => self.request(Request::Ask(Ask::LoadList)),
@@ -276,16 +279,6 @@ impl App {
             },
             Ask::Skin => {
                 self.wear(Path::new(first));
-            }
-            Ask::Url => {
-                let address = first.trim();
-                if !is_url(address) {
-                    return;
-                }
-                let was_empty = self.player.borrow().entries().is_empty();
-                if self.add(&[address.to_string()]) > 0 && was_empty {
-                    self.player.borrow_mut().play_index(0);
-                }
             }
             Ask::Plugin => match self.add_plugin(Path::new(first)) {
                 Ok(index) => self.show_effect_page(index),

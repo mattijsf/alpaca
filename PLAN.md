@@ -313,9 +313,13 @@ they come back in this order (What to do next has it too):
   the engine; clicks, Winamp's keys, the skin's menu button as a Windows popup menu, double
   size both ways, minimize and back from the taskbar, another skin from the menu; a song plays through WASAPI (the portable device, first run on another
   system than the Mac; at volume 0, the analyzer moving from the device's blocks). Playing 4.4% of a core in the VM, idle 0.0%, 27 MB.
-  - [ ] Not yet: file pickers, the Preferences and Effects windows, Milkdrop, tooltips, a
-    skin's own cursors, drag and drop, media keys (SMTC), keyboard shortcuts of the menu
-    (Control and a letter), `--dump` and `--bench`, choosing the size from the screen's DPI.
+  - [x] Since then, on Windows as on the Mac: the panels that pick files, the Preferences
+    and Effects windows, Milkdrop, tooltips, a skin's cursors, the media controls, the
+    keys the menus show, `--dump` and `--bench`, and the size chosen from the screen: a
+    listener who never chose one gets double size where the system shows everything half
+    as large again or more (`App::set_panel_scale`).
+  - [ ] Not tried on Windows: a file dropped on a window. The app has no installer, no
+    icon of its own in the taskbar and no file types it is known for.
   - The skin's other windows are owned by the main one, as Winamp's are: one taskbar button,
     minimized and brought back together, and always above the main window, whatever order
     the engine has.
@@ -338,7 +342,14 @@ they come back in this order (What to do next has it too):
     Segoe UI, else the app's own), dark or light as the system is. They are drawn at the
     screen's own pixels by `core/src/paint.rs` and keep their size when the skin is shown
     double. On the Mac they have the system's shadow.
-  - [ ] Panels still lack: keys (Tab, the arrows, Space), a field to type in, a list that
+  - [x] A window that asks, drawn by the core (`alpaca_ui::dialog`, `core/app/src/dialogs.rs`):
+    a field to type in, with a caret, a selection, the clipboard and the keys for them, and
+    under it a list that scrolls by the keys and the wheel. It asks for a radio stream's
+    address on every system (Windows had no way to; the Mac's and Linux's own boxes for
+    it are gone), and is Winamp's Jump to file (J: every word typed has to be in the
+    song's name) and Jump to time (Ctrl+J). Seen typed into on all three systems, pasted
+    into on Windows and Linux; Command with V on the Mac was not pressed.
+  - [ ] Panels still lack: keys (Tab, the arrows, Space), a list that
     scrolls, the wheel, and what a screen reader needs. Bold text on the Mac is the regular
     letters thickened, since walkit's `Font` reads the first face of a file and no weight
     of a variable font. A screen of another sharpness than the main one gets the main
@@ -355,8 +366,8 @@ they come back in this order (What to do next has it too):
     R, S, Shift+V, Ctrl+V, Ctrl+Z, Ctrl+B, the playlist's Ctrl+A, Ctrl+I, Ctrl+R and the
     rest). New with it: Stop w/ fadeout, Stop after current, the list's start and end, ten
     tracks back and on, the playlist's and the equalizer's windows closed and shown.
-  - [ ] Not in the menus yet, as Winamp has them: Bookmarks, Jump to time, Jump to file,
-    the Media Library and Video windows, EasyMove, the Skin Browser. Wanted from walkit: a
+  - [ ] Not in the menus yet, as Winamp has them: Bookmarks, the Media Library and Video
+    windows, EasyMove, the Skin Browser. Wanted from walkit: a
     right click that does not press first (a press moves a slider; the volume and the
     balance are put back, the seek bar is not).
   - [ ] Wanted from walkit: a host window by any name and title with a client area, framed
@@ -466,6 +477,18 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, the app asks in its own window. The UI crate got a line of text being
+  typed (`field`) and a dialog (`dialog`: a sentence, the field, a list, two buttons),
+  drawn with the pen the panels draw with, which moved to a module both share. A long
+  list costs nothing while it is not looked at: the dialog knows how many rows there are
+  and asks for the ten it shows. Jump to file keeps every entry's name in small letters
+  while it is open and looks through them at each key. A shell hands over what a key
+  types (`App::type_text`), from winit's own text of the key, so a keyboard's layout and
+  its dead keys are the system's. A key that was down when a window got the keys is told
+  again by winit on X11: the L of Ctrl+L landed in the field it opened, until such keys
+  were left out. On the Mac Command with X, C, V and A is the menu bar's, for the player;
+  the watch that takes Command and backtick takes those too while a field is typed in.
+  New checks: `--key <name>` and `--type <text>`.
 - 2026-11-29, Linux made whole on X11. Popup menus: the UI crate lays a menu out and
   draws it (`alpaca_ui::menu`), the app turns a menu's items into one
   (`alpaca_app::MenuPainter`), and the shell shows it in windows of its own on a second

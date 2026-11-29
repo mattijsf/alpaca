@@ -373,3 +373,47 @@ fn every_skin_opens_where_the_last_one_was() {
     let at = windows(&mut again)[0];
     assert_eq!((at.x, at.y), corner);
 }
+
+/// The app as `line` on the command line makes it, told how sharp the screen is before it
+/// starts, as a shell tells it.
+fn on_screen(config: &Path, line: &str, scale: f32, density: f32) -> App {
+    let args: Vec<String> = line.split_whitespace().map(str::to_string).collect();
+    let mut app = App::with(
+        Options::parse(&args),
+        &resources(),
+        (1728, 1000),
+        Some(config.to_path_buf()),
+        Player::silent(),
+    );
+    app.set_panel_scale(scale, density);
+    app.start();
+    app.step();
+    app
+}
+
+#[test]
+fn a_sharp_screen_shows_the_skin_double_until_the_listener_chooses() {
+    // where a point is a pixel and the system shows everything twice as large: double
+    let config = scratch("sharp");
+    let mut app = on_screen(&config, "", 2.0, 1.0);
+    assert_eq!(app.zoom(), 2);
+    // the listener goes back to single, which is kept for the next run on that screen
+    app.command(alpaca_app::command::DOUBLE_SIZE);
+    app.save();
+    assert_eq!(on_screen(&config, "", 2.0, 1.0).zoom(), 1);
+
+    // half as large again is enough; a quarter is not
+    assert_eq!(on_screen(&scratch("sharp-150"), "", 1.5, 1.0).zoom(), 2);
+    assert_eq!(on_screen(&scratch("sharp-125"), "", 1.25, 1.0).zoom(), 1);
+    // a Mac's point is already as large as the system wants it
+    assert_eq!(on_screen(&scratch("sharp-mac"), "", 2.0, 2.0).zoom(), 1);
+    // a size asked for stays, and a run that only looks is single
+    assert_eq!(
+        on_screen(&scratch("sharp-asked"), "--zoom 1", 2.0, 1.0).zoom(),
+        1
+    );
+    assert_eq!(
+        on_screen(&scratch("sharp-look"), "--dump x", 2.0, 1.0).zoom(),
+        1
+    );
+}

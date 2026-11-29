@@ -126,6 +126,10 @@ pub mod command {
     pub const EQUALIZER: i32 = 79;
     /// Show the time left where the time played shows, and the other way round.
     pub const TIME_TOGGLE: i32 = 80;
+    /// Ask for a song of the playlist by a part of its name, and play it.
+    pub const JUMP_TO_FILE: i32 = 81;
+    /// Ask for a time in the song, and go there.
+    pub const JUMP_TO_TIME: i32 = 82;
     /// Play everything the first music source has, and one more for each source after it.
     pub const SOURCE: i32 = 400;
     /// How many sources have a number.
@@ -211,8 +215,6 @@ pub enum Ask {
     Skin,
     /// A folder of Milkdrop presets.
     Presets,
-    /// The address of a radio stream, as text.
-    Url,
     /// Where to write the playlist as a web page.
     SaveHtml,
     /// An effect plug-in, to add to the rack.
@@ -220,7 +222,7 @@ pub enum Ask {
 }
 
 impl Ask {
-    const ALL: [(Ask, &'static str); 10] = [
+    const ALL: [(Ask, &'static str); 9] = [
         (Ask::OpenSongs, "open_songs"),
         (Ask::AddSongs, "add_songs"),
         (Ask::AddFolders, "add_folders"),
@@ -228,7 +230,6 @@ impl Ask {
         (Ask::SaveList, "save_list"),
         (Ask::Skin, "skin"),
         (Ask::Presets, "presets"),
-        (Ask::Url, "url"),
         (Ask::SaveHtml, "save_html"),
         (Ask::Plugin, "plugin"),
     ];
@@ -277,17 +278,6 @@ pub enum Picker {
         /// What the panel is for.
         title: &'static str,
     },
-    /// A line of text to type.
-    Text {
-        /// What is asked.
-        title: &'static str,
-        /// What to type, in a sentence.
-        hint: &'static str,
-        /// What the empty field shows.
-        placeholder: &'static str,
-        /// What the button that takes the text says.
-        done: &'static str,
-    },
 }
 
 impl Ask {
@@ -324,12 +314,6 @@ impl Ask {
                 ending: "html",
                 name: "Playlist.html",
                 title: "Save Playlist as a Web Page",
-            },
-            Ask::Url => Picker::Text {
-                title: "Add a radio stream",
-                hint: "The address of the stream, starting with http:// or https://",
-                placeholder: "https://",
-                done: "Add",
             },
         }
     }

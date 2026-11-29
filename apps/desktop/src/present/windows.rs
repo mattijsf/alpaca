@@ -16,6 +16,12 @@ use windows_sys::Win32::Graphics::Gdi::{
     BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, HMONITOR, MONITORINFO,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+};
+use windows_sys::Win32::System::Memory::{
+    GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
+};
 use windows_sys::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, GetSaveFileNameW, OFN_ALLOWMULTISELECT, OFN_EXPLORER, OFN_FILEMUSTEXIST,
     OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
@@ -37,7 +43,10 @@ use winit::event_loop::ActiveEventLoop;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowAttributes};
 
-use super::{key_label, scale, Part};
+use super::{key_label, scale, Edit, Part};
+
+/// `CF_UNICODETEXT`: text on the clipboard, as the system's own letters.
+const UNICODE_TEXT: u32 = 13;
 
 /// A place on the desktop as winit takes it: in pixels here.
 pub(crate) fn position(x: i32, y: i32) -> Position {
@@ -446,7 +455,7 @@ fn narrow(buffer: &[u16]) -> String {
 
 /// Lets the listener pick what `picker` asks for, with the system's panel for it, and gives
 /// what they picked: paths; nothing when they picked nothing. A panel for files here cannot
-/// also pick folders, so songs are picked as files; a line of text cannot be asked for yet.
+/// also pick folders, so songs are picked as files.
 pub(crate) fn ask(picker: &Picker, owner: Handle) -> Vec<String> {
     match *picker {
         Picker::Open {
@@ -462,10 +471,6 @@ pub(crate) fn ask(picker: &Picker, owner: Handle) -> Vec<String> {
             name,
             title,
         } => files(owner, title, &[ending], false, Some(name)),
-        Picker::Text { .. } => {
-            eprintln!("alpaca: text cannot be asked for on this system yet");
-            Vec::new()
-        }
     }
 }
 
@@ -627,9 +632,56 @@ pub(crate) fn give_keys(window: &Window) {
     window.focus_window();
 }
 
-/// The system has no key of its own for the app's next window here: Ctrl+Tab is read from
-/// the keys a window gets.
-pub(crate) fn take_cycle_key(_pressed: Box<dyn Fn(bool)>) {}
+/// The system keeps no key from a window here: Ctrl+Tab and the keys that edit a field are
+/// read from the keys a window gets.
+pub(crate) fn take_keys(_cycle: Box<dyn Fn(bool)>, _edit: Box<dyn Fn(Edit)>) {}
+
+/// Says whether the window the keys go to has a field being typed in: nothing to do here.
+pub(crate) fn typing(_on: bool) {}
+
+/// The text on the clipboard, when it holds text.
+pub(crate) fn clipboard() -> Option<String> {
+    // the clipboard is open between the two calls, and its text, which ends in a zero,
+    // is read while its memory is locked
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return None;
+        }
+        let held = GetClipboardData(UNICODE_TEXT);
+        let letters = GlobalLock(held).cast::<u16>();
+        let text = (!letters.is_null()).then(|| {
+            // no further than the memory reaches, should the zero be missing
+            let most = GlobalSize(held) / 2;
+            let length = (0..most).take_while(|at| *letters.add(*at) != 0).count();
+            String::from_utf16_lossy(std::slice::from_raw_parts(letters, length))
+        });
+        if !letters.is_null() {
+            GlobalUnlock(held);
+        }
+        CloseClipboard();
+        text
+    }
+}
+
+/// Puts `text` on the clipboard.
+pub(crate) fn set_clipboard(text: &str) {
+    let letters = wide(text);
+    // the memory is the clipboard's once it is handed over; until then it is ours to fill
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return;
+        }
+        EmptyClipboard();
+        let held = GlobalAlloc(GMEM_MOVEABLE, letters.len() * 2);
+        let to = GlobalLock(held).cast::<u16>();
+        if !to.is_null() {
+            std::ptr::copy_nonoverlapping(letters.as_ptr(), to, letters.len());
+            GlobalUnlock(held);
+            SetClipboardData(UNICODE_TEXT, held);
+        }
+        CloseClipboard();
+    }
+}
 
 /// Takes the app's windows out of sight: the main window is minimized, and what it owns
 /// goes with it.
