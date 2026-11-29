@@ -10,6 +10,8 @@
 //! - `panels_idle_step_us`: a step with both open and nothing changed.
 //! - `effect_<file>_percent`: the share of a core each effect that comes with the app takes
 //!   while a song plays at 44.1 kHz in stereo.
+//! - `resample_percent`: the share of a core a song at 44.1 kHz takes to convert for a device
+//!   at 48 kHz, as on Windows and Linux.
 
 #![expect(clippy::print_stdout, reason = "it prints what it measured")]
 
@@ -17,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use alpaca_app::{command, App, Options};
+use alpaca_audio::resample::Resampler;
 use alpaca_dsp::graph::Engine;
 use alpaca_dsp::lua::Plugin;
 use alpaca_player::Player;
@@ -71,6 +74,25 @@ fn main() {
     let _ = std::fs::remove_dir_all(&config);
 
     effects(&resources.join("plugins"));
+    resample();
+}
+
+/// Ten seconds of a song at 44.1 kHz converted for a device at 48 kHz, in the device's
+/// blocks.
+fn resample() {
+    let mut resampler = Resampler::new(44_100, 48_000);
+    let mut fill = |samples: &mut [f32]| {
+        for (n, sample) in samples.iter_mut().enumerate() {
+            *sample = (n % 97) as f32 / 97.0 - 0.5;
+        }
+    };
+    let mut block = vec![0f32; 2 * 480];
+    let began = Instant::now();
+    for _ in 0..1000 {
+        resampler.run(&mut block, &mut fill);
+    }
+    let took = began.elapsed().as_secs_f64();
+    println!("resample_percent {:.3}", took / 10.0 * 100.0);
 }
 
 /// Ten seconds of noise through each plug-in of `folder`.

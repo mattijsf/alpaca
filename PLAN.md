@@ -117,9 +117,9 @@ they come back in this order (What to do next has it too):
   On Linux, in a container with a session bus, `playerctl` read the song and sent the
   same keys and seeks. No keyboard's media key was pressed on either.
 - [x] Milkdrop: in the skin's place for the visualizer and in the Milkdrop window, with its
-  keys, its settings and the window's place kept. Seen on the Mac and, with the x86-64
-  build, in the Windows VM; not run on Linux. On Windows the window over the skin does not
-  fade with the skin and shows the system's arrow, not the skin's cursor.
+  keys, its settings and the window's place kept. Seen on the Mac, with the x86-64 build
+  in the Windows VM, and on Linux in the container. On Windows the window over the skin
+  does not fade with the skin and shows the system's arrow, not the skin's cursor.
 - [x] going through the app's windows by a key: Command-` on the Mac, Ctrl+Tab as in Winamp
   everywhere, Shift for back. Pressed in the Windows VM; on the Mac the windows were gone
   through with `--cycle`, the key itself was not pressed.
@@ -415,16 +415,21 @@ they come back in this order (What to do next has it too):
   - [ ] Linux, still: a real desktop (GNOME, KDE) and real hardware were not tried, nor
     Wayland, where the shell needs XWayland. A partly clear pixel shows over black. The
     menu bar a modern skin draws opens the app's menus as popups, which is what Linux
-    has. The screens are whole screens: a panel of the desktop is not left out. A line
-    of text (a stream's address) is asked for through zenity or kdialog.
+    has. The screens are whole screens: a panel of the desktop is not left out. Text
+    selected in a field cannot be copied out of the app.
   - [x] Milkdrop on Windows: `vis/build-projectm-windows.sh` builds libprojectM and GLEW
     with zig, for ARM64 and x86-64. The VM's display driver (VMware SVGA 3D) has an OpenGL
     driver for x86-64 and 32-bit programs only (`vm3dgl64.dll` is an x86-64 library), so the
     ARM64 build gets Windows' software OpenGL 1.1 there and says Milkdrop needs 3.3; the
     x86-64 build, emulated, draws Milkdrop on the driver. `ARCH=x86_64 tools/build-windows.sh`
     builds that one.
-- [ ] The portable device's sample rate converter draws straight lines between samples; a
-  better one can take its place behind the same two calls.
+- [x] The portable device's sample rate converter is a windowed-sinc one
+  (`core/audio/src/resample.rs`): Windows mixes at the device's rate, mostly 48 kHz, so
+  nearly every song goes through it there. Flat to 20 kHz within 0.001 dB between 44.1
+  and 48 kHz, what lies above half the lower rate kept 96 dB or more under (measured by
+  its tests), the place counted in whole numbers. 0.15% of a core on the M1; in the
+  Windows VM a song played costs the same with it as with the one before, within what
+  the VM's figures vary by.
 
 ### Known about the engine
 
@@ -494,6 +499,9 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, the sample rate converter of the portable audio device: windowed sinc in
+  place of straight lines between samples, with its cost in the budgets
+  (`resample_percent`).
 - 2026-11-30, `tools/package.sh`: the Windows and Linux builds as one archive each in
   `target/dist`, with `resources` and Milkdrop's libraries, debug info stripped (the
   program is 9 MB on Windows, 13 MB on Linux; the archives 6 to 7 MB). The x64 zip was

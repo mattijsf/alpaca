@@ -21,3 +21,5 @@ effect_reverb_percent         6.0     # 3.95
 effect_tone_percent           0.20    # 0.13
 effect_virtualbass_percent    0.54    # 0.35
 effect_width_percent          0.05    # 0.015
+# a song at 44.1 kHz converted for a device at 48 kHz (Windows and Linux)
+resample_percent              0.26    # 0.14-0.17
