@@ -1,11 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A loaded skin on the desktop: the engine with its windows set out apart, and for every
-//! window its place on the screen and its pixels.
+//! The skin engine's host for Alpaca: a loaded skin on the desktop ([`Skin`]), the engine with
+//! its windows set out apart, and for every window its place on the screen and its pixels.
+//!
+//! - [`host`] is what the engine asks of an app: pictures decoded, text measured, actions
+//!   and switches.
+//! - [`render`] turns a window's draw list into pixels, pixel for pixel as Winamp does.
+//! - [`fonts`] puts Arial and Tahoma, or what stands in for them, under every skin.
+//!
+//! The engine is walkit. This crate depends on no other crate of Alpaca: the player a skin
+//! drives is handed in as the engine's `Player`, and what the app does before each step as
+//! a closure.
 //!
 //! The engine's viewport is the screen, in layout pixels. The engine moves, docks and snaps
 //! the windows in it; the app puts one of its windows where the engine has each one. A window
 //! is drawn again only when the engine hands out a new draw list for it.
+
+#![warn(missing_docs)]
+#![forbid(unsafe_code)]
+
+pub mod fonts;
+pub mod host;
+pub mod render;
 
 use std::cell::{Cell, RefCell};
 use std::io::{Cursor, Read};
@@ -653,7 +669,7 @@ impl SkinFiles for WithFonts {
 
 /// The fonts every skin has, as a skin's files with nothing else in them: for what the app
 /// draws itself.
-pub(crate) fn font_files(fonts: &Rc<Fonts>) -> Box<dyn SkinFiles> {
+pub fn font_files(fonts: &Rc<Fonts>) -> Box<dyn SkinFiles> {
     Box::new(WithFonts {
         skin: Box::new(MemoryFiles::new()),
         fonts: fonts.clone(),

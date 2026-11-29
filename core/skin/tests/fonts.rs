@@ -6,8 +6,8 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use alpaca_core::fonts::Fonts;
-use alpaca_core::skin::Skin;
+use alpaca_skin::fonts::Fonts;
+use alpaca_skin::Skin;
 use walkit::files::SkinFiles;
 use walkit::player::FakePlayer;
 

@@ -45,8 +45,12 @@ def packages():
 
 
 def workspace():
-    """Every crate of the workspace with the names of what it depends on directly."""
-    return {p["name"]: {d["name"] for d in p["dependencies"]} for p in packages()}
+    """Every crate of the workspace with the names of what it depends on directly. What only
+    its tests depend on is left out: a test may make a zip or read a picture."""
+    return {
+        p["name"]: {d["name"] for d in p["dependencies"] if d.get("kind") != "dev"}
+        for p in packages()
+    }
 
 
 def check_features():

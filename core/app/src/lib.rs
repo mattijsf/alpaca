@@ -28,13 +28,11 @@ pub use alpaca_audio as audio;
 pub use alpaca_dsp as dsp;
 #[allow(unsafe_code)]
 pub mod ffi;
-pub mod fonts;
-pub mod host;
 pub use alpaca_player as player;
+pub use alpaca_skin as skin;
+pub use alpaca_skin::{fonts, host, render};
 pub use alpaca_ui as ui;
 pub use alpaca_ui::{paint, panel, text};
-pub mod render;
 pub mod settings;
-pub mod skin;
 pub use alpaca_sources as sources;
 pub mod vis;

@@ -15,19 +15,20 @@ alpaca-sources:
 alpaca-player: alpaca-dsp alpaca-sources
 alpaca-audio: alpaca-player
 alpaca-ui:
-alpaca-core: alpaca-dsp alpaca-sources alpaca-player alpaca-audio alpaca-ui
+alpaca-skin:
+alpaca-core: alpaca-dsp alpaca-sources alpaca-player alpaca-audio alpaca-ui alpaca-skin
 alpaca-desktop: alpaca-core
 
 [only]
 mlua: alpaca-dsp
-walkit: alpaca-core alpaca-ui
+walkit: alpaca-core alpaca-skin alpaca-ui
 symphonia: alpaca-player
 rustfft: alpaca-player
 ureq: alpaca-player
 cpal: alpaca-audio
 coreaudio-rs: alpaca-audio
-image: alpaca-core
-zip: alpaca-core
+image: alpaca-skin
+zip: alpaca-skin
 winit: alpaca-desktop
 softbuffer: alpaca-desktop
 windows-sys: alpaca-desktop

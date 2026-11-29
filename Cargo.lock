@@ -38,9 +38,9 @@ dependencies = [
  "alpaca-audio",
  "alpaca-dsp",
  "alpaca-player",
+ "alpaca-skin",
  "alpaca-sources",
  "alpaca-ui",
- "image",
  "walkit",
  "zip",
 ]
@@ -80,6 +80,15 @@ dependencies = [
  "rustfft",
  "symphonia",
  "ureq",
+]
+
+[[package]]
+name = "alpaca-skin"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "walkit",
+ "zip",
 ]
 
 [[package]]

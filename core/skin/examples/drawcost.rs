@@ -9,10 +9,10 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Instant;
 
-use alpaca_core::fonts::Fonts;
-use alpaca_core::host::Assets;
-use alpaca_core::render::{draw_window, Canvas, ShapeCache};
-use alpaca_core::skin::Skin;
+use alpaca_skin::fonts::Fonts;
+use alpaca_skin::host::Assets;
+use alpaca_skin::render::{draw_window, Canvas, ShapeCache};
+use alpaca_skin::Skin;
 use walkit::draw::DrawCmd;
 use walkit::player::{FakePlayer, Player};
 

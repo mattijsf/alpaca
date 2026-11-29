@@ -6,8 +6,8 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use alpaca_core::fonts::Fonts;
-use alpaca_core::skin::{Skin, DRAWN, MOVED};
+use alpaca_skin::fonts::Fonts;
+use alpaca_skin::{Skin, DRAWN, MOVED};
 use walkit::player::{FakePlayer, Player};
 
 fn resources() -> PathBuf {

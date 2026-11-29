@@ -128,11 +128,7 @@ impl Assets {
             Rc::new(Picture {
                 w: p.w,
                 h: p.h,
-                argb: p
-                    .argb
-                    .iter()
-                    .map(|argb| crate::render::tinted(*argb, tint))
-                    .collect(),
+                argb: p.argb.iter().map(|argb| tint.apply(*argb)).collect(),
                 opaque: p.opaque,
             })
         });
@@ -215,6 +211,21 @@ impl Assets {
         self.fonts.insert(path.to_string(), font.clone());
         font
     }
+}
+
+/// Writes a window's pixels (`w` x `h`, rows top first, `0xAARRGGBB` with the color
+/// multiplied by the alpha) to `file` as a PNG, whose colors are not multiplied.
+pub fn write_png(file: &std::path::Path, w: i32, h: i32, pixels: &[u32]) -> Result<(), String> {
+    let mut picture = image::RgbaImage::new(w.max(0) as u32, h.max(0) as u32);
+    for (pixel, out) in pixels.iter().zip(picture.pixels_mut()) {
+        let a = pixel >> 24;
+        let plain = |shift: u32| {
+            let c = (pixel >> shift) & 0xff;
+            (c * 255).checked_div(a).unwrap_or(0).min(255) as u8
+        };
+        *out = image::Rgba([plain(16), plain(8), plain(0), a as u8]);
+    }
+    picture.save(file).map_err(|e| e.to_string())
 }
 
 /// Decodes a PNG, BMP, GIF or JPEG into ARGB.

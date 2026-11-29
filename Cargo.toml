@@ -8,6 +8,7 @@ members = [
     "core/audio",
     "core/dsp",
     "core/player",
+    "core/skin",
     "core/sources",
     "core/ui",
     "apps/desktop",
@@ -28,6 +29,7 @@ alpaca-core = { path = "core/app" }
 alpaca-audio = { path = "core/audio" }
 alpaca-dsp = { path = "core/dsp" }
 alpaca-player = { path = "core/player" }
+alpaca-skin = { path = "core/skin" }
 alpaca-sources = { path = "core/sources" }
 alpaca-ui = { path = "core/ui" }
 

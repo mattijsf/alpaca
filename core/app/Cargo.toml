@@ -17,7 +17,10 @@ alpaca-sources = { workspace = true }
 alpaca-player = { workspace = true }
 alpaca-audio = { workspace = true }
 alpaca-ui = { workspace = true }
-image = { version = "0.25.10", default-features = false, features = ["png", "bmp", "gif", "jpeg"] }
+alpaca-skin = { workspace = true }
+
+[dev-dependencies]
+# the tests make skins of their own
 zip = { version = "2.6.1", default-features = false, features = ["deflate"] }
 
 [lints]

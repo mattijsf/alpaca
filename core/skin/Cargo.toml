@@ -1,0 +1,16 @@
+[package]
+name = "alpaca-skin"
+description = "The walkit skin engine's host for Alpaca: skin files, the fonts under every skin, the software renderer and a skin's windows as pixels"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+walkit = { workspace = true }
+image = { version = "0.25.10", default-features = false, features = ["png", "bmp", "gif", "jpeg"] }
+zip = { version = "2.6.1", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true
