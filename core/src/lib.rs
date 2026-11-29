@@ -28,6 +28,7 @@ pub mod dsp;
 pub mod ffi;
 pub mod fonts;
 pub mod host;
+pub mod paint;
 pub mod panel;
 pub mod player;
 pub mod render;

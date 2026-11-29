@@ -70,7 +70,7 @@ fn places_in(panel: &Panel, index: usize) -> ((i32, i32), (i32, i32)) {
     ((r.left + 5, y), (r.left + r.width * 3 / 4, y))
 }
 
-/// The same in a panel with its pages as tabs, as the Preferences have them.
+/// The same in the panel of [`panel`].
 fn places(index: usize) -> ((i32, i32), (i32, i32)) {
     places_in(&panel(), index)
 }
@@ -143,7 +143,7 @@ fn a_slider_follows_the_mouse_in_its_steps() {
 }
 
 #[test]
-fn tabs_show_pages_and_the_title_has_the_close_box() {
+fn the_list_shows_pages_and_the_top_has_the_close_button() {
     let mut panel = panel();
     let (w, h) = panel.size();
     assert_eq!(panel.spot(w / 2, 5), Some(Spot::Title));
@@ -194,16 +194,24 @@ fn start(name: &str, draws: bool) -> App {
     app
 }
 
-/// Where the row with `id` of the Preferences' page `page` is on the viewport: its control.
-fn row_at(app: &App, page: usize, id: &str) -> (i32, i32) {
-    let pages = app.preference_pages();
-    let index = pages[page].rows.iter().position(|r| r.id == id).unwrap();
+/// The place `x`, `y` of the Preferences, in its units, as the pointer calls take places: the
+/// layout pixel of the viewport it is in. A unit is a point until the shell says otherwise.
+fn on_panel(app: &App, (x, y): (i32, i32)) -> (i32, i32) {
     let view = app.windows().into_iter().last().unwrap();
     assert_eq!(view.id, PREFERENCES_WINDOW);
-    let (ox, oy) = app.origin();
-    let z = app.zoom();
-    let (x, y) = places(index).1;
-    ((view.frame.x - ox) / z + x, (view.frame.y - oy) / z + y)
+    app.layout_point(view.frame.x + x, view.frame.y + y)
+}
+
+/// Where the row with `id` of the Preferences' page `page` is on the viewport: its control.
+fn row_at(app: &App, page: usize, id: &str) -> (i32, i32) {
+    let mut panel = Panel::new("", app.preference_pages(), Palette::default());
+    panel.show_page(page);
+    let index = panel.pages()[page]
+        .rows
+        .iter()
+        .position(|r| r.id == id)
+        .unwrap();
+    on_panel(app, places_in(&panel, index).1)
 }
 
 fn press(app: &mut App, at: (i32, i32)) {
@@ -247,8 +255,10 @@ fn the_app_shows_its_preferences_and_a_press_sets_one() {
         "at single size a pixel is a point"
     );
     assert_eq!(pixels.len(), (w * h) as usize);
-    // every pixel is drawn, none clear; the corner is the frame's line, in the skin's color
-    assert!(pixels.iter().all(|p| p >> 24 == 0xff));
+    // its corners are round: clear at the very corner, drawn inside
+    let at = |x: i32, y: i32| pixels[(y * w + x) as usize] >> 24;
+    assert_eq!((at(0, 0), at(w - 1, h - 1)), (0, 0));
+    assert_eq!((at(w / 2, h / 2), at(20, 20)), (0xff, 0xff));
     // nothing changed: no drawing
     assert_eq!(app.step(), 0);
     assert_eq!(app.windows()[3].generation, generation);
@@ -260,18 +270,15 @@ fn the_app_shows_its_preferences_and_a_press_sets_one() {
     let changed = app.windows()[3].changed;
     assert!(changed.height < h && changed.height > 0, "{changed:?}");
 
-    // a press on "Double size" sets it: the skin is twice as large, and so is the panel
+    // a press on "Double size" sets it: the skin is twice as large, the panel is as it was
     press(&mut app, at);
     assert_eq!(app.zoom(), 2);
     app.step();
     let view = app.windows().into_iter().last().unwrap();
-    assert_eq!((view.frame.w, view.frame.h), (w * 2, h * 2));
-    assert_eq!((view.w, view.h), (w, h), "the same pixels, shown larger");
+    assert_eq!((view.frame.w, view.frame.h), (w, h));
+    assert_eq!((view.w, view.h), (w, h));
     let corner = (view.frame.x, view.frame.y);
-    assert!(
-        (corner.0 - frame.x).abs() < 2 && (corner.1 - frame.y).abs() < 2,
-        "its corner stays where it was: {corner:?}"
-    );
+    assert_eq!(corner, (frame.x, frame.y), "and where it was");
     let double = app.preference_pages()[0]
         .rows
         .iter()
@@ -281,11 +288,7 @@ fn the_app_shows_its_preferences_and_a_press_sets_one() {
 
     // the skin does not get what goes to the panel: its windows stay where they are
     let before: Vec<_> = app.frames();
-    let title = {
-        let view = app.windows().into_iter().last().unwrap();
-        let (ox, oy) = app.origin();
-        ((view.frame.x - ox) / 2 + 40, (view.frame.y - oy) / 2 + 6)
-    };
+    let title = on_panel(&app, (100, 6));
     app.pointer_down(title.0, title.1, 2);
     app.pointer_move(title.0 + 30, title.1 + 20);
     app.pointer_up(title.0 + 30, title.1 + 20);
@@ -295,8 +298,66 @@ fn the_app_shows_its_preferences_and_a_press_sets_one() {
     assert_eq!(
         (moved.x, moved.y),
         (corner.0 + 60, corner.1 + 40),
-        "dragged by its title"
+        "dragged by its top"
     );
+}
+
+#[test]
+fn a_panel_has_the_screens_pixels_and_the_systems_colors() {
+    let mut app = start("sharp", true);
+    app.command(command::PREFERENCES);
+    app.step();
+    let (frame, w, h, dark) = {
+        let view = app.windows().into_iter().last().unwrap();
+        (view.frame, view.w, view.h, view.pixels.to_vec())
+    };
+    assert!(app.windows()[3].shadow && !app.windows()[0].shadow);
+    // a screen twice as sharp whose points are two pixels, as a Mac's: the same frame, four
+    // times the pixels
+    app.set_panel_scale(2.0, 2.0);
+    assert_ne!(app.step(), 0);
+    {
+        let view = app.windows().into_iter().last().unwrap();
+        assert_eq!((view.frame.w, view.frame.h), (frame.w, frame.h));
+        assert_eq!((view.w, view.h), (w * 2, h * 2));
+    }
+    // a screen that shows everything half as large again and counts in pixels, as Windows
+    // does at 150%: the frame grows with the pixels
+    app.set_panel_scale(1.5, 1.0);
+    app.step();
+    {
+        let view = app.windows().into_iter().last().unwrap();
+        assert_eq!((view.w, view.h), (w * 3 / 2, h * 3 / 2));
+        assert_eq!((view.frame.w, view.frame.h), (view.w, view.h));
+    }
+    // a press lands on the row under the point the shell names, at any scale
+    let panel = Panel::new("", app.preference_pages(), Palette::default());
+    let index = panel.pages()[0]
+        .rows
+        .iter()
+        .position(|r| r.id == "ontop")
+        .unwrap();
+    let (x, y) = places_in(&panel, index).0;
+    let point = {
+        let view = app.windows().into_iter().last().unwrap();
+        (view.frame.x + x * 3 / 2, view.frame.y + y * 3 / 2)
+    };
+    let at = app.layout_point(point.0, point.1);
+    app.set_pointer_point(point.0, point.1);
+    app.pointer_down(at.0, at.1, 1);
+    app.set_pointer_point(point.0, point.1);
+    app.pointer_up(at.0, at.1);
+    assert!(app.on_top());
+
+    // a system that shows its windows light: the panel is light
+    app.set_panel_scale(1.0, 1.0);
+    app.step();
+    app.set_dark(false);
+    assert_ne!(app.step(), 0);
+    let view = app.windows().into_iter().last().unwrap();
+    let middle = (h / 2 * w + w * 3 / 4) as usize;
+    let lightness = |p: u32| (p >> 16 & 0xff) + (p >> 8 & 0xff) + (p & 0xff);
+    assert!(lightness(dark[middle]) < 200 && lightness(view.pixels[middle]) > 600);
 }
 
 #[test]
@@ -304,12 +365,10 @@ fn a_choice_is_picked_from_the_shells_menu() {
     let mut app = start("choice", true);
     app.command(command::PREFERENCES);
     app.step();
-    // the Playback page: its tab is the second of five
+    // the Playback page: the second in the list
     let tab = {
-        let view = app.windows().into_iter().last().unwrap();
-        let (ox, oy) = app.origin();
-        let (w, _) = (view.w, view.h);
-        (view.frame.x - ox + w * 3 / 10, view.frame.y - oy + 16 + 10)
+        let r = Panel::new("", app.preference_pages(), Palette::default()).tab_rect(1);
+        on_panel(&app, (r.left + r.width / 2, r.top + r.height / 2))
     };
     press(&mut app, tab);
     let shown = Rc::new(std::cell::RefCell::new(String::new()));
@@ -339,13 +398,8 @@ fn the_close_box_closes_the_preferences() {
     app.command(command::PREFERENCES);
     app.step();
     let close = {
-        let view = app.windows().into_iter().last().unwrap();
-        let (ox, oy) = app.origin();
         let r = Panel::new("", app.preference_pages(), Palette::default()).close_rect();
-        (
-            view.frame.x - ox + r.left + 4,
-            view.frame.y - oy + r.top + 4,
-        )
+        on_panel(&app, (r.left + 4, r.top + 4))
     };
     app.pointer_down(close.0, close.1, 1);
     app.pointer_up(close.0, close.1);
@@ -405,13 +459,13 @@ fn every_window_is_written_as_a_picture() {
 fn pages_named_at_the_side_are_picked_there() {
     let mut pages = panel().pages().to_vec();
     pages.extend(pages.clone());
-    let mut panel = Panel::with_side("Many", pages, Palette::default());
+    let mut panel = Panel::new("Many", pages, Palette::default());
     let (w, h) = panel.size();
-    assert!(w > 300, "the list of pages is beside the rows: {w}");
-    // the rows start past the list
+    // the rows start past the list, and both under the strip the panel is dragged by
     let row = panel.row_rect(1);
     let tab = panel.tab_rect(3);
-    assert!(tab.right() <= row.left && tab.top >= 16);
+    assert!(tab.right() <= row.left && row.right() <= w);
+    assert_eq!(panel.spot(tab.left + 5, 5), Some(Spot::Title));
     assert_eq!(panel.spot(tab.left + 5, tab.top + 5), Some(Spot::Tab(3)));
     assert_eq!(
         click(&mut panel, (tab.left + 5, tab.top + 5)),
@@ -488,7 +542,8 @@ fn the_effects_are_pages_of_the_rack() {
         let views = app.windows();
         let view = views.last().unwrap();
         assert_eq!(view.id, EFFECTS_WINDOW);
-        assert!(view.w > 300 && view.pixels.iter().all(|p| p >> 24 == 0xff));
+        let middle = (view.h / 2 * view.w + view.w / 2) as usize;
+        assert_eq!(view.pixels[middle] >> 24, 0xff);
     }
 
     // switching the first effect on lights its page

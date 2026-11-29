@@ -21,7 +21,7 @@ use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::ModifiersState;
-use winit::window::{CursorIcon, Window, WindowAttributes, WindowId, WindowLevel};
+use winit::window::{CursorIcon, Theme, Window, WindowAttributes, WindowId, WindowLevel};
 
 use crate::keys;
 use crate::present::{self, Part, Surface};
@@ -134,8 +134,15 @@ impl Shell {
             .unwrap_or(Area::new(0, 0, 1280, 800));
         let mut app = App::new(&self.args, &self.resources, (main.w, main.h));
         app.set_screens(&screens);
-        // the Preferences are the app's own window, shown as the skin's are
+        // the Preferences are the app's own window, shown as the skin's are, at the
+        // screen's own pixels and dark or light as the system is
         app.set_draws_panels(true);
+        let scale = event_loop
+            .primary_monitor()
+            .or_else(|| event_loop.available_monitors().next())
+            .map_or(1.0, |monitor| monitor.scale_factor());
+        app.set_panel_scale(scale as f32, present::density(scale) as f32);
+        app.set_dark(event_loop.system_theme() != Some(Theme::Light));
         let (in_menu, owner) = (self.in_menu.clone(), self.owner.clone());
         app.set_menu_handler(Some(Rc::new(move |text: &str| {
             in_menu.set(true);
@@ -282,8 +289,11 @@ impl Shell {
             return;
         };
         // the skin's windows and the ones the app draws itself, bottom to top
-        let frames: Vec<(u32, Area)> = app.windows().iter().map(|v| (v.id, v.frame)).collect();
-        let (zoom, opacity, on_top) = (app.zoom(), app.opacity(), app.on_top());
+        let views = app.windows();
+        let frames: Vec<(u32, Area)> = views.iter().map(|v| (v.id, v.frame)).collect();
+        let shadows: Vec<u32> = views.iter().filter(|v| v.shadow).map(|v| v.id).collect();
+        drop(views);
+        let (opacity, on_top) = (app.opacity(), app.on_top());
         let main = app.main_window();
         // windows that went
         self.shown
@@ -301,9 +311,10 @@ impl Shell {
                 .filter(|main| *main != id)
                 .and_then(|main| self.shown.get(&main))
                 .map(|main| present::handle(&main.window));
-            let Some(shown) = make_window(event_loop, frame, on_top, owner) else {
+            let Some(mut shown) = make_window(event_loop, frame, on_top, owner) else {
                 continue;
             };
+            shown.surface.set_shadow(shadows.contains(&id));
             self.ids.insert(shown.window.id(), id);
             self.shown.insert(id, shown);
         }
@@ -329,6 +340,9 @@ impl Shell {
                     w: c.width,
                     h: c.height,
                 });
+                // a skin's window has a pixel for every few points, the app's own windows
+                // the screen's pixels
+                let zoom = (frame.w / window.w.max(1)).max(1);
                 shown.surface.show(
                     window.pixels,
                     window.w,
@@ -508,12 +522,14 @@ impl Shell {
         self.mouse
     }
 
-    /// The mouse's place as the app takes it, in layout pixels.
-    fn layout_mouse(&self) -> (i32, i32) {
+    /// The mouse's place as the app takes it, in layout pixels. The app is told the point
+    /// as well, for its own windows.
+    fn layout_mouse(&mut self) -> (i32, i32) {
         let mouse = present::cursor().unwrap_or(self.mouse);
-        self.app
-            .as_ref()
-            .map_or((0, 0), |app| app.layout_point(mouse.0, mouse.1))
+        self.app.as_mut().map_or((0, 0), |app| {
+            app.set_pointer_point(mouse.0, mouse.1);
+            app.layout_point(mouse.0, mouse.1)
+        })
     }
 
     /// Shows the cursor the app names for the mouse's place.
@@ -629,12 +645,26 @@ impl ApplicationHandler<Wake> for Shell {
                 self.pump(event_loop, true);
             }
             WindowEvent::ModifiersChanged(modifiers) => self.held = modifiers.state(),
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                if let Some(app) = self.app.as_mut() {
+                    let density = present::density(scale_factor);
+                    app.set_panel_scale(scale_factor as f32, density as f32);
+                }
+                self.pump(event_loop, true);
+            }
+            WindowEvent::ThemeChanged(theme) => {
+                if let Some(app) = self.app.as_mut() {
+                    app.set_dark(theme != Theme::Light);
+                }
+                self.pump(event_loop, true);
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 let mouse = self.mouse_at(window, position);
                 let pressed = self.pressed;
                 let Some(app) = self.app.as_mut() else {
                     return;
                 };
+                app.set_pointer_point(mouse.0, mouse.1);
                 let (x, y) = app.layout_point(mouse.0, mouse.1);
                 if pressed {
                     app.guarded((), |app| app.pointer_move(x, y));

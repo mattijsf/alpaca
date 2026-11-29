@@ -293,10 +293,21 @@ Updated with every step. Whoever picks this up, person or model, starts here.
     the Mac under other load: 5.6 and 5.7% of a core against 5.5 and 5.9%, 23 MB each; idle
     0.0% with no wakeups. The start was not timed.
   - [x] The Preferences are drawn by the core (`core/src/panel.rs`), the owner's choice over
-    each system's own controls: one window of tabs and rows for every system, in the colors
-    of the skin worn (a classic skin's `genex.bmp`), a choice opening the system's popup
-    menu. Shown by the desktop shell as one more window; pressed and looked at on the Mac
-    and in the Windows VM. `--dump` and `--click` work in the desktop shell (`App::dump`).
+    each system's own controls: one window for every system, a choice opening the system's
+    popup menu. Shown by the desktop shell as one more window; pressed and looked at on the
+    Mac and in the Windows VM. `--dump` and `--click` work in the desktop shell
+    (`App::dump`).
+  - [x] The panels look like a present-day app's, the owner's choice over the skin's colors
+    and pixels: the pages listed at the left, the rows in groups at the right, switches,
+    sliders with knobs, round corners, smooth text in the system's font (San Francisco,
+    Segoe UI, else the app's own), dark or light as the system is. They are drawn at the
+    screen's own pixels by `core/src/paint.rs` and keep their size when the skin is shown
+    double. On the Mac they have the system's shadow.
+  - [ ] Panels still lack: keys (Tab, the arrows, Space), a field to type in, a list that
+    scrolls, the wheel, and what a screen reader needs. Bold text on the Mac is the regular
+    letters thickened, since walkit's `Font` reads the first face of a file and no weight
+    of a variable font. A screen of another sharpness than the main one gets the main
+    one's scale until a window moves to it.
   - [x] The Effects window is drawn by the core too: the rack as pages named down the side,
     a mark on those that are on; each effect's switch, presets, controls (set as they are
     dragged), who made it, Add Plug-in… and Remove. Files, folders and skins are picked with
@@ -316,8 +327,9 @@ Updated with every step. Whoever picks this up, person or model, starts here.
   - [ ] Wanted from walkit: a host window by any name and title with a client area, framed
     by the skin (gen.bmp in a classic skin, the standard frame in a modern one), so a panel
     sits in a window the engine frames, docks and sizes. Today only `ml`, `avs` and `video`
-    exist, with fixed titles, and only a classic skin says where the client area is. A
-    modern skin's panel has the media library's default colors until its own are read.
+    exist, with fixed titles, and only a classic skin says where the client area is. The
+    Preferences and the Effects no longer wait for it: they are windows with a look that is
+    not the skin's.
   - [ ] What the Swift shell has and this one lacks on the Mac, before `apps/mac/Sources` can
     go: file pickers, the Preferences, Effects and Milkdrop windows, file info, tooltips, a
     skin's own cursors, Now Playing and media keys, files from Finder and dropped on a
@@ -398,6 +410,16 @@ where the system has no Arial or Tahoma (`core/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-29, the panels' look: the owner found the first Preferences and Effects windows
+  looked like a debug overlay, and chose the look of a present-day app over the skin's. The
+  cause was not the way of drawing them but what was drawn: the skin's pixel size doubled on
+  a sharp screen, a pixel font, boxes of one line. `core/src/paint.rs` now draws smooth
+  shapes and text at the screen's pixels, and `panel.rs` lays the rows out in units. A shell
+  says how sharp the screen is in two numbers, since winit counts the Mac's desktop in
+  points and the others' in pixels: pixels to a unit and pixels to a point. The mouse on a
+  panel is finer than a layout pixel of a skin shown double, so the shell names its point
+  with each pointer call. A list of shapes always has the same length for a page, whatever
+  the mouse is on, so that only what changed is drawn again.
 - 2026-11-28, the desktop shell on the Mac: the owner wants one shell for every system, with
   Winamp in the VM (through walkit) and the Android app as the references, not the Swift
   shell. `present/mac.rs` is the Mac's part. winit counts the desktop in points there and in

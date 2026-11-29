@@ -148,6 +148,15 @@ pub struct App {
     panels_stale: bool,
     /// When the panels' rows were last read.
     panels_read: std::time::Instant,
+    /// How large the panels are shown.
+    panel_look: panels::Look,
+    /// Whether the system shows its windows dark, as the shell last said: the panels follow.
+    dark: bool,
+    /// The fonts the panels are written in, once one was drawn.
+    ui_fonts: Option<crate::paint::UiFonts>,
+    /// Where the mouse is on the desktop in points, when the shell says so with its pointer
+    /// calls.
+    mouse: Option<(i32, i32)>,
 }
 
 impl App {
@@ -240,6 +249,10 @@ impl App {
             active: true,
             panels_stale: false,
             panels_read: std::time::Instant::now(),
+            panel_look: panels::Look::default(),
+            dark: true,
+            ui_fonts: None,
+            mouse: None,
             settings,
             options,
         };
@@ -417,7 +430,6 @@ impl App {
             return;
         }
         let corner = self.main_place();
-        self.panels_zoomed(self.zoom, zoom);
         self.zoom = zoom;
         let (w, h) = self.viewport();
         let (ox, oy) = self.origin();

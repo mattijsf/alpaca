@@ -4,16 +4,21 @@
 //! Effects. A shell that shows them says so ([`App::set_draws_panels`]) and gets them with
 //! the skin's windows ([`App::windows`]); the mouse it hands over goes to a panel where one
 //! is under it.
+//!
+//! A panel is drawn at the screen's own pixels and stays as large as it is however large the
+//! skin is shown ([`App::set_panel_scale`]), so its place is kept in points on the desktop,
+//! not in the skin's layout pixels.
 
 use std::time::{Duration, Instant};
 
-use walkit::draw::{DrawCmd, Rect};
+use walkit::draw::Rect;
 
 use super::screens::Area;
 use super::{App, Request};
 use crate::host::Assets;
+use crate::paint::{damage, draw, Shape, UiFonts};
 use crate::panel::{Change, Kind, Outcome, Page, Palette, Panel, Spot};
-use crate::render::{damage, draw_window, Canvas, ShapeCache};
+use crate::render::Canvas;
 use crate::skin::{self, font_files};
 
 /// The id of the Preferences window among the windows a shell shows: past every id the
@@ -56,7 +61,8 @@ pub struct View<'a> {
     pub id: u32,
     /// Where it is on the desktop, in points.
     pub frame: Area,
-    /// Its width in pixels: a pixel is [`App::zoom`] points.
+    /// Its width in pixels. A skin's window has a pixel for every [`App::zoom`] points of
+    /// its frame; one of the app's own has the screen's pixels.
     pub w: i32,
     /// Its height in pixels.
     pub h: i32,
@@ -66,42 +72,79 @@ pub struct View<'a> {
     pub generation: u64,
     /// The part of the window the last drawing changed.
     pub changed: Rect,
+    /// Whether the window has the system's shadow under it, where the system gives one: the
+    /// app's own windows have, a skin's have not.
+    pub shadow: bool,
+}
+
+/// How large a panel is shown: the pixels a unit of it is, and the pixels a point of the
+/// desktop is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Look {
+    pub(super) scale: f32,
+    pub(super) density: f32,
+}
+
+impl Default for Look {
+    fn default() -> Look {
+        Look {
+            scale: 1.0,
+            density: 1.0,
+        }
+    }
+}
+
+impl Look {
+    /// The points that `pixels` pixels take.
+    fn points(self, pixels: i32) -> i32 {
+        (pixels as f32 / self.density).ceil() as i32
+    }
+
+    /// The unit of a panel that is `points` points from its corner.
+    fn units(self, points: i32) -> i32 {
+        ((points as f32 + 0.5) * self.density / self.scale).floor() as i32
+    }
 }
 
 /// A panel as the app shows it: where it is, and its pixels.
 pub(super) struct PanelWindow {
     which: Which,
     panel: Panel,
-    /// Its top left corner on the viewport, in layout pixels.
+    /// Its top left corner on the desktop, in points.
     at: (i32, i32),
     canvas: Canvas,
-    /// The draw list the pixels were drawn from.
-    cmds: Vec<DrawCmd>,
+    /// The shapes the pixels were drawn from.
+    shapes: Vec<Shape>,
     generation: u64,
     changed: Rect,
-    /// The fonts it draws with.
-    assets: Assets,
-    /// While it is dragged by its title: where in it the mouse took hold.
+    /// While it is dragged by its title: where in it the mouse took hold, in points.
     grab: Option<(i32, i32)>,
     /// Whether the keys go to it: its title shows it.
     focused: bool,
 }
 
 impl PanelWindow {
-    fn rect(&self) -> Rect {
-        let (w, h) = self.panel.size();
-        Rect::new(self.at.0, self.at.1, w, h)
+    /// Where it is on the desktop, in points.
+    fn frame(&self, look: Look) -> Area {
+        let (w, h) = self.panel.pixels(look.scale);
+        Area::new(self.at.0, self.at.1, look.points(w), look.points(h))
     }
 
-    fn holds(&self, x: i32, y: i32) -> bool {
-        let r = self.rect();
-        x >= r.left && x < r.right() && y >= r.top && y < r.bottom()
+    /// Whether the point `x`, `y` of the desktop is on it.
+    fn holds(&self, look: Look, x: i32, y: i32) -> bool {
+        let f = self.frame(look);
+        x >= f.x && x < f.x + f.w && y >= f.y && y < f.y + f.h
+    }
+
+    /// The point `x`, `y` of the desktop in the panel's units.
+    fn local(&self, look: Look, x: i32, y: i32) -> (i32, i32) {
+        (look.units(x - self.at.0), look.units(y - self.at.1))
     }
 
     /// Draws the panel again where what it shows changed. True when it did.
-    fn draw(&mut self, active: bool) -> bool {
-        let (w, h) = self.panel.size();
-        let cmds = self.panel.draw(&mut self.assets, active && self.focused);
+    fn draw(&mut self, fonts: &mut UiFonts, active: bool, scale: f32) -> bool {
+        let (w, h) = self.panel.pixels(scale);
+        let shapes = self.panel.draw(fonts, active && self.focused, scale);
         let whole = self.canvas.w != w || self.canvas.h != h || self.generation == 0;
         if whole {
             self.canvas = Canvas::new(w, h);
@@ -109,26 +152,15 @@ impl PanelWindow {
         let part = if whole {
             None
         } else {
-            damage(&self.cmds, &cmds)
+            damage(&self.shapes, &shapes)
         };
         let changed = match part {
             Some(part) if part.width <= 0 || part.height <= 0 => return false,
-            Some(part) => part,
+            Some(part) => part.cut_to(&Rect::new(0, 0, w, h)),
             None => Rect::new(0, 0, w, h),
         };
-        // a list of another length is drawn whole, over what was there
-        let only = (!whole && part.is_some()).then_some(changed);
-        if only.is_none() {
-            self.canvas.pixels.fill(0);
-        }
-        draw_window(
-            &mut self.canvas,
-            &mut self.assets,
-            &mut ShapeCache::default(),
-            &cmds,
-            only,
-        );
-        self.cmds = cmds;
+        draw(&mut self.canvas, fonts, &shapes, Some(changed));
+        self.shapes = shapes;
         self.generation += 1;
         self.changed = changed;
         true
@@ -141,6 +173,47 @@ impl App {
     /// ([`Request::Preferences`], [`Request::Effects`]).
     pub fn set_draws_panels(&mut self, draws: bool) {
         self.draws_panels = draws;
+    }
+
+    /// Says how sharp the screen is, for the windows the app draws itself: `scale` pixels to
+    /// a unit of theirs, which is how much larger than on a screen of the usual sharpness the
+    /// system shows everything, and `density` pixels to a point of the desktop as the shell
+    /// counts points. A Mac has both the same, 2 on its sharp screens; where a point is a
+    /// pixel the density is 1. Until it is said both are 1.
+    pub fn set_panel_scale(&mut self, scale: f32, density: f32) {
+        let look = Look {
+            scale: scale.clamp(0.5, 8.0),
+            density: density.clamp(0.5, 8.0),
+        };
+        if look != self.panel_look {
+            self.panel_look = look;
+            self.panels_moved = true;
+        }
+    }
+
+    /// Says whether the system shows its windows dark: the app's own are then dark too, else
+    /// light. Dark until it is said.
+    pub fn set_dark(&mut self, dark: bool) {
+        if dark != self.dark {
+            self.dark = dark;
+            self.panels_stale = true;
+        }
+    }
+
+    /// Says where on the desktop the mouse is, in points, for the pointer call that follows:
+    /// the app's own windows are finer than a layout pixel of a skin shown large. Without it
+    /// they take the layout pixel's corner.
+    pub fn set_pointer_point(&mut self, x: i32, y: i32) {
+        self.mouse = Some((x, y));
+    }
+
+    /// The point of the desktop a pointer call's layout pixel `x`, `y` stands for: the one
+    /// the shell last said, when that is in this pixel.
+    fn point(&self, x: i32, y: i32) -> (i32, i32) {
+        let (ox, oy) = self.origin();
+        self.mouse
+            .filter(|at| self.layout_point(at.0, at.1) == (x, y))
+            .unwrap_or((ox + x * self.zoom, oy + y * self.zoom))
     }
 
     /// Shows the Preferences: the app's own window of them where the shell shows those, else
@@ -188,34 +261,43 @@ impl App {
         let pages = self.pages_of(which);
         let panel = match which {
             Which::Preferences => Panel::new("Preferences", pages, palette),
-            Which::Effects => Panel::with_side("Effects", pages, palette),
+            Which::Effects => Panel::new("Effects", pages, palette),
         };
-        let (w, h) = panel.size();
+        let look = self.panel_look;
+        let (w, h) = panel.pixels(look.scale);
+        let (w, h) = (look.points(w), look.points(h));
         // beside the main window where there is room, else over it, and inside the screen;
         // a second panel a little down and right of the first
-        let (vw, vh) = self.viewport();
+        let view = self.view;
+        let (ox, oy) = self.origin();
+        let z = self.zoom;
         let main = self.skin.as_ref().and_then(|skin| {
             let main = skin.runtime.main_window()?;
-            skin.windows().iter().find(|window| window.id == main.0)
+            let window = skin.windows().iter().find(|window| window.id == main.0)?;
+            let r = window.rect;
+            Some(Area::new(
+                ox + r.left * z,
+                oy + r.top * z,
+                r.width * z,
+                r.height * z,
+            ))
         });
-        let (mut x, mut y) = main.map_or(((vw - w) / 2, (vh - h) / 2), |main| {
-            (main.rect.right() + 10, main.rect.top)
-        });
-        if x + w > vw {
-            x = main.map_or(0, |main| main.rect.left - w - 10);
+        let middle = (view.x + (view.w - w) / 2, view.y + (view.h - h) / 2);
+        let (mut x, mut y) = main.map_or(middle, |main| (main.x + main.w + 10, main.y));
+        if x + w > view.x + view.w {
+            x = main.map_or(view.x, |main| main.x - w - 10);
         }
         let shift = 20 * self.panels.len() as i32;
-        x = (x + shift).clamp(0, (vw - w).max(0));
-        y = (y + shift).clamp(0, (vh - h).max(0));
+        x = (x + shift).clamp(view.x, (view.x + view.w - w).max(view.x));
+        y = (y + shift).clamp(view.y, (view.y + view.h - h).max(view.y));
         self.panels.push(PanelWindow {
             which,
             panel,
             at: (x, y),
             canvas: Canvas::new(0, 0),
-            cmds: Vec::new(),
+            shapes: Vec::new(),
             generation: 0,
             changed: Rect::new(0, 0, 0, 0),
-            assets: Assets::new(font_files(&self.fonts)),
             grab: None,
             focused: true,
         });
@@ -253,24 +335,12 @@ impl App {
         self.panels.iter().any(|w| w.which == Which::Effects)
     }
 
-    /// The size changes from `old` points a layout pixel to `new`: a panel's corner stays
-    /// where it is on the desktop, as the main window's does.
-    pub(super) fn panels_zoomed(&mut self, old: i32, new: i32) {
-        for window in &mut self.panels {
-            window.at = (
-                window.at.0 * old / new.max(1),
-                window.at.1 * old / new.max(1),
-            );
-            self.panels_moved = true;
-        }
-    }
-
-    /// The colors a panel takes from the skin worn: a classic skin's `genex.bmp`, as Winamp
-    /// gives them to what is drawn in its own frames; else the media library's own.
-    fn palette(&mut self) -> Palette {
-        match self.skin.as_mut() {
-            Some(skin) if skin.classic => Palette::of_genex(&skin.runtime.classic_genex_colors()),
-            _ => Palette::default(),
+    /// The colors of the app's own windows: dark or light, as the system is.
+    fn palette(&self) -> Palette {
+        if self.dark {
+            Palette::dark()
+        } else {
+            Palette::light()
         }
     }
 
@@ -298,14 +368,20 @@ impl App {
             }
         }
         let active = self.active;
+        let scale = self.panel_look.scale;
+        let mut fonts = self
+            .ui_fonts
+            .take()
+            .unwrap_or_else(|| UiFonts::new(Assets::new(font_files(&self.fonts))));
         let mut sized = false;
         for window in &mut self.panels {
             let before = (window.canvas.w, window.canvas.h);
-            if window.draw(active) {
+            if window.draw(&mut fonts, active, scale) {
                 flags |= skin::DRAWN;
                 sized |= before != (window.canvas.w, window.canvas.h);
             }
         }
+        self.ui_fonts = Some(fonts);
         if sized {
             flags |= skin::MOVED;
         }
@@ -330,22 +406,25 @@ impl App {
                 pixels: &window.canvas.pixels,
                 generation: window.generation,
                 changed: window.changed,
+                shadow: false,
             })
             .collect();
+        let look = self.panel_look;
         for window in self.panels.iter().filter(|w| w.generation > 0) {
             views.push(View {
                 id: window.which.id(),
-                frame: frame(Rect::new(
+                frame: Area::new(
                     window.at.0,
                     window.at.1,
-                    window.canvas.w,
-                    window.canvas.h,
-                )),
+                    look.points(window.canvas.w),
+                    look.points(window.canvas.h),
+                ),
                 w: window.canvas.w,
                 h: window.canvas.h,
                 pixels: &window.canvas.pixels,
                 generation: window.generation,
                 changed: window.changed,
+                shadow: true,
             });
         }
         views
@@ -353,12 +432,13 @@ impl App {
 
     // the mouse on a panel; each says whether a panel took it
 
-    /// The panel at `x`, `y` on the viewport: the one on top there.
+    /// The panel at the point `x`, `y` of the desktop: the one on top there.
     fn panel_under(&self, x: i32, y: i32) -> Option<Which> {
+        let look = self.panel_look;
         self.panels
             .iter()
             .rev()
-            .find(|window| window.holds(x, y))
+            .find(|window| window.holds(look, x, y))
             .map(|window| window.which)
     }
 
@@ -366,8 +446,10 @@ impl App {
         self.panels.iter_mut().find(|w| w.which == which)
     }
 
-    /// Whether a panel is at `x`, `y` on the viewport.
+    /// Whether a panel is at `x`, `y` on the viewport, in layout pixels as the pointer calls
+    /// take places.
     pub(super) fn panel_at(&self, x: i32, y: i32) -> bool {
+        let (x, y) = self.point(x, y);
         self.panel_under(x, y).is_some()
     }
 
@@ -384,6 +466,8 @@ impl App {
     }
 
     pub(super) fn panel_down(&mut self, x: i32, y: i32) -> bool {
+        let (x, y) = self.point(x, y);
+        let look = self.panel_look;
         let under = self.panel_under(x, y);
         for window in &mut self.panels {
             window.focused = Some(window.which) == under;
@@ -402,9 +486,9 @@ impl App {
         self.panel_pressed = Some(which);
         let mut change = None;
         if let Some(window) = self.panel_mut(which) {
-            let local = (x - window.at.0, y - window.at.1);
+            let local = window.local(look, x, y);
             if window.panel.press(local.0, local.1) == Some(Spot::Title) {
-                window.grab = Some(local);
+                window.grab = Some((x - window.at.0, y - window.at.1));
             }
             // a slider goes to where it is pressed
             change = window.panel.drag(local.0, local.1);
@@ -419,18 +503,24 @@ impl App {
         let Some(which) = self.panel_pressed else {
             return false;
         };
-        let (vw, vh) = self.viewport();
+        let (x, y) = self.point(x, y);
+        let look = self.panel_look;
+        let view = self.view;
         let mut change = None;
         let mut moved = false;
         if let Some(window) = self.panel_mut(which) {
             if let Some((gx, gy)) = window.grab {
-                // its title stays where a screen shows it
-                let (w, _) = window.panel.size();
-                let at = ((x - gx).clamp(40 - w, vw - 40), (y - gy).clamp(0, vh - 16));
+                // its top stays where a screen shows it
+                let w = window.frame(look).w;
+                let at = (
+                    (x - gx).clamp(view.x + 40 - w, view.x + view.w - 40),
+                    (y - gy).clamp(view.y, view.y + view.h - 16),
+                );
                 moved = at != window.at;
                 window.at = at;
             } else {
-                change = window.panel.drag(x - window.at.0, y - window.at.1);
+                let local = window.local(look, x, y);
+                change = window.panel.drag(local.0, local.1);
             }
         }
         self.panels_moved |= moved;
@@ -444,11 +534,14 @@ impl App {
         let Some(which) = self.panel_pressed.take() else {
             return false;
         };
+        let (x, y) = self.point(x, y);
+        let look = self.panel_look;
         let Some(window) = self.panel_mut(which) else {
             return true;
         };
         window.grab = None;
-        match window.panel.release(x - window.at.0, y - window.at.1) {
+        let local = window.local(look, x, y);
+        match window.panel.release(local.0, local.1) {
             Outcome::Nothing => {}
             Outcome::Close => self.close_panel(which),
             Outcome::Changed(change) => self.panel_changed(which, &change),
@@ -458,10 +551,13 @@ impl App {
     }
 
     pub(super) fn panel_hover(&mut self, x: i32, y: i32) -> bool {
+        let (x, y) = self.point(x, y);
+        let look = self.panel_look;
         let under = self.panel_under(x, y);
         for window in &mut self.panels {
             if Some(window.which) == under {
-                window.panel.hover(x - window.at.0, y - window.at.1);
+                let local = window.local(look, x, y);
+                window.panel.hover(local.0, local.1);
             } else {
                 window.panel.leave();
             }

@@ -86,6 +86,7 @@ Windows on ARM from a Mac with zig; the program looks for `resources` beside it.
 | One window for each of the skin's, placed where the core says | `Shell::apply`, from `App::frames`; on Windows the others are owned by the main window, as Winamp's are |
 | The screens | `present::screens`: the monitors' work areas on Windows, the screens less the menu bar and the Dock on the Mac, winit's monitors elsewhere |
 | Showing a window's pixels, scaled by whole numbers | `present::Surface`; `present::scale` where the system does not scale them itself |
+| The app's own windows (Preferences, Effects) | shown as the skin's are, from `App::windows`; the shell says how sharp the screen is (`App::set_panel_scale`, from winit's scale factor and `present::density`), whether the system is dark (`App::set_dark`) and the mouse's point (`App::set_pointer_point`), and gives such a window the system's shadow where there is one (`View::shadow`) |
 | The mouse, hover, the wheel, double clicks | `Shell::window_event`, through `App::layout_point`; a double click by the system's time and distance |
 | The keys | `keys::name` into `App::key_in` |
 | Focus, and the app losing it | `WindowEvent::Focused` into `App::focus` and `App::set_active` |

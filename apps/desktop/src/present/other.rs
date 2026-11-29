@@ -20,6 +20,12 @@ pub fn position(x: i32, y: i32) -> Position {
     PhysicalPosition::new(x, y).into()
 }
 
+/// The pixels a point of the desktop is, on a screen that shows everything `scale` times as
+/// large: a point here is a pixel.
+pub fn density(_scale: f64) -> f64 {
+    1.0
+}
+
 /// A size on the desktop as winit takes it: in pixels here.
 pub fn size(w: i32, h: i32) -> Size {
     PhysicalSize::new(w.max(1) as u32, h.max(1) as u32).into()
@@ -59,6 +65,10 @@ impl Surface {
             size: (0, 0),
         }
     }
+
+    /// The window has what shadow the system gives a window without a frame.
+    #[allow(clippy::unused_self)]
+    pub fn set_shadow(&mut self, _shadow: bool) {}
 
     /// Shows `pixels`, `w` by `h`, `zoom` times as large at `frame` on the desktop. Only
     /// `changed` is copied again when the size is the same as before. The opacity is not

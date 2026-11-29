@@ -47,6 +47,12 @@ pub fn position(x: i32, y: i32) -> Position {
     LogicalPosition::new(x, y).into()
 }
 
+/// The pixels a point of the desktop is, on a screen that shows everything `scale` times as
+/// large: a point here is the system's, of that many pixels.
+pub fn density(scale: f64) -> f64 {
+    scale
+}
+
 /// A size on the desktop as winit takes it: in points here.
 pub fn size(w: i32, h: i32) -> Size {
     LogicalSize::new(w.max(1), h.max(1)).into()
@@ -92,6 +98,8 @@ pub struct Surface {
     size: (i32, i32),
     /// The window's size in points.
     points: (i32, i32),
+    /// Whether the window has the system's shadow under it.
+    shadow: bool,
 }
 
 impl Surface {
@@ -130,19 +138,29 @@ impl Surface {
             shown: 0,
             size: (0, 0),
             points: (0, 0),
+            shadow: false,
         }
     }
 
-    /// Shows `pixels`, `w` by `h`, `zoom` times as large at `frame` on the desktop, `opacity`
-    /// percent of it over what is behind. Only `changed` is copied again when the size is
-    /// the same as before; all of it with `None`.
+    /// Says whether the window has the system's shadow under it, around what it shows. Said
+    /// before the window is first shown.
+    pub fn set_shadow(&mut self, shadow: bool) {
+        self.shadow = shadow;
+        if let Some(ns_window) = &self.ns_window {
+            ns_window.setHasShadow(shadow);
+        }
+    }
+
+    /// Shows `pixels`, `w` by `h`, over all of `frame` on the desktop, `opacity` percent of it
+    /// over what is behind: the window server makes them as large as the frame. Only
+    /// `changed` is copied again when the size is the same as before; all of it with `None`.
     #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         pixels: &[u32],
         w: i32,
         h: i32,
-        zoom: i32,
+        _zoom: i32,
         changed: Option<Part>,
         frame: Area,
         opacity: i32,
@@ -152,6 +170,7 @@ impl Surface {
         }
         let whole = Part { x: 0, y: 0, w, h };
         let mut changed = changed.unwrap_or(whole);
+        let sized = self.size != (w, h);
         if self.size != (w, h) || self.surfaces.len() < 2 {
             self.size = (w, h);
             self.surfaces = (0..2).filter_map(|_| surface(w, h)).collect();
@@ -170,7 +189,7 @@ impl Surface {
         let part = self.behind[next].take().unwrap_or(whole).within(w, h);
         let surface = &self.surfaces[next];
         copy(surface, pixels, w, part);
-        let points = (w * zoom, h * zoom);
+        let points = (frame.w, frame.h);
         if points != self.points {
             self.points = points;
             let _ = self.window.request_inner_size(size(points.0, points.1));
@@ -189,6 +208,10 @@ impl Surface {
         }
         CATransaction::commit();
         self.shown = next;
+        // the shadow goes round what the window shows now
+        if let (true, true, Some(ns_window)) = (self.shadow, sized, &self.ns_window) {
+            ns_window.invalidateShadow();
+        }
         self.update(frame, opacity);
     }
 
