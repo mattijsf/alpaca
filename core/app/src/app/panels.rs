@@ -11,15 +11,13 @@
 
 use std::time::{Duration, Instant};
 
-use walkit::draw::Rect;
-
 use super::screens::Area;
 use super::{App, Request};
-use crate::host::Assets;
-use crate::paint::{damage, draw, Shape, UiFonts};
+use crate::paint::{damage, draw, Shape};
 use crate::panel::{Change, Kind, Outcome, Page, Palette, Panel, Spot};
-use crate::render::Canvas;
-use crate::skin::{self, font_files};
+use crate::skin;
+use crate::text::UiFonts;
+use crate::ui::{Canvas, Rect};
 
 /// The id of the Preferences window among the windows a shell shows: past every id the
 /// engine gives a skin's.
@@ -369,10 +367,10 @@ impl App {
         }
         let active = self.active;
         let scale = self.panel_look.scale;
-        let mut fonts = self
-            .ui_fonts
-            .take()
-            .unwrap_or_else(|| UiFonts::new(Assets::new(font_files(&self.fonts))));
+        let mut fonts = match self.ui_fonts.take() {
+            Some(fonts) => fonts,
+            None => self.ui_fonts(),
+        };
         let mut sized = false;
         for window in &mut self.panels {
             let before = (window.canvas.w, window.canvas.h);
@@ -394,7 +392,9 @@ impl App {
     pub fn windows(&self) -> Vec<View<'_>> {
         let (ox, oy) = self.origin();
         let z = self.zoom;
-        let frame = |r: Rect| Area::new(ox + r.left * z, oy + r.top * z, r.width * z, r.height * z);
+        let frame = |r: walkit::draw::Rect| {
+            Area::new(ox + r.left * z, oy + r.top * z, r.width * z, r.height * z)
+        };
         let skin = self.skin.as_ref().map_or(&[][..], |skin| skin.windows());
         let mut views: Vec<View<'_>> = skin
             .iter()
@@ -405,7 +405,12 @@ impl App {
                 h: window.canvas.h,
                 pixels: &window.canvas.pixels,
                 generation: window.generation,
-                changed: window.changed,
+                changed: Rect::new(
+                    window.changed.left,
+                    window.changed.top,
+                    window.changed.width,
+                    window.changed.height,
+                ),
                 shadow: false,
             })
             .collect();

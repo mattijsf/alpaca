@@ -14,12 +14,13 @@ alpaca-dsp:
 alpaca-sources:
 alpaca-player: alpaca-dsp alpaca-sources
 alpaca-audio: alpaca-player
-alpaca-core: alpaca-dsp alpaca-sources alpaca-player alpaca-audio
+alpaca-ui:
+alpaca-core: alpaca-dsp alpaca-sources alpaca-player alpaca-audio alpaca-ui
 alpaca-desktop: alpaca-core
 
 [only]
 mlua: alpaca-dsp
-walkit: alpaca-core
+walkit: alpaca-core alpaca-ui
 symphonia: alpaca-player
 rustfft: alpaca-player
 ureq: alpaca-player
@@ -35,3 +36,4 @@ objc2: alpaca-desktop
 [portable]
 alpaca-dsp
 alpaca-sources
+alpaca-ui

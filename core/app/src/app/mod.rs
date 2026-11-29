@@ -26,6 +26,7 @@ mod request;
 mod screens;
 mod skin_player;
 mod sources;
+mod ui_fonts;
 mod visualizer;
 mod worn;
 
@@ -153,7 +154,7 @@ pub struct App {
     /// Whether the system shows its windows dark, as the shell last said: the panels follow.
     dark: bool,
     /// The fonts the panels are written in, once one was drawn.
-    ui_fonts: Option<crate::paint::UiFonts>,
+    ui_fonts: Option<crate::text::UiFonts>,
     /// Where the mouse is on the desktop in points, when the shell says so with its pointer
     /// calls.
     mouse: Option<(i32, i32)>,

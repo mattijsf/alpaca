@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use walkit::classic::vis::{AnalyzerStyle, ScopeStyle, VisMode, VisStyle};
 
 use super::{command, App, Ask, Request};
+use crate::dsp::describe::json_text;
 use crate::panel::{Kind, Page, Row};
 use crate::vis;
 
@@ -201,7 +202,7 @@ impl App {
     /// `value`; a slider its `min`, `max`, `step` and `unit`. For a shell that draws the rows
     /// itself; the same pages as [`App::preference_pages`].
     pub fn preferences(&self) -> String {
-        let pages: Vec<String> = self.preference_pages().iter().map(Page::json).collect();
+        let pages: Vec<String> = self.preference_pages().iter().map(page_json).collect();
         format!("{{\"pages\":[{}]}}", pages.join(","))
     }
 
@@ -447,4 +448,57 @@ impl App {
             _ => {}
         }
     }
+}
+
+/// A row as JSON, for a shell that draws the rows itself: its `id`, `kind`, `label` and
+/// `value`, a choice's `options` and a slider's `min`, `max`, `step` and `unit`.
+fn row_json(row: &Row) -> String {
+    let (kind, more) = match &row.kind {
+        Kind::Heading => ("heading", String::new()),
+        Kind::Toggle(_) => ("toggle", String::new()),
+        Kind::Choice { options, .. } => {
+            let options: Vec<String> = options
+                .iter()
+                .map(|(name, value)| {
+                    format!(
+                        "{{\"name\":{},\"value\":{}}}",
+                        json_text(name),
+                        json_text(value)
+                    )
+                })
+                .collect();
+            ("choice", format!(",\"options\":[{}]", options.join(",")))
+        }
+        Kind::Slider {
+            min,
+            max,
+            step,
+            unit,
+            ..
+        } => (
+            "slider",
+            format!(
+                ",\"min\":{min},\"max\":{max},\"step\":{step},\"unit\":{}",
+                json_text(unit)
+            ),
+        ),
+        Kind::Action => ("action", String::new()),
+        Kind::Text(_) => ("text", String::new()),
+    };
+    format!(
+        "{{\"id\":{},\"kind\":\"{kind}\",\"label\":{},\"value\":{}{more}}}",
+        json_text(&row.id),
+        json_text(&row.label),
+        json_text(&row.value())
+    )
+}
+
+/// A page as JSON: its `title` and its `rows`.
+fn page_json(page: &Page) -> String {
+    let rows: Vec<String> = page.rows.iter().map(row_json).collect();
+    format!(
+        "{{\"title\":{},\"rows\":[{}]}}",
+        json_text(&page.title),
+        rows.join(",")
+    )
 }

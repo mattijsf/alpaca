@@ -9,6 +9,7 @@ members = [
     "core/dsp",
     "core/player",
     "core/sources",
+    "core/ui",
     "apps/desktop",
 ]
 
@@ -28,6 +29,7 @@ alpaca-audio = { path = "core/audio" }
 alpaca-dsp = { path = "core/dsp" }
 alpaca-player = { path = "core/player" }
 alpaca-sources = { path = "core/sources" }
+alpaca-ui = { path = "core/ui" }
 
 # clippy's pedantic set, as in walkit, less the ones that fight code written in i32 layout
 # pixels, bytes and samples

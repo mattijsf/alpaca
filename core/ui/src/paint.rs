@@ -1,19 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Smooth shapes and text for the windows the app draws itself ([`crate::panel`]): boxes with
-//! round corners, rings, lines, soft shadows and text in the system's font, drawn into a
-//! [`Canvas`] at the screen's own pixels. A skin's windows are drawn by [`crate::render`],
-//! pixel for pixel as Winamp does; these are not a skin's.
+//! Smooth shapes for the windows the app draws itself ([`crate::panel`]): boxes with round
+//! corners, rings, lines, soft shadows and text ([`crate::text`]), drawn into a [`Canvas`]
+//! at the screen's own pixels.
 //!
 //! Everything here is in device pixels from the canvas's top left corner.
 
-use std::rc::Rc;
-
-use walkit::draw::Rect;
-use walkit::truetype::{Font, Style};
-
-use crate::host::Assets;
-use crate::render::Canvas;
+use crate::text::{self, UiFonts};
+use crate::{Canvas, Rect};
 
 /// A color with its opacity: `0xAARRGGBB`, the color not multiplied by the alpha.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,7 +25,7 @@ impl Color {
         Color((self.0 & 0x00ff_ffff) | ((alpha as u32) << 24))
     }
 
-    fn a(self) -> u32 {
+    pub(crate) fn a(self) -> u32 {
         self.0 >> 24
     }
 }
@@ -206,112 +200,9 @@ fn union(a: Rect, b: Rect) -> Rect {
     Rect::new(left, top, right - left, bottom - top)
 }
 
-/// The fonts the app's own windows are written in: the system's font for its windows, or the
-/// font the app brings where that one is not found.
-pub struct UiFonts {
-    assets: Assets,
-    /// Whether the files were looked for yet.
-    read: bool,
-    regular: Option<Rc<Font>>,
-    bold: Option<Rc<Font>>,
-}
-
-/// The system's font for its windows, the first that is there.
-#[cfg(target_os = "macos")]
-const SYSTEM_REGULAR: &[&str] = &["/System/Library/Fonts/SFNS.ttf"];
-/// Its bold cut. Where there is none the regular letters are thickened.
-#[cfg(target_os = "macos")]
-const SYSTEM_BOLD: &[&str] = &[];
-#[cfg(target_os = "windows")]
-const SYSTEM_REGULAR: &[&str] = &["C:\\Windows\\Fonts\\segoeui.ttf"];
-#[cfg(target_os = "windows")]
-const SYSTEM_BOLD: &[&str] = &["C:\\Windows\\Fonts\\seguisb.ttf"];
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-const SYSTEM_REGULAR: &[&str] = &[
-    "/usr/share/fonts/truetype/inter/Inter-Regular.ttf",
-    "/usr/share/fonts/inter/Inter-Regular.ttf",
-    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-    "/usr/share/fonts/google-noto/NotoSans-Regular.ttf",
-];
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-const SYSTEM_BOLD: &[&str] = &[
-    "/usr/share/fonts/truetype/inter/Inter-SemiBold.ttf",
-    "/usr/share/fonts/inter/Inter-SemiBold.ttf",
-    "/usr/share/fonts/truetype/noto/NotoSans-SemiBold.ttf",
-    "/usr/share/fonts/noto/NotoSans-SemiBold.ttf",
-    "/usr/share/fonts/google-noto/NotoSans-SemiBold.ttf",
-];
-
-/// The size from which bold text in a font with no bold cut is thickened, in pixels an em.
-const THICKENED_FROM: f32 = 16.0;
-
-impl UiFonts {
-    /// The fonts, with `assets` to take the app's own font from where the system has none.
-    /// No file is read until text is drawn.
-    pub fn new(assets: Assets) -> UiFonts {
-        UiFonts {
-            assets,
-            read: false,
-            regular: None,
-            bold: None,
-        }
-    }
-
-    /// The font for text of `px` pixels an em that is `bold` or not, and whether its letters
-    /// are to be thickened for want of a bold cut. Small letters are not: a second stroke a
-    /// pixel on fills them in.
-    fn face(&mut self, px: f32, bold: bool) -> Option<(Rc<Font>, bool)> {
-        let read = |paths: &[&str]| {
-            paths
-                .iter()
-                .find_map(|path| Font::parse(Rc::from(std::fs::read(path).ok()?)))
-        };
-        if !self.read {
-            self.read = true;
-            let system = read(SYSTEM_REGULAR);
-            // the app's bold cut goes with the app's font only
-            self.bold = if system.is_some() {
-                read(SYSTEM_BOLD)
-            } else {
-                let own = self.assets.face(None, true, Style::Classic);
-                own.map(|face| face.font)
-            };
-            self.regular = system.or_else(|| {
-                let own = self.assets.face(None, false, Style::Classic);
-                own.map(|face| face.font)
-            });
-        }
-        let regular = self.regular.clone()?;
-        if !bold {
-            return Some((regular, false));
-        }
-        match self.bold.clone() {
-            Some(bold) => Some((bold, false)),
-            None => Some((regular, px >= THICKENED_FROM)),
-        }
-    }
-
-    /// How wide `text` draws at `px` pixels an em.
-    pub fn width(&mut self, text: &str, px: f32, bold: bool) -> i32 {
-        let Some((font, thick)) = self.face(px, bold) else {
-            return 0;
-        };
-        font.width(text, Style::Modern, px, i32::from(thick))
-    }
-
-    /// How high a capital letter stands at `px` pixels an em: text is centered by it.
-    pub fn cap_height(&mut self, px: f32, bold: bool) -> i32 {
-        let Some((font, _)) = self.face(px, bold) else {
-            return 0;
-        };
-        font.glyph('H', Style::Modern, px).top
-    }
-}
-
 /// Lays `rgb` (not multiplied) over the pixel at `dst` with alpha `a`, 0..255.
 #[inline(always)]
-fn over(dst: &mut u32, rgb: u32, a: u32) {
+pub(crate) fn over(dst: &mut u32, rgb: u32, a: u32) {
     if a >= 255 {
         *dst = 0xff00_0000 | (rgb & 0x00ff_ffff);
         return;
@@ -396,7 +287,7 @@ pub fn draw(canvas: &mut Canvas, fonts: &mut UiFonts, shapes: &[Shape], only: Op
                 bold,
                 color,
                 clip,
-            } => write(
+            } => text::write(
                 canvas,
                 fonts,
                 clip.cut_to(&part),
@@ -521,53 +412,13 @@ fn shadow(canvas: &mut Canvas, area: Rect, at: Bounds, radius: f32, blur: f32, c
     });
 }
 
-#[allow(clippy::too_many_arguments)]
-fn write(
-    canvas: &mut Canvas,
-    fonts: &mut UiFonts,
-    clip: Rect,
-    text: &str,
-    at: (i32, i32),
-    px: f32,
-    bold: bool,
-    color: Color,
-) {
-    if clip.width <= 0 || clip.height <= 0 {
-        return;
-    }
-    let Some((font, thick)) = fonts.face(px, bold) else {
-        return;
-    };
-    let letters = font.run(text, Style::Modern, px, i32::from(thick));
-    // a font with no bold cut is drawn twice, a pixel apart
-    let strokes: &[i32] = if thick { &[0, 1] } else { &[0] };
-    let w = canvas.w;
-    let alpha = color.a();
-    for &dx in strokes {
-        for (x, glyph) in &letters {
-            let (gx, gy) = (at.0 + dx + x + glyph.left, at.1 - glyph.top);
-            let rows = (clip.top - gy).max(0)..(clip.bottom() - gy).min(glyph.h as i32);
-            let cols = (clip.left - gx).max(0)..(clip.right() - gx).min(glyph.w as i32);
-            for row in rows {
-                for col in cols.clone() {
-                    let c = u32::from(glyph.coverage[row as usize * glyph.w + col as usize]);
-                    if c != 0 {
-                        let i = ((gy + row) * w + gx + col) as usize;
-                        over(&mut canvas.pixels[i], color.0, c * alpha / 255);
-                    }
-                }
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn canvas(shapes: &[Shape]) -> Canvas {
         let mut canvas = Canvas::new(20, 20);
-        let mut fonts = UiFonts::new(Assets::new(Box::new(walkit::files::MemoryFiles::new())));
+        let mut fonts = UiFonts::new(None, None);
         draw(&mut canvas, &mut fonts, shapes, None);
         canvas
     }

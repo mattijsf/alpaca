@@ -1,0 +1,15 @@
+[package]
+name = "alpaca-ui"
+description = "What Alpaca draws its own windows with: a painter of smooth shapes and text, and panels of controls"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# its font reader only, in src/text.rs
+walkit = { workspace = true }
+
+[lints]
+workspace = true

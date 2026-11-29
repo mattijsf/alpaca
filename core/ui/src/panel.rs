@@ -14,10 +14,9 @@
 //! Everything is in units from the panel's top left corner: a unit is a point on a screen of
 //! the usual sharpness, and [`Panel::draw`] takes how many pixels one is.
 
-use walkit::draw::Rect;
-
-use crate::dsp::describe::json_text;
-use crate::paint::{Bounds, Color, Shape, UiFonts};
+use crate::paint::{Bounds, Color, Shape};
+use crate::text::UiFonts;
+use crate::Rect;
 
 /// How wide the list of pages is.
 const SIDE_W: i32 = 190;
@@ -131,61 +130,6 @@ impl Row {
             Kind::Slider { value, .. } => value.to_string(),
             Kind::Heading | Kind::Action => String::new(),
         }
-    }
-
-    /// The row as JSON, for a shell that draws the rows itself: its `id`, `kind`, `label` and
-    /// `value`, a choice's `options` and a slider's `min`, `max`, `step` and `unit`.
-    pub fn json(&self) -> String {
-        let (kind, more) = match &self.kind {
-            Kind::Heading => ("heading", String::new()),
-            Kind::Toggle(_) => ("toggle", String::new()),
-            Kind::Choice { options, .. } => {
-                let options: Vec<String> = options
-                    .iter()
-                    .map(|(name, value)| {
-                        format!(
-                            "{{\"name\":{},\"value\":{}}}",
-                            json_text(name),
-                            json_text(value)
-                        )
-                    })
-                    .collect();
-                ("choice", format!(",\"options\":[{}]", options.join(",")))
-            }
-            Kind::Slider {
-                min,
-                max,
-                step,
-                unit,
-                ..
-            } => (
-                "slider",
-                format!(
-                    ",\"min\":{min},\"max\":{max},\"step\":{step},\"unit\":{}",
-                    json_text(unit)
-                ),
-            ),
-            Kind::Action => ("action", String::new()),
-            Kind::Text(_) => ("text", String::new()),
-        };
-        format!(
-            "{{\"id\":{},\"kind\":\"{kind}\",\"label\":{},\"value\":{}{more}}}",
-            json_text(&self.id),
-            json_text(&self.label),
-            json_text(&self.value())
-        )
-    }
-}
-
-impl Page {
-    /// The page as JSON: its `title` and its `rows`.
-    pub fn json(&self) -> String {
-        let rows: Vec<String> = self.rows.iter().map(Row::json).collect();
-        format!(
-            "{{\"title\":{},\"rows\":[{}]}}",
-            json_text(&self.title),
-            rows.join(",")
-        )
     }
 }
 

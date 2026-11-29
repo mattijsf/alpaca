@@ -39,6 +39,7 @@ dependencies = [
  "alpaca-dsp",
  "alpaca-player",
  "alpaca-sources",
+ "alpaca-ui",
  "image",
  "walkit",
  "zip",
@@ -84,6 +85,13 @@ dependencies = [
 [[package]]
 name = "alpaca-sources"
 version = "0.1.0"
+
+[[package]]
+name = "alpaca-ui"
+version = "0.1.0"
+dependencies = [
+ "walkit",
+]
 
 [[package]]
 name = "alsa"
