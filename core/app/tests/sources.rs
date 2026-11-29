@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Music sources: what a source's lines say, a track's sound played as a file's is, a source
-//! that is a program of its own, and the app's Play menu and playlist with one. No test makes
-//! a sound.
+//! Music sources in the player and the app: a track's sound played as a file's is, and the
+//! Play menu and the playlist with a source that is a program. No test makes a sound.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -11,9 +10,7 @@ use std::time::{Duration, Instant};
 
 use alpaca_core::app::{command, App, Menu, Options, Request};
 use alpaca_core::player::{Player, Status};
-use alpaca_core::sources::{
-    address, parts, Answer, Group, MusicSource, ProgramSource, Question, Track,
-};
+use alpaca_core::sources::{Answer, MusicSource, Question, Track};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("alpaca-sources-{}-{name}", std::process::id()));
@@ -93,53 +90,6 @@ fn until(player: &mut Player, done: impl Fn(&Player) -> bool) {
 }
 
 #[test]
-fn a_sources_lines_are_read_into_tracks_and_groups() {
-    let answer = Answer::read(
-        "track\tt1\tA Song\tAn Artist\tAn Album\t183000\r\n\
-         track\tt2\tNo More Known\n\
-         group\tg1\tAn Album\tAn Artist\n\
-         something\telse\n\
-         track\ttoo-short\n\
-         more\n",
-    );
-    assert_eq!(
-        answer.tracks,
-        [
-            Track {
-                id: "t1".into(),
-                title: "A Song".into(),
-                artist: "An Artist".into(),
-                album: "An Album".into(),
-                length_ms: 183_000,
-            },
-            Track {
-                id: "t2".into(),
-                title: "No More Known".into(),
-                ..Track::default()
-            },
-        ]
-    );
-    assert_eq!(
-        answer.groups,
-        [Group {
-            id: "g1".into(),
-            name: "An Album".into(),
-            detail: "An Artist".into(),
-        }]
-    );
-    assert!(answer.more);
-    // a track's place in the playlist names its source and itself
-    let place = address("fake", "albums/1/track 2");
-    assert_eq!(place, Path::new("source:fake/albums/1/track 2"));
-    assert_eq!(
-        parts(&place),
-        Some(("fake".into(), "albums/1/track 2".into()))
-    );
-    assert_eq!(parts(Path::new("/music/a.mp3")), None);
-    assert_eq!(parts(Path::new("https://radio.example/stream")), None);
-}
-
-#[test]
 fn a_sources_track_plays_as_a_file_does() {
     let mut player = Player::silent();
     player.set_sources(vec![Arc::new(Fake)]);
@@ -201,35 +151,6 @@ fn program(folder: &Path) -> PathBuf {
     std::fs::write(&file, script).unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
     dir
-}
-
-#[cfg(unix)]
-#[test]
-fn a_program_is_a_source() {
-    let folder = scratch("program");
-    let dir = program(&folder);
-    let source = ProgramSource::open(&dir).expect("a folder with source.txt is a source");
-    assert_eq!((source.id(), source.name()), ("tones", "Test Tones"));
-    let first = source.ask(&Question::Tracks(String::new()), 0).unwrap();
-    assert_eq!(first.tracks.len(), 1);
-    assert_eq!(first.tracks[0].title, "Low Tone");
-    assert!(first.more);
-    let second = source.ask(&Question::Tracks(String::new()), 1).unwrap();
-    assert!(!second.more && second.tracks[0].id == "high");
-    // nothing there is an empty page
-    assert_eq!(source.ask(&Question::Albums, 0).unwrap(), Answer::default());
-    // the sound is what the program writes
-    let mut heard = Vec::new();
-    source
-        .audio("low", 0)
-        .unwrap()
-        .read_to_end(&mut heard)
-        .unwrap();
-    assert_eq!(heard, sound(0.5));
-    // a folder without the file is no source, nor one that says no way to run it
-    assert!(ProgramSource::open(&folder).is_none());
-    std::fs::write(dir.join("source.txt"), "name\tNo Program\n").unwrap();
-    assert!(ProgramSource::open(&dir).is_none());
 }
 
 #[cfg(unix)]

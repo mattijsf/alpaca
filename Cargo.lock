@@ -27,6 +27,7 @@ name = "alpaca-core"
 version = "0.1.0"
 dependencies = [
  "alpaca-dsp",
+ "alpaca-sources",
  "coreaudio-rs 0.14.2",
  "cpal",
  "image",
@@ -62,6 +63,10 @@ dependencies = [
  "mlua",
  "rtrb",
 ]
+
+[[package]]
+name = "alpaca-sources"
+version = "0.1.0"
 
 [[package]]
 name = "alsa"

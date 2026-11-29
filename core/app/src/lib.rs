@@ -35,5 +35,5 @@ pub mod player;
 pub mod render;
 pub mod settings;
 pub mod skin;
-pub mod sources;
+pub use alpaca_sources as sources;
 pub mod vis;
