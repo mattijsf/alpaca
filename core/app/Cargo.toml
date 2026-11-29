@@ -12,6 +12,7 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 walkit = { workspace = true }
+alpaca-dsp = { workspace = true }
 image = { version = "0.25.10", default-features = false, features = ["png", "bmp", "gif", "jpeg"] }
 zip = { version = "2.6.1", default-features = false, features = ["deflate"] }
 # the audio: decoding, the output unit, the ring between them, and the visualizer's spectrum
@@ -20,8 +21,6 @@ rtrb = "0.4.1"
 rustfft = "6.4.1"
 # internet radio: the stream over HTTP
 ureq = "3"
-# effect plug-ins are Lua files: the interpreter, built from its own sources
-mlua = { version = "0.10", features = ["lua54", "vendored"] }
 
 # the audio device: the Mac's own output unit there, the cpal crate everywhere else
 [target.'cfg(target_os = "macos")'.dependencies]

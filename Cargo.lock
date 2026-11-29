@@ -26,10 +26,10 @@ dependencies = [
 name = "alpaca-core"
 version = "0.1.0"
 dependencies = [
+ "alpaca-dsp",
  "coreaudio-rs 0.14.2",
  "cpal",
  "image",
- "mlua",
  "rtrb",
  "rustfft",
  "symphonia",
@@ -53,6 +53,14 @@ dependencies = [
  "softbuffer",
  "windows-sys 0.59.0",
  "winit",
+]
+
+[[package]]
+name = "alpaca-dsp"
+version = "0.1.0"
+dependencies = [
+ "mlua",
+ "rtrb",
 ]
 
 [[package]]

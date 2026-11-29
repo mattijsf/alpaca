@@ -23,7 +23,8 @@
 #![deny(unsafe_code)]
 
 pub mod app;
-pub mod dsp;
+// until every user names the crate itself
+pub use alpaca_dsp as dsp;
 #[allow(unsafe_code)]
 pub mod ffi;
 pub mod fonts;

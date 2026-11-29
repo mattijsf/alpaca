@@ -9,8 +9,8 @@
 //! allocated or freed there. Switching an effect fades it in or out over the dry signal, so a
 //! switch never clicks.
 
-use super::graph::Engine;
-use super::lua::{Kind, Plugin};
+use crate::graph::Engine;
+use crate::lua::{Kind, Plugin};
 
 /// How long an effect takes to fade in or out when it is switched, in milliseconds.
 const FADE_MS: f32 = 20.0;
@@ -219,32 +219,6 @@ impl Rack {
         };
         self.rebuild();
         Ok(at)
-    }
-
-    /// Adds every `.lua` file of the folder `dir`, by name. Gives each file's name with its
-    /// place in the rack, or why it was refused.
-    pub fn add_folder(&mut self, dir: &std::path::Path) -> Vec<(String, Result<usize, String>)> {
-        let mut files: Vec<_> = std::fs::read_dir(dir)
-            .map(|entries| entries.flatten().map(|e| e.path()).collect())
-            .unwrap_or_default();
-        files.retain(|path: &std::path::PathBuf| {
-            path.extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("lua"))
-        });
-        files.sort();
-        files
-            .iter()
-            .map(|file| {
-                let name = file
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                let added = std::fs::read_to_string(file)
-                    .map_err(|e| e.to_string())
-                    .and_then(|source| self.add(&source));
-                (name, added)
-            })
-            .collect()
     }
 
     /// Which effects are on and where their controls stand, as text for the next run: a line

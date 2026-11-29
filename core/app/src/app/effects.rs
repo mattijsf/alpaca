@@ -30,7 +30,7 @@ impl App {
             let Some(folder) = folder else {
                 continue;
             };
-            for (name, added) in player.rack.add_folder(&folder) {
+            for (name, added) in add_folder(&mut player.rack, &folder) {
                 match added {
                     Ok(index) if mine => {
                         self.own
@@ -268,4 +268,33 @@ impl App {
             }
         }
     }
+}
+
+/// Adds every `.lua` file of the folder `dir` to `rack`, by name. Gives each file's name with
+/// its place in the rack, or why it was refused.
+fn add_folder(
+    rack: &mut crate::dsp::rack::Rack,
+    dir: &Path,
+) -> Vec<(String, Result<usize, String>)> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|entries| entries.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    files.retain(|path| {
+        path.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("lua"))
+    });
+    files.sort();
+    files
+        .iter()
+        .map(|file| {
+            let name = file
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let added = std::fs::read_to_string(file)
+                .map_err(|e| e.to_string())
+                .and_then(|source| rack.add(&source));
+            (name, added)
+        })
+        .collect()
 }

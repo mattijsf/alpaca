@@ -2,11 +2,11 @@
 
 //! The rack as text a shell builds its Effects window from.
 
-use super::lua::Kind;
-use super::rack::Rack;
+use crate::lua::Kind;
+use crate::rack::Rack;
 
 /// `text` as a JSON string.
-pub(crate) fn json_text(text: &str) -> String {
+pub fn json_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
     for c in text.chars() {

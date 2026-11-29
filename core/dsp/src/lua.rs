@@ -5,13 +5,13 @@
 //! The script runs here, off the audio thread, in an interpreter with no files, no system and
 //! no way to load more code, for a limited time and in limited memory. It leaves a
 //! description of its controls and, for one audio format at a time, a graph of primitives
-//! ([`graph`](super::graph)). No Lua runs while audio plays.
+//! ([`graph`](crate::graph)). No Lua runs while audio plays.
 
 use std::time::{Duration, Instant};
 
 use mlua::{HookTriggers, Lua, LuaOptions, StdLib, Table, Value, VmState};
 
-use super::graph::{compile, Arg, Edge, Graph, Node, ParamRate, Prim, Program};
+use crate::graph::{compile, Arg, Edge, Graph, Node, ParamRate, Prim, Program};
 
 /// What the script sees, written in Lua.
 const PRELUDE: &str = include_str!("prelude.lua");

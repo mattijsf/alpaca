@@ -782,7 +782,7 @@ fn what_the_system_opens_before_the_start_waits_for_it() {
 fn the_listeners_own_plugins_are_kept_and_can_go() {
     let dir = scratch("plugins");
     let mut app = start("", &dir);
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/plugins/gain.lua");
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dsp/tests/plugins/gain.lua");
     let index = app.add_plugin(&file).expect("the plug-in loads");
     assert!(app.is_own(index));
     assert!(

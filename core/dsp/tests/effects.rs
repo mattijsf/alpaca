@@ -7,11 +7,40 @@
 use std::f32::consts::PI;
 use std::path::{Path, PathBuf};
 
-use alpaca_core::dsp::graph::Engine;
-use alpaca_core::dsp::lua::{Kind, Plugin};
+use alpaca_dsp::graph::Engine;
+use alpaca_dsp::lua::{Kind, Plugin};
 
 fn folder(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(name)
+}
+
+/// Adds every `.lua` file of the folder `dir` to `rack`, by name. Gives each file's name with
+/// its place in the rack, or why it was refused.
+fn add_folder(
+    rack: &mut alpaca_dsp::rack::Rack,
+    dir: &Path,
+) -> Vec<(String, Result<usize, String>)> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|entries| entries.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    files.retain(|path| {
+        path.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("lua"))
+    });
+    files.sort();
+    files
+        .iter()
+        .map(|file| {
+            let name = file
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let added = std::fs::read_to_string(file)
+                .map_err(|e| e.to_string())
+                .and_then(|source| rack.add(&source));
+            (name, added)
+        })
+        .collect()
 }
 
 fn load(path: &Path) -> Result<Plugin, String> {
@@ -225,7 +254,7 @@ fn filters_delays_and_feedback_do_what_the_primitives_say() {
 
 #[test]
 fn the_rack_runs_what_is_on_and_fades_what_is_switched() {
-    use alpaca_core::dsp::rack::Rack;
+    use alpaca_dsp::rack::Rack;
     let gain = std::fs::read_to_string(folder("tests/plugins/gain.lua")).unwrap();
     let mut rack = Rack::default();
     assert_eq!(rack.add(&gain), Ok(0));
@@ -269,9 +298,9 @@ fn the_rack_runs_what_is_on_and_fades_what_is_switched() {
 
 #[test]
 fn the_rack_is_left_and_put_back_and_a_control_reads_as_the_reference_says() {
-    use alpaca_core::dsp::rack::Rack;
+    use alpaca_dsp::rack::Rack;
     let mut rack = Rack::default();
-    let loaded = rack.add_folder(&folder("../resources/plugins"));
+    let loaded = add_folder(&mut rack, &folder("../resources/plugins"));
     assert_eq!(loaded.len(), 11);
     assert!(
         loaded.iter().all(|(_, result)| result.is_ok()),
@@ -287,7 +316,7 @@ fn the_rack_is_left_and_put_back_and_a_control_reads_as_the_reference_says() {
     let left = rack.state();
 
     let mut next = Rack::default();
-    next.add_folder(&folder("../resources/plugins"));
+    add_folder(&mut next, &folder("../resources/plugins"));
     next.restore(&left);
     next.restore("an.effect.that.is.gone\t1\tx=1\nrubbish");
     let effect = &next.effects()[tone];
