@@ -192,11 +192,6 @@ impl Menu {
         Menu::RemoveMisc,
         Menu::MiscOptions,
     ];
-
-    /// The menu with the number `kind`.
-    pub fn from_number(kind: i32) -> Option<Menu> {
-        Menu::ALL.into_iter().find(|m| *m as i32 == kind)
-    }
 }
 
 /// Something the listener is asked to pick.
@@ -365,10 +360,6 @@ pub enum Request {
     Look,
     /// The menu bar changed.
     Menu,
-    /// Show the Effects window.
-    Effects,
-    /// Show the Preferences window ([`App::preferences`](super::App::preferences)).
-    Preferences,
     /// Show what is known of the playlist's entry at this row
     /// ([`App::file_info`](super::App::file_info)).
     Info(usize),
@@ -395,11 +386,11 @@ pub enum Request {
 }
 
 impl Request {
-    /// The request as a line of text, its parts with tabs between, for a shell behind the C
-    /// interface: `quit`, `hide`, `about`, `ask` and what, `popup` with the menu's number and
-    /// the place when there is one, `skin`, `look`, `menu`, `effects`, `preferences`, `info` with the playlist's row, `open`
-    /// and `reveal` with a file, `vis` with 1 or 0, `visarea`,
-    /// `preset` with 1 for blending, the title and the file, `error` and the message.
+    /// The request as a line of text, its parts with tabs between, for a log: `quit`,
+    /// `hide`, `about`, `ask` and what, `popup` with the menu's number and the place when
+    /// there is one, `skin`, `look`, `menu`, `info` with the playlist's row, `open` and
+    /// `reveal` with a file, `vis` with 1 or 0, `visarea`, `preset` with 1 for blending,
+    /// the title and the file, `error` and the message.
     pub fn line(&self) -> String {
         let plain = |text: &str| text.replace(['\t', '\n'], " ");
         match self {
@@ -415,8 +406,6 @@ impl Request {
             Request::Skin => "skin".into(),
             Request::Look => "look".into(),
             Request::Menu => "menu".into(),
-            Request::Effects => "effects".into(),
-            Request::Preferences => "preferences".into(),
             Request::Info(row) => format!("info\t{row}"),
             Request::Open(file) => format!("open\t{}", file.to_string_lossy()),
             Request::Reveal(file) => format!("reveal\t{}", file.to_string_lossy()),

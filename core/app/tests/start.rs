@@ -33,12 +33,11 @@ fn the_command_line_is_read_the_same_everywhere() {
     );
     assert_eq!((options.zoom, options.volume), (Some(2), Some(0)));
     assert_eq!(options.effects, ["tone", "width"]);
-    assert_eq!(options.get("click").as_deref(), Some("10,20\n30,40"));
-    assert_eq!(options.get("bench").as_deref(), Some("5"));
-    assert_eq!(options.get("key-window").as_deref(), Some("5"));
-    assert_eq!(options.get("show-vis").as_deref(), Some("1"));
-    assert_eq!(options.get("hidden"), None);
-    assert_eq!(options.get("dump"), None);
+    assert_eq!(options.clicks, ["10,20", "30,40"]);
+    assert_eq!(options.bench.as_deref(), Some("5"));
+    assert_eq!(options.key_window.as_deref(), Some("5"));
+    assert!(options.show_vis && !options.hidden);
+    assert_eq!(options.dump, None);
 }
 
 #[test]

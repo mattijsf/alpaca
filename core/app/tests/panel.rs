@@ -29,8 +29,8 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// The app started for a shell that shows the app's own panels, or one that does not.
-fn start(name: &str, draws: bool) -> App {
+/// The app started in a folder of its own.
+fn start(name: &str) -> App {
     let mut app = App::with(
         Options::default(),
         &resources(),
@@ -38,7 +38,6 @@ fn start(name: &str, draws: bool) -> App {
         Some(scratch(name)),
         Player::silent(),
     );
-    app.set_draws_panels(draws);
     app.start();
     app.step();
     app.step();
@@ -73,17 +72,8 @@ fn press(app: &mut App, at: (i32, i32)) {
 }
 
 #[test]
-fn a_shell_that_does_not_show_panels_is_asked_for_its_own_preferences() {
-    let mut app = start("asked", false);
-    app.command(command::PREFERENCES);
-    assert_eq!(app.take_requests(), [Request::Preferences]);
-    assert!(!app.preferences_shown());
-    assert_eq!(app.windows().len(), 3, "the skin's windows only");
-}
-
-#[test]
 fn the_app_shows_its_preferences_and_a_press_sets_one() {
-    let mut app = start("shown", true);
+    let mut app = start("shown");
     app.command(command::PREFERENCES);
     assert!(
         app.take_requests().is_empty(),
@@ -156,7 +146,7 @@ fn the_app_shows_its_preferences_and_a_press_sets_one() {
 
 #[test]
 fn a_panel_has_the_screens_pixels_and_the_systems_colors() {
-    let mut app = start("sharp", true);
+    let mut app = start("sharp");
     app.command(command::PREFERENCES);
     app.step();
     let (frame, w, h, dark) = {
@@ -223,7 +213,7 @@ fn a_panel_has_the_screens_pixels_and_the_systems_colors() {
 
 #[test]
 fn a_choice_is_picked_from_the_shells_menu() {
-    let mut app = start("choice", true);
+    let mut app = start("choice");
     app.command(command::PREFERENCES);
     app.step();
     // the Playback page: the second in the list
@@ -255,7 +245,7 @@ fn a_choice_is_picked_from_the_shells_menu() {
 
 #[test]
 fn the_close_box_closes_the_preferences() {
-    let mut app = start("close", true);
+    let mut app = start("close");
     app.command(command::PREFERENCES);
     app.step();
     let close = {
@@ -277,7 +267,7 @@ fn the_close_box_closes_the_preferences() {
 
 #[test]
 fn every_window_is_written_as_a_picture() {
-    let mut app = start("dump", true);
+    let mut app = start("dump");
     app.command(command::PREFERENCES);
     app.step();
     let folder = scratch("dump-out");
@@ -358,7 +348,6 @@ fn the_effects_are_pages_of_the_rack() {
         Some(config.clone()),
         Player::silent(),
     );
-    app.set_draws_panels(true);
     app.start();
     app.step();
     app.step();

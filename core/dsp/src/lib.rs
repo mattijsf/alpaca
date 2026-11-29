@@ -7,7 +7,7 @@
 //!   system, the browser included.
 //! - With the feature `lua`, which is on unless switched off: [`lua`] reads a plug-in, a Lua
 //!   file that describes such a graph; [`rack`] is the chain of effects the player's audio
-//!   passes through; [`describe`] spells the rack out for a window of controls.
+//!   passes through.
 //!
 //! No Lua runs while audio plays: a plug-in builds its graph once, and the engine runs the
 //! compiled program.
@@ -18,8 +18,6 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
-#[cfg(feature = "lua")]
-pub mod describe;
 pub mod graph;
 #[cfg(feature = "lua")]
 pub mod lua;

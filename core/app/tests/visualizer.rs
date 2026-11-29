@@ -181,7 +181,7 @@ fn a_classic_skin_shows_the_visualizer_in_its_own_window() {
         "C\t{}\t1\t0\tMilkdrop Window\t",
         command::MILKDROP_WINDOW
     )));
-    assert!(app.preferences().contains(
+    assert!(preferences(&app).contains(
         "\"id\":\"milk.open\",\"kind\":\"toggle\",\"label\":\"Show the Visualizer window\",\"value\":\"1\""
     ));
 

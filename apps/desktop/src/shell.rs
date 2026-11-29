@@ -148,9 +148,7 @@ impl Shell {
             .unwrap_or(Area::new(0, 0, 1280, 800));
         let mut app = App::new(&self.args, &self.resources, (main.w, main.h));
         app.set_screens(&screens);
-        // the Preferences are the app's own window, shown as the skin's are, at the
-        // screen's own pixels and dark or light as the system is
-        app.set_draws_panels(true);
+        // the app's windows are at the screen's pixels, dark or light as the system is
         let scale = event_loop
             .primary_monitor()
             .or_else(|| event_loop.available_monitors().next())

@@ -39,7 +39,6 @@ fn main() {
         Some(config.clone()),
         Player::silent(),
     );
-    app.set_draws_panels(true);
     app.set_panel_scale(2.0, 2.0);
     app.start();
     for _ in 0..100 {

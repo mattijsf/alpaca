@@ -122,30 +122,6 @@ impl Options {
         options
     }
 
-    /// What the command line gave for `name`, as text: a flag's value, `1` for a switch that
-    /// is on, and for `click` a line for each click. `None` for what was not given.
-    pub fn get(&self, name: &str) -> Option<String> {
-        let on = |flag: bool| flag.then(|| "1".to_string());
-        let path = |path: &Option<PathBuf>| path.as_ref().map(|p| p.to_string_lossy().into_owned());
-        match name {
-            "dump" => self.dump.clone(),
-            "bench" => self.bench.clone(),
-            "quit-after" => self.quit_after.clone(),
-            "then-skin" => self.then_skin.clone(),
-            "hidden" => on(self.hidden),
-            "modern" => on(self.modern),
-            "show-vis" => on(self.show_vis),
-            "show-effects" => on(self.show_effects),
-            "show-prefs" => on(self.show_prefs),
-            "presets" => path(&self.presets),
-            "click" => (!self.clicks.is_empty()).then(|| self.clicks.join("\n")),
-            "hover" => self.hover.clone(),
-            "press-pref" => (!self.pref_presses.is_empty()).then(|| self.pref_presses.join("\n")),
-            "key-window" => self.key_window.clone(),
-            _ => None,
-        }
-    }
-
     /// Whether this run reads the settings and leaves them: not one that only looks or
     /// measures, which starts from nothing.
     pub(super) fn kept(&self) -> bool {

@@ -147,8 +147,6 @@ pub struct App {
     menu_shown: Rc<Cell<bool>>,
     /// A stop that fades: when it began, and the volume to put back when it is done.
     fade: Option<(std::time::Instant, i32)>,
-    /// Whether the shell shows the windows the app draws itself.
-    draws_panels: bool,
     /// The windows the app shows itself, bottom to top: the Preferences, the Effects.
     panels: Vec<panels::PanelWindow>,
     /// Set when a panel came, went or moved: the next step says so.
@@ -261,7 +259,6 @@ impl App {
             sources_found: false,
             menu_shown: Rc::default(),
             fade: None,
-            draws_panels: false,
             panels: Vec::new(),
             panels_moved: false,
             panel_pressed: None,

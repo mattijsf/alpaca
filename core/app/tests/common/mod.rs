@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use alpaca_app::{App, Ask, Menu, MenuItem, Options};
 use alpaca_player::Player;
 use alpaca_skin::host::HostAction;
+use alpaca_ui::panel::{Kind, Page, Row};
 
 pub(crate) fn resources() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources")
@@ -157,4 +158,69 @@ pub(crate) fn modern_skin(folder: &Path, name: &str, xml: &str) -> PathBuf {
     to.write_all(xml.as_bytes()).unwrap();
     to.finish().unwrap();
     file
+}
+
+/// The preferences as JSON, for a test to look a row up in: `{"pages": [...]}`, each page
+/// a `title` and its `rows`. A row has an `id`, a `kind`, a `label` and a `value` as text;
+/// a choice also its `options`, a slider its `min`, `max`, `step` and `unit`.
+pub(crate) fn preferences(app: &App) -> String {
+    let pages: Vec<String> = app.preference_pages().iter().map(page_json).collect();
+    format!("{{\"pages\":[{}]}}", pages.join(","))
+}
+
+/// `text` as a JSON string.
+fn json_text(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// A row as JSON.
+fn row_json(row: &Row) -> String {
+    let (kind, more) = match &row.kind {
+        Kind::Heading => ("heading", String::new()),
+        Kind::Toggle(_) => ("toggle", String::new()),
+        Kind::Choice { options, .. } => {
+            let options: Vec<String> = options
+                .iter()
+                .map(|(name, value)| {
+                    format!(
+                        "{{\"name\":{},\"value\":{}}}",
+                        json_text(name),
+                        json_text(value)
+                    )
+                })
+                .collect();
+            ("choice", format!(",\"options\":[{}]", options.join(",")))
+        }
+        Kind::Slider {
+            min,
+            max,
+            step,
+            unit,
+            ..
+        } => (
+            "slider",
+            format!(
+                ",\"min\":{min},\"max\":{max},\"step\":{step},\"unit\":{}",
+                json_text(unit)
+            ),
+        ),
+        Kind::Action => ("action", String::new()),
+        Kind::Text(_) => ("text", String::new()),
+    };
+    format!(
+        "{{\"id\":{},\"kind\":\"{kind}\",\"label\":{},\"value\":{}{more}}}",
+        json_text(&row.id),
+        json_text(&row.label),
+        json_text(&row.value())
+    )
+}
+
+/// A page as JSON.
+fn page_json(page: &Page) -> String {
+    let rows: Vec<String> = page.rows.iter().map(row_json).collect();
+    format!(
+        "{{\"title\":{},\"rows\":[{}]}}",
+        json_text(&page.title),
+        rows.join(",")
+    )
 }

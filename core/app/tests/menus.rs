@@ -136,8 +136,8 @@ fn the_main_menu_is_winamps() {
     assert!(app.key_in(main, "r") && app.player.borrow().repeat());
     assert!(app.key_in(main, "ctrl+t") && app.time_remaining());
     app.take_requests();
-    assert!(app.key_in(main, "ctrl+p"));
-    assert_eq!(app.take_requests(), [Request::Preferences]);
+    assert!(app.key_in(main, "ctrl+p") && app.preferences_shown());
+    assert!(app.take_requests().is_empty());
     assert!(app.key_in(main, "shift+l"));
     assert_eq!(app.take_requests(), [Request::Ask(Ask::AddFolders)]);
     assert!(!app.key_in(main, "ctrl+q"), "a key no item has");
@@ -506,7 +506,7 @@ fn the_preferences_spell_themselves_out_and_take_changes() {
     let dir = scratch("prefs");
     let mut app = start("--modern", &dir);
     app.take_requests();
-    let prefs = app.preferences();
+    let prefs = preferences(&app);
     assert!(
         prefs.starts_with("{\"pages\":[{\"title\":\"Look\","),
         "{prefs}"
@@ -557,7 +557,7 @@ fn the_preferences_spell_themselves_out_and_take_changes() {
         VisMode::Scope
     );
     assert!(app.skin().unwrap().runtime.classic_time_remaining());
-    let prefs = app.preferences();
+    let prefs = preferences(&app);
     assert!(prefs.contains(
         "\"id\":\"vis.peaks\",\"kind\":\"toggle\",\"label\":\"Analyzer peaks\",\"value\":\"0\""
     ));
@@ -573,7 +573,7 @@ fn the_preferences_spell_themselves_out_and_take_changes() {
     app.set_preference("skin.open", "");
     assert_eq!(app.take_requests(), [Request::Ask(Ask::Skin)]);
     app.command(command::PREFERENCES);
-    assert_eq!(app.take_requests(), [Request::Preferences]);
+    assert!(app.preferences_shown() && app.take_requests().is_empty());
 
     // what the listener sets on the skin itself is kept too: a click on the visualizer
     // goes to its next mode
@@ -593,8 +593,7 @@ fn the_preferences_spell_themselves_out_and_take_changes() {
     assert!(again.player.borrow().shuffle() && again.player.borrow().repeat());
     assert_eq!((again.vis_stay(), again.vis_fps()), (45, 60));
     assert_eq!(again.vis_mesh(), (24, 16), "kept for the next run");
-    assert!(again
-        .preferences()
+    assert!(preferences(&again)
         .contains("\"id\":\"vis.mode\",\"kind\":\"choice\",\"label\":\"Shows\",\"value\":\"off\""));
 }
 

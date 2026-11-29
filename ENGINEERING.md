@@ -160,7 +160,7 @@ desktop shell ─── app ────────┼─ audio   └─ source
 | `core/skin/src/` | `lib.rs`: the engine running one skin, its windows set out apart, each drawn into its own pixels. `host.rs`: what the engine asks of an app: pictures decoded, text measured, actions and switches. `fonts.rs`: Arial and Tahoma under every skin, the system's real fonts where it has them, else the stand-ins in `core/resources/fonts`. `render.rs`: a window's draw list into pixels, only what changed. |
 | `core/player/src/` | `lib.rs` the player and its making, `entry.rs` what the playlist holds, `playlist.rs` the list and its files, `transport.rs` loading, playing and moving on, `heard.rs` volume, equalizer, spectrum and wave, `decode.rs` decoding and radio, `output.rs` what the audio thread runs, `device.rs` the audio device as the player needs it. |
 | `core/audio/src/` | The devices behind that: `coreaudio.rs`, `portable.rs` (cpal), and `resample.rs` for a song at another rate than the device's. |
-| `core/dsp/src/` | `graph/` is the engine that runs a graph of primitives (`mod.rs` the graph, `compile.rs` the checks and the lowering, `program.rs` the compiled program, `prims.rs` the arithmetic, `engine.rs` the run); with the feature `lua`, Lua plug-ins (`lua.rs`) describe such a graph, `rack.rs` is the chain the audio passes through and `describe.rs` spells the rack out for an Effects window. |
+| `core/dsp/src/` | `graph/` is the engine that runs a graph of primitives (`mod.rs` the graph, `compile.rs` the checks and the lowering, `program.rs` the compiled program, `prims.rs` the arithmetic, `engine.rs` the run); with the feature `lua`, Lua plug-ins (`lua.rs`) describe such a graph, and `rack.rs` is the chain the audio passes through. |
 | `core/sources/src/` | `lib.rs` the contract: questions, answers, tracks, what the player needs of a source. With the feature `program`, `program.rs` is the desktop's transport: a source that is a program, asked in lines of text and read as plain samples. |
 | `core/*/tests/`, `core/*/examples/` | Each crate's tests, a file to an area, and the programs that measure it (`effectcost`, `drawcost`, `budget`). The app's are `start`, `menus`, `skin_windows`, `playlist`, `visualizer`, `panel`, `screens`, `settings`, `sources` and `skin_player`, with what they share in `tests/common`. |
 | `core/resources/` | What comes with the app on every system: the built-in skins, the fonts, the wasabi element set and the effect plug-ins. The shell finds this folder beside the program or in the Mac's bundle and hands its path to the app; the tests read it in place. |
@@ -198,14 +198,13 @@ beside `apps/desktop/`.
   the app keeps which screen each window is on and keeps every window where a screen shows
   it (`app/screens.rs`). The engine counts from `App::origin`, the top left of the screen the
   main window is on. A shell turns places into its system's own.
-- **A window of controls is described, not built, by the app.** The preferences are pages of
-  rows of a few kinds (a switch, a choice, a slider, a button, text), and the effect rack is
-  JSON of the same sort. The core draws the rows itself (`panel.rs`, with `paint.rs`) for a
-  shell that shows the app's own windows (`App::set_draws_panels`, `App::windows`), which is
-  the way on from here. Such a window is not the skin's: it keeps its size when the skin is
-  shown larger, and has the screen's pixels (`App::set_panel_scale`), so its place is kept
-  in points. A
-  new preference is a row and a line in `set_preference`, with a test, and no shell changes.
+- **A window of controls is described by the app and drawn by the core.** The preferences
+  and the effect rack are pages of rows of a few kinds (a switch, a choice, a slider, a
+  button, text). `alpaca-ui` draws them (`panel/`, with `paint.rs`) and a shell shows them
+  with the skin's windows (`App::windows`). Such a window is not the skin's: it keeps its
+  size when the skin is shown larger, and has the screen's pixels (`App::set_panel_scale`),
+  so its place is kept in points. A new preference is a row and a line in
+  `set_preference`, with a test, and no shell changes.
 - **The shell learns of a change by a request**, not by asking: `skin` when another is worn,
   `look` when the size, the opacity or staying on top changed, `menu` when the bar did.
 

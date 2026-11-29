@@ -360,8 +360,9 @@ they come back in this order (What to do next has it too):
     effect switched on, a stream's address asked for, files opened both ways. Letter keys,
     right clicks and pasting were not reached that way. Beside the Windows build in the VM,
     all six windows of the two built-in skins are the same pixels.
-  - [ ] Left in `alpaca-app` from the Swift shell and unused now: the preferences and the
-    rack as JSON, the requests that asked a shell to show them (`set_draws_panels`).
+  - [x] What only the Swift shell used is out of the crates: the preferences and the rack
+    as JSON, the requests that asked a shell to show a window of controls
+    (`set_draws_panels`), a menu and a command line option looked up by a number or a name.
   - [ ] Linux builds and passes clippy (`tools/cross-check.sh`) but has not been run: opaque
     windows through softbuffer, no popup menus, no order of windows, not grouped.
   - [ ] Milkdrop on Windows: the VM's display driver (VMware SVGA 3D) has an ARM64 OpenGL

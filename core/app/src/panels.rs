@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The windows of controls the app draws itself ([`alpaca_ui::panel`]): the Preferences and the
-//! Effects. A shell that shows them says so ([`App::set_draws_panels`]) and gets them with
-//! the skin's windows ([`App::windows`]); the mouse it hands over goes to a panel where one
-//! is under it.
+//! Effects. A shell gets them with the skin's windows ([`App::windows`]); the mouse it
+//! hands over goes to a panel where one is under it.
 //!
 //! A panel is drawn at the screen's own pixels and stays as large as it is however large the
 //! skin is shown ([`App::set_panel_scale`]), so its place is kept in points on the desktop,
@@ -13,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use super::screens::Area;
 use super::tips::TOOLTIP_WINDOW;
-use super::{App, Request};
+use super::App;
 use alpaca_skin as skin;
 use alpaca_ui::paint::{damage, draw, Shape};
 use alpaca_ui::panel::{Change, Kind, Outcome, Page, Palette, Panel, Spot};
@@ -173,13 +172,6 @@ impl PanelWindow {
 }
 
 impl App {
-    /// Says whether the shell shows the windows the app draws itself, which [`App::windows`]
-    /// then holds. A shell that does not is asked to show its own
-    /// ([`Request::Preferences`], [`Request::Effects`]).
-    pub fn set_draws_panels(&mut self, draws: bool) {
-        self.draws_panels = draws;
-    }
-
     /// Says how sharp the screen is, for the windows the app draws itself: `scale` pixels to
     /// a unit of theirs, which is how much larger than on a screen of the usual sharpness the
     /// system shows everything, and `density` pixels to a point of the desktop as the shell
@@ -221,25 +213,15 @@ impl App {
             .unwrap_or((ox + x * self.zoom, oy + y * self.zoom))
     }
 
-    /// Shows the Preferences: the app's own window of them where the shell shows those, else
-    /// the shell's.
+    /// Shows the Preferences window.
     pub(super) fn show_preferences(&mut self) {
-        if self.draws_panels {
-            self.show_panel(Which::Preferences);
-        } else {
-            self.request(Request::Preferences);
-        }
+        self.show_panel(Which::Preferences);
     }
 
-    /// Shows the Effects: the app's own window of them where the shell shows those, else the
-    /// shell's. The plug-ins are loaded now, if they were not yet.
+    /// Shows the Effects window. The plug-ins are loaded now, if they were not yet.
     pub(super) fn show_effects(&mut self) {
-        if self.draws_panels {
-            self.load_effects();
-            self.show_panel(Which::Effects);
-        } else {
-            self.request(Request::Effects);
-        }
+        self.load_effects();
+        self.show_panel(Which::Effects);
     }
 
     /// The pages `which` shows, as they are now.

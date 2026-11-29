@@ -124,7 +124,7 @@ fn the_listeners_own_skins_are_offered_after_the_apps() {
     assert_eq!(next.skin_name(), "Mine 10.wsz");
 
     // the Preferences window offers it too, and shows the folder
-    assert!(next.preferences().contains("mine 9.wsz"));
+    assert!(preferences(&next).contains("mine 9.wsz"));
     next.set_preference("skin", "mine 9.wsz");
     assert_eq!(next.skin_name(), "mine 9.wsz");
     next.set_preference("skin", "notes.txt");
