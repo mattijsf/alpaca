@@ -212,6 +212,9 @@ pub(crate) fn gl_size(window: &Window) -> (u32, u32) {
     (size.width, size.height)
 }
 
+/// Shows `opacity` percent of a window OpenGL draws in over what is behind it: not done here.
+pub(crate) fn fade(_window: &Window, _opacity: i32) {}
+
 /// Shows a window OpenGL draws in over one of the skin's: without the keys, and the mouse
 /// goes to the skin's window under it.
 pub(crate) fn show_over(window: &Window) {

@@ -49,6 +49,8 @@ pub(super) struct Vis {
     place: Option<Place>,
     /// Where the window over the skin is on the desktop, as last put.
     frame: Area,
+    /// How much of the window over the skin shows, in percent, as last set.
+    opacity: i32,
     /// The preset that shows, for an engine made anew.
     preset: Option<PathBuf>,
     /// The preset to load at the next frame, and whether to blend into it.
@@ -249,9 +251,9 @@ impl Shell {
                 part.width * zoom,
                 part.height * zoom,
             );
-            Some((host, frame, present::handle(&shown.window)))
+            Some((host, frame, present::handle(&shown.window), shown.opacity))
         });
-        let Some((host, frame, owner)) = spot else {
+        let Some((host, frame, owner, opacity)) = spot else {
             self.vis.place = None;
             return;
         };
@@ -276,6 +278,7 @@ impl Shell {
             }
             self.vis.place = Some(Place::Skin(host));
             self.vis.frame = frame;
+            self.vis.opacity = 100;
         } else if let (true, Some(milkdrop)) = (frame != self.vis.frame, &self.vis.milkdrop) {
             let window = milkdrop.window();
             window.set_outer_position(present::position(frame.x, frame.y));
@@ -284,6 +287,11 @@ impl Shell {
                 milkdrop.resized();
             }
             self.vis.frame = frame;
+        }
+        // as much of it shows as of the skin's window it is in
+        if let (true, Some(milkdrop)) = (opacity != self.vis.opacity, &self.vis.milkdrop) {
+            present::fade(milkdrop.window(), opacity);
+            self.vis.opacity = opacity;
         }
     }
 

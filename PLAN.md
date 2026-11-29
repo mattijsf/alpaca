@@ -104,7 +104,10 @@ they come back in this order (What to do next has it too):
   were not pressed: nothing here may send one, so play, pause, next and previous from the
   keyboard or Control Center still want a try by hand.
 - [ ] the same on Windows (SMTC) and Linux (MPRIS)
-- [ ] the Milkdrop window (libprojectM; `vis/` still builds it)
+- [x] Milkdrop: in the skin's place for the visualizer and in the Milkdrop window, with its
+  keys, its settings and the window's place kept. Seen on the Mac and, with the x86-64
+  build, in the Windows VM; not run on Linux. On Windows the window over the skin does not
+  fade with the skin and shows the system's arrow, not the skin's cursor.
 - [x] going through the app's windows by a key: Command-` on the Mac, Ctrl+Tab as in Winamp
   everywhere, Shift for back. Pressed in the Windows VM; on the Mac the windows were gone
   through with `--cycle`, the key itself was not pressed.
@@ -372,9 +375,12 @@ they come back in this order (What to do next has it too):
     (`set_draws_panels`), a menu and a command line option looked up by a number or a name.
   - [ ] Linux builds and passes clippy (`tools/cross-check.sh`) but has not been run: opaque
     windows through softbuffer, no popup menus, no order of windows, not grouped.
-  - [ ] Milkdrop on Windows: the VM's display driver (VMware SVGA 3D) has an ARM64 OpenGL
-    driver (`vm3dgl64.dll`); projectM wants a 3.3 context through WGL and a C++ build of
-    projectM for ARM64 (zig or llvm-mingw). Not tried.
+  - [x] Milkdrop on Windows: `vis/build-projectm-windows.sh` builds libprojectM and GLEW
+    with zig, for ARM64 and x86-64. The VM's display driver (VMware SVGA 3D) has an OpenGL
+    driver for x86-64 and 32-bit programs only (`vm3dgl64.dll` is an x86-64 library), so the
+    ARM64 build gets Windows' software OpenGL 1.1 there and says Milkdrop needs 3.3; the
+    x86-64 build, emulated, draws Milkdrop on the driver. `ARCH=x86_64 tools/build-windows.sh`
+    builds that one.
 - [ ] The portable device's sample rate converter draws straight lines between samples; a
   better one can take its place behind the same two calls.
 
@@ -446,6 +452,25 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-29, Milkdrop in the desktop shell. libprojectM is loaded when the visualizer
+  first shows (`milkdrop/engine.rs`, by libloading); glutin makes the OpenGL context
+  (`milkdrop/canvas.rs`), which goes along to a new window when Milkdrop moves between the
+  skin and the Milkdrop window, so the engine draws on. A preset's text is handed over,
+  not its file's name, which projectM opens in the system's old encoding on Windows. The
+  core keeps the Milkdrop window's frame (`App::milkdrop_frame`), writes a frame of it
+  with `--dump` and words the line `--bench` prints for it. On the Mac the picture is a
+  pixel to a point, as before: 30.0 frames a second at 3.4 ms of the main thread a frame
+  in the classic skin's window (567 by 441). The shell now steps the app only when the
+  app is due, not at every frame of Milkdrop or of a moving cursor. Windows: OpenGL in a
+  layered window shows nothing, so the window over the skin is a plain one whose input
+  the shell hands to the skin's window; winit's way to let the mouse through makes a
+  window layered. A context can come back older than asked for: where the card has no
+  driver for the program's processor Windows gives OpenGL 1.1, in which projectM calls a
+  function that is not there. The shell reads the version first. Seen in the VM: the
+  x86-64 build with Milkdrop in the classic skin, following a drag, the right arrow
+  changing the preset, the Milkdrop window with the modern skin, its close button; the
+  ARM64 build with the message. `--press-pref`, `--key-window`, `--then-skin` and
+  `--hidden`, which only the Swift shell did, work again.
 - 2026-11-29, the keys through the app's windows. The order is the core's
   (`App::window_after`: the skin's from the top down, then the app's own). The Mac's own
   Command-` leaves out the windows of a group, which the skin's are, so the shell takes the

@@ -582,6 +582,11 @@ pub(crate) fn gl_size(window: &Window) -> (u32, u32) {
     (size.width, size.height)
 }
 
+/// Shows `opacity` percent of a window OpenGL draws in over what is behind it. Nothing
+/// here: a window that lets what is behind it through is a layered one, which shows
+/// nothing OpenGL draws.
+pub(crate) fn fade(_window: &Window, _opacity: i32) {}
+
 /// Shows a window OpenGL draws in over one of the skin's, without the keys. Its mouse is
 /// not let through: that takes a layered window here, which shows nothing OpenGL draws. The
 /// shell hands what it gets to the skin's window instead.

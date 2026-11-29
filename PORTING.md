@@ -60,14 +60,14 @@ picks from the menu, and it answers what the app asks of it. It decides nothing.
 | Menus | `present::popup` and `present::menu_bar` from `App::menu_items`: `TrackPopupMenu` on Windows, `NSMenu` and the menu bar on the Mac, none on Linux yet |
 | Letting the listener pick files, folders, a stream's address | `present::ask` from `Ask::picker`: the system's panels on the Mac and on Windows |
 | What the system opens, and what is dropped on a window | the command line, `WindowEvent::DroppedFile` and, on the Mac, the system's "open documents" event (`present::accept_files`), into `App::open` |
-| Requests | `Shell::answer`: quit, hide, about, skin, look, menu, popup, error, ask, info, open, reveal |
+| Requests | `Shell::answer`: quit, hide, about, skin, look, menu, popup, error, ask, info, open, reveal, vis, visarea, preset |
+| Milkdrop | `shell/vis.rs` and `milkdrop/`: libprojectM, loaded when the visualizer first shows, drawing in a window with an OpenGL context from glutin. The app says where (`Request::Vis` for the Milkdrop window, `App::vis_area` for the skin's place), which preset and how long it stays; the shell feeds each frame `Player::take_wave` and calls `App::vis_tick` when a stay is over. In the skin it is a window with no frame over that part of the skin's window |
 | Sleeping until the next step | `ControlFlow::WaitUntil` from `App::next_due_ms`; while minimized only a playing song is polled |
 | A panic in the engine | every call goes through `App::guarded` |
 | Saving when the app goes to the background or ends | `App::save` when the focus leaves the app, and at quit |
 
-Not done in the shell yet, each a job a shell has: the media controls of Windows and Linux
-and the Milkdrop window (libprojectM in a window with OpenGL, fed from `App::vis_area` and
-the samples heard). PLAN.md has their order.
+Not done in the shell yet, a job a shell has: the media controls of Windows and Linux.
+PLAN.md has their order.
 
 ## Windows
 
@@ -84,8 +84,17 @@ the samples heard). PLAN.md has their order.
   showing only the size it was made at, so the shell sizes it with `SetWindowPos` first.
 - **Audio**: `portable.rs` asks WASAPI for its shared-mode format. It ran in the VM, at
   volume 0.
-- **Milkdrop**: libprojectM builds on Windows with CMake and wants an OpenGL 3.3 context, which
-  WGL gives. The Visualizer's logic is the same.
+- **Milkdrop**: `vis/build-projectm-windows.sh` builds libprojectM and GLEW for Windows with
+  zig; both go beside `alpaca.exe`. Windows' own OpenGL library has the calls of OpenGL 1.1
+  only, so the shell starts GLEW in its context before it starts projectM. Where the
+  graphics card has no OpenGL driver for the program's processor, Windows gives its
+  software OpenGL 1.1: the shell reads the version and says Milkdrop needs 3.3. That is
+  the case for an ARM64 program in the VMware VM, whose driver is for x86-64 only; the
+  x86-64 build runs there, emulated, on that driver.
+- **Milkdrop in the skin**: the window over the skin cannot let the mouse through, which
+  takes a layered window, and a layered window shows nothing OpenGL draws. It is a plain
+  window owned by the skin's, and the shell treats its mouse, keys and focus as the skin's
+  window's (`Shell::skin_window_for`). For the same reason it does not fade with the skin.
 - **Media keys**: the System Media Transport Controls.
 - **Build**: `cargo build --release` in `core/` needs a C compiler for the Lua interpreter and
   for the TLS library under internet radio; MSVC's or MinGW's both do.
@@ -99,7 +108,9 @@ the samples heard). PLAN.md has their order.
 - **Audio**: ALSA through `cpal`, which PipeWire and PulseAudio both answer. Building needs
   ALSA's headers (`libasound2-dev`).
 - **Media keys**: MPRIS over D-Bus.
-- **Milkdrop**: libprojectM with GLX or EGL.
+- **Milkdrop**: glutin makes the context through GLX or EGL; libprojectM is looked for beside
+  the program, in `lib/` there, and among the system's libraries (`libprojectM-4.so`). Not
+  run yet.
 - **Fonts**: the core reads Arial and Tahoma where Microsoft's core fonts are installed
   (`fonts.rs` lists the folders; Linux has no Tahoma of its own) and draws the stand-ins that
   come with the app, as on the Mac, for what it does not find; `host.rs` lists where a system
