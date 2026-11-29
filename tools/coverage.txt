@@ -1,0 +1,7 @@
+# The share of each crate's lines the tests reach, as tools/coverage.py last kept it
+# (`--keep`). A crate may not fall more than two points under its number; when tests are
+# added the number is kept anew, so it only goes up.
+apps/desktop     9.6
+core/app         80.5
+core/dsp         84.6
+core/sources     92.2

@@ -49,6 +49,8 @@ and [XcodeGen](https://github.com/yonaskolb/XcodeGen). Run `lefthook install` on
 
 If a hook fails, fix the problem; do not commit or push with `--no-verify`.
 
+`tools/setup.sh` installs the tools the gate calls beyond Rust's own.
+
 Two things are optional. zig is the C compiler `tools/cross-check.sh` uses for the other
 systems; the gate runs the cross-check where zig is there. CMake builds libprojectM for the
 Visualizer from the `third_party/projectm` submodule, which the Android app builds too (`git
@@ -58,17 +60,25 @@ submodule update --init --recursive third_party/projectm`, then `vis/build-proje
 
 `tools/gate.sh` runs, in order:
 
-- `cargo fmt --check`
+- `cargo fmt --check`, for every crate of the workspace
 - `cargo clippy --all-targets` with warnings as errors, and once more on a Mac with the
   `portable-output` feature, so the audio device every other system uses is linted too
 - `cargo doc` with warnings as errors, which finds a doc link that leads nowhere
-- `cargo test --release`
+- the tests in release, with cargo-nextest (each test in its own process), and the examples
+  in the docs
+- `tools/check-crates.py`: each crate depends only on what `tools/layers.txt` lets it, and
+  the crates meant for every system build for the browser and for Android
+- `tools/sizes.sh`, which lists the files over 800 lines and fails nothing
+- cargo-machete (a dependency no source uses), cargo-deny (known vulnerabilities, licenses,
+  where crates come from; `deny.toml`), typos (spelling; `_typos.toml`), shellcheck
 - a check that `core/include/alpaca_core.h` and `core/app/src/ffi` name the same functions
-- `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test --release` in
-  `apps/desktop`, as it builds on the machine running the gate
 - `swift-format lint --strict` on the Mac's shell
 - `tools/cross-check.sh`, where zig is installed: the core for Windows and Linux, and
   `apps/desktop` with clippy for both, since its Windows part builds nowhere else
+- `tools/budget.py`: what the app costs, against `tools/budgets.txt`
+
+`tools/setup.sh` installs the tools these call. A check whose tool is missing is skipped
+and named, so the gate runs on a machine that has only Rust.
 
 It is one script so the hook, CI and this file cannot disagree about what it contains. CI
 (`.github/workflows/desktop-ci.yml`) runs only when started by hand: the gate on a Mac, the core's
@@ -112,6 +122,34 @@ shell ──▶ ffi ──▶ app ──┬──▶ skin ──▶ host, render
   system fonts in `host.rs`, and the app's folder in `settings.rs`. A `cfg(target_os)`
   anywhere else is wrong.
 
+### Crates
+
+The Rust is one cargo workspace (the root `Cargo.toml`): the shared crates under `core/` and
+the desktop shell. One lock file, one `target/`. A crate has one role, and
+`tools/layers.txt` says which crates it may depend on; the gate holds every crate to it.
+
+| Crate | Role | May depend on |
+| --- | --- | --- |
+| `alpaca-dsp` (`core/dsp`) | The effects: the engine, the rack, Lua plug-ins | none of ours |
+| `alpaca-sources` (`core/sources`) | What a music source is; the desktop's sources that are programs | none of ours |
+| `alpaca-core` (`core/app`) | The rest for now: the app, the player, the skin host, the panels, the C interface. It is being split further (PLAN.md) | `alpaca-dsp`, `alpaca-sources` |
+| `alpaca-desktop` (`apps/desktop`) | The shell in Rust | `alpaca-core` |
+
+- **A crate below the app is for every system.** It starts no thread and no process, opens
+  no file by a path it made up, asks no clock, and has no audio device and no network in
+  it, unless a feature that says so is on (`lua`, `program`). The crates under `[portable]`
+  in `tools/layers.txt` keep to this with their default features off, and the gate builds
+  them for the browser (`wasm32-unknown-unknown`) and for Android.
+- **A heavy outside crate is used in one place** (`[only]` in `tools/layers.txt`): the Lua
+  interpreter in `alpaca-dsp`, and so on.
+- **A new area names its crate first.** A new crate gets its line in `tools/layers.txt` and
+  its row here before its first source file.
+- **A crate's tests need nothing above it.** A test that needs the whole app is the app's.
+- **What the app costs has a budget** (`tools/budgets.txt`): the start, a step, the panels,
+  each effect, memory. `tools/budget.py` measures them without a window and the gate fails
+  when one is over, unless the machine has more to do than it has cores. A budget is raised
+  by hand, in a commit that says why.
+
 ### Module layout
 
 | Path | What it is |
@@ -124,12 +162,12 @@ shell ──▶ ffi ──▶ app ──┬──▶ skin ──▶ host, render
 | `core/app/src/fonts.rs` | Arial and Tahoma under every skin: the system's real fonts where it has them, else the stand-ins in `core/resources/fonts`. |
 | `core/app/src/render.rs` | A window's draw list into pixels: only what changed, with shapes as runs of rows. |
 | `core/app/src/player/` | The playlist and transport (`mod.rs`), decoding and radio (`decode.rs`), what the audio thread runs (`output.rs`), the audio device (`device/`). |
-| `core/app/src/dsp/` | Effects: Lua plug-ins (`lua.rs`) describe a graph, `graph.rs` runs it, `rack.rs` is the chain the audio passes through, `describe.rs` spells the rack out for an Effects window. |
-| `core/app/src/sources.rs` | Music from somewhere else than a file: what the player needs of a source, and a source that is a program of its own, asked in lines of text and read as plain samples. |
+| `core/dsp/` | The crate `alpaca-dsp`, the effects: `graph.rs` is the engine that runs a graph of primitives; with the feature `lua`, Lua plug-ins (`lua.rs`) describe such a graph, `rack.rs` is the chain the audio passes through and `describe.rs` spells the rack out for an Effects window. Its tests, test plug-ins (with the ones made to be refused) and the `effectcost` example are with it. |
+| `core/sources/` | The crate `alpaca-sources`, music from somewhere else than a file: the contract (`lib.rs`: questions, answers, tracks, what the player needs of a source), and with the feature `program` the desktop's transport (`program.rs`: a source that is a program, asked in lines of text and read as plain samples). |
 | `core/app/src/settings.rs` | The one file kept between runs. |
 | `core/app/src/vis.rs` | The Visualizer's presets: which shows, how long, what its keys do. |
 | `core/app/src/ffi/` | The C interface, by what it takes: `app.rs`, `player.rs`, `skin.rs`. `core/include/alpaca_core.h` is written by hand, in step with it. |
-| `core/app/tests/` | The tests, a file to an area: `app`, `windows`, `screens`, `player`, `effects`, `settings`, `fonts`; `plugins/` holds the test plug-ins, with the ones made to be refused. |
+| `core/app/tests/` | The tests of what is still in the one crate, a file to an area: `app`, `windows`, `screens`, `player`, `sources`, `panel`, `settings`, `fonts`. |
 | `core/resources/` | What comes with the app on every system: the built-in skins, the fonts, the wasabi element set and the effect plug-ins. Each shell bundles this folder and hands its path to the app; the tests read it in place. |
 | `apps/mac/Sources/` | The Mac's shell: `main.swift` answers the app's requests and draws its menus; `SkinController.swift` steps the app and places the windows; `SkinWindow.swift` shows pixels; `SkinCursors.swift` shows the cursor the app names; `Tooltip.swift` shows the tooltip the app gives; `WindowCycle.swift` is Command-` through the app's windows; `Preferences.swift`, `Effects.swift`, `Visualizer.swift` and `NowPlaying.swift` are the Mac's own windows and media keys; `Checks.swift` is `--dump` and `--bench`. |
 | `apps/desktop/src/` | The shell for Windows and Linux, in Rust: `shell.rs` makes the app, steps it, places the windows and hands over the mouse and the keys; `keys.rs` names the keys as the app knows them; `present/` is the part written for each system: `windows.rs` layered windows, the screens, popup menus and messages, `mac.rs` a layer with an `IOSurface`, the menu bar and the window group, `other.rs` the same through softbuffer for Linux; `mod.rs` scales pixels by whole numbers. |

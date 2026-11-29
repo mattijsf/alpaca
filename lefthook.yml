@@ -12,6 +12,9 @@ pre-commit:
     rustfmt:
       glob: "{core,apps/desktop}/**/*.rs"
       run: cargo fmt --all -- --check
+    typos:
+      # spelling in what is staged; `typos -w <file>` fixes, _typos.toml holds the exceptions
+      run: command -v typos >/dev/null 2>&1 && typos --force-exclude {staged_files} || true
     swift-format:
       glob: "apps/mac/*.swift"
       run: xcrun swift-format lint --strict {staged_files}
@@ -32,7 +35,7 @@ pre-push:
   commands:
     gate:
       # the core and the desktop: tools/gate.sh
-      glob: "{core/**,apps/mac/**,apps/desktop/**,tools/**,vis/**,Cargo.toml,Cargo.lock,rust-toolchain.toml}"
+      glob: "{core/**,apps/mac/**,apps/desktop/**,tools/**,vis/**,Cargo.toml,Cargo.lock,deny.toml,_typos.toml,rust-toolchain.toml}"
       run: tools/gate.sh
     android-gate:
       # `gate` is defined in apps/android/build.gradle.kts: formatting, detekt in every module,

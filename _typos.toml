@@ -1,0 +1,17 @@
+# Spelling, checked by `typos` (tools/gate.sh and the pre-commit hook). The Android app has
+# its own checks; skins, fonts and what came from elsewhere are not ours to spell.
+[files]
+extend-exclude = [
+    "apps/android/",
+    "apps/web/",
+    "core/resources/",
+    "third_party/",
+    "spikes/",
+    "vis/",
+    "internal/",
+    "Cargo.lock",
+]
+
+[default.extend-words]
+# Apple's Core Audio Format
+caf = "caf"

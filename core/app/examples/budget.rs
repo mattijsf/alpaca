@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The numbers the speed budgets are kept by: `cargo run --release --example budget`, read
+//! by `tools/budget.sh`. A line for each, a name and a number. No window is opened and no
+//! sound is made: the app is started as a shell starts it and stepped by hand.
+//!
+//! - `start_ms`: from nothing to the built-in skin's first drawn frame.
+//! - `idle_step_us`: a step with nothing to do.
+//! - `panels_first_draw_ms`: the Preferences and the Effects drawn for a sharp screen.
+//! - `panels_idle_step_us`: a step with both open and nothing changed.
+//! - `effect_<file>_percent`: the share of a core each effect that comes with the app takes
+//!   while a song plays at 44.1 kHz in stereo.
+
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use alpaca_core::app::{command, App, Options};
+use alpaca_core::dsp::graph::Engine;
+use alpaca_core::dsp::lua::Plugin;
+use alpaca_core::player::Player;
+
+const STEPS: u32 = 500;
+
+fn main() {
+    let resources = std::env::args().nth(1).map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources"),
+        PathBuf::from,
+    );
+    let config = std::env::temp_dir().join(format!("alpaca-budget-{}", std::process::id()));
+    std::fs::create_dir_all(&config).expect("a folder for the settings");
+
+    let began = Instant::now();
+    let mut app = App::with(
+        Options::default(),
+        &resources,
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.set_draws_panels(true);
+    app.set_panel_scale(2.0, 2.0);
+    app.start();
+    for _ in 0..100 {
+        app.step();
+        if app.windows().iter().any(|window| window.generation > 0) {
+            break;
+        }
+    }
+    println!("start_ms {:.2}", began.elapsed().as_secs_f64() * 1000.0);
+
+    let step = |app: &mut App| {
+        let began = Instant::now();
+        for _ in 0..STEPS {
+            app.step();
+        }
+        began.elapsed().as_secs_f64() * 1_000_000.0 / f64::from(STEPS)
+    };
+    println!("idle_step_us {:.2}", step(&mut app));
+
+    app.command(command::PREFERENCES);
+    app.command(command::EFFECTS);
+    let began = Instant::now();
+    app.step();
+    println!(
+        "panels_first_draw_ms {:.2}",
+        began.elapsed().as_secs_f64() * 1000.0
+    );
+    println!("panels_idle_step_us {:.2}", step(&mut app));
+    drop(app);
+    let _ = std::fs::remove_dir_all(&config);
+
+    effects(&resources.join("plugins"));
+}
+
+/// Ten seconds of noise through each plug-in of `folder`.
+fn effects(folder: &Path) {
+    let mut files: Vec<_> = std::fs::read_dir(folder)
+        .expect("the plug-ins that come with the app")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "lua"))
+        .collect();
+    files.sort();
+    let frames = 441_000;
+    let mut seed = 0x1234_5678u32;
+    let input: Vec<f32> = (0..frames * 2)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32 * 0.5 - 0.25
+        })
+        .collect();
+    for file in files {
+        let name = file
+            .file_stem()
+            .map(|s| s.to_string_lossy().replace('-', "_"))
+            .unwrap_or_default();
+        let source = std::fs::read_to_string(&file).expect("the file");
+        let plugin = Plugin::load(&source).expect("a plug-in that comes with the app loads");
+        let mut engine = Engine::new(plugin.build(44_100, 2).expect("it built when it loaded"));
+        let mut samples = input.clone();
+        let began = Instant::now();
+        engine.run(&mut samples);
+        let took = began.elapsed().as_secs_f64();
+        println!("effect_{name}_percent {:.3}", took / 10.0 * 100.0);
+    }
+}

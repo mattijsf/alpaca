@@ -1,0 +1,23 @@
+# The most each may cost, checked by tools/budget.py. Set from what an
+# M1 Pro measured on 29 Nov 2026, with half as much again for room. A budget is raised by
+# hand, in a commit that says why; a number the measurement prints and this file does not
+# have fails the check, so a new effect gets its line.
+#
+# name                        most    measured
+start_ms                      6       # 3.7   from nothing to the built-in skin's first frame
+idle_step_us                  1       # 0.13  a step with nothing to do
+panels_first_draw_ms          9       # 6.0   Preferences and Effects for a sharp screen
+panels_idle_step_us           80      # 37-50 a step with both open and nothing changed
+memory_mb                     62      # 41    the most memory the measurement held
+# the share of a core each effect that comes with the app takes while a song plays
+effect_chorus_percent         0.72    # 0.47
+effect_crossfeed_percent      0.21    # 0.13
+effect_flanger_percent        0.70    # 0.46
+effect_karaoke_percent        0.12    # 0.08
+effect_leveler_percent        0.38    # 0.25
+effect_phaser_percent         1.9     # 1.25
+effect_preamp_percent         0.05    # 0.02
+effect_reverb_percent         6.0     # 3.95
+effect_tone_percent           0.20    # 0.13
+effect_virtualbass_percent    0.54    # 0.35
+effect_width_percent          0.05    # 0.015

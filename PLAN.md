@@ -187,7 +187,7 @@ Updated with every step. Whoever picks this up, person or model, starts here.
     and writes a track's sound as plain samples; the player plays it through the same chain
     as a file, gapless, with seeking; its tracks stay in the playlist between runs. The main
     menu's Play names each source and plays all it has. Played on the Mac with the example
-    `core/examples/sources/tones`. Not run on Windows.
+    `core/sources/examples/tones`. Not run on Windows.
   - [ ] Open: the contract's final shape (a program per question now), the App Store's
     sandbox (ExtensionKit there, `spikes/`), a source's account and settings, the version
     check, and a Media Library window to browse a source in: today all of a source is played
@@ -402,14 +402,27 @@ Updated with every step. Whoever picks this up, person or model, starts here.
 4. Step 7, the App Store: the sandbox (files by bookmark, the network for radio), signing.
    The plug-in folder and the settings are already under the app's own names.
 5. AVS.
+6. A current `zip` crate. The one in use (2.6) has advisories in writing entries to disk, its
+   stream reader and AES entries, none of which a skin's reading calls; `deny.toml` lists
+   them until the move.
 
 What comes with the app: walkit-classic (the skin shown first, and the one under every
 classic skin) and walkit-modern, walkit's example skins; Alpaca's own element set under modern
 skins (`core/resources/wasabi`, from Alpaca's `defaultset`); the stand-in fonts, drawn only
-where the system has no Arial or Tahoma (`core/src/fonts.rs`).
+where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-29, the core as a workspace of crates: the owner asked that the core does not
+  grow into one crate that knows everything, with more skin engines, native effects, a
+  media library, sources installed apart from the app, Android on the same engine and a
+  player in the browser to come. One cargo workspace now holds the shared crates under
+  `core/` and the desktop shell. `alpaca-dsp` and `alpaca-sources` are out of the one crate;
+  both build for the browser and for Android with their default features off. The gate
+  holds each crate to `tools/layers.txt`, lists long files, checks what we depend on
+  (cargo-deny, cargo-machete), spelling and scripts, runs the tests with cargo-nextest and
+  keeps what the app costs within `tools/budgets.txt`. Still to come out of `alpaca-core`:
+  the player, the audio device, the panels, the skin host and the C interface.
 - 2026-11-29, the panels' look: the owner found the first Preferences and Effects windows
   looked like a debug overlay, and chose the look of a present-day app over the skin's. The
   cause was not the way of drawing them but what was drawn: the skin's pixel size doubled on

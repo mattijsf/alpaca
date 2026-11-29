@@ -1,0 +1,35 @@
+# Which crate of the workspace may use which. tools/check-crates.py reads this and fails the
+# gate on anything else. ENGINEERING.md says what each crate is for.
+#
+# [uses]      a crate, then the workspace crates it may depend on. A crate not listed here
+#             is refused, so a new crate gets its line first.
+# [only]      an outside crate, then the only workspace crates that may depend on it
+#             directly: what keeps the interpreter, the decoders, the audio device, the
+#             network and the skin engine each in one place.
+# [portable]  crates that build for the browser and for Android with their default features
+#             off: no thread, file, process, clock, device or network of their own.
+
+[uses]
+alpaca-dsp:
+alpaca-sources:
+alpaca-core: alpaca-dsp alpaca-sources
+alpaca-desktop: alpaca-core
+
+[only]
+mlua: alpaca-dsp
+walkit: alpaca-core
+symphonia: alpaca-core
+rustfft: alpaca-core
+cpal: alpaca-core
+coreaudio-rs: alpaca-core
+ureq: alpaca-core
+image: alpaca-core
+zip: alpaca-core
+winit: alpaca-desktop
+softbuffer: alpaca-desktop
+windows-sys: alpaca-desktop
+objc2: alpaca-desktop
+
+[portable]
+alpaca-dsp
+alpaca-sources
