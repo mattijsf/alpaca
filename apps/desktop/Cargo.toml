@@ -29,6 +29,9 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
     "Win32_System_Com",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
 ] }
 
 # the Mac shows them through a layer the window server scales, and draws its menus with AppKit
@@ -40,6 +43,8 @@ objc2-quartz-core = "0.3"
 objc2-core-foundation = "0.3"
 objc2-core-graphics = "0.3"
 objc2-io-surface = "0.3"
+# the process's processor time and start, for --bench
+libc = "0.2"
 
 [target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 softbuffer = { version = "0.4.6", default-features = false, features = ["x11", "wayland", "wayland-dlopen"] }

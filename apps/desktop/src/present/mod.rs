@@ -27,6 +27,11 @@ mod other;
 #[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) use self::other::*;
 
+// getrusage and GetProcessTimes are the system's C functions
+#[cfg_attr(any(windows, target_os = "macos"), allow(unsafe_code))]
+mod usage;
+pub(crate) use self::usage::usage;
+
 /// A key as a menu shows it beside its item, from how the app spells it: `ctrl+shift+k` is
 /// "Ctrl+Shift+K", `num1` "Num. 1", `return` "Enter".
 #[cfg_attr(not(windows), allow(dead_code))]

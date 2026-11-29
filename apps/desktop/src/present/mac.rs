@@ -311,6 +311,15 @@ pub(crate) fn order(bottom_to_top: &[Handle]) {
     }
 }
 
+/// Shows a window that only shows, as a tooltip does: in front, with the keys left where
+/// they are, and the mouse going to what is under it.
+pub(crate) fn show_passive(window: &Window) {
+    let _ = window.set_cursor_hittest(false);
+    if let Some(ns_window) = view(handle(window)).and_then(|view| view.window()) {
+        ns_window.orderFront(None);
+    }
+}
+
 /// Takes the window `other` into the group around `main`: the system then shows the player
 /// as one in Mission Control, brings its windows forward together, and moves the others
 /// along when the main one moves. `other` must be in sight: joining shows it.

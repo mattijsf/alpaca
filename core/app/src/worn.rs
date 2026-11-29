@@ -508,6 +508,7 @@ impl App {
         self.fade_step();
         let mut flags = self.skin.as_mut().map_or(0, |skin| skin.step());
         flags |= self.step_panels();
+        flags |= self.step_tip();
         // after a drag, or when the screens changed: the windows are kept in view, stepped
         // again where they were put elsewhere, so the shell has their places now
         if (flags & skin::MOVED != 0 || self.unsettled) && self.settle() {

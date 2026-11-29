@@ -20,7 +20,7 @@ says where things stand; update Status and its log with every step you finish.
   variables under `bash -c '…'`. A measurement in `spikes/README.md` was wrong once for this
   reason: the app got `--builtin --modern` as one argument.
 - Check a change yourself before saying it works: `tools/gate.sh`, then the app with
-  `--dump <folder>` and look at the pictures, or `tools/budget.py` for cost. Run the app
+  `--dump <folder>` and look at the pictures, or `--bench <seconds>` for cost. Run the app
   with `--volume 0` unless the owner asks to hear it.
 - The gate builds a lot: when the disk is nearly full, `cargo clean` gives back
   several gigabytes.

@@ -287,7 +287,7 @@ fn every_window_is_written_as_a_picture() {
         5,
         "the skin, its three windows and the Preferences"
     );
-    assert_eq!(lines[0], "skin walkit-classic.wsz zoom 1");
+    assert_eq!(lines[0], "skin walkit-classic.wsz zoom 1 origin 0,0");
     assert!(lines[1].starts_with("window 0 id "), "{}", lines[1]);
     assert!(
         lines[4].starts_with(&format!("window 3 id {PREFERENCES_WINDOW} frame ")),

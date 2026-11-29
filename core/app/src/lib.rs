@@ -35,17 +35,20 @@ mod request;
 mod screens;
 mod skin_player;
 mod sources;
+mod tips;
 mod ui_fonts;
 mod visualizer;
 mod worn;
 
+pub use checks::{Cost, Run};
 pub use menu::{menu_items, MenuItem};
 pub use options::Options;
 pub use panels::{View, EFFECTS_WINDOW, PREFERENCES_WINDOW};
-pub use pointer::Cursor;
+pub use pointer::{Cursor, CursorImage, SkinCursor};
 pub use request::{command, Ask, Menu, Picker, Request};
 pub use screens::{into_view, seen, Area};
 pub use skin_player::SkinPlayer;
+pub use tips::TOOLTIP_WINDOW;
 pub use worn::panic_text;
 
 use std::cell::{Cell, RefCell};
@@ -167,6 +170,12 @@ pub struct App {
     /// Where the mouse is on the desktop in points, when the shell says so with its pointer
     /// calls.
     mouse: Option<(i32, i32)>,
+    /// Where the mouse last was with no button down, on the desktop in points.
+    hovered: (i32, i32),
+    /// The tooltip, while one shows.
+    tip: Option<tips::Tip>,
+    /// How many tooltips were drawn.
+    tips_drawn: u64,
 }
 
 impl App {
@@ -263,6 +272,9 @@ impl App {
             dark: true,
             ui_fonts: None,
             mouse: None,
+            hovered: (0, 0),
+            tip: None,
+            tips_drawn: 0,
             settings,
             options,
         };

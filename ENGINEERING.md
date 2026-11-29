@@ -29,11 +29,10 @@ cargo run --release -p alpaca-desktop -- [skin] [songs...]
 ```
 
 `--dump <folder>` writes every window as a PNG after two seconds and quits: the way to look at
-a change with nobody at the screen. It starts from no settings and leaves none. Any other
-run reads and writes the listener's settings: give a run for checking another `HOME`. Add
-`--volume 0` to every run that is not for listening. `--bench <seconds>`, which prints what
-a stretch cost, is not in the desktop shell yet (PLAN.md); `tools/budget.py` measures the
-app with no window.
+a change with nobody at the screen. `--bench <seconds>` prints what that stretch cost. Both
+start from no settings and leave none. Any other run reads and writes the listener's
+settings: give a run for checking another `HOME`. Add `--volume 0` to every run that is
+not for listening.
 
 ### Setup
 
@@ -156,8 +155,8 @@ desktop shell ─── app ────────┼─ audio   └─ source
 
 | Path | What it is |
 | --- | --- |
-| `core/app/src/` | The app, one `impl App` over several files: `lib.rs` the start, the look and saving; `options.rs` the command line; `request.rs` the commands' numbers, the menus' numbers and what the app asks of a shell; `pointer.rs` the mouse: presses, short taps, hover, tooltips and cursors; `menu.rs` every menu as text; `commands.rs` what each command and each pick does; `playlist.rs` the selection, file info and the list as a web page; `prefs.rs` the preferences as pages of rows and what setting one does; `worn.rs` the skin worn, its windows' places, the step and what the skin's buttons ask; `skin_player.rs` the player as the skin's engine sees it; `screens.rs` the screens and the rules that keep a window where one shows it; `visualizer.rs` where the visualizer shows, its presets and keys; `effects.rs` the Effects window as the app sees it; `sources.rs` the sources found and played; `panels.rs` the windows the app draws itself and the mouse on them; `ui_fonts.rs` the fonts those are written in; `checks.rs` every window written as a picture; `settings.rs` the one file kept between runs; `vis.rs` the Visualizer's presets. |
-| `core/ui/src/` | `panel/`: a window of controls, pages of rows, laid out, drawn and answered; the same under every skin, light or dark as the system is, in units that a screen's sharpness turns into pixels (`mod.rs` the panel, its layout and the mouse; `rows.rs` pages and rows; `palette.rs` the colors; `draw.rs` the shapes). `paint.rs`: boxes with round corners, rings, lines and shadows, smooth, at the screen's own pixels, and which part of a window two lists of shapes differ in. `text.rs`: the fonts and the letters. |
+| `core/app/src/` | The app, one `impl App` over several files: `lib.rs` the start, the look and saving; `options.rs` the command line; `request.rs` the commands' numbers, the menus' numbers and what the app asks of a shell; `pointer.rs` the mouse: presses, short taps, hover, tooltips and cursors; `menu.rs` every menu as text; `commands.rs` what each command and each pick does; `playlist.rs` the selection, file info and the list as a web page; `prefs.rs` the preferences as pages of rows and what setting one does; `worn.rs` the skin worn, its windows' places, the step and what the skin's buttons ask; `skin_player.rs` the player as the skin's engine sees it; `screens.rs` the screens and the rules that keep a window where one shows it; `visualizer.rs` where the visualizer shows, its presets and keys; `effects.rs` the Effects window as the app sees it; `sources.rs` the sources found and played; `panels.rs` the windows the app draws itself and the mouse on them; `tips.rs` the tooltip beside the mouse; `ui_fonts.rs` the fonts those are written in; `checks.rs` every window written as a picture and what a stretch of a run cost; `settings.rs` the one file kept between runs; `vis.rs` the Visualizer's presets. |
+| `core/ui/src/` | `panel/`: a window of controls, pages of rows, laid out, drawn and answered; the same under every skin, light or dark as the system is, in units that a screen's sharpness turns into pixels (`mod.rs` the panel, its layout and the mouse; `rows.rs` pages and rows; `palette.rs` the colors; `draw.rs` the shapes). `paint.rs`: boxes with round corners, rings, lines and shadows, smooth, at the screen's own pixels, and which part of a window two lists of shapes differ in. `text.rs`: the fonts and the letters. `tip.rs`: a tooltip. |
 | `core/skin/src/` | `lib.rs`: the engine running one skin, its windows set out apart, each drawn into its own pixels. `host.rs`: what the engine asks of an app: pictures decoded, text measured, actions and switches. `fonts.rs`: Arial and Tahoma under every skin, the system's real fonts where it has them, else the stand-ins in `core/resources/fonts`. `render.rs`: a window's draw list into pixels, only what changed. |
 | `core/player/src/` | `lib.rs` the player and its making, `entry.rs` what the playlist holds, `playlist.rs` the list and its files, `transport.rs` loading, playing and moving on, `heard.rs` volume, equalizer, spectrum and wave, `decode.rs` decoding and radio, `output.rs` what the audio thread runs, `device.rs` the audio device as the player needs it. |
 | `core/audio/src/` | The devices behind that: `coreaudio.rs`, `portable.rs` (cpal), and `resample.rs` for a song at another rate than the device's. |
@@ -165,7 +164,7 @@ desktop shell ─── app ────────┼─ audio   └─ source
 | `core/sources/src/` | `lib.rs` the contract: questions, answers, tracks, what the player needs of a source. With the feature `program`, `program.rs` is the desktop's transport: a source that is a program, asked in lines of text and read as plain samples. |
 | `core/*/tests/`, `core/*/examples/` | Each crate's tests, a file to an area, and the programs that measure it (`effectcost`, `drawcost`, `budget`). The app's are `start`, `menus`, `skin_windows`, `playlist`, `visualizer`, `panel`, `screens`, `settings`, `sources` and `skin_player`, with what they share in `tests/common`. |
 | `core/resources/` | What comes with the app on every system: the built-in skins, the fonts, the wasabi element set and the effect plug-ins. The shell finds this folder beside the program or in the Mac's bundle and hands its path to the app; the tests read it in place. |
-| `apps/desktop/src/` | The shell: `main.rs` finds what comes with the app and starts the event loop; `shell.rs` makes the app, steps it, places the windows and hands over the mouse and the keys; `keys.rs` names the keys as the app knows them; `present/` is the part written for each system: `windows.rs` layered windows, the screens, popup menus and messages, `mac.rs` a layer with an `IOSurface`, the menu bar, the window group, the panels that pick files and the files Finder opens, `other.rs` the same through softbuffer for Linux; `mod.rs` scales pixels by whole numbers. |
+| `apps/desktop/src/` | The shell: `main.rs` finds what comes with the app and starts the event loop; `shell.rs` makes the app, steps it, places the windows and hands over the mouse and the keys, with `shell/checks.rs` for what the command line asks it to do by itself and `shell/cursors.rs` for the cursor over the skin; `keys.rs` names the keys as the app knows them; `present/` is the part written for each system: `windows.rs` layered windows, the screens, popup menus and messages, `mac.rs` a layer with an `IOSurface`, the menu bar, the window group, the panels that pick files and the files Finder opens, `other.rs` the same through softbuffer for Linux, `usage.rs` the processor time and memory `--bench` prints; `mod.rs` scales pixels by whole numbers. |
 | `apps/mac/` | The Mac's bundle: `Info.plist` and the icon (`icon/alpaca.svg`, `Resources/AppIcon.icns`). `tools/bundle-mac.sh` puts the shell and `core/resources` in it. |
 | `vis/` | Builds libprojectM from `third_party/projectm` as a library beside the app; `fresh-buffers.h`, included ahead of projectM's sources, gives a vertex buffer new storage before projectM writes it again. |
 | `tools/` | The gate and what it calls (`check-crates.py` with `layers.txt`, `budget.py` with `budgets.txt`, `sizes.sh`, `cross-check.sh`), `coverage.py`, `setup.sh`, `build-windows.sh`, `bundle-mac.sh`, and `icon.sh`, which makes the Mac's icon from Alpaca's own (`apps/mac/icon/alpaca.svg`). |
@@ -219,9 +218,8 @@ beside `apps/desktop/`.
 - **The first window comes before everything else.** The songs of a start are read after
   the skin's first drawing; plug-ins load when the Effects window opens, or at the start only
   when one was left on.
-- **A change to the step, the renderer or the audio path is measured before and after**,
-  playing and idle (`tools/budget.py`, and `--bench` once the shell has it), and PLAN.md's
-  table is brought up to date.
+- **A change to the step, the renderer or the audio path is measured before and after** with
+  `--bench`, playing and idle, and PLAN.md's table is brought up to date.
 
 ## Testing
 
@@ -238,7 +236,7 @@ A change is done when the gate passes and, where it shows, the app was looked at
 - **A test makes its own files** in a scratch folder: songs as WAV bytes, settings, presets.
   The skins are the ones that come with the app.
 - **What only a shell can show is checked through the app**: `--dump` for pictures,
-  `--click`, `--press-pref`, `--key-window` and `--quit-after` for what
+  `--bench` for cost, `--click`, `--hover`, `--press-pref`, `--key-window` and `--quit-after` for what
   a click, a switch of the Preferences window, the keys going to another window or a restart
   does.
   What nobody has checked is said so in PLAN.md.

@@ -7,6 +7,7 @@
 //! - [`paint`] draws smooth shapes into a [`Canvas`] at the screen's own pixels, and says
 //!   which part of a window two lists of shapes differ in.
 //! - [`text`] has the fonts and lays the letters.
+//! - [`tip`] is a tooltip: a line of text in a small box.
 //!
 //! This crate depends on no other crate of Alpaca. It opens no file and no window: it is
 //! handed the fonts' bytes and the mouse's places, and gives pixels.
@@ -45,6 +46,7 @@
 pub mod paint;
 pub mod panel;
 pub mod text;
+pub mod tip;
 
 /// A box of whole pixels or units, by its left and top edge, its width and its height.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

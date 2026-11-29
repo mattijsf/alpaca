@@ -8,7 +8,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use alpaca_app::{command, App, Ask, Options, Request};
+use alpaca_app::{command, App, Ask, Options, Request, Run};
 use alpaca_player::Player;
 
 use common::*;
@@ -218,4 +218,32 @@ fn the_listeners_own_plugins_are_kept_and_can_go() {
     );
     again.remove_plugin(index);
     assert!(!kept.exists());
+}
+
+#[test]
+fn a_measured_stretch_is_printed_as_shares_and_rates() {
+    let mut app = App::with(
+        Options::parse(&args("--bench 10")),
+        &resources(),
+        (1280, 800),
+        Some(scratch("bench")),
+        Player::silent(),
+    );
+    app.start();
+    app.step();
+    let from = app.cost(1.0, 0.5);
+    let to = app.cost(1.2, 0.6);
+    let run = Run {
+        memory_bytes: 26 << 20,
+        first_window_ms: 120.4,
+        start_ms: 31.6,
+    };
+    let line = app.bench_line(from, to, 10.0, run);
+    assert_eq!(
+        line,
+        "walkit-classic.wsz zoom 1, 10 s: 3.0% of a core (2.0% own code, 1.0% system); \
+         0.0 steps/s, 0.0 windows drawn/s; engine 0.00 ms/s, drawing 0.00 ms/s (0 us a window); \
+         memory 26 MB; 0 songs, 0 underruns; first window 120 ms after the start, of which \
+         the skin, the playlist and the first drawing took 32 ms"
+    );
 }

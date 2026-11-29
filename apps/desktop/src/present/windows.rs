@@ -566,6 +566,13 @@ pub(crate) fn hold(_main: Handle, _other: Handle) {}
 /// the system moves no window along with another.
 pub(crate) fn let_go(_main: Handle, _other: Handle) {}
 
+/// Shows a window that only shows, as a tooltip does: the keys stay where they are (it was
+/// made not to take them), and the mouse goes to what is under it.
+pub(crate) fn show_passive(window: &Window) {
+    let _ = window.set_cursor_hittest(false);
+    window.set_visible(true);
+}
+
 /// Takes the app's windows out of sight: the main window is minimized, and what it owns
 /// goes with it.
 pub(crate) fn hide(main: &Window) {

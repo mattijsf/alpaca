@@ -94,9 +94,10 @@ Linux; the Swift shell and the C interface it used are gone. The items below tha
 in the Swift shell say what the app did then. The desktop shell does not do these yet, and
 they come back in this order (What to do next has it too):
 
-- [ ] `--bench`, the way to measure a run with its windows
-- [ ] tooltips (`App::tooltip`)
-- [ ] a skin's cursors (`App::cursor_picture`)
+- [x] `--bench`, the way to measure a run with its windows
+- [x] tooltips, drawn by the core in the panels' look as one more window, on every system
+- [x] a skin's cursors, moving ones too. The path was run on the Mac and in the Windows VM;
+  the cursor itself was not seen, since neither a background run nor VNC shows one.
 - [ ] the media keys and Now Playing on the Mac, the same on Windows (SMTC)
 - [ ] the Milkdrop window (libprojectM; `vis/` still builds it)
 - [ ] Command-` through the app's windows on the Mac
@@ -437,6 +438,16 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-29, tooltips, skin cursors and `--bench` in the desktop shell. The tooltip is a
+  window the core draws (`alpaca_ui::tip`, placed by `core/app/src/tips.rs` just above the
+  mouse, under it at a screen's top): a shell shows it without giving it the keys. On the
+  Mac winit's `set_visible` makes a window key, so the shell orders a tooltip in front
+  itself; on Windows a window made not to take the focus is shown without it. `--hover
+  x,y` moves the mouse for a `--dump`, which also says the desktop point the layout counts
+  from. Seen on the Mac and in the VM: "Play" over the modern skin's button, for 3 s, the
+  main window still the one in front. `--bench` on a Mac under other load (load average
+  5): walkit-classic playing a tone 3.0% of a core, 22 MB, idle 0.0%; in the Windows VM
+  3.7% and 27 MB. The table above was not changed for a figure from a busy machine.
 - 2026-11-29, one shell: the owner chose the Rust shell for the Mac too. `apps/mac/Sources`,
   the Xcode project, `core/ffi` with its C header, and their checks in the gate and the
   hooks are gone; `apps/mac/` keeps `Info.plist` and the icon. The Mac hands files to a

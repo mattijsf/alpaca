@@ -24,6 +24,7 @@ use alpaca_player::{location_kind, LocationKind};
 ///
 /// Songs named on the command line play at once. The rest is for checking and measuring, and
 /// the shell does it: `--click x,y` and `--press-pref <id>` (each may be given more than once),
+/// `--hover x,y`,
 /// `--key-window <id>`, `--quit-after <seconds>`, `--dump <folder>`, `--bench <seconds>`, `--then-skin <file>` and
 /// `--hidden`.
 #[derive(Debug, Default, Clone)]
@@ -64,6 +65,8 @@ pub struct Options {
     pub then_skin: Option<String>,
     /// `--click`: places the shell clicks at, each `x,y` in layout pixels.
     pub clicks: Vec<String>,
+    /// `--hover`: the place the shell moves the mouse to, `x,y` in layout pixels.
+    pub hover: Option<String>,
     /// `--press-pref`: rows of the Preferences window the shell presses, by their id.
     pub pref_presses: Vec<String>,
     /// `--key-window`: the skin's window, by the engine's id, the shell gives the keys to.
@@ -90,6 +93,7 @@ impl Options {
                 "--base" => options.base = value().map(|v| whole(&v)),
                 "--wasabi" => options.wasabi = value().map(|v| whole(&v)),
                 "--click" => options.clicks.extend(value()),
+                "--hover" => options.hover = value(),
                 "--press-pref" => options.pref_presses.extend(value()),
                 "--key-window" => options.key_window = value(),
                 "--bench" => options.bench = value(),
@@ -135,6 +139,7 @@ impl Options {
             "show-prefs" => on(self.show_prefs),
             "presets" => path(&self.presets),
             "click" => (!self.clicks.is_empty()).then(|| self.clicks.join("\n")),
+            "hover" => self.hover.clone(),
             "press-pref" => (!self.pref_presses.is_empty()).then(|| self.pref_presses.join("\n")),
             "key-window" => self.key_window.clone(),
             _ => None,
@@ -147,6 +152,7 @@ impl Options {
         self.dump.is_none()
             && self.bench.is_none()
             && self.clicks.is_empty()
+            && self.hover.is_none()
             && self.pref_presses.is_empty()
             && self.key_window.is_none()
     }

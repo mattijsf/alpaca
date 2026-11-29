@@ -37,27 +37,34 @@ pub enum Cursor {
     Diagonal,
     /// A window's bottom left or top right corner.
     OtherDiagonal,
-    /// A classic skin's own cursor, by its number among the 29 a skin can bring;
-    /// [`App::cursor_picture`] gives its pictures.
+    /// A cursor a classic skin brings, by its number among the 29 a skin can bring;
+    /// [`App::skin_cursor`] gives its pictures.
     Skin(u32),
 }
 
-impl Cursor {
-    /// The first of the numbers that name a skin's cursors.
-    pub const SKIN: u32 = 100;
+/// One picture of a skin's cursor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CursorImage {
+    /// Its width in pixels.
+    pub width: u32,
+    /// Its height in pixels.
+    pub height: u32,
+    /// The pixel that points, from the left and from the top.
+    pub tip: (u32, u32),
+    /// Its pixels row by row from the top, four bytes each: red, green, blue and alpha,
+    /// the color not multiplied by the alpha.
+    pub rgba: Vec<u8>,
+}
 
-    /// The cursor as a number: 0 to 4 for the system's, and
-    /// [`Cursor::SKIN`] and up for the skin's own.
-    pub fn number(self) -> u32 {
-        match self {
-            Cursor::Arrow => 0,
-            Cursor::LeftRight => 1,
-            Cursor::UpDown => 2,
-            Cursor::Diagonal => 3,
-            Cursor::OtherDiagonal => 4,
-            Cursor::Skin(slot) => Cursor::SKIN + slot,
-        }
-    }
+/// A cursor a classic skin brings: its pictures, and the steps an animated one shows
+/// them in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkinCursor {
+    /// The pictures.
+    pub images: Vec<CursorImage>,
+    /// Which picture each step shows and for how many milliseconds; one step with no time
+    /// for a cursor that stands still.
+    pub steps: Vec<(usize, u32)>,
 }
 
 impl App {
@@ -86,24 +93,31 @@ impl App {
         }
     }
 
-    /// The pictures of the skin's own cursor `slot`, as [`Cursor::Skin`] numbers it, in whole
-    /// numbers: how many steps it has, then for each step the picture it shows and for how
-    /// many milliseconds (one step with no time for a cursor that stands still); how many
-    /// pictures, then for each its width, its height, the tip's place from the left and from
-    /// the top, and its pixels row by row from the top, each `0xAARRGGBB` with the color not
-    /// multiplied by the alpha. `None` when the skin worn has no such cursor.
-    pub fn cursor_picture(&mut self, slot: u32) -> Option<Vec<u32>> {
+    /// The skin's cursor `slot`, as [`Cursor::Skin`] numbers it. `None` when the skin worn
+    /// has no such cursor.
+    pub fn skin_cursor(&mut self, slot: u32) -> Option<SkinCursor> {
         let cursor = self.skin.as_mut()?.runtime.classic_cursor(slot as usize)?;
-        let mut words = vec![cursor.steps.len() as u32];
-        for (frame, ms) in &cursor.steps {
-            words.extend([*frame as u32, *ms]);
-        }
-        words.push(cursor.frames.len() as u32);
-        for frame in &cursor.frames {
-            words.extend([frame.width, frame.height, frame.hot_x, frame.hot_y]);
-            words.extend(&frame.argb);
-        }
-        Some(words)
+        let images = cursor
+            .frames
+            .iter()
+            .map(|frame| CursorImage {
+                width: frame.width,
+                height: frame.height,
+                tip: (frame.hot_x, frame.hot_y),
+                rgba: frame
+                    .argb
+                    .iter()
+                    .flat_map(|argb| {
+                        let [a, r, g, b] = argb.to_be_bytes();
+                        [r, g, b, a]
+                    })
+                    .collect(),
+            })
+            .collect();
+        Some(SkinCursor {
+            images,
+            steps: cursor.steps.clone(),
+        })
     }
 
     /// The mouse went down at `x`, `y` on the viewport, in layout pixels; `touch` numbers the
@@ -131,6 +145,7 @@ impl App {
     /// The mouse moved to `x`, `y` with no button down: the skin gets the hover events, as
     /// in Winamp, and a modern skin's button shows its hover picture.
     pub fn hover(&mut self, x: i32, y: i32) {
+        self.hovered = self.point(x, y);
         if self.panel_hover(x, y) {
             return;
         }

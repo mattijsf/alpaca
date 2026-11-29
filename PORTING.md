@@ -50,6 +50,8 @@ picks from the menu, and it answers what the app asks of it. It decides nothing.
 | The screens | `present::screens`: the monitors' work areas on Windows, the screens less the menu bar and the Dock on the Mac, winit's monitors elsewhere |
 | Showing a window's pixels, scaled by whole numbers | `present::Surface`; `present::scale` where the system does not scale them itself |
 | The windows the app draws (Preferences, Effects) | shown as the skin's are, from `App::windows`; the shell says how sharp the screen is (`App::set_panel_scale`, from winit's scale factor and `present::density`), whether the system is dark (`App::set_dark`) and the mouse's point (`App::set_pointer_point`), and gives such a window the system's shadow where there is one (`View::shadow`) and the opacity the app names (`View::opacity`) |
+| The tooltip of what the mouse is on | one more window from `App::windows`, drawn by the core beside the mouse; it only shows (`View::passive`): the shell shows it in front without giving it the keys (`present::show_passive`) and lets the mouse through it |
+| The cursor | `shell/cursors.rs`: the system's for what `App::cursor_at` names, a skin's (`App::skin_cursor`) made into the system's kind once, a moving one stepped through its pictures |
 | The mouse, hover, the wheel, double clicks | `Shell::window_event`, through `App::layout_point`; a double click by the system's time and distance. Input another program sends a window counts from that window (`Shell::mouse_at`) |
 | The keys | `keys::name` into `App::key_in` |
 | Focus, and the app losing it | `WindowEvent::Focused` into `App::focus` and `App::set_active` |
@@ -61,11 +63,10 @@ picks from the menu, and it answers what the app asks of it. It decides nothing.
 | A panic in the engine | every call goes through `App::guarded` |
 | Saving when the app goes to the background or ends | `App::save` when the focus leaves the app, and at quit |
 
-Not done in the shell yet, each a job a shell has: tooltips (`App::tooltip`), a skin's
-cursors (`App::cursor_picture`), the system's media keys and "now playing", the Milkdrop
-window (libprojectM in a window with OpenGL, fed from `App::vis_area` and the samples
-heard), and going through the app's windows by the system's key for it. PLAN.md has their
-order.
+Not done in the shell yet, each a job a shell has: the system's media keys and "now
+playing", the Milkdrop window (libprojectM in a window with OpenGL, fed from
+`App::vis_area` and the samples heard), and going through the app's windows by the system's
+key for it. PLAN.md has their order.
 
 ## Windows
 

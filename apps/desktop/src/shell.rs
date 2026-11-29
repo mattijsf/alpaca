@@ -21,10 +21,15 @@ use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::ModifiersState;
-use winit::window::{CursorIcon, Theme, Window, WindowAttributes, WindowId, WindowLevel};
+use winit::window::{Theme, Window, WindowAttributes, WindowId, WindowLevel};
 
 use crate::keys;
 use crate::present::{self, Part, Surface};
+
+mod checks;
+mod cursors;
+
+use checks::Check;
 
 /// The soonest the app is stepped again: a frame of a fast screen.
 const SOONEST: Duration = Duration::from_millis(8);
@@ -43,6 +48,8 @@ struct Shown {
     visible: bool,
     /// How much of it shows over what is behind, in percent, as the app last said.
     opacity: i32,
+    /// Whether it only shows, as a tooltip does: it takes no mouse and no keys.
+    passive: bool,
 }
 
 /// What wakes the shell from outside its windows' events.
@@ -94,17 +101,10 @@ pub(crate) struct Shell {
     /// What the command line asked to be done by itself, each at its moment: for checking
     /// the app with nobody at the screen.
     checks: Vec<(Instant, Check)>,
-}
-
-/// Something the command line asked the shell to do by itself.
-#[derive(Debug, Clone)]
-enum Check {
-    /// `--click x,y`: a click at a place on the viewport, in layout pixels.
-    Click(i32, i32),
-    /// `--dump <folder>`: every window written as a picture, and the run ended.
-    Dump(PathBuf),
-    /// `--quit-after <seconds>`: quit, as the menu's Quit does.
-    Quit,
+    /// What `--bench` measures and what it knows of the start.
+    bench: checks::Bench,
+    /// The cursors shown over the skin.
+    cursors: cursors::Cursors,
 }
 
 impl Shell {
@@ -133,11 +133,14 @@ impl Shell {
             focused: None,
             active: true,
             checks: Vec::new(),
+            bench: checks::Bench::default(),
+            cursors: cursors::Cursors::default(),
         }
     }
 
     /// Makes the app, wears the first skin and shows it.
     fn start(&mut self, event_loop: &ActiveEventLoop) {
+        let began = Instant::now();
         let screens = present::screens(event_loop);
         let main = screens
             .first()
@@ -161,7 +164,7 @@ impl Shell {
             in_menu.set(false);
             picked
         })));
-        self.checks = checks(&app, Instant::now());
+        self.checks = checks::planned(&app, Instant::now());
         // what the system started the app to open, which the app keeps for its start
         let files = present::take_opened();
         if !files.is_empty() {
@@ -170,6 +173,7 @@ impl Shell {
         app.guarded((), App::start);
         self.app = Some(app);
         self.pump(event_loop, true);
+        self.bench.started(began);
     }
 
     /// Steps the app and shows what changed, then sleeps until it next has something to do.
@@ -212,6 +216,7 @@ impl Shell {
         for request in app.take_requests() {
             match request {
                 Request::Skin => {
+                    self.cursors.forget();
                     self.shown.clear();
                     self.ids.clear();
                     self.order.clear();
@@ -308,6 +313,7 @@ impl Shell {
         let views = app.windows();
         let frames: Vec<(u32, Area)> = views.iter().map(|v| (v.id, v.frame)).collect();
         let shadows: Vec<u32> = views.iter().filter(|v| v.shadow).map(|v| v.id).collect();
+        let passive: Vec<u32> = views.iter().filter(|v| v.passive).map(|v| v.id).collect();
         drop(views);
         let on_top = app.on_top();
         let main = app.main_window();
@@ -327,7 +333,8 @@ impl Shell {
                 .filter(|main| *main != id)
                 .and_then(|main| self.shown.get(&main))
                 .map(|main| present::handle(&main.window));
-            let Some(mut shown) = make_window(event_loop, frame, on_top, owner) else {
+            let only_shows = passive.contains(&id);
+            let Some(mut shown) = make_window(event_loop, frame, on_top, owner, only_shows) else {
                 continue;
             };
             shown.surface.set_shadow(shadows.contains(&id));
@@ -380,7 +387,11 @@ impl Shell {
                 shown.surface.update(*frame, opacity);
             }
             if !shown.visible {
-                shown.window.set_visible(true);
+                if shown.passive {
+                    present::show_passive(&shown.window);
+                } else {
+                    shown.window.set_visible(true);
+                }
                 shown.visible = true;
                 shown.surface.update(*frame, opacity);
             }
@@ -394,8 +405,12 @@ impl Shell {
                 }
             }
         }
-        // bottom to top, as the skin has them
-        let ids: Vec<u32> = frames.iter().map(|(id, _)| *id).collect();
+        // bottom to top, as the skin has them; a tooltip is above them as it comes
+        let ids: Vec<u32> = frames
+            .iter()
+            .map(|(id, _)| *id)
+            .filter(|id| !passive.contains(id))
+            .collect();
         if ids != self.order {
             let handles: Vec<present::Handle> = ids
                 .iter()
@@ -466,56 +481,14 @@ impl Shell {
             let playing = app.player.borrow().status() == Status::Playing;
             playing.then(|| now + UNSEEN_POLL)
         };
-        if let Some(check) = self.checks.iter().map(|(at, _)| *at).min() {
-            wake = Some(wake.map_or(check, |at| at.min(check)));
+        let check = self.checks.iter().map(|(at, _)| *at).min();
+        for other in [check, self.cursors.due()].into_iter().flatten() {
+            wake = Some(wake.map_or(other, |at| at.min(other)));
         }
         event_loop.set_control_flow(match wake {
             Some(at) => ControlFlow::WaitUntil(at),
             None => ControlFlow::Wait,
         });
-    }
-
-    /// Does what the command line asked for whose moment has come. True when something was
-    /// done.
-    fn run_checks(&mut self, event_loop: &ActiveEventLoop) -> bool {
-        let now = Instant::now();
-        let due: Vec<Check> = self
-            .checks
-            .iter()
-            .filter(|(at, _)| *at <= now)
-            .map(|(_, check)| check.clone())
-            .collect();
-        self.checks.retain(|(at, _)| *at > now);
-        for check in &due {
-            let Some(app) = self.app.as_mut() else {
-                break;
-            };
-            match check {
-                Check::Click(x, y) => {
-                    self.touch += 1;
-                    let (x, y, touch) = (*x, *y, self.touch);
-                    app.guarded((), |app| {
-                        app.pointer_down(x, y, touch);
-                        app.pointer_up(x, y);
-                    });
-                }
-                Check::Dump(folder) => {
-                    app.guarded(0, App::step);
-                    match app.dump(folder) {
-                        #[expect(clippy::print_stdout, reason = "--dump says what it wrote")]
-                        Ok(lines) => println!("{}", lines.join("\n")),
-                        Err(message) => eprintln!("alpaca: {message}"),
-                    }
-                    event_loop.exit();
-                    return true;
-                }
-                Check::Quit => app.guarded((), |app| app.command(command::QUIT)),
-            }
-        }
-        if !due.is_empty() {
-            self.pump(event_loop, true);
-        }
-        !due.is_empty()
     }
 
     /// The main window, when it shows.
@@ -589,22 +562,14 @@ impl Shell {
     }
 
     /// Shows the cursor the app names for the mouse's place.
-    fn show_cursor(&mut self, window: WindowId) {
+    fn show_cursor(&mut self, event_loop: &ActiveEventLoop, window: WindowId) {
         let (x, y) = self.layout_mouse();
-        let Some(app) = self.app.as_mut() else {
+        let shown = self.ids.get(&window).and_then(|id| self.shown.get(id));
+        let (Some(app), Some(shown)) = (self.app.as_mut(), shown) else {
             return;
         };
-        let icon = match app.guarded(Cursor::Arrow, |app| app.cursor_at(x, y)) {
-            Cursor::LeftRight => CursorIcon::EwResize,
-            Cursor::UpDown => CursorIcon::NsResize,
-            Cursor::Diagonal => CursorIcon::NwseResize,
-            Cursor::OtherDiagonal => CursorIcon::NeswResize,
-            // a skin's own cursors are to come
-            Cursor::Arrow | Cursor::Skin(_) => CursorIcon::Default,
-        };
-        if let Some(shown) = self.ids.get(&window).and_then(|id| self.shown.get(id)) {
-            shown.window.set_cursor(icon);
-        }
+        let cursor = app.guarded(Cursor::Arrow, |app| app.cursor_at(x, y));
+        self.cursors.show(event_loop, app, &shown.window, cursor);
     }
 
     fn mouse_button(
@@ -653,7 +618,7 @@ impl Shell {
             _ => return,
         }
         self.pump(event_loop, false);
-        self.show_cursor(window);
+        self.show_cursor(event_loop, window);
     }
 }
 
@@ -681,6 +646,7 @@ impl ApplicationHandler<Wake> for Shell {
 
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
         if let StartCause::ResumeTimeReached { .. } = cause {
+            self.cursors.step();
             if self.run_checks(event_loop) {
                 return;
             }
@@ -735,9 +701,10 @@ impl ApplicationHandler<Wake> for Shell {
                     app.guarded((), |app| app.hover(x, y));
                 }
                 self.pump(event_loop, false);
-                self.show_cursor(window);
+                self.show_cursor(event_loop, window);
             }
             WindowEvent::CursorLeft { .. } if !self.pressed => {
+                self.cursors.left();
                 if let Some(app) = self.app.as_mut() {
                     app.guarded((), App::pointer_leave);
                 }
@@ -815,31 +782,6 @@ impl ApplicationHandler<Wake> for Shell {
     }
 }
 
-/// What the command line asks the shell to do by itself, with the moment for each, counted
-/// from `start`: the clicks a second in, a fifth of a second apart; the pictures after two
-/// seconds; the quit when it says.
-fn checks(app: &App, start: Instant) -> Vec<(Instant, Check)> {
-    let after = |seconds: f64| start + Duration::from_secs_f64(seconds.max(0.0));
-    let mut checks = Vec::new();
-    for (n, click) in app.options.clicks.iter().enumerate() {
-        let at: Vec<i32> = click
-            .split(',')
-            .filter_map(|v| v.trim().parse().ok())
-            .collect();
-        if let [x, y] = at[..] {
-            checks.push((after(1.0 + n as f64 * 0.2), Check::Click(x, y)));
-        }
-    }
-    if let Some(folder) = &app.options.dump {
-        checks.push((after(2.0), Check::Dump(PathBuf::from(folder))));
-    }
-    let quit = app.options.quit_after.as_deref();
-    if let Some(seconds) = quit.and_then(|s| s.parse::<f64>().ok()) {
-        checks.push((after(seconds), Check::Quit));
-    }
-    checks
-}
-
 /// A window for one of the skin's at `frame`: no frame of the system's, out of sight until it
 /// has its pixels. The others are owned by the main window, as Winamp's are: they have no
 /// button on the taskbar, and are minimized and come back with it.
@@ -848,13 +790,15 @@ fn make_window(
     frame: Area,
     on_top: bool,
     owner: Option<present::Handle>,
+    passive: bool,
 ) -> Option<Shown> {
     let attributes = WindowAttributes::default()
         .with_title("Alpaca")
         .with_decorations(false)
         .with_resizable(false)
         .with_visible(false)
-        .with_window_level(level(on_top))
+        .with_active(!passive)
+        .with_window_level(level(on_top || passive))
         .with_position(present::position(frame.x, frame.y))
         .with_inner_size(present::size(frame.w, frame.h));
     let attributes = owned_by(attributes, owner);
@@ -873,6 +817,7 @@ fn make_window(
         generation: 0,
         visible: false,
         opacity: 100,
+        passive,
     })
 }
 

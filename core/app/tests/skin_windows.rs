@@ -310,36 +310,32 @@ fn a_classic_skins_own_cursor_shows_where_the_skin_has_one() {
         let id = skin.runtime.main_window().unwrap();
         skin.runtime.window_rect(id)
     };
-    // over the volume slider it is the skin's, numbered from 100
+    // over the volume slider it is the skin's
     let over_volume = app.cursor_at(main.left + 130, main.top + 62);
     assert_eq!(over_volume, Cursor::Skin(0));
-    assert_eq!(over_volume.number(), Cursor::SKIN);
     // one step that stands still, one picture of 2 by 2 with its tip at 1, 0
-    assert_eq!(
-        app.cursor_picture(0).expect("the cursor's pictures"),
-        [
-            1,
-            0,
-            0,
-            1,
-            2,
-            2,
-            1,
-            0,
-            0xffff_0000,
-            0xff00_ff00,
-            0xff00_00ff,
-            0xff00_0000
-        ]
-    );
+    let cursor = app.skin_cursor(0).expect("the cursor's pictures");
+    assert_eq!(cursor.steps, [(0, 0)]);
+    let [image] = &cursor.images[..] else {
+        panic!("one picture, not {}", cursor.images.len());
+    };
+    assert_eq!((image.width, image.height, image.tip), (2, 2, (1, 0)));
+    // red, green, blue and black, as red, green, blue and alpha
+    let pixels = [
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [0, 0, 255, 255],
+        [0, 0, 0, 255],
+    ];
+    assert_eq!(image.rgba, pixels.concat());
     // where the skin brings no cursor the arrow stays, and there are no pictures to give
     assert_eq!(app.cursor_at(main.left + 60, main.top + 40), Cursor::Arrow);
-    assert_eq!(app.cursor_picture(8), None);
+    assert_eq!(app.skin_cursor(8), None);
     // another skin, without cursors: the arrow over its volume slider too
     app.wear(&resources().join("skins/walkit-classic.wsz"));
     app.step();
     assert_eq!(app.cursor_at(main.left + 130, main.top + 62), Cursor::Arrow);
-    assert_eq!(app.cursor_picture(0), None);
+    assert_eq!(app.skin_cursor(0), None);
 }
 
 #[test]

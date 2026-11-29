@@ -12,6 +12,7 @@
 use std::time::{Duration, Instant};
 
 use super::screens::Area;
+use super::tips::TOOLTIP_WINDOW;
 use super::{App, Request};
 use alpaca_skin as skin;
 use alpaca_ui::paint::{damage, draw, Shape};
@@ -76,6 +77,9 @@ pub struct View<'a> {
     /// How much of it shows over what is behind, in percent: a skin's window as the listener
     /// set it ([`App::opacity`]), one of the app's own all of it.
     pub opacity: i32,
+    /// Whether it only shows: a tooltip, which takes no mouse and no keys and is not the
+    /// window in front for having come.
+    pub passive: bool,
 }
 
 /// How large a panel is shown: the pixels a unit of it is, and the pixels a point of the
@@ -97,7 +101,7 @@ impl Default for Look {
 
 impl Look {
     /// The points that `pixels` pixels take.
-    fn points(self, pixels: i32) -> i32 {
+    pub(super) fn points(self, pixels: i32) -> i32 {
         (pixels as f32 / self.density).ceil() as i32
     }
 
@@ -210,7 +214,7 @@ impl App {
 
     /// The point of the desktop a pointer call's layout pixel `x`, `y` stands for: the one
     /// the shell last said, when that is in this pixel.
-    fn point(&self, x: i32, y: i32) -> (i32, i32) {
+    pub(super) fn point(&self, x: i32, y: i32) -> (i32, i32) {
         let (ox, oy) = self.origin();
         self.mouse
             .filter(|at| self.layout_point(at.0, at.1) == (x, y))
@@ -337,7 +341,7 @@ impl App {
     }
 
     /// The colors of the app's own windows: dark or light, as the system is.
-    fn palette(&self) -> Palette {
+    pub(super) fn palette(&self) -> Palette {
         if self.dark {
             Palette::dark()
         } else {
@@ -390,7 +394,7 @@ impl App {
     }
 
     /// Every window the shell shows, bottom to top: the skin's as the last step left them,
-    /// then the app's own, which lie over them. Each with where it is on the desktop in
+    /// then the app's own, which lie over them, and the tooltip over all. Each with where it is on the desktop in
     /// points and its pixels.
     pub fn windows(&self) -> Vec<View<'_>> {
         let (ox, oy) = self.origin();
@@ -416,6 +420,7 @@ impl App {
                 ),
                 shadow: false,
                 opacity: self.opacity,
+                passive: false,
             })
             .collect();
         let look = self.panel_look;
@@ -435,6 +440,26 @@ impl App {
                 changed: window.changed,
                 shadow: true,
                 opacity: 100,
+                passive: false,
+            });
+        }
+        if let Some(tip) = &self.tip {
+            views.push(View {
+                id: TOOLTIP_WINDOW,
+                frame: Area::new(
+                    tip.at.0,
+                    tip.at.1,
+                    look.points(tip.canvas.w),
+                    look.points(tip.canvas.h),
+                ),
+                w: tip.canvas.w,
+                h: tip.canvas.h,
+                pixels: &tip.canvas.pixels,
+                generation: tip.generation,
+                changed: Rect::new(0, 0, tip.canvas.w, tip.canvas.h),
+                shadow: true,
+                opacity: 100,
+                passive: true,
             });
         }
         views
