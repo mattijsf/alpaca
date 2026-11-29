@@ -1,0 +1,494 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The transport: loading a song, playing, pausing, stopping, moving on to the next, seeking.
+
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use crate::decode::{self, Stream};
+use crate::output::{Output, Source};
+use alpaca_sources::{self as sources, MusicSource};
+
+use crate::entry::Entry;
+use crate::{Next, Player, Playing, Status};
+
+impl Player {
+    /// Whether it plays, is paused or is stopped.
+    pub fn status(&self) -> Status {
+        self.status
+    }
+
+    /// Where the song is, in milliseconds.
+    pub fn position_ms(&self) -> i32 {
+        match &self.playing {
+            Some(p) => {
+                let frames = p.stream.frames_played.load(Ordering::Relaxed);
+                let rate = u64::from(p.stream.sample_rate.load(Ordering::Relaxed).max(1));
+                let at = p.start_ms + (frames * 1000 / rate) as i32;
+                match self.length_ms() {
+                    0 => at,
+                    length => at.min(length),
+                }
+            }
+            None => self.resume_ms,
+        }
+    }
+
+    /// The current song's length in milliseconds; 0 when it is not known, as for a radio stream.
+    pub fn length_ms(&self) -> i32 {
+        self.entry().map_or(0, |e| e.info.length_ms)
+    }
+
+    /// Loads the current entry from `start_ms` and hands it to the output, playing or held.
+    pub(crate) fn load(&mut self, start_ms: i32, play: bool) {
+        self.unload();
+        let Some(entry) = self.entry() else {
+            self.status = Status::Stopped;
+            return;
+        };
+        // a radio stream says its sample rate once its first bytes are read
+        let rate = if decode::is_url(&entry.path) {
+            0
+        } else {
+            entry.info.sample_rate.max(8000)
+        };
+        let (stream, ring) = self.begin(entry, start_ms, rate);
+        self.playing = Some(Playing {
+            stream,
+            start_ms,
+            unheard: None,
+            waiting: Some(ring),
+        });
+        self.resume_ms = start_ms;
+        self.status = if play {
+            Status::Playing
+        } else {
+            Status::Paused
+        };
+        self.attach();
+    }
+
+    /// Hands the loaded song to an output for its sample rate, once that is known.
+    pub(crate) fn attach(&mut self) {
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
+        let rate = playing.stream.sample_rate.load(Ordering::Acquire);
+        if rate == 0 || playing.waiting.is_none() {
+            return;
+        }
+        let Some(ring) = playing.waiting.take() else {
+            return;
+        };
+        if let Some(open) = self.open {
+            // the unit takes one sample rate: a song at another gets a unit of its own
+            if self.output.as_ref().is_some_and(|o| o.sample_rate != rate) {
+                self.output = None;
+            }
+            if self.output.is_none() {
+                // the effects are built for the song's sample rate with the unit
+                let rack = self.rack.connect(rate);
+                match Output::new(rate, self.shared.clone(), rack, open) {
+                    Ok(output) => self.output = Some(output),
+                    Err(message) => eprintln!("alpaca: {message}"),
+                }
+            }
+        }
+        match &mut self.output {
+            Some(output) => output.play(Source {
+                stream: playing.stream.clone(),
+                ring,
+                follows: false,
+            }),
+            None => playing.unheard = Some(ring),
+        }
+        self.run(self.status == Status::Playing);
+    }
+
+    /// Lets the output run or holds it.
+    pub(crate) fn run(&mut self, play: bool) {
+        self.shared.playing.store(play, Ordering::Relaxed);
+        if let Some(output) = &mut self.output {
+            if play {
+                output.start();
+            } else {
+                output.stop();
+            }
+        }
+        self.status = if play {
+            Status::Playing
+        } else {
+            Status::Paused
+        };
+    }
+
+    /// Lets go of the song loaded: its decoder stops, and the next one's.
+    pub(crate) fn unload(&mut self) {
+        if let Some(p) = self.playing.take() {
+            p.stream.cancel.store(true, Ordering::Release);
+        }
+        self.forget_next();
+        self.shared.tap.clear();
+    }
+
+    /// The music sources whose tracks the playlist can hold are `sources` now.
+    pub fn set_sources(&mut self, sources: Vec<Arc<dyn MusicSource>>) {
+        self.sources = sources;
+    }
+
+    /// The music sources, as last set.
+    pub fn sources(&self) -> &[Arc<dyn MusicSource>] {
+        &self.sources
+    }
+
+    /// Adds a track of the source `source` to the end of the playlist; its place.
+    pub fn add_track(&mut self, source: &str, track: &sources::Track) -> usize {
+        self.forget_next();
+        let address = sources::address(source, &track.id);
+        self.playlist.push(Entry::of_source(
+            &address,
+            &track.title,
+            &track.artist,
+            track.length_ms,
+        ));
+        self.playlist.len() - 1
+    }
+
+    /// Puts an entry made elsewhere at the end of the playlist: a source's track as it was
+    /// kept between runs.
+    pub fn add_entry(&mut self, entry: Entry) {
+        self.forget_next();
+        self.playlist.push(entry);
+    }
+
+    /// Starts reading `entry` from `start_ms`: a file or a stream decoded at `rate`, a
+    /// source's track as the plain samples its source hands over.
+    pub(crate) fn begin(
+        &self,
+        entry: &Entry,
+        start_ms: i32,
+        rate: u32,
+    ) -> (Arc<Stream>, rtrb::Consumer<f32>) {
+        let Some((id, track)) = sources::parts(&entry.path) else {
+            return decode::spawn(entry.path.clone(), start_ms, rate);
+        };
+        let source = self.sources.iter().find(|s| s.id() == id).cloned();
+        let open: decode::Opener = Box::new(move || match source {
+            Some(source) => source.audio(&track, start_ms),
+            None => Err(format!("the source {id} is not there")),
+        });
+        decode::spawn_plain(open, sources::SAMPLE_RATE, entry.title.clone())
+    }
+
+    /// Whether the player stops when the song that plays is over.
+    pub fn stop_after_current(&self) -> bool {
+        self.stop_after
+    }
+
+    /// Stops when the song that plays is over, in place of going on to the next, or not.
+    /// It holds for that one song.
+    pub fn set_stop_after_current(&mut self, on: bool) {
+        self.stop_after = on;
+        if on {
+            self.forget_next();
+        }
+    }
+
+    /// Lets go of the song picked to follow: the playlist or its order changed.
+    pub(crate) fn forget_next(&mut self) {
+        if let Some(stream) = self.next.take().and_then(|n| n.stream) {
+            stream.cancel.store(true, Ordering::Release);
+        }
+    }
+
+    /// Picks the song after the current one once the current one is decoded to its end, and
+    /// starts decoding it, so that the output goes on to it with no gap. A song at another
+    /// sample rate is only picked: the output is opened for it when it comes.
+    pub(crate) fn decode_ahead(&mut self) {
+        let Some(playing) = &self.playing else {
+            return;
+        };
+        let ready = self.status == Status::Playing
+            && !self.stop_after
+            && self.next.is_none()
+            && playing.waiting.is_none()
+            && playing.stream.decoded_all.load(Ordering::Acquire)
+            && !playing.stream.ended.load(Ordering::Acquire)
+            && self.entry().is_some_and(|e| !decode::is_url(&e.path));
+        if !ready {
+            return;
+        }
+        let rate = playing.stream.sample_rate.load(Ordering::Acquire);
+        let Some(index) = self.following() else {
+            return;
+        };
+        let entry = &self.playlist[index];
+        let same_rate = !decode::is_url(&entry.path) && entry.info.sample_rate.max(8000) == rate;
+        if !same_rate {
+            self.next = Some(Next {
+                index,
+                stream: None,
+                unheard: None,
+            });
+            return;
+        }
+        let (stream, ring) = self.begin(entry, 0, rate);
+        let unheard = match &mut self.output {
+            Some(output) => {
+                output.play(Source {
+                    stream: stream.clone(),
+                    ring,
+                    follows: true,
+                });
+                None
+            }
+            None => Some(ring),
+        };
+        self.next = Some(Next {
+            index,
+            stream: Some(stream),
+            unheard,
+        });
+    }
+
+    /// The current song ended: the one picked ahead takes over, already playing when it was
+    /// decoded ahead; else it is loaded now.
+    pub(crate) fn go_on_to(&mut self, next: Next) {
+        if self.shuffle {
+            self.shuffled.push(self.index);
+        }
+        self.index = next.index;
+        self.resume_ms = 0;
+        match next.stream {
+            Some(stream) => {
+                self.playing = Some(Playing {
+                    stream,
+                    start_ms: 0,
+                    unheard: next.unheard,
+                    waiting: None,
+                });
+            }
+            None => self.load(0, true),
+        }
+    }
+
+    /// Plays the current entry: from its start, or on from where it was paused.
+    pub fn play(&mut self) {
+        match self.status {
+            Status::Paused if self.playing.is_some() => self.run(true),
+            Status::Playing => self.load(0, true),
+            _ => {
+                let from = std::mem::take(&mut self.resume_ms);
+                self.load(from, true);
+            }
+        }
+    }
+
+    /// Pauses, or goes on when paused.
+    pub fn pause(&mut self) {
+        match self.status {
+            Status::Playing => self.run(false),
+            Status::Paused => self.play(),
+            Status::Stopped => {}
+        }
+    }
+
+    /// Stops; the current entry stays current.
+    pub fn stop(&mut self) {
+        self.unload();
+        self.shared.playing.store(false, Ordering::Relaxed);
+        if let Some(output) = &mut self.output {
+            output.stop();
+            output.collect();
+        }
+        self.status = Status::Stopped;
+        self.resume_ms = 0;
+    }
+
+    /// Makes entry `index` current and plays it.
+    pub fn play_index(&mut self, index: usize) {
+        if index < self.playlist.len() {
+            self.index = index;
+            self.load(0, true);
+        }
+    }
+
+    /// Makes entry `index` current without playing it, when nothing plays.
+    pub fn select(&mut self, index: usize) {
+        if index < self.playlist.len() && self.status == Status::Stopped {
+            self.index = index;
+            self.resume_ms = 0;
+        }
+    }
+
+    /// The entry after this one: the next in the list, or any other with shuffle on. `None`
+    /// at the end of the list with repeat off.
+    pub(crate) fn following(&mut self) -> Option<usize> {
+        let n = self.playlist.len();
+        if n == 0 {
+            return None;
+        }
+        if self.shuffle && n > 1 {
+            // a small generator is enough to pick a song
+            self.seed ^= self.seed << 13;
+            self.seed ^= self.seed >> 17;
+            self.seed ^= self.seed << 5;
+            let step = 1 + self.seed as usize % (n - 1);
+            return Some((self.index + step) % n);
+        }
+        match self.index + 1 {
+            next if next < n => Some(next),
+            _ if self.repeat => Some(0),
+            _ => None,
+        }
+    }
+
+    /// Goes to the next entry, by the order shuffle and repeat give.
+    pub fn next(&mut self) {
+        let was = self.status;
+        if let Some(next) = self
+            .following()
+            .or((!self.playlist.is_empty()).then_some(0))
+        {
+            if self.shuffle {
+                self.shuffled.push(self.index);
+            }
+            self.index = next;
+            self.resume_ms = 0;
+            match was {
+                Status::Stopped => self.unload(),
+                _ => self.load(0, was == Status::Playing),
+            }
+        }
+    }
+
+    /// Goes to the entry before.
+    pub fn previous(&mut self) {
+        let was = self.status;
+        let n = self.playlist.len();
+        if n == 0 {
+            return;
+        }
+        self.index = match self.shuffled.pop() {
+            Some(before) if self.shuffle && before < n => before,
+            _ => (self.index + n - 1) % n,
+        };
+        self.resume_ms = 0;
+        match was {
+            Status::Stopped => self.unload(),
+            _ => self.load(0, was == Status::Playing),
+        }
+    }
+
+    /// Moves the current song to `ms` milliseconds.
+    pub fn seek_to(&mut self, ms: i32) {
+        // a radio stream has no other place to go to
+        if self.entry().is_some_and(|e| decode::is_url(&e.path)) {
+            return;
+        }
+        let ms = ms.clamp(0, self.length_ms().max(0));
+        match self.status {
+            Status::Stopped => self.resume_ms = ms,
+            status => self.load(ms, status == Status::Playing),
+        }
+    }
+
+    /// Moves on when the song has ended. Called before the skin reads the player.
+    pub fn poll(&mut self) {
+        if let Some(output) = &mut self.output {
+            output.collect();
+        }
+        self.rack.collect();
+        self.hear_news();
+        self.attach();
+        // a stream that ended before it said what it is could not be opened
+        let failed = self
+            .playing
+            .as_ref()
+            .is_some_and(|p| p.waiting.is_some() && p.stream.decoded_all.load(Ordering::Acquire));
+        if failed {
+            self.stop();
+        }
+        // with no output the player takes what the decoder made, and the song is over when
+        // the decoder is done and the ring is empty
+        if let (Status::Playing, Some(p)) = (self.status, &mut self.playing) {
+            if let Some(ring) = &mut p.unheard {
+                let done = p.stream.decoded_all.load(Ordering::Acquire);
+                let mut taken = 0;
+                while let Ok(chunk) = ring.read_chunk(ring.slots()) {
+                    if chunk.is_empty() {
+                        break;
+                    }
+                    taken += chunk.len();
+                    chunk.commit_all();
+                }
+                p.stream
+                    .frames_played
+                    .fetch_add((taken / 2) as u64, Ordering::Relaxed);
+                if done && ring.is_empty() {
+                    p.stream.ended.store(true, Ordering::Release);
+                }
+            }
+        }
+        let ended = self.status == Status::Playing
+            && self
+                .playing
+                .as_ref()
+                .is_some_and(|p| p.stream.ended.load(Ordering::Acquire));
+        if !ended {
+            self.decode_ahead();
+            return;
+        }
+        // asked to stop after this song: it is the next one that waits, not playing
+        if std::mem::take(&mut self.stop_after) {
+            let next = self.following();
+            self.stop();
+            if let Some(next) = next {
+                self.index = next;
+            }
+            return;
+        }
+        if let Some(next) = self.next.take() {
+            self.go_on_to(next);
+        } else if let Some(next) = self.following() {
+            if self.shuffle {
+                self.shuffled.push(self.index);
+            }
+            self.index = next;
+            self.load(0, true);
+        } else {
+            self.stop();
+            self.index = 0;
+        }
+    }
+
+    /// Takes over what a radio stream said of itself: its format, the station and the song.
+    pub(crate) fn hear_news(&mut self) {
+        let Some(playing) = &self.playing else {
+            return;
+        };
+        let Ok(mut news) = playing.stream.news.lock() else {
+            return;
+        };
+        let (info, station, title) = (news.info.take(), news.station.take(), news.title.take());
+        drop(news);
+        let Some(entry) = self.playlist.get_mut(self.index) else {
+            return;
+        };
+        if let Some(info) = info {
+            entry.info = info;
+        }
+        if let Some(station) = station {
+            entry.info.tags.insert("album".into(), station.clone());
+            entry.title = station;
+        }
+        if let Some(title) = title {
+            // the song, with the station after it when there is one
+            entry.title = match entry.info.tags.get("album") {
+                Some(station) => format!("{title} ({station})"),
+                None => title.clone(),
+            };
+            entry.info.tags.insert("title".into(), title);
+        }
+    }
+}
