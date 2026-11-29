@@ -37,7 +37,8 @@ events on all three; `src/present/` is the part written for each system: layered
 Windows, a layer with an `IOSurface` and the system's menus on the Mac, softbuffer elsewhere.
 `tools/build-windows.sh` builds it for Windows on ARM from a Mac with zig, and
 `tools/bundle-mac.sh` puts it in the Mac's app bundle; the program looks for `resources`
-beside it or in the bundle.
+beside it or in the bundle. `tools/package.sh` makes an archive of the Windows or the Linux
+build with what goes beside the program.
 
 The shell makes the app from its command line, the folder of what comes with it and the size
 of the main screen, says where all its screens are, and starts it. From then on it does three

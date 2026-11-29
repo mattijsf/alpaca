@@ -1,0 +1,67 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Puts the desktop app for Windows or Linux together as one archive in target/dist, to try
+# it on another machine. It is not a release: nothing is signed, nothing is uploaded.
+#
+#   tools/package.sh windows            target/dist/alpaca-windows-arm64.zip
+#   ARCH=x86_64 tools/package.sh windows    target/dist/alpaca-windows-x64.zip
+#   tools/package.sh linux              target/dist/alpaca-linux-<this Mac's processor>.tar.gz
+#
+# The Windows one is built here with zig (tools/build-windows.sh); Milkdrop's two libraries
+# go in when vis/build-projectm-windows.sh has built them for that processor. The Linux one
+# is built in the container of tools/linux-run.sh, as a release this time, against the C
+# library of Debian 12: it runs on a Linux at least that new. libprojectM goes in when
+# `tools/linux-run.sh projectm` has built it.
+set -eu
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+dist="$PWD/target/dist"
+mkdir -p "$dist"
+
+case "${1:-}" in
+    windows)
+        arch="${ARCH:-aarch64}"
+        case "$arch" in
+            aarch64) name=arm64 ;;
+            x86_64) name=x64 ;;
+            *)
+                echo "package.sh: ARCH is aarch64 or x86_64" >&2
+                exit 1
+                ;;
+        esac
+        ARCH="$arch" tools/build-windows.sh >/dev/null
+        stage="$dist/alpaca-windows-$name"
+        rm -rf "$stage" "$stage.zip"
+        mkdir -p "$stage"
+        cp "target/$arch-pc-windows-gnullvm/release/alpaca.exe" "$stage/"
+        # the program without what a debugger reads: a quarter of its size. The toolchain's
+        # own objcopy knows Windows' format.
+        host="$(rustc -vV | sed -n 's/^host: //p')"
+        "$(rustc --print sysroot)/lib/rustlib/$host/bin/rust-objcopy" --strip-debug "$stage/alpaca.exe"
+        cp -R core/resources "$stage/resources"
+        if [ -d "vis/lib/windows-$name" ]; then
+            cp "vis/lib/windows-$name"/*.dll "$stage/"
+        fi
+        (cd "$dist" && zip -q -r "alpaca-windows-$name.zip" "alpaca-windows-$name")
+        rm -rf "$stage"
+        echo "$stage.zip"
+        ;;
+    linux)
+        name="$(uname -m)"
+        tools/linux-run.sh sh "CARGO_TARGET_DIR=/target/whole cargo build --release --locked -p alpaca-desktop \
+            && rm -rf /out/alpaca-linux && mkdir -p /out/alpaca-linux/lib \
+            && cp /target/whole/release/alpaca /src/apps/desktop/linux/alpaca.desktop /out/alpaca-linux/ \
+            && strip --strip-debug /out/alpaca-linux/alpaca \
+            && cp -R /src/core/resources /out/alpaca-linux/resources \
+            && cp /src/core/resources/icon.png /out/alpaca-linux/alpaca.png \
+            && (cp /target/release/lib/libprojectM-4.so /out/alpaca-linux/lib/ 2>/dev/null || rmdir /out/alpaca-linux/lib) \
+            && tar -C /out -czf /out/alpaca-linux.tar.gz alpaca-linux && rm -rf /out/alpaca-linux"
+        mv target/linux/alpaca-linux.tar.gz "$dist/alpaca-linux-$name.tar.gz"
+        echo "$dist/alpaca-linux-$name.tar.gz"
+        ;;
+    *)
+        sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'
+        exit 1
+        ;;
+esac

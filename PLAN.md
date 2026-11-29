@@ -494,6 +494,11 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, `tools/package.sh`: the Windows and Linux builds as one archive each in
+  `target/dist`, with `resources` and Milkdrop's libraries, debug info stripped (the
+  program is 9 MB on Windows, 13 MB on Linux; the archives 6 to 7 MB). The x64 zip was
+  unpacked and run in the Windows VM and the Linux one in the container, both with
+  Milkdrop. Nothing is signed and there is no installer yet.
 - 2026-11-30, cost measured again with the desktop shell (the table and the lines under
   it). A sample of the Mac's main thread while a song plays shows no place to gain in the
   shell: it sleeps in all but a few of every thousand samples, spread over the timer, the
