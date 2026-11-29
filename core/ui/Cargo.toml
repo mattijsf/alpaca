@@ -11,5 +11,10 @@ rust-version.workspace = true
 # its font reader only, in src/text.rs
 walkit = { workspace = true }
 
+[dev-dependencies]
+proptest = "1"
+# the stored pictures a drawn panel is held against
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+
 [lints]
 workspace = true

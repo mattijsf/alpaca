@@ -1,0 +1,11 @@
+---
+source: core/app/tests/menus.rs
+expression: app.menu(menu)
+---
+>	Remove misc
+C	43	0	1	Remove all dead files	alt+delete
+C	44	0	1	Remove duplicate entries	
+<
+C	42	0	1	Remove all	ctrl+shift+delete
+C	41	0	1	Crop selected	ctrl+delete
+C	40	0	1	Remove selected	delete

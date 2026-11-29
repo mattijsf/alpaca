@@ -5,6 +5,25 @@
 //! [`Player`] lives on the main thread. A song is decoded on a thread of its own
 //! ([`decode`]) into a ring that the output's callback empties ([`output`]). The audio device
 //! is not here: the player is handed a way to open one ([`device`]).
+//!
+//! A player that makes no sound, as the tests use it:
+//!
+//! ```
+//! use std::path::Path;
+//!
+//! use alpaca_player::{location_kind, LocationKind, Player, Status};
+//!
+//! let mut player = Player::silent();
+//! assert_eq!(player.status(), Status::Stopped);
+//! assert!(player.entries().is_empty());
+//! player.set_volume(128);
+//! assert_eq!(player.volume(), 128);
+//!
+//! // what the listener opens is told apart by its ending
+//! assert_eq!(location_kind(Path::new("a/song.flac")), LocationKind::Audio);
+//! assert_eq!(location_kind(Path::new("a/skin.wsz")), LocationKind::Skin);
+//! assert_eq!(location_kind(Path::new("a/list.m3u")), LocationKind::List);
+//! ```
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]

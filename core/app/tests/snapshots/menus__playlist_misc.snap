@@ -1,0 +1,17 @@
+---
+source: core/app/tests/menus.rs
+expression: app.menu(menu)
+---
+>	Sort list
+C	48	0	1	Sort list by title	ctrl+shift+1
+C	49	0	1	Sort list by filename	ctrl+shift+2
+C	50	0	1	Sort list by path and filename	ctrl+shift+3
+S
+C	51	0	1	Reverse list	ctrl+r
+C	52	0	1	Randomize list	ctrl+shift+r
+<
+C	53	0	1	File info...	alt+3
+>	Misc options
+C	54	0	1	Generate HTML playlist	ctrl+alt+g
+C	55	0	1	Read extended info on selection	
+<

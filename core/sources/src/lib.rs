@@ -26,6 +26,20 @@
 //!
 //! This crate depends on no other crate of Alpaca. Without `program` it opens no file and
 //! starts no program, and builds for every system.
+//!
+//! Reading an answer, and a track's address in a playlist:
+//!
+//! ```
+//! use alpaca_sources::{address, parts, Answer};
+//!
+//! let answer = Answer::read("track\tt1\tA Song\tSomebody\tAn Album\t183000\nmore\n");
+//! assert_eq!(answer.tracks[0].title, "A Song");
+//! assert_eq!(answer.tracks[0].length_ms, 183_000);
+//! assert!(answer.more);
+//!
+//! let at = address("tones", "t1");
+//! assert_eq!(parts(&at), Some(("tones".to_string(), "t1".to_string())));
+//! ```
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]

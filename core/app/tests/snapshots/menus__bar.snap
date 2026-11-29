@@ -1,0 +1,86 @@
+---
+source: core/app/tests/menus.rs
+expression: app.menu(menu)
+---
+>	Alpaca
+C	25	0	0	About Alpaca	
+S
+C	28	0	0	Preferences…	,
+S
+C	26	0	0	Quit Alpaca	q
+<
+>	File
+C	1	0	0	Open Files…	o
+C	2	0	0	Add Files…	l
+C	5	0	0	Add Folder…	shift+l
+C	3	0	0	Add Radio Stream…	u
+S
+C	6	0	0	Load Playlist…	
+C	7	0	0	Save Playlist…	s
+S
+C	4	0	0	Open Skin…	shift+o
+<
+>	Play
+C	10	0	0	Previous	z
+C	11	0	0	Play	x
+C	12	0	0	Pause	c
+C	13	0	0	Stop	v
+C	14	0	0	Next	b
+S
+C	31	0	0	Repeat	r
+C	30	0	0	Shuffle	shift+s
+<
+>	Playlist
+C	45	0	0	Select All	a
+C	46	0	0	Select None	shift+a
+C	47	0	0	Invert Selection	i
+S
+>	Remove misc
+C	43	0	1	Remove all dead files	
+C	44	0	1	Remove duplicate entries	
+<
+C	42	0	1	Remove all	
+C	41	0	1	Crop selected	
+C	40	0	1	Remove selected	
+S
+>	Sort
+C	48	0	1	Sort list by title	
+C	49	0	1	Sort list by filename	
+C	50	0	1	Sort list by path and filename	
+S
+C	51	0	1	Reverse list	
+C	52	0	1	Randomize list	
+<
+C	53	0	1	File Info…	
+<
+>	Skins
+C	200	1	0	walkit-classic	
+C	201	0	0	walkit-modern	
+<
+>	View
+C	20	0	0	Double Size	d
+C	21	0	0	Always on Top	t
+>	Opacity
+C	100	1	0	100 %	
+C	101	0	0	90 %	
+C	102	0	0	80 %	
+C	103	0	0	70 %	
+C	104	0	0	60 %	
+C	105	0	0	50 %	
+C	106	0	0	40 %	
+<
+S
+C	22	0	0	Effects…	e
+C	23	0	0	Visualizer	shift+k
+>	Visualization
+C	23	0	0	Start/Stop plug-in	
+S
+C	60	1	0	Spectrum Analyzer	
+C	61	0	0	Oscilloscope	
+C	62	0	0	Off	
+S
+C	29	0	0	Milkdrop Window	
+C	63	0	0	Random Presets	
+C	24	0	0	Choose Milkdrop presets...	
+<
+<

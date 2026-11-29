@@ -1,0 +1,7 @@
+---
+source: core/app/tests/menus.rs
+expression: app.menu(menu)
+---
+C	3	0	0	Add URL...	ctrl+l
+C	5	0	0	Add folder...	shift+l
+C	2	0	0	Add file(s)...	l

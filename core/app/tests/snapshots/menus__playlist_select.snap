@@ -1,0 +1,7 @@
+---
+source: core/app/tests/menus.rs
+expression: app.menu(menu)
+---
+C	47	0	1	Invert selection	ctrl+i
+C	46	0	1	Select none	
+C	45	0	1	Select all	ctrl+a

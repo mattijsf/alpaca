@@ -102,6 +102,12 @@ impl Panel {
         }
     }
 
+    /// Puts the close button at the top left, as a Mac's windows have it, or at the top
+    /// right. A new panel has it where the system it is built for has it.
+    pub fn set_close_left(&mut self, left: bool) {
+        self.close_left = left;
+    }
+
     /// Gives the panel its pages anew, as their values are now. The page shown stays shown.
     pub fn set_pages(&mut self, pages: Vec<Page>) {
         self.pages = pages;

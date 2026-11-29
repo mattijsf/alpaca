@@ -1,0 +1,12 @@
+---
+source: core/app/tests/menus.rs
+expression: app.menu(menu)
+---
+C	56	0	1	Play item(s)	return
+S
+C	40	0	1	Remove item(s)	delete
+C	41	0	1	Crop files	ctrl+delete
+S
+C	53	0	1	View file info...	alt+3
+S
+C	57	0	1	Explore item(s) folder	ctrl+f

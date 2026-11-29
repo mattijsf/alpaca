@@ -597,3 +597,26 @@ fn the_preferences_spell_themselves_out_and_take_changes() {
         .preferences()
         .contains("\"id\":\"vis.mode\",\"kind\":\"choice\",\"label\":\"Shows\",\"value\":\"off\""));
 }
+
+/// Every menu as text, held against the files in `tests/snapshots`: a menu that changes
+/// shows there, line for line. `INSTA_UPDATE=always cargo test -p alpaca-app --test menus`
+/// keeps the new text.
+#[test]
+fn the_menus_are_as_kept() {
+    let app = start("", &scratch("kept-menus"));
+    for (name, menu) in [
+        ("bar", Menu::Bar),
+        ("main", Menu::Popup),
+        ("options", Menu::Options),
+        ("visualization", Menu::Visualization),
+        ("equalizer", Menu::Equalizer),
+        ("playlist_add", Menu::PlaylistAdd),
+        ("playlist_remove", Menu::PlaylistRemove),
+        ("playlist_select", Menu::PlaylistSelect),
+        ("playlist_misc", Menu::PlaylistMisc),
+        ("playlist_list", Menu::PlaylistList),
+        ("playlist_row", Menu::PlaylistRow),
+    ] {
+        insta::assert_snapshot!(name, app.menu(menu));
+    }
+}

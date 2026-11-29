@@ -1,0 +1,79 @@
+---
+source: core/app/tests/menus.rs
+expression: app.menu(menu)
+---
+C	25	0	0	Alpaca...	
+S
+>	Play
+C	1	0	0	File...	l
+C	3	0	0	URL...	ctrl+l
+C	5	0	0	Folder...	shift+l
+<
+C	53	0	1	View file info...	alt+3
+S
+C	78	1	0	Playlist Editor	alt+e
+C	79	1	0	Equalizer	alt+g
+C	22	0	0	Effects	
+S
+>	Options
+C	28	0	0	Preferences...	ctrl+p
+>	Skins
+C	4	0	0	Load skin...	
+S
+C	200	1	0	walkit-classic	
+C	201	0	0	walkit-modern	
+<
+S
+C	33	1	0	Time elapsed	
+C	32	0	0	Time remaining	
+S
+C	21	0	0	Always On Top	ctrl+a
+C	20	0	0	Double Size	ctrl+d
+>	Opacity
+C	100	1	0	100 %	
+C	101	0	0	90 %	
+C	102	0	0	80 %	
+C	103	0	0	70 %	
+C	104	0	0	60 %	
+C	105	0	0	50 %	
+C	106	0	0	40 %	
+<
+S
+C	31	0	0	Repeat	r
+C	30	0	0	Shuffle	s
+<
+>	Playback
+C	10	0	0	Previous	z
+C	11	0	0	Play	x
+C	12	0	0	Pause	c
+C	13	0	0	Stop	v
+C	14	0	0	Next	b
+S
+C	77	0	0	Stop w/ fadeout	shift+v
+C	76	0	0	Stop after current	ctrl+v
+C	70	0	0	Back 5 seconds	left
+C	71	0	0	Fwd 5 seconds	right
+C	72	0	0	Start of list	ctrl+z
+C	73	0	0	End of list	ctrl+b
+C	74	0	0	10 tracks back	num1
+C	75	0	0	10 tracks fwd	num3
+<
+>	Visualization
+C	23	0	0	Start/Stop plug-in	ctrl+shift+k
+S
+C	60	1	0	Spectrum Analyzer	
+C	61	0	0	Oscilloscope	
+C	62	0	0	Off	
+S
+C	29	0	0	Milkdrop Window	
+C	63	0	0	Random Presets	
+C	24	0	0	Choose Milkdrop presets...	
+<
+>	Skins
+C	4	0	0	Load skin...	
+S
+C	200	1	0	walkit-classic	
+C	201	0	0	walkit-modern	
+<
+S
+C	26	0	0	Exit	alt+f4

@@ -17,6 +17,9 @@ alpaca-ui = { workspace = true }
 alpaca-skin = { workspace = true }
 
 [dev-dependencies]
+proptest = "1"
+# the menus as text, kept in files that fail when a menu changes
+insta = "1"
 # the tests make skins of their own
 zip = { version = "2.6.1", default-features = false, features = ["deflate"] }
 

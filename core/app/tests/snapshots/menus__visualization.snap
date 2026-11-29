@@ -1,0 +1,13 @@
+---
+source: core/app/tests/menus.rs
+expression: app.menu(menu)
+---
+C	23	0	0	Start/Stop plug-in	ctrl+shift+k
+S
+C	60	1	0	Spectrum Analyzer	
+C	61	0	0	Oscilloscope	
+C	62	0	0	Off	
+S
+C	29	0	0	Milkdrop Window	
+C	63	0	0	Random Presets	
+C	24	0	0	Choose Milkdrop presets...

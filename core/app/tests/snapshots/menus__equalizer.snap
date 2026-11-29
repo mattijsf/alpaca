@@ -1,0 +1,23 @@
+---
+source: core/app/tests/menus.rs
+expression: app.menu(menu)
+---
+C	300	0	0	Flat	
+S
+C	301	0	0	Classical	
+C	302	0	0	Club	
+C	303	0	0	Dance	
+C	304	0	0	Laptop speakers/headphones	
+C	305	0	0	Large hall	
+C	306	0	0	Party	
+C	307	0	0	Pop	
+C	308	0	0	Reggae	
+C	309	0	0	Rock	
+C	310	0	0	Soft	
+C	311	0	0	Ska	
+C	312	0	0	Full Bass	
+C	313	0	0	Soft Rock	
+C	314	0	0	Full Treble	
+C	315	0	0	Full Bass & Treble	
+C	316	0	0	Live	
+C	317	0	0	Techno

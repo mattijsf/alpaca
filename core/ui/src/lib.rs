@@ -10,6 +10,34 @@
 //!
 //! This crate depends on no other crate of Alpaca. It opens no file and no window: it is
 //! handed the fonts' bytes and the mouse's places, and gives pixels.
+//!
+//! A panel with one switch, pressed and drawn:
+//!
+//! ```
+//! use alpaca_ui::paint::draw;
+//! use alpaca_ui::panel::{Change, Kind, Outcome, Page, Palette, Panel, Row};
+//! use alpaca_ui::text::UiFonts;
+//! use alpaca_ui::Canvas;
+//!
+//! let row = Row { id: "loud".into(), label: "Loud".into(), kind: Kind::Toggle(false) };
+//! let page = Page { title: "Sound".into(), lit: false, rows: vec![row] };
+//! let mut panel = Panel::new("Things", vec![page], Palette::dark());
+//!
+//! // a press and a release in the row turn the switch
+//! let at = panel.row_rect(0);
+//! let (x, y) = (at.left + 5, at.top + at.height / 2);
+//! panel.press(x, y);
+//! let asked = panel.release(x, y);
+//! assert_eq!(asked, Outcome::Changed(Change { id: "loud".into(), value: "1".into() }));
+//!
+//! // drawn for a screen of the usual sharpness; with no font given there is no text
+//! let (w, h) = panel.pixels(1.0);
+//! let mut canvas = Canvas::new(w, h);
+//! let mut fonts = UiFonts::new(None, None);
+//! let shapes = panel.draw(&mut fonts, true, 1.0);
+//! draw(&mut canvas, &mut fonts, &shapes, None);
+//! assert_eq!(canvas.pixels[(h / 2 * w + w / 2) as usize] >> 24, 0xff);
+//! ```
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
