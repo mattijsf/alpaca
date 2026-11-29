@@ -61,6 +61,8 @@ pub(crate) enum Wake {
     Opened,
     /// A key for the player from the system's media controls.
     Media(MediaKey),
+    /// The system's key for the app's next window was pressed; `true` goes back.
+    Cycle(bool),
 }
 
 /// The shell: the app, and a window for each of the skin's.
@@ -207,6 +209,25 @@ impl Shell {
         self.stale = false;
         self.tell_now_playing();
         self.schedule(event_loop);
+    }
+
+    /// Gives the keys to the next of the app's windows after the one that has them, or
+    /// the one before it.
+    pub(crate) fn cycle(&mut self, back: bool) {
+        let from = self.focused.unwrap_or(u32::MAX);
+        let next = self
+            .app
+            .as_ref()
+            .and_then(|app| app.window_after(from, back));
+        if let Some((id, shown)) = next.and_then(|id| Some((id, self.shown.get(&id)?))) {
+            present::give_keys(&shown.window);
+            // the system says so too, a moment later: the skin shows it now, and a second
+            // press before that goes on from here
+            self.focused = Some(id);
+            if let Some(app) = self.app.as_mut() {
+                app.guarded((), |app| app.focus(id));
+            }
+        }
     }
 
     /// Tells the system the song that plays, when that changed.
@@ -644,6 +665,7 @@ impl ApplicationHandler<Wake> for Shell {
                 app.guarded((), |app| app.open(&files));
             }
             Wake::Media(key) => app.guarded((), |app| app.media_key(key)),
+            Wake::Cycle(back) => self.cycle(back),
         }
         self.pump(event_loop, true);
     }
@@ -736,6 +758,11 @@ impl ApplicationHandler<Wake> for Shell {
                 self.pump(event_loop, true);
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                if let Some(back) = keys::cycles(&event, self.held) {
+                    self.cycle(back);
+                    self.pump(event_loop, true);
+                    return;
+                }
                 let Some(key) = keys::name(&event, self.held) else {
                     return;
                 };

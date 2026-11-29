@@ -39,6 +39,10 @@ fn main() {
     present::take_media_keys(std::sync::Arc::new(move |key| {
         let _ = wake.send_event(shell::Wake::Media(key));
     }));
+    let wake = event_loop.create_proxy();
+    present::take_cycle_key(Box::new(move |back| {
+        let _ = wake.send_event(shell::Wake::Cycle(back));
+    }));
     let mut shell = shell::Shell::new(args, resources(), event_loop.create_proxy());
     if let Err(error) = event_loop.run_app(&mut shell) {
         eprintln!("alpaca: {error}");

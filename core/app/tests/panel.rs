@@ -438,3 +438,29 @@ fn the_effects_are_pages_of_the_rack() {
         [Request::Error(_)]
     ));
 }
+
+#[test]
+fn the_keys_go_through_the_windows_from_the_top_down_and_round() {
+    let mut app = start("cycle");
+    let main = app.main_window().unwrap();
+    let frames = app.frames();
+    // the skin's three, one under the other: the main one, the equalizer, the playlist
+    let mut down: Vec<(i32, u32)> = frames.iter().map(|(id, area)| (area.y, *id)).collect();
+    down.sort_unstable();
+    let order: Vec<u32> = down.iter().map(|(_, id)| *id).collect();
+    assert_eq!(order[0], main);
+    assert_eq!(app.window_after(order[0], false), Some(order[1]));
+    assert_eq!(app.window_after(order[1], false), Some(order[2]));
+    assert_eq!(app.window_after(order[2], false), Some(order[0]), "round");
+    assert_eq!(app.window_after(order[0], true), Some(order[2]), "and back");
+
+    // the Preferences come after the skin's windows
+    app.command(command::PREFERENCES);
+    app.step();
+    assert_eq!(app.window_after(order[2], false), Some(PREFERENCES_WINDOW));
+    assert_eq!(app.window_after(PREFERENCES_WINDOW, false), Some(order[0]));
+    assert_eq!(app.window_after(order[0], true), Some(PREFERENCES_WINDOW));
+    // from a window that is none of them: the first, or the last going back
+    assert_eq!(app.window_after(77, false), Some(order[0]));
+    assert_eq!(app.window_after(77, true), Some(PREFERENCES_WINDOW));
+}

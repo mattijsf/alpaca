@@ -96,15 +96,18 @@ they come back in this order (What to do next has it too):
 
 - [x] `--bench`, the way to measure a run with its windows
 - [x] tooltips, drawn by the core in the panels' look as one more window, on every system
-- [x] a skin's cursors, moving ones too. The path was run on the Mac and in the Windows VM;
-  the cursor itself was not seen, since neither a background run nor VNC shows one.
+- [x] a skin's cursors, moving ones too. Seen in the Windows VM with a test skin, by drawing
+  the session's cursor from inside it (VNC leaves a cursor with alpha out); on the Mac the
+  path ran, the cursor itself was not seen.
 - [x] Now Playing and the media keys on the Mac. The system shows the app, the song, its
   length and whether it plays (read back from the system with a song playing). The keys
   were not pressed: nothing here may send one, so play, pause, next and previous from the
   keyboard or Control Center still want a try by hand.
 - [ ] the same on Windows (SMTC) and Linux (MPRIS)
 - [ ] the Milkdrop window (libprojectM; `vis/` still builds it)
-- [ ] Command-` through the app's windows on the Mac
+- [x] going through the app's windows by a key: Command-` on the Mac, Ctrl+Tab as in Winamp
+  everywhere, Shift for back. Pressed in the Windows VM; on the Mac the windows were gone
+  through with `--cycle`, the key itself was not pressed.
 
 - [x] 1. Windows: one desktop window for each of the skin's, drawn only when it changes;
   drags, docking and snapping by the engine; double size; always on top; the skin's close,
@@ -443,6 +446,12 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-29, the keys through the app's windows. The order is the core's
+  (`App::window_after`: the skin's from the top down, then the app's own). The Mac's own
+  Command-` leaves out the windows of a group, which the skin's are, so the shell takes the
+  key with a local event monitor before the system does. To look at a cursor in the VM,
+  the scheduled task `AlpacaCur` there draws the session's cursor into
+  `C:\alpaca\cursor.png`.
 - 2026-11-29, Now Playing and the media keys in the desktop shell, on the Mac. The core
   says what to tell the system and when (`App::now_playing_change`: another song, the
   transport, a seek of more than a second and a half), and takes the keys

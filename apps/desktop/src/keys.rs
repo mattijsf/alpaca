@@ -6,6 +6,16 @@ use winit::event::KeyEvent;
 use winit::keyboard::{Key, KeyLocation, ModifiersState, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
+/// Whether `event` is the key that goes on to the next of the app's windows, and if so
+/// whether it goes back: Ctrl+Tab as in Winamp, with Shift for back. On a Mac it is the
+/// system's Command and backtick, which `present::take_cycle_key` takes before a window
+/// sees it.
+pub(crate) fn cycles(event: &KeyEvent, held: ModifiersState) -> Option<bool> {
+    let tab = event.logical_key == Key::Named(NamedKey::Tab);
+    let ctrl_only = held.control_key() && !held.alt_key() && !held.super_key();
+    (tab && ctrl_only).then(|| held.shift_key())
+}
+
 /// The name the app knows the key of `event` by (`App::key_in`): the key itself, a letter in
 /// lowercase or a word for a key with no letter (`left`, `delete`, `f1`, `num1` for a digit
 /// of the number pad), with `ctrl+`, `alt+` and `shift+` before it, in that order, for those

@@ -447,6 +447,31 @@ impl App {
         views
     }
 
+    /// The window the keys go to after `from` when the listener goes through the app's
+    /// windows, with Ctrl+Tab as in Winamp or the system's key for it: the skin's from the
+    /// top of the screen down, then the app's own as they lie; `back` goes the other way.
+    /// From a window that is none of them it is the first, or the last going back. `None`
+    /// while fewer than two windows show.
+    pub fn window_after(&self, from: u32, back: bool) -> Option<u32> {
+        let views = self.windows();
+        let taking = views.iter().filter(|view| !view.passive);
+        let (mut skin, own): (Vec<&View<'_>>, Vec<&View<'_>>) =
+            taking.partition(|view| view.id < PREFERENCES_WINDOW);
+        skin.sort_by_key(|view| (view.frame.y, view.frame.x));
+        let order: Vec<u32> = skin.iter().chain(&own).map(|view| view.id).collect();
+        let count = order.len();
+        if count < 2 {
+            return None;
+        }
+        let next = match (order.iter().position(|id| *id == from), back) {
+            (Some(at), false) => (at + 1) % count,
+            (Some(at), true) => (at + count - 1) % count,
+            (None, false) => 0,
+            (None, true) => count - 1,
+        };
+        Some(order[next])
+    }
+
     // the mouse on a panel; each says whether a panel took it
 
     /// The panel at the point `x`, `y` of the desktop: the one on top there.

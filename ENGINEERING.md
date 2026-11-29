@@ -235,7 +235,7 @@ A change is done when the gate passes and, where it shows, the app was looked at
 - **A test makes its own files** in a scratch folder: songs as WAV bytes, settings, presets.
   The skins are the ones that come with the app.
 - **What only a shell can show is checked through the app**: `--dump` for pictures,
-  `--bench` for cost, `--click`, `--hover`, `--press-pref`, `--key-window` and `--quit-after` for what
+  `--bench` for cost, `--click`, `--hover`, `--cycle`, `--press-pref`, `--key-window` and `--quit-after` for what
   a click, a switch of the Preferences window, the keys going to another window or a restart
   does.
   What nobody has checked is said so in PLAN.md.

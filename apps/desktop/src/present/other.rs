@@ -203,6 +203,15 @@ pub(crate) fn show_passive(window: &Window) {
     window.set_visible(true);
 }
 
+/// Gives the keys to `window`.
+pub(crate) fn give_keys(window: &Window) {
+    window.focus_window();
+}
+
+/// The system has no key of its own for the app's next window here: Ctrl+Tab is read from
+/// the keys a window gets.
+pub(crate) fn take_cycle_key(_pressed: Box<dyn Fn(bool)>) {}
+
 /// Takes the app's windows out of sight: the main window is minimized, and what it owns
 /// goes with it.
 pub(crate) fn hide(main: &Window) {

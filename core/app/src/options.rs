@@ -24,7 +24,7 @@ use alpaca_player::{location_kind, LocationKind};
 ///
 /// Songs named on the command line play at once. The rest is for checking and measuring, and
 /// the shell does it: `--click x,y` and `--press-pref <id>` (each may be given more than once),
-/// `--hover x,y`,
+/// `--hover x,y`, `--cycle <times>`,
 /// `--key-window <id>`, `--quit-after <seconds>`, `--dump <folder>`, `--bench <seconds>`, `--then-skin <file>` and
 /// `--hidden`.
 #[derive(Debug, Default, Clone)]
@@ -67,6 +67,8 @@ pub struct Options {
     pub clicks: Vec<String>,
     /// `--hover`: the place the shell moves the mouse to, `x,y` in layout pixels.
     pub hover: Option<String>,
+    /// `--cycle`: how many times the shell goes on to the next of the app's windows.
+    pub cycle: Option<String>,
     /// `--press-pref`: rows of the Preferences window the shell presses, by their id.
     pub pref_presses: Vec<String>,
     /// `--key-window`: the skin's window, by the engine's id, the shell gives the keys to.
@@ -94,6 +96,7 @@ impl Options {
                 "--wasabi" => options.wasabi = value().map(|v| whole(&v)),
                 "--click" => options.clicks.extend(value()),
                 "--hover" => options.hover = value(),
+                "--cycle" => options.cycle = value(),
                 "--press-pref" => options.pref_presses.extend(value()),
                 "--key-window" => options.key_window = value(),
                 "--bench" => options.bench = value(),
@@ -129,6 +132,7 @@ impl Options {
             && self.bench.is_none()
             && self.clicks.is_empty()
             && self.hover.is_none()
+            && self.cycle.is_none()
             && self.pref_presses.is_empty()
             && self.key_window.is_none()
     }

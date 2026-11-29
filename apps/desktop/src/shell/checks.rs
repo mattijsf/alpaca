@@ -22,6 +22,8 @@ pub(super) enum Check {
     Click(i32, i32),
     /// `--hover x,y`: the mouse moved to a place on the viewport, no button down.
     Hover(i32, i32),
+    /// `--cycle <times>`: the keys given to the app's next window, that many times.
+    Cycle(u32),
     /// `--dump <folder>`: every window written as a picture, and the run ended.
     Dump(PathBuf),
     /// `--bench <seconds>`: the stretch to measure starts.
@@ -69,6 +71,9 @@ pub(super) fn planned(app: &App, start: Instant) -> Vec<(Instant, Check)> {
     if let Some((x, y)) = app.options.hover.as_deref().and_then(place) {
         checks.push((after(1.0), Check::Hover(x, y)));
     }
+    if let Some(times) = app.options.cycle.as_deref().and_then(|n| n.parse().ok()) {
+        checks.push((after(1.0), Check::Cycle(times)));
+    }
     if let Some(folder) = &app.options.dump {
         checks.push((after(2.0), Check::Dump(PathBuf::from(folder))));
     }
@@ -115,7 +120,16 @@ impl Shell {
                     app.guarded((), |app| app.hover(x, y));
                     acted = true;
                 }
+                Check::Cycle(times) => {
+                    for _ in 0..*times {
+                        self.cycle(false);
+                    }
+                    acted = true;
+                }
                 Check::Dump(folder) => {
+                    let Some(app) = self.app.as_mut() else {
+                        break;
+                    };
                     app.guarded(0, App::step);
                     match app.dump(folder) {
                         #[expect(clippy::print_stdout, reason = "--dump says what it wrote")]

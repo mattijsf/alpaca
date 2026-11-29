@@ -16,9 +16,9 @@ use objc2::runtime::{AnyObject, NSObject};
 use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicationWillFinishLaunchingNotification,
-    NSColor, NSControl, NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem, NSModalResponseOK,
-    NSOpenPanel, NSResponder, NSSavePanel, NSScreen, NSTextField, NSView, NSWindow,
-    NSWindowAnimationBehavior, NSWindowOrderingMode,
+    NSColor, NSControl, NSEvent, NSEventMask, NSEventModifierFlags, NSMenu, NSMenuItem,
+    NSModalResponseOK, NSOpenPanel, NSResponder, NSSavePanel, NSScreen, NSTextField, NSView,
+    NSWindow, NSWindowAnimationBehavior, NSWindowOrderingMode,
 };
 use objc2_core_foundation::{
     CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
@@ -342,6 +342,48 @@ pub(crate) fn let_go(main: Handle, other: Handle) {
             main.removeChildWindow(&other);
         }
     }
+}
+
+/// Gives the keys to `window` and leaves the windows in their order.
+pub(crate) fn give_keys(window: &Window) {
+    if let Some(ns_window) = view(handle(window)).and_then(|view| view.window()) {
+        ns_window.makeKeyWindow();
+    }
+}
+
+thread_local! {
+    /// What watches for the system's key for the next window, kept for as long as the app runs.
+    static CYCLE_MONITOR: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+}
+
+/// Takes Command and backtick, the system's key for an app's next window, and with Shift
+/// its way back: `pressed` is called with whether it goes back. The system's cycling leaves
+/// out a window that belongs to another's group, and the skin's windows are one group, so
+/// the app goes through them itself.
+pub(crate) fn take_cycle_key(pressed: Box<dyn Fn(bool)>) {
+    /// The key left of 1 on a keyboard laid out as in the United States.
+    const GRAVE: u16 = 50;
+    let handler = block2::RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| {
+        // SAFETY: the system hands a live event for the length of the call
+        let key = unsafe { event.as_ref() };
+        let held = key.modifierFlags()
+            & (NSEventModifierFlags::Command
+                | NSEventModifierFlags::Control
+                | NSEventModifierFlags::Option
+                | NSEventModifierFlags::Shift);
+        let back = NSEventModifierFlags::Command | NSEventModifierFlags::Shift;
+        if key.keyCode() == GRAVE && (held == NSEventModifierFlags::Command || held == back) {
+            pressed(held == back);
+            return std::ptr::null_mut();
+        }
+        event.as_ptr()
+    });
+    // SAFETY: the handler gives back the event it was handed or none, and is called on the
+    // main thread, where it was made
+    let monitor = unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &handler)
+    };
+    CYCLE_MONITOR.with(|kept| *kept.borrow_mut() = monitor);
 }
 
 /// Takes the app's windows out of sight, as the system's Hide does.

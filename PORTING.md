@@ -55,6 +55,7 @@ picks from the menu, and it answers what the app asks of it. It decides nothing.
 | The mouse, hover, the wheel, double clicks | `Shell::window_event`, through `App::layout_point`; a double click by the system's time and distance. Input another program sends a window counts from that window (`Shell::mouse_at`) |
 | The keys | `keys::name` into `App::key_in` |
 | The song in the system's media controls, and their keys | `present::tell_now_playing` with what `App::now_playing_change` gives after a step, and `present::take_media_keys` into `App::media_key`: Control Center, the lock screen and the keyboard's keys on the Mac (`MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`); not on Windows (SMTC) and Linux (MPRIS) yet |
+| Going through the app's windows by a key | `Shell::cycle` gives the keys to the window `App::window_after` names: Ctrl+Tab as in Winamp (`keys::cycles`), and on the Mac Command and backtick, which `present::take_cycle_key` takes before the system's own cycling, since that leaves out the windows of a group |
 | Focus, and the app losing it | `WindowEvent::Focused` into `App::focus` and `App::set_active` |
 | Menus | `present::popup` and `present::menu_bar` from `App::menu_items`: `TrackPopupMenu` on Windows, `NSMenu` and the menu bar on the Mac, none on Linux yet |
 | Letting the listener pick files, folders, a stream's address | `present::ask` from `Ask::picker`: the system's panels on the Mac and on Windows |
@@ -64,10 +65,9 @@ picks from the menu, and it answers what the app asks of it. It decides nothing.
 | A panic in the engine | every call goes through `App::guarded` |
 | Saving when the app goes to the background or ends | `App::save` when the focus leaves the app, and at quit |
 
-Not done in the shell yet, each a job a shell has: the media controls of Windows and Linux,
-the Milkdrop window (libprojectM in a window with OpenGL, fed from `App::vis_area` and the
-samples heard), and going through the app's windows by the system's key for it. PLAN.md
-has their order.
+Not done in the shell yet, each a job a shell has: the media controls of Windows and Linux
+and the Milkdrop window (libprojectM in a window with OpenGL, fed from `App::vis_area` and
+the samples heard). PLAN.md has their order.
 
 ## Windows
 
