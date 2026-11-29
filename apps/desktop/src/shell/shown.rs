@@ -47,7 +47,7 @@ pub(super) fn make_window(
         .with_window_level(level(on_top || passive))
         .with_position(present::position(frame.x, frame.y))
         .with_inner_size(present::size(frame.w, frame.h));
-    let attributes = owned_by(attributes, owner);
+    let attributes = present::clear(owned_by(attributes, owner));
     let attributes = if passive {
         present::passive(attributes)
     } else {

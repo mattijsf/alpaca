@@ -415,7 +415,9 @@ they come back in this order (What to do next has it too):
     skin's menu button; zenity picking files; under openbox the windows where the app
     puts them, with no frames, the others named as going with the main one.
   - [ ] Linux, still: a real desktop (GNOME, KDE) and real hardware were not tried, nor
-    Wayland, where the shell needs XWayland. A partly clear pixel shows over black. The
+    Wayland, where the shell needs XWayland. With no compositor a partly clear pixel
+    shows over black and View > Opacity does nothing; with one (picom in the container)
+    such a pixel is blended and the skin's windows fade, Milkdrop in the skin with them. The
     menu bar a modern skin draws opens the app's menus as popups, which is what Linux
     has. The screens are whole screens: a panel of the desktop is not left out.
   - [x] Milkdrop on Windows: `vis/build-projectm-windows.sh` builds libprojectM and GLEW
@@ -500,6 +502,9 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, Linux: the windows have a 32-bit visual, so a compositor blends partly
+  clear pixels (round corners, soft edges), and View > Opacity works through
+  `_NET_WM_WINDOW_OPACITY`. Seen in the container with picom.
 - 2026-11-30, Windows: the program's file has Alpaca's icon, name and version (read back
   in the VM from the file's version information and its icon).
 - 2026-11-30, Linux: text copied or cut from a field reaches other programs (read back

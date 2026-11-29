@@ -109,8 +109,11 @@ server with no screen, to look at a change from a Mac.
 - **Windows with holes**: on X11 a window gets the shape of what the skin draws (the Shape
   extension, as boxes worked out from the pixels' alpha, `present::solid_boxes`): where the
   skin is clear, what is behind shows and takes the mouse, with or without a compositor.
-  A pixel that is partly clear shows over black; a 32-bit visual and a compositor would
-  blend it, and softbuffer does not hand alpha over. The shell asks the X server for
+  The windows have a 32-bit visual (`present::clear`) and softbuffer hands the pixels
+  over as they are, premultiplied: a compositor blends a pixel that is partly clear with
+  what is behind it, and without one it shows over black. View > Opacity is
+  `_NET_WM_WINDOW_OPACITY` on each of the skin's windows, which a compositor reads; with
+  none every window shows whole. The shell asks the X server for
   shapes over a second connection (`present/other/x11.rs`, on x11rb), since winit keeps
   its own to itself. On Wayland a client cannot say where its windows go, so several
   windows that dock to each other are not possible there: either X11 (through XWayland),

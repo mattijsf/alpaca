@@ -137,13 +137,38 @@ impl Server {
         self.done();
     }
 
+    /// Asks the desktop to show `percent` of `window`, where it composes its windows: all
+    /// of it at 100, which is said by taking the request away.
+    pub(super) fn opacity(&self, window: Window, percent: i32) {
+        let Some(name) = self.atom(b"_NET_WM_WINDOW_OPACITY") else {
+            return;
+        };
+        if percent >= 100 {
+            let _ = self.conn.delete_property(window, name);
+        } else {
+            let part = (f64::from(percent.max(0)) / 100.0 * f64::from(u32::MAX)) as u32;
+            let _ = self.conn.change_property32(
+                PropMode::REPLACE,
+                window,
+                name,
+                AtomEnum::CARDINAL,
+                &[part],
+            );
+        }
+        self.done();
+    }
+
+    /// The number the server has for `name`.
+    fn atom(&self, name: &[u8]) -> Option<u32> {
+        Some(self.conn.intern_atom(false, name).ok()?.reply().ok()?.atom)
+    }
+
     /// The text on the clipboard, asked of whichever program has it; `None` when none has
     /// text, or it does not answer in half a second.
     pub(super) fn clipboard(&self) -> Option<String> {
         let conn = &self.conn;
-        let atom = |name: &[u8]| Some(conn.intern_atom(false, name).ok()?.reply().ok()?.atom);
-        let (board, utf8) = (atom(b"CLIPBOARD")?, atom(b"UTF8_STRING")?);
-        let answer = atom(b"ALPACA_CLIPBOARD")?;
+        let (board, utf8) = (self.atom(b"CLIPBOARD")?, self.atom(b"UTF8_STRING")?);
+        let answer = self.atom(b"ALPACA_CLIPBOARD")?;
         // the program that has the text writes it onto a window of the one that asks
         let window = if let Some(window) = self.asker.get() {
             window

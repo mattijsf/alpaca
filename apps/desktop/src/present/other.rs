@@ -2,8 +2,9 @@
 
 //! Linux, and any other system winit and softbuffer know: the pixels through softbuffer.
 //! On X a window has the shape of what the skin draws: where the skin is clear, what is
-//! behind the window shows and takes the mouse. A pixel that is partly clear shows over
-//! black. [`x11`] asks the X server for that and for the order of the windows; [`menu`]
+//! behind the window shows and takes the mouse. A pixel that is partly clear lets what is
+//! behind it through where the desktop composes its windows, and shows over black where
+//! it does not. [`x11`] asks the X server for that and for the order of the windows; [`menu`]
 //! shows popup menus, which the app draws; [`ask`] has the boxes that pick files; [`copy`]
 //! keeps the text put on the clipboard.
 
@@ -88,6 +89,8 @@ pub(crate) struct Surface {
     solid: Vec<Vec<(i32, i32)>>,
     /// The shape the window was last given; `None` for the box it starts as.
     shape: Option<Vec<Part>>,
+    /// The percent of the window last asked to show.
+    opacity: i32,
 }
 
 impl Surface {
@@ -104,6 +107,7 @@ impl Surface {
             size: (0, 0),
             solid: Vec::new(),
             shape: None,
+            opacity: 100,
         }
     }
 
@@ -148,8 +152,8 @@ impl Surface {
     pub(crate) fn set_shadow(&mut self, _shadow: bool) {}
 
     /// Shows `pixels`, `w` by `h`, `zoom` times as large at `frame` on the desktop. Only
-    /// `changed` is copied again when the size is the same as before. The opacity is not
-    /// shown yet.
+    /// `changed` is copied again when the size is the same as before, and `opacity`
+    /// percent of it shows where the desktop composes its windows.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn show(
         &mut self,
@@ -159,7 +163,7 @@ impl Surface {
         zoom: i32,
         changed: Option<Part>,
         frame: Area,
-        _opacity: i32,
+        opacity: i32,
     ) {
         let size = (w * zoom, h * zoom);
         let whole = Part { x: 0, y: 0, w, h };
@@ -175,11 +179,17 @@ impl Surface {
         self.reshape(pixels, w, zoom, part);
         scale(pixels, w, &mut self.pixels, zoom, part);
         self.place(frame);
-        self.update(frame, 100);
+        self.update(frame, opacity);
     }
 
-    /// Gives the system the pixels as they are.
-    pub(crate) fn update(&mut self, _frame: Area, _opacity: i32) {
+    /// Gives the system the pixels as they are, to show `opacity` percent of.
+    pub(crate) fn update(&mut self, _frame: Area, opacity: i32) {
+        if opacity != self.opacity {
+            self.opacity = opacity;
+            if let Some(server) = x11::server() {
+                server.opacity(handle(&self.window) as u32, opacity);
+            }
+        }
         let (Some(surface), Some(w), Some(h)) = (
             self.buffer.as_mut(),
             NonZeroU32::new(self.size.0 as u32),
@@ -297,6 +307,14 @@ pub(crate) fn fade(_window: &Window, _opacity: i32) {}
 /// goes to the skin's window under it.
 pub(crate) fn show_over(window: &Window) {
     show_passive(window);
+}
+
+/// What a window that shows the app's pixels is made with: on X a visual with a clear
+/// channel, so a desktop that composes its windows shows what is behind a pixel that is
+/// partly clear. The pixels are as the app has them, each color already times how solid
+/// the pixel is.
+pub(crate) fn clear(attributes: WindowAttributes) -> WindowAttributes {
+    attributes.with_transparent(true)
 }
 
 /// What a window that only shows, as a tooltip does, is made with: on X it is a window the

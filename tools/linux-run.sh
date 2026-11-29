@@ -17,7 +17,8 @@
 # target/linux of the checkout is /out in the container: give `--dump /out/<folder>` to
 # get the pictures of a run, and put songs and skins there to open them. The first build
 # takes some minutes; the next ones use what the container kept. WM=0 starts the container
-# with no window manager. The program is built with less optimizing than a release, so a
+# with no window manager. `sh 'picom --backend xrender -b'` starts a compositor, to see
+# clear pixels and the opacity as a desktop that composes shows them. The program is built with less optimizing than a release, so a
 # figure measured here says nothing.
 set -eu
 cd "$(dirname "$0")/.."

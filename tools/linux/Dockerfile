@@ -2,8 +2,8 @@
 #
 # A Linux to build the desktop shell on and to run it with nobody at the screen
 # (tools/linux-run.sh): an X server that shows on no screen, Mesa's software OpenGL, a sound
-# server that plays into nothing, a session bus, a window manager, and zenity for the boxes
-# that pick files.
+# server that plays into nothing, a session bus, a window manager, zenity for the boxes
+# that pick files, and picom to start by hand when a compositor is wanted.
 FROM rust:1-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libasound2-dev pkg-config cmake ninja-build \
@@ -11,6 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 \
     libxcursor1 libxi6 libxrandr2 libxfixes3 libxkbcommon0 libxkbcommon-x11-0 \
     xvfb xauth x11-utils x11-xserver-utils imagemagick xdotool xclip wmctrl openbox zenity \
+    picom \
     dbus dbus-x11 playerctl \
     pulseaudio pulseaudio-utils libasound2-plugins alsa-utils \
     fonts-liberation fonts-dejavu-core \

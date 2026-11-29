@@ -377,6 +377,11 @@ pub(crate) fn show_over(window: &Window) {
     show_passive(window);
 }
 
+/// What a window that shows the app's pixels is made with: nothing more here.
+pub(crate) fn clear(attributes: WindowAttributes) -> WindowAttributes {
+    attributes
+}
+
 /// What a window that only shows, as a tooltip does, is made with: nothing more here.
 pub(crate) fn passive(attributes: WindowAttributes) -> WindowAttributes {
     attributes
