@@ -22,6 +22,7 @@
 pub mod settings;
 pub mod vis;
 
+mod bookmarks;
 mod checks;
 mod commands;
 mod dialogs;
@@ -43,6 +44,7 @@ mod ui_fonts;
 mod visualizer;
 mod worn;
 
+pub use bookmarks::Bookmark;
 pub use checks::{milkdrop_line, Cost, Picture, Run};
 pub use dialogs::DIALOG_WINDOW;
 pub use menu::{menu_items, MenuItem};
@@ -95,6 +97,8 @@ pub struct App {
     fonts: Rc<Fonts>,
     /// The app's own folder, where the listener's plug-ins are.
     config: Option<PathBuf>,
+    /// The songs and streams the listener bookmarked.
+    bookmarks: Vec<Bookmark>,
     /// The part of each screen the windows move on, on the desktop: the main screen first.
     screens: Vec<Area>,
     /// The screen the engine has as its viewport: the one the main window is on.
@@ -244,6 +248,7 @@ impl App {
             skin: None,
             resources: resources.to_path_buf(),
             fonts: Rc::new(Fonts::new(&resources.join("fonts"))),
+            bookmarks: bookmarks::kept(config.as_deref().filter(|_| options.kept())),
             config,
             screens: vec![Area::new(0, 0, screen.0.max(1), screen.1.max(1))],
             view: Area::new(0, 0, screen.0.max(1), screen.1.max(1)),

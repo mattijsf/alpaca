@@ -2,7 +2,7 @@
 
 //! What the app asks the listener in a window of its own ([`alpaca_ui::dialog`]), the same
 //! on every system: the address of a radio stream, a song of the playlist to jump to, a
-//! time in the song to jump to. A shell shows the window with the skin's
+//! time in the song to jump to, a skin to wear. A shell shows the window with the skin's
 //! ([`App::windows`]) and hands over the mouse, the keys and what is typed.
 
 use std::time::{Duration, Instant};
@@ -31,6 +31,10 @@ pub(super) enum Asked {
     JumpToFile,
     /// A time in the song that plays, to go to.
     JumpToTime,
+    /// A skin, looked through in a list and worn as it is chosen.
+    Skin,
+    /// The bookmarks, to play one or to take one out.
+    Bookmarks,
 }
 
 /// The dialog as the app shows it.
@@ -49,10 +53,14 @@ pub(super) struct DialogWindow {
     pressed: bool,
     /// Whether the keys go to it.
     focused: bool,
-    /// For a jump to a song: every entry of the playlist as it is searched, in small
-    /// letters, and the entries that have what is typed.
+    /// What the list is searched in: every entry of the playlist, or every skin, in small
+    /// letters, and the ones that have what is typed.
     names: Vec<String>,
     found: Vec<usize>,
+    /// For the skins: their files' names as the list shows them, and the skin that was
+    /// worn when the dialog opened, to go back to.
+    skins: Vec<String>,
+    before: Option<std::path::PathBuf>,
     /// The row last pressed, and when.
     last_row: Option<(usize, Instant)>,
 }
@@ -111,6 +119,14 @@ impl App {
                 let hint = "Type a part of the song's name";
                 Dialog::new("Jump to file", hint, "Jump", true, palette)
             }
+            Asked::Skin => {
+                let hint = "The arrows wear a skin as they go; type to find one";
+                Dialog::new("Skin browser", hint, "Wear", true, palette)
+            }
+            Asked::Bookmarks => {
+                let hint = "Return plays one; Delete, with nothing typed, takes it out";
+                Dialog::new("Bookmarks", hint, "Play", true, palette)
+            }
             Asked::JumpToTime => {
                 let player = self.player.borrow();
                 let hint = format!(
@@ -122,6 +138,10 @@ impl App {
                 dialog
             }
         };
+        let skins = match asked {
+            Asked::Skin => self.skins(),
+            _ => Vec::new(),
+        };
         let names: Vec<String> = match asked {
             Asked::JumpToFile => {
                 let player = self.player.borrow();
@@ -131,10 +151,17 @@ impl App {
                 };
                 player.entries().iter().map(named).collect()
             }
+            Asked::Skin => skins.iter().map(|skin| skin.to_lowercase()).collect(),
+            Asked::Bookmarks => self.bookmark_names(),
             _ => Vec::new(),
         };
         let all: Vec<usize> = (0..names.len()).collect();
         dialog.set_rows(all.len());
+        // the skin worn is the one chosen at first
+        let worn = self.skin_name();
+        if let Some(row) = skins.iter().position(|skin| *skin == worn) {
+            dialog.choose_row(row);
+        }
         // in the middle of the screen the main window is on
         let look = self.panel_look;
         let (w, h) = dialog.pixels(look.scale);
@@ -157,6 +184,8 @@ impl App {
             focused: true,
             names,
             found: all,
+            skins,
+            before: self.worn.clone(),
             last_row: None,
         });
         self.panel_focus(DIALOG_WINDOW);
@@ -205,16 +234,33 @@ impl App {
     /// Does what an answer of the dialog asks for.
     fn dialog_did(&mut self, outcome: Outcome) {
         match outcome {
-            Outcome::Nothing | Outcome::Changed => {}
+            Outcome::Nothing => {}
+            // in the skins, the one chosen is worn as the listener goes through them
+            Outcome::Changed => {
+                if let Some(skin) = self.skin_chosen() {
+                    self.wear_named(&skin);
+                }
+            }
             Outcome::Typed => {
                 if let Some(window) = self.dialog.as_mut() {
-                    if window.asked == Asked::JumpToFile {
+                    if !window.names.is_empty() {
                         window.found = found(&window.names, window.dialog.field.text());
                         window.dialog.set_rows(window.found.len());
                     }
                 }
             }
-            Outcome::Cancel => self.close_dialog(),
+            Outcome::Cancel => {
+                // the skins go back to the one worn before they were looked through
+                let before = self
+                    .dialog
+                    .as_ref()
+                    .filter(|window| window.asked == Asked::Skin)
+                    .and_then(|window| window.before.clone());
+                self.close_dialog();
+                if let Some(before) = before.filter(|before| Some(before) != self.worn.as_ref()) {
+                    self.wear(&before);
+                }
+            }
             Outcome::Done => {
                 let Some(window) = self.dialog.take() else {
                     return;
@@ -234,8 +280,69 @@ impl App {
                             self.player.borrow_mut().seek_to(ms);
                         }
                     }
+                    Asked::Skin => {
+                        let row = window.dialog.chosen().and_then(|row| window.found.get(row));
+                        if let Some(skin) = row.and_then(|index| window.skins.get(*index)) {
+                            self.wear_named(&skin.clone());
+                        }
+                    }
+                    Asked::Bookmarks => {
+                        let row = window.dialog.chosen().and_then(|row| window.found.get(row));
+                        if let Some(index) = row {
+                            self.play_bookmark(*index);
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    /// Every bookmark as the list of bookmarks is searched: its title and where it is, in
+    /// small letters.
+    fn bookmark_names(&self) -> Vec<String> {
+        let named = |kept: &super::Bookmark| format!("{} {}", kept.title, kept.location);
+        self.bookmarks()
+            .iter()
+            .map(|kept| named(kept).to_lowercase())
+            .collect()
+    }
+
+    /// Takes the bookmark chosen in the list of bookmarks out, when nothing is typed: with
+    /// text in the field, Delete is the field's. True when a bookmark went.
+    fn delete_bookmark_chosen(&mut self) -> bool {
+        let chosen = self.dialog.as_ref().and_then(|window| {
+            let idle = window.asked == Asked::Bookmarks && window.dialog.field.text().is_empty();
+            let row = window.dialog.chosen().filter(|_| idle)?;
+            Some((row, *window.found.get(row)?))
+        });
+        let Some((row, index)) = chosen else {
+            return false;
+        };
+        self.remove_bookmark(index);
+        let names = self.bookmark_names();
+        if let Some(window) = self.dialog.as_mut() {
+            window.found = (0..names.len()).collect();
+            window.names = names;
+            window.dialog.set_rows(window.found.len());
+            window.dialog.choose_row(row);
+        }
+        true
+    }
+
+    /// The skin chosen in the list of skins, by its file's name, while that dialog is open.
+    fn skin_chosen(&self) -> Option<String> {
+        let window = self.dialog.as_ref().filter(|w| w.asked == Asked::Skin)?;
+        let index = window.found.get(window.dialog.chosen()?)?;
+        window.skins.get(*index).cloned()
+    }
+
+    /// Wears the skin the menu offers as `name`, unless it is the one worn.
+    fn wear_named(&mut self, name: &str) {
+        if name == self.skin_name() {
+            return;
+        }
+        if let Some(file) = self.skin_file(name) {
+            self.wear(&file);
         }
     }
 
@@ -273,8 +380,8 @@ impl App {
         let shapes = {
             let player = self.player.borrow();
             let entries = player.entries();
-            let found = &window.found;
-            let row = |row: usize| {
+            let (found, skins) = (&window.found, &window.skins);
+            let song = |row: usize| {
                 let entry = found
                     .get(row)
                     .and_then(|index| Some((index, entries.get(*index)?)));
@@ -283,7 +390,32 @@ impl App {
                     aside: length(entry.info.length_ms),
                 })
             };
-            window.dialog.draw(&mut fonts, active, scale, &row)
+            // a skin by its name, with which of Winamp's two kinds it is
+            let skin = |row: usize| {
+                let file = found.get(row).and_then(|index| skins.get(*index));
+                file.map_or(Entry::default(), |file| {
+                    let (name, kind) = file.rsplit_once('.').unwrap_or((file, ""));
+                    let modern = kind.eq_ignore_ascii_case("wal");
+                    Entry {
+                        text: name.to_string(),
+                        aside: if modern { "modern" } else { "classic" }.to_string(),
+                    }
+                })
+            };
+            let bookmarks = &self.bookmarks;
+            let bookmark = |row: usize| {
+                let kept = found.get(row).and_then(|index| bookmarks.get(*index));
+                kept.map_or(Entry::default(), |kept| Entry {
+                    text: kept.title.clone(),
+                    aside: String::new(),
+                })
+            };
+            let row: &dyn Fn(usize) -> Entry = match window.asked {
+                Asked::Skin => &skin,
+                Asked::Bookmarks => &bookmark,
+                _ => &song,
+            };
+            window.dialog.draw(&mut fonts, active, scale, row)
         };
         let whole = window.canvas.w != w || window.canvas.h != h || window.generation == 0;
         if whole {
@@ -496,6 +628,9 @@ impl App {
     pub(super) fn dialog_key(&mut self, window: u32, key: &str) -> bool {
         if window != DIALOG_WINDOW {
             return false;
+        }
+        if key == "delete" && self.delete_bookmark_chosen() {
+            return true;
         }
         let outcome = self
             .dialog

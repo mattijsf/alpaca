@@ -130,10 +130,20 @@ pub mod command {
     pub const JUMP_TO_FILE: i32 = 81;
     /// Ask for a time in the song, and go there.
     pub const JUMP_TO_TIME: i32 = 82;
+    /// Show the skins in a list, to look through and wear one.
+    pub const SKIN_BROWSER: i32 = 83;
+    /// Bookmark the first selected entry, or the song that plays.
+    pub const BOOKMARK_ADD: i32 = 84;
+    /// Show the bookmarks in a list, to play one or take one out.
+    pub const BOOKMARKS_EDIT: i32 = 85;
     /// Play everything the first music source has, and one more for each source after it.
     pub const SOURCE: i32 = 400;
     /// How many sources have a number.
     pub const SOURCES: usize = 50;
+    /// Play the first bookmark, and one more for each bookmark after it.
+    pub const BOOKMARK: i32 = 500;
+    /// How many bookmarks have a number: the menu lists that many.
+    pub const BOOKMARKS: usize = 100;
     /// Opacity 100 %, and one more for every 10 % less, down to 40 %.
     pub const OPACITY: i32 = 100;
     /// The first skin the menu offers, and one more for each after it: those that come with

@@ -304,6 +304,11 @@ impl Dialog {
         }
     }
 
+    /// Chooses row `row` of the list and brings it into view: as the keys do.
+    pub fn choose_row(&mut self, row: usize) {
+        self.choose(row as i64);
+    }
+
     /// Chooses row `row`, kept inside the list, and brings it into view.
     fn choose(&mut self, row: i64) {
         let Some(count) = self.rows.filter(|count| *count > 0) else {

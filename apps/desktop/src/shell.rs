@@ -437,6 +437,11 @@ impl Shell {
                 }
                 shown.visible = true;
                 shown.surface.update(*frame, opacity);
+                // a window that asks for typing has the keys when it comes, also when it
+                // comes again with another skin's windows
+                if app.takes_text(*id) {
+                    present::give_keys(&shown.window);
+                }
             }
         }
         // every window in sight is in the group around the main one

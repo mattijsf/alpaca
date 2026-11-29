@@ -139,3 +139,88 @@ fn the_mouse_reaches_the_dialog_before_what_is_under_it() {
     let moved = dialog(&app);
     assert_eq!((moved.x, moved.y), (frame.x + 30, frame.y + 40));
 }
+
+#[test]
+fn the_skins_are_looked_through_and_worn_as_they_are_chosen() {
+    let mut app = start("", &scratch("dialog-skins"));
+    assert_eq!(app.skin_name(), "walkit-classic.wsz");
+    // Alt+S, as in Winamp
+    assert!(app.key("alt+s"));
+    app.step();
+    assert_eq!(
+        app.skin_name(),
+        "walkit-classic.wsz",
+        "opening wears nothing"
+    );
+
+    // the arrows wear a skin as they go, and the list stays
+    app.key_in(DIALOG_WINDOW, "down");
+    assert_eq!(app.skin_name(), "walkit-modern.wal");
+    assert!(app.dialog_shown());
+    app.step();
+    assert!(app.windows().iter().any(|view| view.id == DIALOG_WINDOW));
+    // Escape goes back to the one worn before
+    app.key_in(DIALOG_WINDOW, "escape");
+    assert_eq!(app.skin_name(), "walkit-classic.wsz");
+    assert!(!app.dialog_shown());
+
+    // found by a part of its name and taken with Return
+    app.command(command::SKIN_BROWSER);
+    app.type_text(DIALOG_WINDOW, "MODERN");
+    assert_eq!(
+        app.skin_name(),
+        "walkit-classic.wsz",
+        "typing wears nothing"
+    );
+    app.key_in(DIALOG_WINDOW, "return");
+    assert_eq!(app.skin_name(), "walkit-modern.wal");
+    assert!(!app.dialog_shown());
+}
+
+#[test]
+fn a_song_is_bookmarked_played_again_and_taken_out() {
+    let dir = scratch("bookmarks");
+    let mut app = start("", &dir);
+    let (a, b) = (song(&dir, "First.wav"), song(&dir, "Second.wav"));
+    app.picked(alpaca_app::Ask::AddSongs, &[a.clone(), b]);
+    app.step();
+    assert!(app.bookmarks().is_empty());
+    // Alt+I, as in Winamp: the song that plays, once
+    app.command(command::PLAY);
+    assert!(app.key("alt+i"));
+    app.command(command::BOOKMARK_ADD);
+    assert_eq!(app.bookmarks().len(), 1);
+    assert_eq!(app.bookmarks()[0].title, "First");
+    assert_eq!(app.bookmarks()[0].location, a);
+    // the menu lists it, and a file any player reads keeps it
+    assert!(app
+        .menu(alpaca_app::Menu::Popup)
+        .contains("C\t500\t0\t0\tFirst\t"));
+    let kept = std::fs::read_to_string(dir.join("Bookmarks.m3u8")).unwrap();
+    assert_eq!(kept, format!("#EXTM3U\n#EXTINF:-1,First\n{a}\n"));
+
+    // picked from the menu it plays in place of the playlist
+    app.command(command::NEXT);
+    app.command(command::BOOKMARK);
+    assert_eq!(titles(&app), ["First"]);
+    assert_eq!(app.player.borrow().status(), Status::Playing);
+
+    // the next run has it; in the list of bookmarks Delete takes it out
+    app.save();
+    let mut again = start("", &dir);
+    assert_eq!(again.bookmarks().len(), 1);
+    again.command(command::BOOKMARKS_EDIT);
+    again.step();
+    again.type_text(DIALOG_WINDOW, "x");
+    again.key_in(DIALOG_WINDOW, "delete");
+    assert_eq!(again.bookmarks().len(), 1, "Delete took the letter typed");
+    again.key_in(DIALOG_WINDOW, "delete");
+    assert!(again.bookmarks().is_empty());
+    assert!(again.dialog_shown(), "the list stays open");
+    assert!(
+        !dir.join("Bookmarks.m3u8").exists() || {
+            let kept = std::fs::read_to_string(dir.join("Bookmarks.m3u8")).unwrap();
+            kept == "#EXTM3U\n"
+        }
+    );
+}

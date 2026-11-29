@@ -249,6 +249,8 @@ impl App {
         m.item(command::SAVE_LIST, "Save Playlist…", "s", false);
         m.separator();
         m.item(command::OPEN_SKIN, "Open Skin…", "shift+o", false);
+        m.separator();
+        self.bookmark_items(m, some);
         m.end();
         // Winamp's keys, with the command key: Z X C V B
         m.sub("Play");
@@ -276,6 +278,8 @@ impl App {
         m.plain(command::FILE_INFO, "File Info…", some);
         m.end();
         m.sub("Skins");
+        m.item(command::SKIN_BROWSER, "Skin Browser…", "", false);
+        m.separator();
         self.skin_items(m);
         m.end();
         m.sub("View");
@@ -314,6 +318,8 @@ impl App {
         for (n, name) in sources.iter().take(command::SOURCES).enumerate() {
             m.item(command::SOURCE + n as i32, name, "", false);
         }
+        m.separator();
+        self.bookmark_items(m, some);
         m.end();
         m.keyed(command::FILE_INFO, "View file info...", "alt+3", some);
         m.separator();
@@ -343,11 +349,33 @@ impl App {
         m.end();
         m.sub("Skins");
         m.item(command::OPEN_SKIN, "Load skin...", "", false);
+        m.item(command::SKIN_BROWSER, "Skin browser...", "alt+s", false);
         m.separator();
         self.skin_items(m);
         m.end();
         m.separator();
         m.item(command::QUIT, "Exit", "alt+f4", false);
+    }
+
+    /// Winamp's Bookmarks menu: bookmark what plays, the list to edit, and the bookmarks
+    /// themselves to play.
+    fn bookmark_items(&self, m: &mut Lines, some: bool) {
+        m.sub("Bookmarks");
+        m.keyed(command::BOOKMARK_ADD, "Bookmark current", "alt+i", some);
+        let any = !self.bookmarks().is_empty();
+        m.keyed(
+            command::BOOKMARKS_EDIT,
+            "Edit bookmarks...",
+            "ctrl+alt+i",
+            any,
+        );
+        if any {
+            m.separator();
+        }
+        for (n, bookmark) in self.bookmarks().iter().take(command::BOOKMARKS).enumerate() {
+            m.item(command::BOOKMARK + n as i32, &bookmark.title, "", false);
+        }
+        m.end();
     }
 
     /// The skins that come with the app, then the listener's own under a line, the one
@@ -399,6 +427,7 @@ impl App {
         m.item(command::PREFERENCES, "Preferences...", "ctrl+p", false);
         m.sub("Skins");
         m.item(command::OPEN_SKIN, "Load skin...", "", false);
+        m.item(command::SKIN_BROWSER, "Skin browser...", "alt+s", false);
         m.separator();
         self.skin_items(m);
         m.end();

@@ -5,6 +5,7 @@ expression: app.menu(menu)
 C	28	0	0	Preferences...	ctrl+p
 >	Skins
 C	4	0	0	Load skin...	
+C	83	0	0	Skin browser...	alt+s
 S
 C	200	1	0	walkit-classic	
 C	201	0	0	walkit-modern	

@@ -31,14 +31,20 @@ impl App {
             TIME_REMAINING, VISUALIZER, VIS_ANALYZER, VIS_OFF, VIS_SCOPE,
         };
         use super::command::{
-            BACK_5, END_OF_LIST, EQUALIZER, FORWARD_5, JUMP_TO_FILE, JUMP_TO_TIME, PLAYLIST_EDITOR,
-            START_OF_LIST, STOP_AFTER_CURRENT, STOP_FADE, TIME_TOGGLE, TRACKS_BACK, TRACKS_FORWARD,
+            BACK_5, BOOKMARKS_EDIT, BOOKMARK_ADD, END_OF_LIST, EQUALIZER, FORWARD_5, JUMP_TO_FILE,
+            JUMP_TO_TIME, PLAYLIST_EDITOR, SKIN_BROWSER, START_OF_LIST, STOP_AFTER_CURRENT,
+            STOP_FADE, TIME_TOGGLE, TRACKS_BACK, TRACKS_FORWARD,
         };
         let skins = SKIN..SKIN + super::command::SKINS as i32;
         let sources =
             super::command::SOURCE..super::command::SOURCE + super::command::SOURCES as i32;
         let presets = EQ_PRESET..=EQ_PRESET + EQ_PRESETS.len() as i32;
+        let bookmarks =
+            super::command::BOOKMARK..super::command::BOOKMARK + super::command::BOOKMARKS as i32;
         match id {
+            id if bookmarks.contains(&id) => {
+                self.play_bookmark((id - super::command::BOOKMARK) as usize);
+            }
             id if sources.contains(&id) => {
                 self.play_source((id - super::command::SOURCE) as usize);
             }
@@ -47,6 +53,9 @@ impl App {
             ADD_URL => self.ask(Asked::Url),
             JUMP_TO_FILE => self.ask(Asked::JumpToFile),
             JUMP_TO_TIME => self.ask(Asked::JumpToTime),
+            SKIN_BROWSER => self.ask(Asked::Skin),
+            BOOKMARK_ADD => self.bookmark_current(),
+            BOOKMARKS_EDIT => self.ask(Asked::Bookmarks),
             OPEN_SKIN => self.request(Request::Ask(Ask::Skin)),
             ADD_FOLDER => self.request(Request::Ask(Ask::AddFolders)),
             LOAD_LIST => self.request(Request::Ask(Ask::LoadList)),
