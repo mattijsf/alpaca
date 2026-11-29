@@ -327,8 +327,10 @@ they come back in this order (What to do next has it too):
     listener who never chose one gets double size where the system shows everything half
     as large again or more (`App::set_panel_scale`).
   - [ ] Not tried on Windows: a file dropped on a window. The app has no installer and no
-    file types it is known for; its icon shows on its windows and in the taskbar
-    (`core/resources/icon.png`, set as each window's icon), not on the program's file.
+    file types it is known for. Its icon shows on its windows and in the taskbar
+    (`core/resources/icon.png`, set as each window's icon) and on the program's file,
+    which also says it is Alpaca and which version (`apps/desktop/windows/alpaca.ico`
+    and the resources `tools/build-windows.sh` compiles in with zig).
   - The skin's other windows are owned by the main one, as Winamp's are: one taskbar button,
     minimized and brought back together, and always above the main window, whatever order
     the engine has.
@@ -498,6 +500,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, Windows: the program's file has Alpaca's icon, name and version (read back
+  in the VM from the file's version information and its icon).
 - 2026-11-30, Linux: text copied or cut from a field reaches other programs (read back
   with `xclip` in the container, and pasted into the field again).
 - 2026-11-30, the sample rate converter of the portable audio device: windowed sinc in

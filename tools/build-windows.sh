@@ -52,8 +52,37 @@ long double roundl(long double x)
 C
 $zig cc -target "$arch-windows-gnu" -O2 -c "$work/missing.c" -o "$work/missing.o"
 
+# what Windows shows of the program's file: its icon, and its name and version in the
+# file's properties and the Task Manager. zig compiles the resources too.
+version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+cat >"$work/alpaca.rc" <<RC
+1 ICON "$PWD/apps/desktop/windows/alpaca.ico"
+1 VERSIONINFO
+FILEVERSION ${version//./,},0
+PRODUCTVERSION ${version//./,},0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "FileDescription", "Alpaca"
+      VALUE "ProductName", "Alpaca"
+      VALUE "FileVersion", "$version"
+      VALUE "ProductVersion", "$version"
+      VALUE "OriginalFilename", "alpaca.exe"
+      VALUE "LegalCopyright", "GPL-3.0-or-later"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
+RC
+$zig rc "$work/alpaca.rc" "$work/alpaca.res" >/dev/null
+
 # the compiler and the linker in one: the flags zig does not take are left out, and a link
-# (no -c, -E or -S) gets missing.o
+# (no -c, -E or -S) gets missing.o and the resources
 cat >"$work/cc" <<SCRIPT
 #!/bin/bash
 args=(); compile=0
@@ -64,7 +93,7 @@ for a in "\$@"; do
         *) args+=("\$a") ;;
     esac
 done
-[ \$compile = 0 ] && args+=("$work/missing.o")
+[ \$compile = 0 ] && args+=("$work/missing.o" "$work/alpaca.res")
 exec $zig cc -target $arch-windows-gnu "\${args[@]}"
 SCRIPT
 printf '#!/bin/sh\nexec %s ar "$@"\n' "$zig" >"$work/ar"
