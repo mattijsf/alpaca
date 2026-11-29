@@ -164,6 +164,51 @@ fn the_wheel_scrolls_the_playlist_under_it_and_turns_the_volume_elsewhere() {
 }
 
 #[test]
+fn what_is_dropped_on_the_playlist_joins_it_and_elsewhere_takes_its_place() {
+    let dir = scratch("dropped");
+    let names: Vec<String> = ["a.wav", "b.wav", "c.wav", "d.wav"]
+        .iter()
+        .map(|name| song(&dir, name))
+        .collect();
+    let mut app = start(&format!("{} --volume 0", names[0]), &dir);
+    app.step();
+    let (list, main) = {
+        let skin = app.skin().unwrap();
+        let list = skin.runtime.window_of("pledit").expect("a playlist window");
+        let main = skin.runtime.main_window().unwrap();
+        (
+            skin.runtime.window_rect(list),
+            skin.runtime.window_rect(main),
+        )
+    };
+    let count = |app: &App| app.player.borrow().entries().len();
+    assert_eq!(count(&app), 1);
+
+    // two songs on the playlist's title bar, in one go: both join, the song stays
+    app.drop_at(Some((list.left + 60, list.top + 5)), &names[1..3]);
+    assert_eq!(count(&app), 3);
+    assert_eq!(app.player.borrow().index(), 0);
+    // over the list itself too
+    app.drop_at(Some((list.left + 60, list.top + 40)), &names[3..]);
+    assert_eq!(count(&app), 4);
+
+    // two on the main window: they are the playlist now, and the first plays
+    app.drop_at(Some((main.left + 60, main.top + 40)), &names[2..]);
+    assert_eq!(count(&app), 2);
+    assert_eq!(app.player.borrow().index(), 0);
+    // where the shell cannot say where it fell, it is as on the main window
+    app.drop_at(None, &names[..3]);
+    assert_eq!(count(&app), 3);
+
+    // a skin is worn wherever it falls, and what came with it still joins
+    let skin = resources().join("skins/walkit-modern.wal");
+    let both = [skin.to_string_lossy().into_owned(), names[3].clone()];
+    app.drop_at(Some((list.left + 60, list.top + 40)), &both);
+    assert!(app.skin_name().contains("walkit-modern"));
+    assert_eq!(count(&app), 4);
+}
+
+#[test]
 fn the_wheel_scrolls_a_modern_skins_playlist() {
     let dir = scratch("modern-wheel");
     let mut app = start("", &dir);

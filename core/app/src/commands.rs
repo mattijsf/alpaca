@@ -300,24 +300,44 @@ impl App {
         }
     }
 
-    /// What the system asks the app to open, or what was dropped on a window: a skin is
-    /// worn; songs, folders of songs, playlist files and radio streams take the playlist's
-    /// place and play. Before [`App::start`] it waits for the start.
+    /// What the system asks the app to open: a skin is worn; songs, folders of songs,
+    /// playlist files and radio streams take the playlist's place and play. Before
+    /// [`App::start`] it waits for the start.
     pub fn open(&mut self, locations: &[String]) {
         if !self.started || self.playlist_due > 0 {
             self.waiting.extend_from_slice(locations);
             return;
         }
+        let rest = self.wear_from(locations);
+        if !rest.is_empty() {
+            self.play(&rest);
+        }
+    }
+
+    /// What was dropped on a window in one go, at `at` on the viewport in layout pixels
+    /// when the shell knows where. A skin among it is worn. Over the playlist, its window
+    /// or a list of the skin, the rest joins the playlist, as in Winamp's playlist editor;
+    /// anywhere else it takes the playlist's place and plays, as [`App::open`] has it.
+    pub fn drop_at(&mut self, at: Option<(i32, i32)>, locations: &[String]) {
+        if !at.is_some_and(|at| self.playlist_at(at)) {
+            self.open(locations);
+            return;
+        }
+        let rest = self.wear_from(locations);
+        if !rest.is_empty() {
+            self.add(&rest);
+        }
+    }
+
+    /// Wears the first skin among `locations` and gives the rest.
+    fn wear_from(&mut self, locations: &[String]) -> Vec<String> {
         let is_skin = |location: &String| {
             !is_url(location) && location_kind(Path::new(location)) == LocationKind::Skin
         };
         if let Some(skin) = locations.iter().find(|l| is_skin(l)) {
             self.wear(Path::new(skin));
         }
-        let rest: Vec<String> = locations.iter().filter(|l| !is_skin(l)).cloned().collect();
-        if !rest.is_empty() {
-            self.play(&rest);
-        }
+        locations.iter().filter(|l| !is_skin(l)).cloned().collect()
     }
 
     /// Adds songs, folders of songs, playlist files and radio streams to the playlist; how

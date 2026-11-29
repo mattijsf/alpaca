@@ -250,6 +250,12 @@ pub(crate) fn cursor() -> Option<(i32, i32)> {
     None
 }
 
+/// Where on the desktop what was just dropped on a window fell: where the X server has
+/// the mouse, asked for this once.
+pub(crate) fn drop_point() -> Option<(i32, i32)> {
+    x11::server()?.pointer()
+}
+
 /// How soon and how near a second press is to make a double click.
 pub(crate) fn double_click() -> (Duration, i32) {
     (Duration::from_millis(500), 4)

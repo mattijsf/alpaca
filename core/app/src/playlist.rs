@@ -80,6 +80,19 @@ impl App {
         skin.runtime.window_of("pledit").map(|id| id.0)
     }
 
+    /// Whether `at`, a place on the viewport in layout pixels, is on the playlist: in the
+    /// skin's playlist window, or over a list wherever the skin shows one.
+    pub(crate) fn playlist_at(&mut self, at: (i32, i32)) -> bool {
+        let Some(skin) = self.skin.as_mut() else {
+            return false;
+        };
+        let in_window = skin.runtime.window_of("pledit").is_some_and(|window| {
+            let r = skin.runtime.window_rect(window);
+            contains((r.left, r.top, r.width, r.height), at)
+        });
+        in_window || skin.runtime.scroll_at(at.0, at.1, 0)
+    }
+
     /// Where the volume slider is on the viewport: left, top, width, height. A classic skin's
     /// is where Winamp has it in the main window; a modern skin's is the object it names
     /// `volume`. `None` when the skin shows none, as a main window rolled up to its bar.

@@ -158,6 +158,13 @@ impl Server {
         self.done();
     }
 
+    /// Where the mouse is on the screen.
+    pub(super) fn pointer(&self) -> Option<(i32, i32)> {
+        let root = self.screen().root;
+        let mouse = self.conn.query_pointer(root).ok()?.reply().ok()?;
+        Some((i32::from(mouse.root_x), i32::from(mouse.root_y)))
+    }
+
     /// The number the server has for `name`.
     fn atom(&self, name: &[u8]) -> Option<u32> {
         Some(self.conn.intern_atom(false, name).ok()?.reply().ok()?.atom)

@@ -85,6 +85,9 @@ pub(crate) struct Shell {
     /// Whether the input now comes from another program, not the system's mouse: see
     /// [`Shell::mouse_at`].
     sent: bool,
+    /// The files dropped on a window that the app was not told of yet: the system names
+    /// them one at a time, and they are one drop.
+    dropped: Vec<String>,
     /// The corner of the window such input counts from, kept while its button is down.
     sent_corner: Option<(i32, i32)>,
     /// The skin's window the keys go to, while one of the app's windows has the focus.
@@ -131,6 +134,7 @@ impl Shell {
             held: ModifiersState::empty(),
             mouse: (0, 0),
             sent: false,
+            dropped: Vec::new(),
             sent_corner: None,
             focused: None,
             active: true,
@@ -725,19 +729,24 @@ impl ApplicationHandler<Wake> for Shell {
                 }
             }
             WindowEvent::Occluded(_) => self.pump(event_loop, true),
-            // a file dropped on a window: a song to play, or a skin to wear
+            // a file dropped on a window: the app is told of all that fell together, once
+            // the system has named the last (`about_to_wait`)
             WindowEvent::DroppedFile(file) => {
-                let dropped = [file.to_string_lossy().into_owned()];
-                if let Some(app) = self.app.as_mut() {
-                    app.guarded((), |app| app.open(&dropped));
-                }
-                self.pump(event_loop, true);
+                self.dropped.push(file.to_string_lossy().into_owned());
             }
             _ => {}
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if !self.dropped.is_empty() {
+            let dropped = std::mem::take(&mut self.dropped);
+            if let Some(app) = self.app.as_mut() {
+                let at = present::drop_point().map(|at| app.layout_point(at.0, at.1));
+                app.guarded((), |app| app.drop_at(at, &dropped));
+            }
+            self.pump(event_loop, true);
+        }
         // the app is told when the focus left all of its windows, or came back to one
         let active = self.focused.is_some() || self.vis.focused;
         if active != self.active && !self.in_menu.get() {

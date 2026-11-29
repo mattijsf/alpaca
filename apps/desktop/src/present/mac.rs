@@ -546,6 +546,11 @@ pub(crate) fn cursor() -> Option<(i32, i32)> {
     Some((at.x.floor() as i32, (top - at.y).floor() as i32))
 }
 
+/// Where on the desktop what was just dropped on a window fell: where the mouse is.
+pub(crate) fn drop_point() -> Option<(i32, i32)> {
+    cursor()
+}
+
 /// How soon and how near a second press is to make a double click.
 pub(crate) fn double_click() -> (Duration, i32) {
     (Duration::from_secs_f64(NSEvent::doubleClickInterval()), 4)

@@ -328,8 +328,13 @@ they come back in this order (What to do next has it too):
     keys the menus show, `--dump` and `--bench`, and the size chosen from the screen: a
     listener who never chose one gets double size where the system shows everything half
     as large again or more (`App::set_panel_scale`).
-  - [ ] Not tried on Windows: a file dropped on a window. The app has no installer and no
-    file types it is known for. Its icon shows on its windows and in the taskbar
+  - [x] Files dropped on a window, as in Winamp: on the playlist (its window, or a list
+    wherever the skin has one) they join it; anywhere else they take its place and the
+    first plays; several dropped together are one drop (before, each took the place of
+    the one before it). Dragged from Explorer in the Windows VM, two files both ways. On
+    the Mac and Linux the same code, not tried by a real drag.
+  - [ ] The app has no installer and no file types it is known for. Its icon shows on
+    its windows and in the taskbar
     (`core/resources/icon.png`, set as each window's icon) and on the program's file,
     which also says it is Alpaca and which version (`apps/desktop/windows/alpaca.ico`
     and the resources `tools/build-windows.sh` compiles in with zig).
@@ -504,6 +509,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, files dropped on the playlist join it, and several dropped together stay
+  together (`App::drop_at`).
 - 2026-11-30, Windows: Milkdrop in the skin fades with View > Opacity, and its window
   takes the skin's cursor.
 - 2026-11-30, Linux: the windows have a 32-bit visual, so a compositor blends partly
