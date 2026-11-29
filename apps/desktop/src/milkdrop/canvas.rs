@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The OpenGL context Milkdrop draws in, and the window that shows it.
+//!
+//! glutin makes the context on every system: through the Mac's OpenGL, WGL on Windows, GLX
+//! or EGL elsewhere. One context lasts for as long as Milkdrop shows; it goes to another
+//! window when Milkdrop moves between the skin and the Milkdrop window, so the engine made
+//! in it draws on.
+
+use std::ffi::{c_void, CStr};
+use std::num::NonZeroU32;
+use std::rc::Rc;
+
+use glutin::config::{Config, ConfigTemplateBuilder, GlConfig};
+use glutin::context::{
+    ContextApi, ContextAttributesBuilder, GlProfile, NotCurrentGlContext, PossiblyCurrentContext,
+    PossiblyCurrentGlContext, Version,
+};
+use glutin::display::{GetGlDisplay, GlDisplay};
+use glutin::surface::{GlSurface, Surface, SurfaceAttributesBuilder, SwapInterval, WindowSurface};
+use glutin_winit::DisplayBuilder;
+use winit::event_loop::ActiveEventLoop;
+use winit::raw_window_handle::HasWindowHandle;
+use winit::window::{Window, WindowAttributes};
+
+use crate::present;
+
+/// `GL_BGRA`: blue first, which read as one number is `0xAARRGGBB`.
+const BGRA: u32 = 0x80E1;
+/// `GL_UNSIGNED_BYTE`.
+const BYTES: u32 = 0x1401;
+/// `GL_PACK_ALIGNMENT`.
+const PACK_ALIGNMENT: u32 = 0x0D05;
+
+type ReadPixels = unsafe extern "system" fn(i32, i32, i32, i32, u32, u32, *mut c_void);
+type PixelStore = unsafe extern "system" fn(u32, i32);
+
+/// A window with an OpenGL context current in it.
+pub(crate) struct Canvas {
+    // in the order they go: the surface before its context, the window last
+    surface: Surface<WindowSurface>,
+    context: PossiblyCurrentContext,
+    config: Config,
+    window: Rc<Window>,
+}
+
+impl Canvas {
+    /// Opens a window with `attributes` and makes an OpenGL context, 3.3 core or newer,
+    /// current in it.
+    ///
+    /// # Errors
+    /// Says why there is no such window or context on this system.
+    pub(crate) fn open(
+        event_loop: &ActiveEventLoop,
+        attributes: WindowAttributes,
+    ) -> Result<Canvas, String> {
+        let wrong = |error: &dyn std::fmt::Display| error.to_string();
+        let template = ConfigTemplateBuilder::new()
+            .with_alpha_size(8)
+            .with_transparency(false);
+        // the picture is drawn into the engine's own buffers first: the window's needs no
+        // samples of its own
+        let plainest = |configs: Box<dyn Iterator<Item = Config> + '_>| {
+            configs
+                .min_by_key(GlConfig::num_samples)
+                .expect("a system that lists no configuration reports an error instead")
+        };
+        let (window, config) = DisplayBuilder::new()
+            .with_window_attributes(Some(attributes))
+            .build(event_loop, template, plainest)
+            .map_err(|error| wrong(&error))?;
+        let window = Rc::new(window.ok_or("the window did not open")?);
+        let handle = window.window_handle().map_err(|e| wrong(&e))?.as_raw();
+        let wanted = ContextAttributesBuilder::new()
+            .with_context_api(ContextApi::OpenGl(Some(Version::new(3, 3))))
+            .with_profile(GlProfile::Core)
+            .build(Some(handle));
+        // the window the handle names is alive, and outlives the context: see the fields
+        let context =
+            unsafe { config.display().create_context(&config, &wanted) }.map_err(|e| wrong(&e))?;
+        let surface = surface(&window, &config)?;
+        let context = context.make_current(&surface).map_err(|e| wrong(&e))?;
+        let canvas = Canvas {
+            surface,
+            context,
+            config,
+            window,
+        };
+        canvas.settle();
+        Ok(canvas)
+    }
+
+    /// Moves the context into a new window with `attributes`; the one it was in closes.
+    ///
+    /// # Errors
+    /// Says why the window did not open; the context then stays where it was.
+    pub(crate) fn reopen(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        attributes: WindowAttributes,
+    ) -> Result<(), String> {
+        let window = glutin_winit::finalize_window(event_loop, attributes, &self.config)
+            .map_err(|error| error.to_string())?;
+        let window = Rc::new(window);
+        let surface = surface(&window, &self.config)?;
+        self.context
+            .make_current(&surface)
+            .map_err(|error| error.to_string())?;
+        self.surface = surface;
+        self.window = window;
+        self.settle();
+        Ok(())
+    }
+
+    /// What a window just taken needs once: frames are handed over without waiting for the
+    /// screen, which would hold up the event loop, and the surface has the window's size.
+    fn settle(&self) {
+        let _ = self
+            .surface
+            .set_swap_interval(&self.context, SwapInterval::DontWait);
+        present::plain_pixels(&self.window);
+        self.fit();
+    }
+
+    /// The window the context draws in.
+    pub(crate) fn window(&self) -> &Rc<Window> {
+        &self.window
+    }
+
+    /// Makes the context the current one, for the calls of the engine made in it.
+    pub(crate) fn make_current(&self) {
+        if !self.context.is_current() {
+            let _ = self.context.make_current(&self.surface);
+        }
+    }
+
+    /// Brings the surface to the window's size, and gives it in pixels.
+    pub(crate) fn fit(&self) -> (u32, u32) {
+        let (width, height) = present::gl_size(&self.window);
+        if let (Some(w), Some(h)) = (NonZeroU32::new(width), NonZeroU32::new(height)) {
+            self.surface.resize(&self.context, w, h);
+        }
+        (width.max(1), height.max(1))
+    }
+
+    /// Shows the frame just drawn.
+    pub(crate) fn swap(&self) {
+        let _ = self.surface.swap_buffers(&self.context);
+    }
+
+    /// The frame drawn and not yet shown, as the core writes pictures: width, height, and
+    /// `0xAARRGGBB` from the top row down. `None` on a system whose OpenGL lacks the two
+    /// calls, which none does.
+    pub(crate) fn drawn(&self) -> Option<(i32, i32, Vec<u32>)> {
+        let display = self.config.display();
+        let named = |name: &CStr| {
+            let found = display.get_proc_address(name);
+            (!found.is_null()).then_some(found)
+        };
+        let (read, store) = (named(c"glReadPixels")?, named(c"glPixelStorei")?);
+        let (width, height) = present::gl_size(&self.window);
+        let (w, h) = (width.max(1) as usize, height.max(1) as usize);
+        let mut rows = vec![0u32; w * h];
+        // the two addresses are OpenGL's functions of these names, with these types; the
+        // buffer holds four bytes for each pixel asked for
+        unsafe {
+            let read: ReadPixels = std::mem::transmute(read);
+            let store: PixelStore = std::mem::transmute(store);
+            store(PACK_ALIGNMENT, 4);
+            read(
+                0,
+                0,
+                w as i32,
+                h as i32,
+                BGRA,
+                BYTES,
+                rows.as_mut_ptr().cast(),
+            );
+        }
+        // OpenGL counts rows from the bottom, and the window shows no alpha
+        let mut pixels = Vec::with_capacity(w * h);
+        for row in rows.chunks_exact(w).rev() {
+            pixels.extend(row.iter().map(|pixel| pixel | 0xFF00_0000));
+        }
+        Some((w as i32, h as i32, pixels))
+    }
+}
+
+/// A surface for `window` to draw on with `config`.
+fn surface(window: &Window, config: &Config) -> Result<Surface<WindowSurface>, String> {
+    let handle = window
+        .window_handle()
+        .map_err(|error| error.to_string())?
+        .as_raw();
+    let size = window.inner_size();
+    let one = NonZeroU32::MIN;
+    let wanted = SurfaceAttributesBuilder::<WindowSurface>::new().build(
+        handle,
+        NonZeroU32::new(size.width).unwrap_or(one),
+        NonZeroU32::new(size.height).unwrap_or(one),
+    );
+    // the window the handle names is alive, and outlives the surface: see Canvas's fields
+    unsafe { config.display().create_window_surface(config, &wanted) }
+        .map_err(|error| error.to_string())
+}

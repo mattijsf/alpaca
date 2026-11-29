@@ -41,7 +41,7 @@ mod ui_fonts;
 mod visualizer;
 mod worn;
 
-pub use checks::{Cost, Run};
+pub use checks::{milkdrop_line, Cost, Picture, Run};
 pub use menu::{menu_items, MenuItem};
 pub use now_playing::{MediaKey, NowPlaying};
 pub use options::Options;
@@ -51,6 +51,7 @@ pub use request::{command, Ask, Menu, Picker, Request};
 pub use screens::{into_view, seen, Area};
 pub use skin_player::SkinPlayer;
 pub use tips::TOOLTIP_WINDOW;
+pub use visualizer::MILKDROP_SMALLEST;
 pub use worn::panic_text;
 
 use std::cell::{Cell, RefCell};

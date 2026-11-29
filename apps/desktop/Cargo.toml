@@ -16,6 +16,11 @@ alpaca-app = { workspace = true }
 # the status the shell reads while no window is in sight
 alpaca-player = { workspace = true }
 winit = { version = "0.30.12", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+# the Milkdrop window: an OpenGL context in a winit window, and libprojectM, which is
+# loaded when it is beside the app
+glutin = { version = "0.32", default-features = false, features = ["egl", "glx", "wgl", "x11", "wayland"] }
+glutin-winit = { version = "0.5", default-features = false, features = ["egl", "glx", "wgl", "x11", "wayland"] }
+libloading = "0.8"
 
 # Windows shows the pixels through layered windows: per-pixel alpha, and a click on a clear
 # pixel goes to the window under it

@@ -203,6 +203,15 @@ pub(crate) fn show_passive(window: &Window) {
     window.set_visible(true);
 }
 
+/// What a window OpenGL draws in needs before its first frame: nothing here.
+pub(crate) fn plain_pixels(_window: &Window) {}
+
+/// The size OpenGL draws at in `window`, in pixels.
+pub(crate) fn gl_size(window: &Window) -> (u32, u32) {
+    let size = window.inner_size();
+    (size.width, size.height)
+}
+
 /// Gives the keys to `window`.
 pub(crate) fn give_keys(window: &Window) {
     window.focus_window();

@@ -344,6 +344,21 @@ pub(crate) fn let_go(main: Handle, other: Handle) {
     }
 }
 
+/// Makes a window OpenGL draws in a pixel for each point, which is what a Milkdrop preset
+/// costs least at: it fills every pixel many times over.
+pub(crate) fn plain_pixels(window: &Window) {
+    if let Some(view) = view(handle(window)) {
+        #[expect(deprecated, reason = "OpenGL on the Mac is deprecated as a whole")]
+        view.setWantsBestResolutionOpenGLSurface(false);
+    }
+}
+
+/// The size OpenGL draws at in `window`, in pixels: its points, see [`plain_pixels`].
+pub(crate) fn gl_size(window: &Window) -> (u32, u32) {
+    let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+    (size.width.round() as u32, size.height.round() as u32)
+}
+
 /// Gives the keys to `window` and leaves the windows in their order.
 pub(crate) fn give_keys(window: &Window) {
     if let Some(ns_window) = view(handle(window)).and_then(|view| view.window()) {

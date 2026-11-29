@@ -13,6 +13,7 @@
 #![windows_subsystem = "windows"]
 
 mod keys;
+mod milkdrop;
 mod present;
 mod shell;
 

@@ -6,7 +6,7 @@
 mod common;
 
 use alpaca_app::vis::{by_name, Key, Presets};
-use alpaca_app::{command, App, Ask, Menu, Request};
+use alpaca_app::{command, App, Area, Ask, Menu, Picture, Request};
 
 use common::*;
 
@@ -438,4 +438,61 @@ fn the_visualizers_own_window_takes_its_keys() {
             .any(|r| matches!(r, Request::Preset { .. })),
         "the main window's arrows are Winamp's"
     );
+}
+
+#[test]
+fn the_milkdrop_window_opens_where_it_was_left() {
+    let config = scratch("milkdrop-frame");
+    let mut app = start("", &config);
+    assert_eq!(
+        app.milkdrop_frame(),
+        Area::new(544, 300, 640, 400),
+        "the first time: the middle of the main screen"
+    );
+    app.set_milkdrop_frame(Area::new(100, 80, 800, 500));
+    assert_eq!(app.milkdrop_frame(), Area::new(100, 80, 800, 500));
+    app.save();
+    let again = start("", &config);
+    assert_eq!(
+        again.milkdrop_frame(),
+        Area::new(100, 80, 800, 500),
+        "kept for the next run"
+    );
+
+    // left on a screen that is gone, or sized to nothing: the middle again, and no smaller
+    // than it can be taken by
+    app.set_milkdrop_frame(Area::new(5000, 80, 800, 500));
+    assert_eq!(app.milkdrop_frame(), Area::new(544, 300, 640, 400));
+    app.set_milkdrop_frame(Area::new(100, 80, 10, 10));
+    assert_eq!(app.milkdrop_frame(), Area::new(100, 80, 200, 120));
+}
+
+#[test]
+fn a_dump_shows_the_visualizer_where_the_skin_has_it() {
+    let config = scratch("vis-dump");
+    let presets = presets_folder("vis-dump");
+    let mut app = start(&format!("--presets {}", presets.display()), &config);
+    app.command(command::VISUALIZER);
+    app.step();
+    app.step();
+    let (window, area) = app.vis_area().expect("shown in the skin");
+    // a frame of two by two, red, as a shell would have drawn it
+    let red = [0xFFFF_0000; 4];
+    let picture = Picture {
+        w: 2,
+        h: 2,
+        pixels: &red,
+    };
+    let folder = scratch("vis-dump-out");
+    let lines = app.dump(&folder, Some(picture)).unwrap();
+    let said = format!(
+        "visualizer in window {window} at {},{} {}x{}",
+        area.left, area.top, area.width, area.height
+    );
+    assert!(lines.contains(&said), "{lines:?}");
+    assert!(folder.join("visualizer.png").is_file());
+
+    // without a frame nothing is said of it
+    let lines = app.dump(&scratch("vis-dump-plain"), None).unwrap();
+    assert!(!lines.iter().any(|line| line.starts_with("visualizer")));
 }

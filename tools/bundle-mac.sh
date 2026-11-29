@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Makes the Mac's app, target/Alpaca.app, from the desktop shell: the program, what comes
-# with it (core/resources), the icon and apps/mac/Info.plist, signed for this Mac only. The
-# program is built for this Mac's processor.
+# with it (core/resources), the Milkdrop engine when it was built (vis/build-projectm.sh),
+# the icon and apps/mac/Info.plist, signed for this Mac only. The program is built for
+# this Mac's processor.
 #
 #   tools/bundle-mac.sh         target/Alpaca.app
 #   tools/bundle-mac.sh --dev   target/Alpaca Dev.app, with an id of its own, to run beside
@@ -29,6 +30,11 @@ cp apps/mac/Resources/AppIcon.icns "$app/Contents/Resources/"
 cp -R core/resources/skins core/resources/fonts core/resources/wasabi core/resources/plugins \
     "$app/Contents/Resources/"
 cp apps/mac/Info.plist "$app/Contents/Info.plist"
+# the Milkdrop engine, when vis/build-projectm.sh has built it
+if [ -f vis/lib/libprojectM-4.dylib ]; then
+    mkdir -p "$app/Contents/Frameworks"
+    cp vis/lib/libprojectM-4.dylib "$app/Contents/Frameworks/"
+fi
 # the version is the workspace's
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 plist="$app/Contents/Info.plist"

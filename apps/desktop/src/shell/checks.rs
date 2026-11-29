@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use alpaca_app::{command, App, Cost, Run};
+use alpaca_app::{command, milkdrop_line, App, Cost, Picture, Run};
 use winit::event_loop::ActiveEventLoop;
 
 use super::Shell;
@@ -24,6 +24,14 @@ pub(super) enum Check {
     Hover(i32, i32),
     /// `--cycle <times>`: the keys given to the app's next window, that many times.
     Cycle(u32),
+    /// `--press-pref <id>`: the row of the Preferences with that id pressed, or switched on.
+    Pref(String),
+    /// `--key-window <id>`: the keys given to the skin's window with that id.
+    Keys(u32),
+    /// `--then-skin <file>`: a skin worn in place of the first.
+    Skin(String),
+    /// `--hidden`: the app's windows taken out of sight.
+    Hide,
     /// `--dump <folder>`: every window written as a picture, and the run ended.
     Dump(PathBuf),
     /// `--bench <seconds>`: the stretch to measure starts.
@@ -38,6 +46,8 @@ pub(super) enum Check {
 #[derive(Debug, Default)]
 pub(super) struct Bench {
     from: Option<(Instant, Cost)>,
+    /// Milkdrop's frames and the seconds they took, when the stretch started.
+    milkdrop: (u64, f64),
     run: Run,
 }
 
@@ -53,9 +63,10 @@ impl Bench {
 }
 
 /// What the command line asks the shell to do by itself, with the moment for each, counted
-/// from `start`: the clicks a second in, a fifth of a second apart, and the mouse moved
-/// then too; the pictures after two
-/// seconds; the stretch to measure after one; the quit when it says.
+/// from `start`: a second in, the clicks, a fifth of a second apart, the mouse moved, the
+/// rows of the Preferences pressed, the keys given to a window, a second skin worn and the
+/// app hidden; the pictures after two seconds; the stretch to measure after one; the quit
+/// when it says.
 pub(super) fn planned(app: &App, start: Instant) -> Vec<(Instant, Check)> {
     let after = |seconds: f64| start + Duration::from_secs_f64(seconds.max(0.0));
     let mut checks = Vec::new();
@@ -73,6 +84,23 @@ pub(super) fn planned(app: &App, start: Instant) -> Vec<(Instant, Check)> {
     }
     if let Some(times) = app.options.cycle.as_deref().and_then(|n| n.parse().ok()) {
         checks.push((after(1.0), Check::Cycle(times)));
+    }
+    for id in &app.options.pref_presses {
+        checks.push((after(1.0), Check::Pref(id.clone())));
+    }
+    if let Some(id) = app
+        .options
+        .key_window
+        .as_deref()
+        .and_then(|n| n.parse().ok())
+    {
+        checks.push((after(1.0), Check::Keys(id)));
+    }
+    if let Some(skin) = &app.options.then_skin {
+        checks.push((after(1.0), Check::Skin(skin.clone())));
+    }
+    if app.options.hidden {
+        checks.push((after(1.0), Check::Hide));
     }
     if let Some(folder) = &app.options.dump {
         checks.push((after(2.0), Check::Dump(PathBuf::from(folder))));
@@ -126,12 +154,38 @@ impl Shell {
                     }
                     acted = true;
                 }
+                Check::Pref(id) => {
+                    app.guarded((), |app| app.set_preference(id, "1"));
+                    acted = true;
+                }
+                Check::Keys(id) => {
+                    if let Some(shown) = self.shown.get(id) {
+                        present::give_keys(&shown.window);
+                        self.focused = Some(*id);
+                        app.guarded((), |app| app.focus(*id));
+                    }
+                    acted = true;
+                }
+                Check::Skin(file) => {
+                    app.guarded((), |app| app.open(std::slice::from_ref(file)));
+                    acted = true;
+                }
+                Check::Hide => {
+                    app.guarded((), |app| app.command(command::HIDE));
+                    acted = true;
+                }
                 Check::Dump(folder) => {
-                    let Some(app) = self.app.as_mut() else {
+                    app.guarded(0, App::step);
+                    let frame = self.vis_picture();
+                    let visualizer = frame.as_ref().map(|(w, h, pixels)| Picture {
+                        w: *w,
+                        h: *h,
+                        pixels,
+                    });
+                    let Some(app) = self.app.as_ref() else {
                         break;
                     };
-                    app.guarded(0, App::step);
-                    match app.dump(folder) {
+                    match app.dump(folder, visualizer) {
                         #[expect(clippy::print_stdout, reason = "--dump says what it wrote")]
                         Ok(lines) => println!("{}", lines.join("\n")),
                         Err(message) => eprintln!("alpaca: {message}"),
@@ -142,6 +196,7 @@ impl Shell {
                 Check::BenchFrom => {
                     let spent = present::usage();
                     self.bench.from = Some((now, app.cost(spent.user, spent.system)));
+                    self.bench.milkdrop = self.vis.cost();
                 }
                 Check::BenchTo => {
                     if let Some((at, from)) = self.bench.from.take() {
@@ -151,10 +206,19 @@ impl Shell {
                             memory_bytes: spent.memory_bytes,
                             ..self.bench.run
                         };
-                        let line = app.bench_line(from, to, at.elapsed().as_secs_f64(), run);
+                        let seconds = at.elapsed().as_secs_f64();
+                        let line = app.bench_line(from, to, seconds, run);
+                        let (frames, spent) = self.vis.cost();
+                        let (frames, spent) = (
+                            frames.saturating_sub(self.bench.milkdrop.0),
+                            spent - self.bench.milkdrop.1,
+                        );
                         #[expect(clippy::print_stdout, reason = "--bench says what it measured")]
                         {
                             println!("{line}");
+                            if frames > 0 {
+                                println!("{}", milkdrop_line(frames, spent, seconds));
+                            }
                         }
                     }
                     event_loop.exit();

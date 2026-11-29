@@ -5,7 +5,54 @@
 
 use std::path::Path;
 
+use walkit::draw::Rect;
+
 use super::App;
+
+/// A picture a shell drew itself, for [`App::dump`]: `w` by `h`, `0xAARRGGBB` from the top
+/// row down.
+#[derive(Debug, Clone, Copy)]
+pub struct Picture<'a> {
+    /// How wide, in pixels.
+    pub w: i32,
+    /// How high, in pixels.
+    pub h: i32,
+    /// The pixels, a row after the other.
+    pub pixels: &'a [u32],
+}
+
+/// `picture` over the part `rect` of a window's `pixels`, `w` a row, stretched to that part
+/// with nearest pixels.
+fn pasted(pixels: &[u32], w: i32, picture: Picture, rect: Rect) -> Vec<u32> {
+    let mut out = pixels.to_vec();
+    let h = pixels.len() as i32 / w.max(1);
+    for y in rect.top.max(0)..(rect.top + rect.height).min(h) {
+        let from_y = (y - rect.top) * picture.h / rect.height.max(1);
+        for x in rect.left.max(0)..(rect.left + rect.width).min(w) {
+            let from_x = (x - rect.left) * picture.w / rect.width.max(1);
+            if let Some(pixel) = picture.pixels.get((from_y * picture.w + from_x) as usize) {
+                out[(y * w + x) as usize] = *pixel;
+            }
+        }
+    }
+    out
+}
+
+/// The line `--bench` prints for Milkdrop: the `frames` it drew in `seconds`, and the
+/// `spent` seconds of the shell's thread they took.
+///
+/// ```
+/// let line = alpaca_app::milkdrop_line(300, 0.9, 10.0);
+/// assert_eq!(line, "Milkdrop: 30.0 frames/s, 3.00 ms of the main thread a frame");
+/// ```
+pub fn milkdrop_line(frames: u64, spent: f64, seconds: f64) -> String {
+    let frames = frames as f64;
+    format!(
+        "Milkdrop: {:.1} frames/s, {:.2} ms of the main thread a frame",
+        frames / seconds.max(0.001),
+        spent / frames.max(1.0) * 1000.0
+    )
+}
 
 impl App {
     /// Writes every window the shell shows into `folder` as `window-<n>-<id>.png`, bottom
@@ -14,9 +61,13 @@ impl App {
     /// place in the order, its id, its frame on the desktop in points and its size in
     /// pixels. Gives the lines. For `--dump`.
     ///
+    /// `visualizer` is a frame of Milkdrop, which the shell draws: it is written as
+    /// `visualizer.png`, and into the skin's window where the visualizer shows in the skin,
+    /// with a line that says in which window and where.
+    ///
     /// # Errors
     /// Says which file or folder could not be written, and why.
-    pub fn dump(&self, folder: &Path) -> Result<Vec<String>, String> {
+    pub fn dump(&self, folder: &Path, visualizer: Option<Picture>) -> Result<Vec<String>, String> {
         let wrong = |error: &dyn std::fmt::Display| format!("{}: {error}", folder.display());
         std::fs::create_dir_all(folder).map_err(|e| wrong(&e))?;
         let (ox, oy) = self.origin();
@@ -24,13 +75,32 @@ impl App {
         let mut lines = vec![format!("{skin} origin {ox},{oy}")];
         for (n, view) in self.windows().iter().enumerate() {
             let file = folder.join(format!("window-{n}-{}.png", view.id));
-            alpaca_skin::host::write_png(&file, view.w, view.h, view.pixels)
-                .map_err(|e| wrong(&e))?;
+            let in_skin = self.vis_area().filter(|(window, _)| *window == view.id);
+            let with_visualizer = visualizer.zip(in_skin).map(|(picture, (_, rect))| {
+                let Rect {
+                    left,
+                    top,
+                    width,
+                    height,
+                } = rect;
+                lines.push(format!(
+                    "visualizer in window {} at {left},{top} {width}x{height}",
+                    view.id
+                ));
+                pasted(view.pixels, view.w, picture, rect)
+            });
+            let pixels = with_visualizer.as_deref().unwrap_or(view.pixels);
+            alpaca_skin::host::write_png(&file, view.w, view.h, pixels).map_err(|e| wrong(&e))?;
             let f = view.frame;
             lines.push(format!(
                 "window {n} id {} frame {},{} {}x{} pixels {}x{}",
                 view.id, f.x, f.y, f.w, f.h, view.w, view.h
             ));
+        }
+        if let Some(picture) = visualizer {
+            let file = folder.join("visualizer.png");
+            alpaca_skin::host::write_png(&file, picture.w, picture.h, picture.pixels)
+                .map_err(|e| wrong(&e))?;
         }
         std::fs::write(folder.join("windows.txt"), lines.join("\n") + "\n")
             .map_err(|e| wrong(&e))?;

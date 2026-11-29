@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use walkit::draw::Rect;
 
-use super::{App, Request};
+use super::{seen, App, Area, Request};
 use crate::vis;
 use alpaca_skin::VIS_CONTAINER;
 
@@ -25,6 +25,10 @@ const SMALLEST_AREA: (i32, i32) = (256, 198);
 /// The size a classic skin's visualizer window opens at the first time, in layout pixels: as
 /// Winamp 5.666 opens its Milkdrop plug-in's with the classic base skin.
 const WINAMP_VIS_WINDOW: (i32, i32) = (586, 475);
+/// The size the Milkdrop window opens at the first time, in points.
+const MILKDROP_WINDOW: (i32, i32) = (640, 400);
+/// The smallest the Milkdrop window gets, in points.
+pub const MILKDROP_SMALLEST: (i32, i32) = (200, 120);
 
 impl App {
     /// The shell opened the Milkdrop window, or it closed. When the visualizer starts showing,
@@ -46,6 +50,42 @@ impl App {
     /// Whether the Milkdrop window is open.
     pub fn vis_open(&self) -> bool {
         self.vis_open
+    }
+
+    /// Where the Milkdrop window opens, on the desktop in points: its corner as the system
+    /// frames it, and the size of the picture. It is where the listener last had it while a
+    /// screen still shows it there, else the middle of the main screen.
+    pub fn milkdrop_frame(&self) -> Area {
+        let kept = self.settings.get("milk.frame").and_then(|text| {
+            let numbers: Vec<i32> = text.split(',').filter_map(|n| n.parse().ok()).collect();
+            match numbers[..] {
+                [x, y, w, h] => Some(Area::new(
+                    x,
+                    y,
+                    w.max(MILKDROP_SMALLEST.0),
+                    h.max(MILKDROP_SMALLEST.1),
+                )),
+                _ => None,
+            }
+        });
+        kept.filter(|frame| seen(*frame, &self.screens))
+            .unwrap_or_else(|| {
+                let screen = self.screens[0];
+                let (w, h) = MILKDROP_WINDOW;
+                Area::new(
+                    screen.x + (screen.w - w).max(0) / 2,
+                    screen.y + (screen.h - h).max(0) / 2,
+                    w,
+                    h,
+                )
+            })
+    }
+
+    /// The listener moved or sized the Milkdrop window: kept for when it opens again.
+    pub fn set_milkdrop_frame(&mut self, frame: Area) {
+        let Area { x, y, w, h } = frame;
+        self.settings
+            .set("milk.frame", Some(&format!("{x},{y},{w},{h}")));
     }
 
     /// Whether the visualizer shows anywhere: in the skin or in the Milkdrop window.

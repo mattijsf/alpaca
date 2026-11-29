@@ -28,6 +28,7 @@ use crate::present::{self, Part, Surface};
 
 mod checks;
 mod cursors;
+mod vis;
 
 use checks::Check;
 
@@ -109,6 +110,10 @@ pub(crate) struct Shell {
     bench: checks::Bench,
     /// The cursors shown over the skin.
     cursors: cursors::Cursors,
+    /// Milkdrop, where it shows.
+    vis: vis::Vis,
+    /// When the app next has something to do by itself, as last worked out.
+    app_due: Option<Instant>,
 }
 
 impl Shell {
@@ -139,6 +144,8 @@ impl Shell {
             checks: Vec::new(),
             bench: checks::Bench::default(),
             cursors: cursors::Cursors::default(),
+            vis: vis::Vis::default(),
+            app_due: None,
         }
     }
 
@@ -207,6 +214,7 @@ impl Shell {
             self.update_all();
         }
         self.stale = false;
+        self.settle_vis();
         self.tell_now_playing();
         self.schedule(event_loop);
     }
@@ -246,6 +254,7 @@ impl Shell {
         for request in app.take_requests() {
             match request {
                 Request::Skin => {
+                    self.vis.skin_changed();
                     self.cursors.forget();
                     self.shown.clear();
                     self.ids.clear();
@@ -329,7 +338,10 @@ impl Shell {
                         }),
                     );
                 }
-                other => eprintln!("alpaca: not done on this system yet: {}", other.line()),
+                Request::Vis(open) => self.show_milkdrop(event_loop, open),
+                // where the skin shows it is looked at when its windows are placed
+                Request::VisArea => self.stale = true,
+                Request::Preset { file, title, blend } => self.vis.load(file, title, blend),
             }
         }
     }
@@ -450,6 +462,7 @@ impl Shell {
             present::order(&handles);
             self.order = ids;
         }
+        self.follow_vis(event_loop);
     }
 
     /// Moves the windows to their frames, the main window first. Where the system moves a
@@ -504,15 +517,26 @@ impl Shell {
             return;
         };
         let now = Instant::now();
-        let mut wake = if in_sight {
+        let wake = if in_sight {
             let due = app.guarded(-1, App::next_due_ms);
             (due >= 0).then(|| now + Duration::from_millis(due as u64).max(SOONEST))
         } else {
             let playing = app.player.borrow().status() == Status::Playing;
             playing.then(|| now + UNSEEN_POLL)
         };
+        self.app_due = wake;
+        self.sleep(event_loop);
+    }
+
+    /// Sleeps until the soonest of what is due: the app's next step, a check, a moving
+    /// cursor's next picture, Milkdrop's next frame.
+    fn sleep(&self, event_loop: &ActiveEventLoop) {
+        let mut wake = self.app_due;
         let check = self.checks.iter().map(|(at, _)| *at).min();
-        for other in [check, self.cursors.due()].into_iter().flatten() {
+        for other in [check, self.cursors.due(), self.vis.due()]
+            .into_iter()
+            .flatten()
+        {
             wake = Some(wake.map_or(other, |at| at.min(other)));
         }
         event_loop.set_control_flow(match wake {
@@ -682,7 +706,12 @@ impl ApplicationHandler<Wake> for Shell {
             if self.run_checks(event_loop) {
                 return;
             }
-            if self.in_sight() {
+            let now = Instant::now();
+            let asked = self.step_vis(now);
+            if !asked && self.app_due.is_none_or(|at| at > now) {
+                // a frame of Milkdrop or of a cursor: the app has nothing to do yet
+                self.sleep(event_loop);
+            } else if asked || self.in_sight() {
                 self.pump(event_loop, false);
             } else if let Some(app) = self.app.as_mut() {
                 app.player.borrow_mut().poll();
@@ -694,6 +723,10 @@ impl ApplicationHandler<Wake> for Shell {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, window: WindowId, event: WindowEvent) {
         if self.in_menu.get() {
+            return;
+        }
+        if self.vis.is(window) {
+            self.vis_event(event_loop, event);
             return;
         }
         let Some(&id) = self.ids.get(&window) else {
@@ -801,7 +834,7 @@ impl ApplicationHandler<Wake> for Shell {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         // the app is told when the focus left all of its windows, or came back to one
-        let active = self.focused.is_some();
+        let active = self.focused.is_some() || self.vis.focused;
         if active != self.active && !self.in_menu.get() {
             self.active = active;
             if let Some(app) = self.app.as_mut() {
@@ -816,6 +849,7 @@ impl ApplicationHandler<Wake> for Shell {
     }
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.vis.end();
         self.shown.clear();
     }
 }

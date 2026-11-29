@@ -271,7 +271,7 @@ fn every_window_is_written_as_a_picture() {
     app.command(command::PREFERENCES);
     app.step();
     let folder = scratch("dump-out");
-    let lines = app.dump(&folder).unwrap();
+    let lines = app.dump(&folder, None).unwrap();
     assert_eq!(
         lines.len(),
         5,
