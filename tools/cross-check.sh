@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Type-checks the core, its tests and its examples, and the desktop shell (apps/desktop) with
-# its lints, for Windows and Linux from a Mac, so a line that only compiles on a Mac is found
+# Lints the core's crates, their tests and examples, and the desktop shell (apps/desktop),
+# for Windows and Linux from a Mac, so a line that only compiles on a Mac is found
 # here and not on the other system. It compiles everything and links nothing: that a build
 # runs is for CI (.github/workflows/desktop-ci.yml) and tools/build-windows.sh to say.
 #
@@ -26,20 +26,20 @@ trap 'rm -rf "$work"' EXIT
 # zig as the C compiler for one system. The target is zig's own, so the one a build script
 # names is left out.
 compiler() {
-    cat > "$work/cc-$1" <<SCRIPT
+    cat >"$work/cc-$1" <<SCRIPT
 #!/bin/bash
 args=()
 for a in "\$@"; do case "\$a" in --target=*) ;; *) args+=("\$a");; esac; done
 exec $zig cc -target $2 "\${args[@]}"
 SCRIPT
-    printf '#!/bin/sh\nexec %s ar "$@"\n' "$zig" > "$work/ar-$1"
+    printf '#!/bin/sh\nexec %s ar "$@"\n' "$zig" >"$work/ar-$1"
     chmod +x "$work/cc-$1" "$work/ar-$1"
 }
 compiler windows x86_64-windows-gnu
 compiler linux x86_64-linux-gnu
 
 # stands in for pkg-config: ALSA is "there". Nothing is linked, so its flags only have to parse.
-cat > "$work/pkg-config" <<'SCRIPT'
+cat >"$work/pkg-config" <<'SCRIPT'
 #!/bin/sh
 case "$*" in
   *--libs*) echo "-lasound" ;;
@@ -51,26 +51,17 @@ chmod +x "$work/pkg-config"
 
 rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-gnu >/dev/null
 
+# clippy with warnings as errors, for every crate but the Swift shell's C interface: what is
+# only compiled on another system is linted nowhere else
 echo "== Windows (x86_64-pc-windows-gnu)"
 CC_x86_64_pc_windows_gnu="$work/cc-windows" AR_x86_64_pc_windows_gnu="$work/ar-windows" \
-    cargo check --release --workspace --exclude alpaca-desktop --exclude alpaca-ffi --tests --examples \
-    --target x86_64-pc-windows-gnu
+    cargo clippy --release --workspace --exclude alpaca-ffi --all-targets \
+    --target x86_64-pc-windows-gnu -- -D warnings
 
 echo "== Linux (x86_64-unknown-linux-gnu)"
 CC_x86_64_unknown_linux_gnu="$work/cc-linux" AR_x86_64_unknown_linux_gnu="$work/ar-linux" \
     PKG_CONFIG="$work/pkg-config" PKG_CONFIG_ALLOW_CROSS=1 \
-    cargo check --release --workspace --exclude alpaca-desktop --exclude alpaca-ffi --tests --examples \
-    --target x86_64-unknown-linux-gnu
-
-# the desktop shell, with clippy, since the Windows part of it builds nowhere else
-
-echo "== the desktop shell for Windows (x86_64-pc-windows-gnu)"
-CC_x86_64_pc_windows_gnu="$work/cc-windows" AR_x86_64_pc_windows_gnu="$work/ar-windows" \
-    cargo clippy --release -p alpaca-desktop --all-targets --target x86_64-pc-windows-gnu -- -D warnings
-
-echo "== the desktop shell for Linux (x86_64-unknown-linux-gnu)"
-CC_x86_64_unknown_linux_gnu="$work/cc-linux" AR_x86_64_unknown_linux_gnu="$work/ar-linux" \
-    PKG_CONFIG="$work/pkg-config" PKG_CONFIG_ALLOW_CROSS=1 \
-    cargo clippy --release -p alpaca-desktop --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
+    cargo clippy --release --workspace --exclude alpaca-ffi --all-targets \
+    --target x86_64-unknown-linux-gnu -- -D warnings
 
 echo "the core and the desktop shell compile for Windows and Linux"

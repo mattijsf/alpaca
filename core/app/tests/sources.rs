@@ -4,14 +4,18 @@
 //! Play menu and the playlist with a source that is a program. No test makes a sound.
 
 use std::io::Read;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+// the app's part has a source that is a script, which only a Unix runs
+#[cfg(unix)]
 use alpaca_app::{command, App, Menu, Options, Request};
 use alpaca_player::{Player, Status};
 use alpaca_sources::{Answer, MusicSource, Question, Track};
 
+#[cfg(unix)]
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("alpaca-sources-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

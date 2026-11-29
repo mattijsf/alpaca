@@ -47,6 +47,22 @@ if command -v shellcheck >/dev/null 2>&1; then
 else
     missing="$missing shellcheck"
 fi
+# one layout for the scripts, the TOML files and the workflow
+if command -v shfmt >/dev/null 2>&1; then
+    shfmt -d tools/*.sh core/ffi/build.sh
+else
+    missing="$missing shfmt"
+fi
+if command -v taplo >/dev/null 2>&1; then
+    taplo fmt --check 2>/dev/null
+else
+    missing="$missing taplo"
+fi
+if command -v actionlint >/dev/null 2>&1; then
+    actionlint .github/workflows/desktop-ci.yml
+else
+    missing="$missing actionlint"
+fi
 if [ -n "$missing" ]; then
     echo "gate: not installed, so not checked:$missing (tools/setup.sh)"
 fi

@@ -11,6 +11,7 @@
 //! run and measured on a Mac.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 use alpaca_player::device::{Device, Fill};
 

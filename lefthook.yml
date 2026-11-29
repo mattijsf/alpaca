@@ -12,6 +12,13 @@ pre-commit:
     rustfmt:
       glob: "{core,apps/desktop}/**/*.rs"
       run: cargo fmt --all -- --check
+    taplo:
+      glob: "*.toml"
+      exclude: "apps/android/**"
+      run: command -v taplo >/dev/null 2>&1 && taplo fmt --check {staged_files} 2>/dev/null || true
+    shell:
+      glob: "{tools/*.sh,core/ffi/build.sh}"
+      run: command -v shellcheck >/dev/null 2>&1 && shellcheck {staged_files} && shfmt -d {staged_files} || true
     typos:
       # spelling in what is staged; `typos -w <file>` fixes, _typos.toml holds the exceptions
       run: command -v typos >/dev/null 2>&1 && typos --force-exclude {staged_files} || true

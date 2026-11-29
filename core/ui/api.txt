@@ -1,0 +1,151 @@
+pub mod alpaca_ui
+pub mod alpaca_ui::paint
+pub enum alpaca_ui::paint::Shape
+pub alpaca_ui::paint::Shape::Box
+pub alpaca_ui::paint::Shape::Box::at: alpaca_ui::paint::Bounds
+pub alpaca_ui::paint::Shape::Box::color: alpaca_ui::paint::Color
+pub alpaca_ui::paint::Shape::Box::radius: f32
+pub alpaca_ui::paint::Shape::Line
+pub alpaca_ui::paint::Shape::Line::color: alpaca_ui::paint::Color
+pub alpaca_ui::paint::Shape::Line::points: alloc::vec::Vec<(f32, f32)>
+pub alpaca_ui::paint::Shape::Line::width: f32
+pub alpaca_ui::paint::Shape::Ring
+pub alpaca_ui::paint::Shape::Ring::at: alpaca_ui::paint::Bounds
+pub alpaca_ui::paint::Shape::Ring::color: alpaca_ui::paint::Color
+pub alpaca_ui::paint::Shape::Ring::radius: f32
+pub alpaca_ui::paint::Shape::Ring::width: f32
+pub alpaca_ui::paint::Shape::Shadow
+pub alpaca_ui::paint::Shape::Shadow::at: alpaca_ui::paint::Bounds
+pub alpaca_ui::paint::Shape::Shadow::blur: f32
+pub alpaca_ui::paint::Shape::Shadow::color: alpaca_ui::paint::Color
+pub alpaca_ui::paint::Shape::Shadow::radius: f32
+pub alpaca_ui::paint::Shape::Text
+pub alpaca_ui::paint::Shape::Text::baseline: i32
+pub alpaca_ui::paint::Shape::Text::bold: bool
+pub alpaca_ui::paint::Shape::Text::clip: alpaca_ui::Rect
+pub alpaca_ui::paint::Shape::Text::color: alpaca_ui::paint::Color
+pub alpaca_ui::paint::Shape::Text::px: f32
+pub alpaca_ui::paint::Shape::Text::text: alloc::string::String
+pub alpaca_ui::paint::Shape::Text::x: i32
+impl alpaca_ui::paint::Shape
+pub fn alpaca_ui::paint::Shape::bounds(&self) -> alpaca_ui::Rect
+pub struct alpaca_ui::paint::Bounds
+pub alpaca_ui::paint::Bounds::h: f32
+pub alpaca_ui::paint::Bounds::w: f32
+pub alpaca_ui::paint::Bounds::x: f32
+pub alpaca_ui::paint::Bounds::y: f32
+impl alpaca_ui::paint::Bounds
+pub fn alpaca_ui::paint::Bounds::inset(self, f32) -> alpaca_ui::paint::Bounds
+pub const fn alpaca_ui::paint::Bounds::new(f32, f32, f32, f32) -> alpaca_ui::paint::Bounds
+pub struct alpaca_ui::paint::Color(pub u32)
+impl alpaca_ui::paint::Color
+pub const fn alpaca_ui::paint::Color::alpha(self, u8) -> alpaca_ui::paint::Color
+pub const fn alpaca_ui::paint::Color::rgb(u32) -> alpaca_ui::paint::Color
+pub fn alpaca_ui::paint::damage(&[alpaca_ui::paint::Shape], &[alpaca_ui::paint::Shape]) -> core::option::Option<alpaca_ui::Rect>
+pub fn alpaca_ui::paint::draw(&mut alpaca_ui::Canvas, &mut alpaca_ui::text::UiFonts, &[alpaca_ui::paint::Shape], core::option::Option<alpaca_ui::Rect>)
+pub mod alpaca_ui::panel
+pub enum alpaca_ui::panel::Kind
+pub alpaca_ui::panel::Kind::Action
+pub alpaca_ui::panel::Kind::Choice
+pub alpaca_ui::panel::Kind::Choice::options: alloc::vec::Vec<(alloc::string::String, alloc::string::String)>
+pub alpaca_ui::panel::Kind::Choice::value: alloc::string::String
+pub alpaca_ui::panel::Kind::Heading
+pub alpaca_ui::panel::Kind::Slider
+pub alpaca_ui::panel::Kind::Slider::max: i32
+pub alpaca_ui::panel::Kind::Slider::min: i32
+pub alpaca_ui::panel::Kind::Slider::step: i32
+pub alpaca_ui::panel::Kind::Slider::text: alloc::string::String
+pub alpaca_ui::panel::Kind::Slider::unit: alloc::string::String
+pub alpaca_ui::panel::Kind::Slider::value: i32
+pub alpaca_ui::panel::Kind::Text(alloc::string::String)
+pub alpaca_ui::panel::Kind::Toggle(bool)
+pub enum alpaca_ui::panel::Outcome
+pub alpaca_ui::panel::Outcome::Changed(alpaca_ui::panel::Change)
+pub alpaca_ui::panel::Outcome::Choose(usize)
+pub alpaca_ui::panel::Outcome::Close
+pub alpaca_ui::panel::Outcome::Nothing
+pub enum alpaca_ui::panel::Spot
+pub alpaca_ui::panel::Spot::Close
+pub alpaca_ui::panel::Spot::Row(usize)
+pub alpaca_ui::panel::Spot::Tab(usize)
+pub alpaca_ui::panel::Spot::Title
+pub struct alpaca_ui::panel::Change
+pub alpaca_ui::panel::Change::id: alloc::string::String
+pub alpaca_ui::panel::Change::value: alloc::string::String
+pub struct alpaca_ui::panel::Page
+pub alpaca_ui::panel::Page::lit: bool
+pub alpaca_ui::panel::Page::rows: alloc::vec::Vec<alpaca_ui::panel::Row>
+pub alpaca_ui::panel::Page::title: alloc::string::String
+pub struct alpaca_ui::panel::Palette
+pub alpaca_ui::panel::Palette::accent: alpaca_ui::paint::Color
+pub alpaca_ui::panel::Palette::card: alpaca_ui::paint::Color
+pub alpaca_ui::panel::Palette::control: alpaca_ui::paint::Color
+pub alpaca_ui::panel::Palette::control_lit: alpaca_ui::paint::Color
+pub alpaca_ui::panel::Palette::dim: alpaca_ui::paint::Color
+pub alpaca_ui::panel::Palette::edge: alpaca_ui::paint::Color
+pub alpaca_ui::panel::Palette::hover: alpaca_ui::paint::Color
+pub alpaca_ui::panel::Palette::knob: alpaca_ui::paint::Color
+pub alpaca_ui::panel::Palette::line: alpaca_ui::paint::Color
+pub alpaca_ui::panel::Palette::select: alpaca_ui::paint::Color
+pub alpaca_ui::panel::Palette::side: alpaca_ui::paint::Color
+pub alpaca_ui::panel::Palette::text: alpaca_ui::paint::Color
+pub alpaca_ui::panel::Palette::track: alpaca_ui::paint::Color
+pub alpaca_ui::panel::Palette::window: alpaca_ui::paint::Color
+impl alpaca_ui::panel::Palette
+pub const fn alpaca_ui::panel::Palette::dark() -> alpaca_ui::panel::Palette
+pub const fn alpaca_ui::panel::Palette::light() -> alpaca_ui::panel::Palette
+impl core::default::Default for alpaca_ui::panel::Palette
+pub fn alpaca_ui::panel::Palette::default() -> alpaca_ui::panel::Palette
+pub struct alpaca_ui::panel::Panel
+pub alpaca_ui::panel::Panel::palette: alpaca_ui::panel::Palette
+pub alpaca_ui::panel::Panel::title: alloc::string::String
+impl alpaca_ui::panel::Panel
+pub fn alpaca_ui::panel::Panel::close_rect(&self) -> alpaca_ui::Rect
+pub fn alpaca_ui::panel::Panel::drag(&mut self, i32, i32) -> core::option::Option<alpaca_ui::panel::Change>
+pub fn alpaca_ui::panel::Panel::hover(&mut self, i32, i32) -> bool
+pub fn alpaca_ui::panel::Panel::leave(&mut self) -> bool
+pub fn alpaca_ui::panel::Panel::new(&str, alloc::vec::Vec<alpaca_ui::panel::Page>, alpaca_ui::panel::Palette) -> alpaca_ui::panel::Panel
+pub fn alpaca_ui::panel::Panel::page(&self) -> usize
+pub fn alpaca_ui::panel::Panel::pages(&self) -> &[alpaca_ui::panel::Page]
+pub fn alpaca_ui::panel::Panel::pixels(&self, f32) -> (i32, i32)
+pub fn alpaca_ui::panel::Panel::press(&mut self, i32, i32) -> core::option::Option<alpaca_ui::panel::Spot>
+pub fn alpaca_ui::panel::Panel::release(&mut self, i32, i32) -> alpaca_ui::panel::Outcome
+pub fn alpaca_ui::panel::Panel::row(&self, usize) -> core::option::Option<&alpaca_ui::panel::Row>
+pub fn alpaca_ui::panel::Panel::row_rect(&self, usize) -> alpaca_ui::Rect
+pub fn alpaca_ui::panel::Panel::set_close_left(&mut self, bool)
+pub fn alpaca_ui::panel::Panel::set_pages(&mut self, alloc::vec::Vec<alpaca_ui::panel::Page>)
+pub fn alpaca_ui::panel::Panel::show_page(&mut self, usize)
+pub fn alpaca_ui::panel::Panel::size(&self) -> (i32, i32)
+pub fn alpaca_ui::panel::Panel::spot(&self, i32, i32) -> core::option::Option<alpaca_ui::panel::Spot>
+pub fn alpaca_ui::panel::Panel::tab_rect(&self, usize) -> alpaca_ui::Rect
+pub fn alpaca_ui::panel::Panel::track(&self, alpaca_ui::Rect) -> alpaca_ui::Rect
+impl alpaca_ui::panel::Panel
+pub fn alpaca_ui::panel::Panel::draw(&self, &mut alpaca_ui::text::UiFonts, bool, f32) -> alloc::vec::Vec<alpaca_ui::paint::Shape>
+pub struct alpaca_ui::panel::Row
+pub alpaca_ui::panel::Row::id: alloc::string::String
+pub alpaca_ui::panel::Row::kind: alpaca_ui::panel::Kind
+pub alpaca_ui::panel::Row::label: alloc::string::String
+impl alpaca_ui::panel::Row
+pub fn alpaca_ui::panel::Row::value(&self) -> alloc::string::String
+pub mod alpaca_ui::text
+pub struct alpaca_ui::text::UiFonts
+impl alpaca_ui::text::UiFonts
+pub fn alpaca_ui::text::UiFonts::cap_height(&mut self, f32, bool) -> i32
+pub fn alpaca_ui::text::UiFonts::new(core::option::Option<alloc::vec::Vec<u8>>, core::option::Option<alloc::vec::Vec<u8>>) -> alpaca_ui::text::UiFonts
+pub fn alpaca_ui::text::UiFonts::width(&mut self, &str, f32, bool) -> i32
+pub struct alpaca_ui::Canvas
+pub alpaca_ui::Canvas::h: i32
+pub alpaca_ui::Canvas::pixels: alloc::vec::Vec<u32>
+pub alpaca_ui::Canvas::w: i32
+impl alpaca_ui::Canvas
+pub fn alpaca_ui::Canvas::new(i32, i32) -> alpaca_ui::Canvas
+pub struct alpaca_ui::Rect
+pub alpaca_ui::Rect::height: i32
+pub alpaca_ui::Rect::left: i32
+pub alpaca_ui::Rect::top: i32
+pub alpaca_ui::Rect::width: i32
+impl alpaca_ui::Rect
+pub const fn alpaca_ui::Rect::bottom(&self) -> i32
+pub fn alpaca_ui::Rect::cut_to(&self, &alpaca_ui::Rect) -> alpaca_ui::Rect
+pub const fn alpaca_ui::Rect::new(i32, i32, i32, i32) -> alpaca_ui::Rect
+pub const fn alpaca_ui::Rect::right(&self) -> i32

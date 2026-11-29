@@ -22,7 +22,7 @@ rustup target add "$target" >/dev/null
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-cat > "$work/sincos.c" <<'C'
+cat >"$work/sincos.c" <<'C'
 #include <math.h>
 void sincos(double x, double *s, double *c) { *s = sin(x); *c = cos(x); }
 void sincosf(float x, float *s, float *c) { *s = sinf(x); *c = cosf(x); }
@@ -31,7 +31,7 @@ $zig cc -target aarch64-windows-gnu -O2 -c "$work/sincos.c" -o "$work/sincos.o"
 
 # the compiler and the linker in one: the flags zig does not take are left out, and a link
 # (no -c, -E or -S) gets sincos.o
-cat > "$work/cc" <<SCRIPT
+cat >"$work/cc" <<SCRIPT
 #!/bin/bash
 args=(); compile=0
 for a in "\$@"; do
@@ -44,7 +44,7 @@ done
 [ \$compile = 0 ] && args+=("$work/sincos.o")
 exec $zig cc -target aarch64-windows-gnu "\${args[@]}"
 SCRIPT
-printf '#!/bin/sh\nexec %s ar "$@"\n' "$zig" > "$work/ar"
+printf '#!/bin/sh\nexec %s ar "$@"\n' "$zig" >"$work/ar"
 chmod +x "$work/cc" "$work/ar"
 
 CC_aarch64_pc_windows_gnullvm="$work/cc" AR_aarch64_pc_windows_gnullvm="$work/ar" \

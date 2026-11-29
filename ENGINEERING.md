@@ -42,8 +42,9 @@ It needs Xcode, rustup's Rust (`rust-toolchain.toml` names the toolchain and its
 and [XcodeGen](https://github.com/yonaskolb/XcodeGen). Run `lefthook install` once
 (`brew install lefthook`). It wires three hooks:
 
-- pre-commit: rustfmt, swift-format (`.swift-format`) and the C header check, only for the
-  languages a commit touches. Checks only; nothing is rewritten.
+- pre-commit: rustfmt, swift-format (`.swift-format`), the C header check, spelling, and the
+  layout of TOML files and scripts, only for what a commit touches. Checks only; nothing is
+  rewritten.
 - commit-msg: Conventional Commits (`tools/check-commit-message.sh`).
 - pre-push: the gate.
 
@@ -70,11 +71,13 @@ submodule update --init --recursive third_party/projectm`, then `vis/build-proje
   the crates meant for every system build for the browser and for Android
 - `tools/sizes.sh`, which lists the files over 800 lines and fails nothing
 - cargo-machete (a dependency no source uses), cargo-deny (known vulnerabilities, licenses,
-  where crates come from; `deny.toml`), typos (spelling; `_typos.toml`), shellcheck
+  where crates come from; `deny.toml`), typos (spelling; `_typos.toml`), shellcheck and
+  shfmt on the scripts, taplo on the TOML files (`.taplo.toml`), actionlint on the workflow
 - a check that `core/ffi/include/alpaca_core.h` and `core/ffi/src` name the same functions
 - `swift-format lint --strict` on the Mac's shell
-- `tools/cross-check.sh`, where zig is installed: the core for Windows and Linux, and
-  `apps/desktop` with clippy for both, since its Windows part builds nowhere else
+- `tools/cross-check.sh`, where zig is installed: clippy with warnings as errors for
+  Windows and Linux, over every crate with its tests, since what is only compiled there
+  is linted nowhere else
 - `tools/budget.py`: what the app costs, against `tools/budgets.txt`
 
 `tools/setup.sh` installs the tools these call. A check whose tool is missing is skipped
@@ -247,16 +250,37 @@ A change is done when the gate passes and, where it shows, the app was looked at
   a click, a switch of the Preferences window, the keys going to another window or a restart
   does.
   What nobody has checked is said so in PLAN.md.
+- **A tool checks what a tool can.** What the code does is shown by a test or a type, not
+  by a comment that can go stale:
+  - a format or a menu is kept as a file that fails when it changes: the menus in
+    `core/app/tests/snapshots` (insta; `INSTA_UPDATE=always` keeps a wanted change), a
+    drawn panel in `core/ui/tests/golden` (`ALPACA_GOLDEN=write`);
+  - what reads text from outside is tried with random input (proptest): a source's
+    answers, the settings file, the mouse on a panel;
+  - a crate's top doc shows its main use in an example that is compiled and run.
+- **Slower checks are run by hand and before a release** (`tools/deep.sh`): the share of
+  each crate's lines the tests reach, against `tools/coverage.txt`; each crate's public
+  surface, written to its `api.txt`, so a commit shows what it added to it; changes to the
+  code that no test notices (cargo-mutants); unused dependencies, exactly.
 
 ## Code style
 
-- **Rust formatting** is rustfmt with its defaults; there is no `rustfmt.toml`.
-- **Rust lints** are clippy's pedantic set, with the list of exceptions in the root `Cargo.toml`,
-  the same list walkit uses. For a new finding, fix the code. If the rule does not fit,
-  change the list with a comment that says why. No `#[allow]` in the code without a comment.
-- **Every public item has a doc comment** (`#![warn(missing_docs)]`).
-- **Unsafe code is in `ffi` only** (`#![deny(unsafe_code)]` on the crate). Every unsafe
-  function says what its caller promises under `# Safety`.
+- **Rust formatting** is rustfmt with its defaults; there is no `rustfmt.toml`. TOML is laid
+  out by taplo (`.taplo.toml`), scripts by shfmt (`.editorconfig`).
+- **Rust lints** are clippy's pedantic set, with the list of exceptions in the root `Cargo.toml`
+  and the thresholds in `clippy.toml`. For a new finding, fix the code. If the rule does not
+  fit, change the list with a comment that says why. In the code a finding is waived with
+  `#[expect(..., reason = "...")]`, never a bare `#[allow]`: the reason is read, and the
+  line fails once the finding is gone.
+- **A function is under 120 lines**, not too deep and with few ways through it (clippy
+  checks all three). A table of cases that is longer says why.
+- **`pub` means another crate may use it**; what only the crate uses is `pub(crate)`
+  (`unreachable_pub`).
+- **Every public item has a doc comment** (`#![warn(missing_docs)]`), and a function that
+  can fail says when under `# Errors`.
+- **Unsafe code is in `alpaca-ffi` and in a shell's part for its system only**; every other
+  crate has `#![forbid(unsafe_code)]`. Every unsafe function says what its caller promises under
+  `# Safety`.
 - **A panic stops at the C boundary**: the call gives its fallback answer, and a skin whose
   engine panicked does nothing more. Library code does not `unwrap` what can fail at run
   time; what can go wrong for the listener is a `Result` with a message they can read.

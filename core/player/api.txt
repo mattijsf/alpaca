@@ -1,0 +1,180 @@
+pub mod alpaca_player
+pub mod alpaca_player::decode
+pub struct alpaca_player::decode::FileInfo
+pub alpaca_player::decode::FileInfo::bitrate_kbps: i32
+pub alpaca_player::decode::FileInfo::channels: u32
+pub alpaca_player::decode::FileInfo::codec: alloc::string::String
+pub alpaca_player::decode::FileInfo::length_ms: i32
+pub alpaca_player::decode::FileInfo::sample_rate: u32
+pub alpaca_player::decode::FileInfo::tags: alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>
+pub struct alpaca_player::decode::IcyReader<R: alloc::io::read::Read>
+impl<R: alloc::io::read::Read> alpaca_player::decode::IcyReader<R>
+pub fn alpaca_player::decode::IcyReader<R>::new(R, usize, core::option::Option<alloc::rcs::arc::Arc<alpaca_player::decode::Stream>>) -> Self
+pub fn alpaca_player::decode::IcyReader<R>::title(&self) -> &str
+impl<R: alloc::io::read::Read> alloc::io::read::Read for alpaca_player::decode::IcyReader<R>
+pub fn alpaca_player::decode::IcyReader<R>::read(&mut self, &mut [u8]) -> core::io::error::Result<usize>
+pub struct alpaca_player::decode::News
+pub alpaca_player::decode::News::info: core::option::Option<alpaca_player::decode::FileInfo>
+pub alpaca_player::decode::News::station: core::option::Option<alloc::string::String>
+pub alpaca_player::decode::News::title: core::option::Option<alloc::string::String>
+pub struct alpaca_player::decode::Stream
+pub alpaca_player::decode::Stream::cancel: core::sync::atomic::AtomicBool
+pub alpaca_player::decode::Stream::decoded_all: core::sync::atomic::AtomicBool
+pub alpaca_player::decode::Stream::ended: core::sync::atomic::AtomicBool
+pub alpaca_player::decode::Stream::frames_played: core::sync::atomic::AtomicU64
+pub alpaca_player::decode::Stream::news: std::sync::poison::mutex::Mutex<alpaca_player::decode::News>
+pub alpaca_player::decode::Stream::sample_rate: core::sync::atomic::AtomicU32
+pub fn alpaca_player::decode::is_url(&std::path::Path) -> bool
+pub fn alpaca_player::decode::probe(&std::path::Path) -> core::result::Result<alpaca_player::decode::FileInfo, alloc::string::String>
+pub fn alpaca_player::decode::spawn(std::path::PathBuf, i32, u32) -> (alloc::rcs::arc::Arc<alpaca_player::decode::Stream>, rtrb::Consumer<f32>)
+pub fn alpaca_player::decode::spawn_plain(alpaca_player::decode::Opener, u32, alloc::string::String) -> (alloc::rcs::arc::Arc<alpaca_player::decode::Stream>, rtrb::Consumer<f32>)
+pub type alpaca_player::decode::Opener = alloc::boxed::Box<(dyn core::ops::function::FnOnce() -> core::result::Result<alloc::boxed::Box<(dyn alloc::io::read::Read + core::marker::Send)>, alloc::string::String> + core::marker::Send)>
+pub mod alpaca_player::device
+pub trait alpaca_player::device::Device
+pub fn alpaca_player::device::Device::start(&mut self) -> bool
+pub fn alpaca_player::device::Device::stop(&mut self)
+pub type alpaca_player::device::Fill = alloc::boxed::Box<(dyn core::ops::function::FnMut(&mut [f32]) + core::marker::Send)>
+pub type alpaca_player::device::Open = fn(u32, alpaca_player::device::Fill) -> core::result::Result<alloc::boxed::Box<dyn alpaca_player::device::Device>, alloc::string::String>
+pub mod alpaca_player::output
+pub struct alpaca_player::output::AtomicF32(_)
+impl alpaca_player::output::AtomicF32
+pub fn alpaca_player::output::AtomicF32::get(&self) -> f32
+pub fn alpaca_player::output::AtomicF32::new(f32) -> Self
+pub fn alpaca_player::output::AtomicF32::set(&self, f32)
+pub struct alpaca_player::output::Equalizer
+impl alpaca_player::output::Equalizer
+pub fn alpaca_player::output::Equalizer::new(u32) -> Self
+pub fn alpaca_player::output::Equalizer::run(&mut self, &mut [f32])
+pub fn alpaca_player::output::Equalizer::with(u32, [i32; 10], i32) -> Self
+pub struct alpaca_player::output::Output
+pub alpaca_player::output::Output::sample_rate: u32
+impl alpaca_player::output::Output
+pub fn alpaca_player::output::Output::collect(&mut self)
+pub fn alpaca_player::output::Output::new(u32, alloc::rcs::arc::Arc<alpaca_player::output::Shared>, alpaca_dsp::rack::RackVoice, alpaca_player::device::Open) -> core::result::Result<alpaca_player::output::Output, alloc::string::String>
+pub fn alpaca_player::output::Output::play(&mut self, alpaca_player::output::Source)
+pub fn alpaca_player::output::Output::start(&mut self)
+pub fn alpaca_player::output::Output::stop(&mut self)
+pub struct alpaca_player::output::Shared
+pub alpaca_player::output::Shared::eq_bands: [core::sync::atomic::AtomicI32; 10]
+pub alpaca_player::output::Shared::eq_on: core::sync::atomic::AtomicBool
+pub alpaca_player::output::Shared::eq_preamp: core::sync::atomic::AtomicI32
+pub alpaca_player::output::Shared::eq_version: core::sync::atomic::AtomicU32
+pub alpaca_player::output::Shared::left: alpaca_player::output::AtomicF32
+pub alpaca_player::output::Shared::level_left: alpaca_player::output::AtomicF32
+pub alpaca_player::output::Shared::level_right: alpaca_player::output::AtomicF32
+pub alpaca_player::output::Shared::playing: core::sync::atomic::AtomicBool
+pub alpaca_player::output::Shared::right: alpaca_player::output::AtomicF32
+pub alpaca_player::output::Shared::tap: alpaca_player::output::Tap
+pub alpaca_player::output::Shared::underruns: core::sync::atomic::AtomicU64
+pub alpaca_player::output::Shared::volume: alpaca_player::output::AtomicF32
+impl alpaca_player::output::Shared
+pub fn alpaca_player::output::Shared::new() -> alloc::rcs::arc::Arc<alpaca_player::output::Shared>
+pub struct alpaca_player::output::Source
+pub alpaca_player::output::Source::follows: bool
+pub alpaca_player::output::Source::ring: rtrb::Consumer<f32>
+pub alpaca_player::output::Source::stream: alloc::rcs::arc::Arc<alpaca_player::decode::Stream>
+pub struct alpaca_player::output::Tap
+impl alpaca_player::output::Tap
+pub fn alpaca_player::output::Tap::clear(&self)
+pub fn alpaca_player::output::Tap::last(&self, usize) -> alloc::vec::Vec<f32>
+pub fn alpaca_player::output::Tap::since(&self, &mut usize, usize) -> alloc::vec::Vec<f32>
+pub const alpaca_player::output::EQ_BANDS: [f32; 10]
+pub const alpaca_player::output::TAP_SAMPLES: usize
+pub fn alpaca_player::output::eq_db(i32) -> f32
+pub enum alpaca_player::LocationKind
+pub alpaca_player::LocationKind::Audio
+pub alpaca_player::LocationKind::List
+pub alpaca_player::LocationKind::Skin
+pub enum alpaca_player::Status
+pub alpaca_player::Status::Paused
+pub alpaca_player::Status::Playing
+pub alpaca_player::Status::Stopped
+pub struct alpaca_player::Entry
+pub alpaca_player::Entry::info: alpaca_player::decode::FileInfo
+pub alpaca_player::Entry::path: std::path::PathBuf
+pub alpaca_player::Entry::title: alloc::string::String
+impl alpaca_player::Entry
+pub fn alpaca_player::Entry::of_source(&std::path::Path, &str, &str, i32) -> alpaca_player::Entry
+pub fn alpaca_player::Entry::read(&std::path::Path) -> core::result::Result<alpaca_player::Entry, alloc::string::String>
+pub struct alpaca_player::Player
+pub alpaca_player::Player::rack: alpaca_dsp::rack::Rack
+impl alpaca_player::Player
+pub fn alpaca_player::Player::add(&mut self, &std::path::Path) -> core::result::Result<usize, alloc::string::String>
+pub fn alpaca_player::Player::add_list(&mut self, &std::path::Path) -> core::result::Result<usize, alloc::string::String>
+pub fn alpaca_player::Player::add_location(&mut self, &std::path::Path) -> usize
+pub fn alpaca_player::Player::clear(&mut self)
+pub fn alpaca_player::Player::crop(&mut self, &[usize])
+pub fn alpaca_player::Player::crossfade(&self) -> bool
+pub fn alpaca_player::Player::entries(&self) -> &[alpaca_player::Entry]
+pub fn alpaca_player::Player::entry(&self) -> core::option::Option<&alpaca_player::Entry>
+pub fn alpaca_player::Player::eq_bands(&self) -> [i32; 10]
+pub fn alpaca_player::Player::eq_enabled(&self) -> bool
+pub fn alpaca_player::Player::eq_preamp(&self) -> i32
+pub fn alpaca_player::Player::index(&self) -> usize
+pub fn alpaca_player::Player::key(&mut self, &str) -> bool
+pub fn alpaca_player::Player::randomize(&mut self, u64)
+pub fn alpaca_player::Player::remove(&mut self, &[usize])
+pub fn alpaca_player::Player::remove_dead(&mut self) -> usize
+pub fn alpaca_player::Player::remove_duplicates(&mut self) -> usize
+pub fn alpaca_player::Player::repeat(&self) -> bool
+pub fn alpaca_player::Player::request(&mut self, u32)
+pub fn alpaca_player::Player::reread(&mut self, &[usize])
+pub fn alpaca_player::Player::reverse(&mut self)
+pub fn alpaca_player::Player::save_list(&self, &std::path::Path) -> core::result::Result<(), alloc::string::String>
+pub fn alpaca_player::Player::set_crossfade(&mut self, bool)
+pub fn alpaca_player::Player::set_repeat(&mut self, bool)
+pub fn alpaca_player::Player::set_shuffle(&mut self, bool)
+pub fn alpaca_player::Player::shuffle(&self) -> bool
+pub fn alpaca_player::Player::sort_by_filename(&mut self)
+pub fn alpaca_player::Player::sort_by_path(&mut self)
+pub fn alpaca_player::Player::sort_by_title(&mut self)
+impl alpaca_player::Player
+pub fn alpaca_player::Player::add_entry(&mut self, alpaca_player::Entry)
+pub fn alpaca_player::Player::add_track(&mut self, &str, &alpaca_sources::Track) -> usize
+pub fn alpaca_player::Player::length_ms(&self) -> i32
+pub fn alpaca_player::Player::next(&mut self)
+pub fn alpaca_player::Player::pause(&mut self)
+pub fn alpaca_player::Player::play(&mut self)
+pub fn alpaca_player::Player::play_index(&mut self, usize)
+pub fn alpaca_player::Player::poll(&mut self)
+pub fn alpaca_player::Player::position_ms(&self) -> i32
+pub fn alpaca_player::Player::previous(&mut self)
+pub fn alpaca_player::Player::seek_to(&mut self, i32)
+pub fn alpaca_player::Player::select(&mut self, usize)
+pub fn alpaca_player::Player::set_sources(&mut self, alloc::vec::Vec<alloc::rcs::arc::Arc<dyn alpaca_sources::MusicSource>>)
+pub fn alpaca_player::Player::set_stop_after_current(&mut self, bool)
+pub fn alpaca_player::Player::sources(&self) -> &[alloc::rcs::arc::Arc<dyn alpaca_sources::MusicSource>]
+pub fn alpaca_player::Player::status(&self) -> alpaca_player::Status
+pub fn alpaca_player::Player::stop(&mut self)
+pub fn alpaca_player::Player::stop_after_current(&self) -> bool
+impl alpaca_player::Player
+pub fn alpaca_player::Player::apply_eq_preset(&mut self, core::option::Option<usize>)
+pub fn alpaca_player::Player::pan(&self) -> i32
+pub fn alpaca_player::Player::restore(&mut self, &str)
+pub fn alpaca_player::Player::set_eq_band(&mut self, usize, i32)
+pub fn alpaca_player::Player::set_eq_enabled(&mut self, bool)
+pub fn alpaca_player::Player::set_eq_preamp(&mut self, i32)
+pub fn alpaca_player::Player::set_pan(&mut self, i32)
+pub fn alpaca_player::Player::set_volume(&mut self, i32)
+pub fn alpaca_player::Player::spectrum(&self) -> alloc::vec::Vec<f32>
+pub fn alpaca_player::Player::state(&self) -> alloc::string::String
+pub fn alpaca_player::Player::take_requests(&mut self) -> u32
+pub fn alpaca_player::Player::take_wave(&mut self, usize) -> alloc::vec::Vec<f32>
+pub fn alpaca_player::Player::underruns(&self) -> u64
+pub fn alpaca_player::Player::volume(&self) -> i32
+pub fn alpaca_player::Player::vu(&self) -> (i32, i32)
+pub fn alpaca_player::Player::waveform(&self) -> alloc::vec::Vec<f32>
+impl alpaca_player::Player
+pub fn alpaca_player::Player::new(alpaca_player::device::Open) -> alpaca_player::Player
+pub fn alpaca_player::Player::silent() -> alpaca_player::Player
+impl core::ops::drop::Drop for alpaca_player::Player
+pub fn alpaca_player::Player::drop(&mut self)
+pub const alpaca_player::AUDIO_TYPES: [&str; 13]
+pub const alpaca_player::EQ_PRESETS: [(&str, i32, [i32; 10]); 17]
+pub const alpaca_player::LIST_TYPES: [&str; 3]
+pub const alpaca_player::REQUEST_OPEN_FILES: u32
+pub const alpaca_player::SKIN_TYPES: [&str; 3]
+pub const alpaca_player::SPECTRUM_BANDS: usize
+pub const alpaca_player::WAVE_SAMPLES: usize
+pub fn alpaca_player::location_kind(&std::path::Path) -> alpaca_player::LocationKind
+pub fn alpaca_player::spectrum(&[f32], u32, &dyn rustfft::Fft<f32>) -> alloc::vec::Vec<f32>

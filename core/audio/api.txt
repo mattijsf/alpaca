@@ -1,0 +1,7 @@
+pub mod alpaca_audio
+pub mod alpaca_audio::resample
+pub struct alpaca_audio::resample::Resampler
+impl alpaca_audio::resample::Resampler
+pub fn alpaca_audio::resample::Resampler::new(u32, u32) -> alpaca_audio::resample::Resampler
+pub fn alpaca_audio::resample::Resampler::run(&mut self, &mut [f32], &mut dyn core::ops::function::FnMut(&mut [f32]))
+pub fn alpaca_audio::open(u32, alpaca_player::device::Fill) -> core::result::Result<alloc::boxed::Box<dyn alpaca_player::device::Device>, alloc::string::String>

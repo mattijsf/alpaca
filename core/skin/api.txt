@@ -1,0 +1,122 @@
+pub mod alpaca_skin
+pub mod alpaca_skin::fonts
+pub struct alpaca_skin::fonts::Fonts
+impl alpaca_skin::fonts::Fonts
+pub fn alpaca_skin::fonts::Fonts::new(&std::path::Path) -> alpaca_skin::fonts::Fonts
+pub fn alpaca_skin::fonts::Fonts::source(&self, &str) -> core::option::Option<std::path::PathBuf>
+pub fn alpaca_skin::fonts::Fonts::stand_ins(&std::path::Path) -> alpaca_skin::fonts::Fonts
+pub fn alpaca_skin::fonts::Fonts::with_system(&std::path::Path, alloc::vec::Vec<std::path::PathBuf>) -> alpaca_skin::fonts::Fonts
+impl walkit::files::SkinFiles for alpaca_skin::fonts::Fonts
+pub fn alpaca_skin::fonts::Fonts::names(&self) -> alloc::vec::Vec<alloc::string::String>
+pub fn alpaca_skin::fonts::Fonts::read(&self, &str) -> core::option::Option<alloc::rcs::rc::Rc<[u8]>>
+pub fn alpaca_skin::fonts::system_folders() -> alloc::vec::Vec<std::path::PathBuf>
+pub mod alpaca_skin::host
+pub struct alpaca_skin::host::Assets
+impl alpaca_skin::host::Assets
+pub fn alpaca_skin::host::Assets::face(&mut self, core::option::Option<&walkit::draw::FontDef>, bool, walkit::truetype::Style) -> core::option::Option<alpaca_skin::host::TextFace>
+pub fn alpaca_skin::host::Assets::new(alloc::boxed::Box<dyn walkit::files::SkinFiles>) -> Self
+pub fn alpaca_skin::host::Assets::picture(&mut self, &str) -> core::option::Option<alloc::rcs::rc::Rc<alpaca_skin::host::Picture>>
+pub fn alpaca_skin::host::Assets::picture_tinted(&mut self, &str, core::option::Option<walkit::draw::Gamma>) -> core::option::Option<alloc::rcs::rc::Rc<alpaca_skin::host::Picture>>
+pub fn alpaca_skin::host::Assets::read(&self, &str) -> core::option::Option<alloc::rcs::rc::Rc<[u8]>>
+pub struct alpaca_skin::host::Desk
+pub alpaca_skin::host::Desk::actions: core::cell::RefCell<alloc::vec::Vec<alpaca_skin::host::HostAction>>
+pub alpaca_skin::host::Desk::menu: core::cell::RefCell<core::option::Option<alpaca_skin::host::MenuHandler>>
+pub alpaca_skin::host::Desk::switches: core::cell::RefCell<std::collections::hash::map::HashMap<alloc::string::String, bool>>
+pub struct alpaca_skin::host::Host
+pub alpaca_skin::host::Host::assets: alloc::rcs::rc::Rc<core::cell::RefCell<alpaca_skin::host::Assets>>
+pub alpaca_skin::host::Host::desk: alloc::rcs::rc::Rc<alpaca_skin::host::Desk>
+pub alpaca_skin::host::Host::redraw: alloc::rcs::rc::Rc<core::cell::Cell<bool>>
+impl walkit::host::SkinHost for alpaca_skin::host::Host
+pub fn alpaca_skin::host::Host::choose_from_menu(&mut self, &walkit::host::SkinMenu) -> core::option::Option<i32>
+pub fn alpaca_skin::host::Host::font_file(&mut self, &str) -> core::option::Option<alloc::rcs::rc::Rc<[u8]>>
+pub fn alpaca_skin::host::Host::host_action(&mut self, &str, core::option::Option<&str>, core::option::Option<walkit::host::ActionFrom>)
+pub fn alpaca_skin::host::Host::image_size(&mut self, &str) -> core::option::Option<(i32, i32)>
+pub fn alpaca_skin::host::Host::invalidate(&mut self)
+pub fn alpaca_skin::host::Host::line_metrics(&mut self, core::option::Option<&walkit::draw::FontDef>, i32, bool) -> core::option::Option<(f32, f32)>
+pub fn alpaca_skin::host::Host::log(&mut self, &str)
+pub fn alpaca_skin::host::Host::pixel(&mut self, &str, i32, i32) -> core::option::Option<u32>
+pub fn alpaca_skin::host::Host::pixels(&mut self, &str, i32, i32, i32, i32) -> core::option::Option<alloc::vec::Vec<u32>>
+pub fn alpaca_skin::host::Host::smooth_line_metrics(&mut self, core::option::Option<&walkit::draw::FontDef>, i32, bool) -> core::option::Option<(f32, f32)>
+pub fn alpaca_skin::host::Host::smooth_text_advance(&mut self, &str, core::option::Option<&walkit::draw::FontDef>, i32, bool) -> core::option::Option<f32>
+pub fn alpaca_skin::host::Host::text_advance(&mut self, &str, core::option::Option<&walkit::draw::FontDef>, i32, bool) -> f32
+pub fn alpaca_skin::host::Host::text_width(&mut self, &str, core::option::Option<&walkit::draw::FontDef>, i32, bool) -> i32
+pub fn alpaca_skin::host::Host::window_open(&mut self, &str) -> core::option::Option<bool>
+pub struct alpaca_skin::host::HostAction
+pub alpaca_skin::host::HostAction::at: core::option::Option<(i32, i32)>
+pub alpaca_skin::host::HostAction::name: alloc::string::String
+pub alpaca_skin::host::HostAction::param: core::option::Option<alloc::string::String>
+pub struct alpaca_skin::host::Picture
+pub alpaca_skin::host::Picture::argb: alloc::vec::Vec<u32>
+pub alpaca_skin::host::Picture::h: i32
+pub alpaca_skin::host::Picture::opaque: bool
+pub alpaca_skin::host::Picture::w: i32
+impl alpaca_skin::host::Picture
+pub fn alpaca_skin::host::Picture::at(&self, i32, i32) -> core::option::Option<u32>
+pub struct alpaca_skin::host::TextFace
+pub alpaca_skin::host::TextFace::fake_bold: bool
+pub alpaca_skin::host::TextFace::font: alloc::rcs::rc::Rc<walkit::truetype::Font>
+pub fn alpaca_skin::host::menu_text(&walkit::host::SkinMenu) -> alloc::string::String
+pub fn alpaca_skin::host::write_png(&std::path::Path, i32, i32, &[u32]) -> core::result::Result<(), alloc::string::String>
+pub type alpaca_skin::host::MenuHandler = alloc::boxed::Box<dyn core::ops::function::Fn(&str) -> i32>
+pub mod alpaca_skin::render
+pub struct alpaca_skin::render::Canvas
+pub alpaca_skin::render::Canvas::h: i32
+pub alpaca_skin::render::Canvas::pixels: alloc::vec::Vec<u32>
+pub alpaca_skin::render::Canvas::w: i32
+impl alpaca_skin::render::Canvas
+pub fn alpaca_skin::render::Canvas::new(i32, i32) -> Self
+pub struct alpaca_skin::render::Mask
+pub struct alpaca_skin::render::ShapeCache
+pub fn alpaca_skin::render::damage(&[walkit::draw::DrawCmd], &[walkit::draw::DrawCmd]) -> core::option::Option<walkit::draw::Rect>
+pub fn alpaca_skin::render::draw_window(&mut alpaca_skin::render::Canvas, &mut alpaca_skin::host::Assets, &mut alpaca_skin::render::ShapeCache, &[walkit::draw::DrawCmd], core::option::Option<walkit::draw::Rect>)
+pub fn alpaca_skin::render::tinted(u32, walkit::draw::Gamma) -> u32
+pub struct alpaca_skin::Kept
+pub alpaca_skin::Kept::settings: walkit::host::SavedSettings
+pub alpaca_skin::Kept::theme: core::option::Option<alloc::string::String>
+pub struct alpaca_skin::Skin
+pub alpaca_skin::Skin::before_step: core::option::Option<alloc::boxed::Box<dyn core::ops::function::FnMut()>>
+pub alpaca_skin::Skin::broken: bool
+pub alpaca_skin::Skin::classic: bool
+pub alpaca_skin::Skin::runtime: walkit::runtime::SkinRuntime
+impl alpaca_skin::Skin
+pub fn alpaca_skin::Skin::asked(&self) -> usize
+pub fn alpaca_skin::Skin::assets(&self) -> &alloc::rcs::rc::Rc<core::cell::RefCell<alpaca_skin::host::Assets>>
+pub fn alpaca_skin::Skin::drawn_whole(&self, usize) -> alloc::vec::Vec<u32>
+pub fn alpaca_skin::Skin::kept(&self) -> alpaca_skin::Kept
+pub fn alpaca_skin::Skin::move_windows(&mut self, i32, i32)
+pub fn alpaca_skin::Skin::next_due_ms(&mut self) -> i64
+pub fn alpaca_skin::Skin::open(alloc::vec::Vec<u8>, &str, core::option::Option<walkit::files::MemoryFiles>, core::option::Option<walkit::files::MemoryFiles>, &alloc::rcs::rc::Rc<alpaca_skin::fonts::Fonts>, core::option::Option<&std::path::Path>, (i32, i32), core::option::Option<&alpaca_skin::Kept>, impl core::ops::function::FnOnce(walkit::host::Clock) -> alloc::boxed::Box<dyn walkit::player::Player>) -> core::result::Result<alpaca_skin::Skin, alloc::string::String>
+pub fn alpaca_skin::Skin::place_window(&mut self, u32, i32, i32)
+pub fn alpaca_skin::Skin::refresh(&mut self)
+pub fn alpaca_skin::Skin::selection(&self) -> &[usize]
+pub fn alpaca_skin::Skin::set_menu_handler(&mut self, core::option::Option<alpaca_skin::host::MenuHandler>)
+pub fn alpaca_skin::Skin::set_selection(&mut self, &[usize])
+pub fn alpaca_skin::Skin::set_switch(&mut self, &str, bool)
+pub fn alpaca_skin::Skin::set_viewport(&mut self, i32, i32)
+pub fn alpaca_skin::Skin::show_vis_window(&mut self, bool) -> bool
+pub fn alpaca_skin::Skin::stats(&self) -> alpaca_skin::Stats
+pub fn alpaca_skin::Skin::step(&mut self) -> u32
+pub fn alpaca_skin::Skin::take_actions(&mut self) -> alloc::vec::Vec<alpaca_skin::host::HostAction>
+pub fn alpaca_skin::Skin::toggle_window(&mut self, &str) -> bool
+pub fn alpaca_skin::Skin::vis_area(&mut self) -> core::option::Option<(u32, walkit::draw::Rect)>
+pub fn alpaca_skin::Skin::window_id(u32) -> walkit::host::WindowId
+pub fn alpaca_skin::Skin::window_shown(&mut self, &str) -> core::option::Option<bool>
+pub fn alpaca_skin::Skin::windows(&self) -> &[alpaca_skin::Window]
+pub struct alpaca_skin::Stats
+pub alpaca_skin::Stats::draw_nanos: u64
+pub alpaca_skin::Stats::engine_nanos: u64
+pub alpaca_skin::Stats::pixels_drawn: u64
+pub alpaca_skin::Stats::steps: u64
+pub alpaca_skin::Stats::windows_drawn: u64
+pub struct alpaca_skin::Window
+pub alpaca_skin::Window::canvas: alpaca_skin::render::Canvas
+pub alpaca_skin::Window::changed: walkit::draw::Rect
+pub alpaca_skin::Window::generation: u64
+pub alpaca_skin::Window::id: u32
+pub alpaca_skin::Window::rect: walkit::draw::Rect
+pub const alpaca_skin::DRAWN: u32
+pub const alpaca_skin::MOVED: u32
+pub const alpaca_skin::VIS_CONTAINER: &str
+pub fn alpaca_skin::font_files(&alloc::rcs::rc::Rc<alpaca_skin::fonts::Fonts>) -> alloc::boxed::Box<dyn walkit::files::SkinFiles>
+pub fn alpaca_skin::read_folder(&std::path::Path) -> walkit::files::MemoryFiles
+pub fn alpaca_skin::unzip(alloc::vec::Vec<u8>) -> core::result::Result<walkit::files::MemoryFiles, alloc::string::String>

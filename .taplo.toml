@@ -1,0 +1,12 @@
+# How `taplo fmt` lays out the TOML files of the workspace (the gate checks it). The Android
+# app's files are its own.
+include = ["Cargo.toml", "core/*/Cargo.toml", "apps/desktop/Cargo.toml", "*.toml", ".taplo.toml"]
+exclude = ["apps/android/**", "target/**", "third_party/**"]
+
+[formatting]
+indent_string = "    "
+column_width = 110
+# a long line with one array in it stays a line
+array_auto_expand = false
+array_auto_collapse = false
+align_comments = false

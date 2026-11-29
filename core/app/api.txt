@@ -1,0 +1,396 @@
+pub mod alpaca_app
+pub mod alpaca_app::command
+pub const alpaca_app::command::ABOUT: i32
+pub const alpaca_app::command::ADD_FILES: i32
+pub const alpaca_app::command::ADD_FOLDER: i32
+pub const alpaca_app::command::ADD_URL: i32
+pub const alpaca_app::command::BACK_5: i32
+pub const alpaca_app::command::CHOOSE_PRESETS: i32
+pub const alpaca_app::command::CLEAR: i32
+pub const alpaca_app::command::CROP: i32
+pub const alpaca_app::command::DOUBLE_SIZE: i32
+pub const alpaca_app::command::EFFECTS: i32
+pub const alpaca_app::command::END_OF_LIST: i32
+pub const alpaca_app::command::EQUALIZER: i32
+pub const alpaca_app::command::EQ_PRESET: i32
+pub const alpaca_app::command::FILE_INFO: i32
+pub const alpaca_app::command::FORWARD_5: i32
+pub const alpaca_app::command::HIDE: i32
+pub const alpaca_app::command::HTML_LIST: i32
+pub const alpaca_app::command::LOAD_LIST: i32
+pub const alpaca_app::command::MILKDROP_WINDOW: i32
+pub const alpaca_app::command::NEXT: i32
+pub const alpaca_app::command::ON_TOP: i32
+pub const alpaca_app::command::OPACITY: i32
+pub const alpaca_app::command::OPEN_FILES: i32
+pub const alpaca_app::command::OPEN_SKIN: i32
+pub const alpaca_app::command::PAUSE: i32
+pub const alpaca_app::command::PLAY: i32
+pub const alpaca_app::command::PLAYLIST_EDITOR: i32
+pub const alpaca_app::command::PLAY_SELECTED: i32
+pub const alpaca_app::command::PREFERENCES: i32
+pub const alpaca_app::command::PREVIOUS: i32
+pub const alpaca_app::command::QUIT: i32
+pub const alpaca_app::command::RANDOMIZE: i32
+pub const alpaca_app::command::RANDOM_PRESETS: i32
+pub const alpaca_app::command::REMOVE_DEAD: i32
+pub const alpaca_app::command::REMOVE_DUPLICATES: i32
+pub const alpaca_app::command::REMOVE_SELECTED: i32
+pub const alpaca_app::command::REPEAT: i32
+pub const alpaca_app::command::REREAD: i32
+pub const alpaca_app::command::REVEAL: i32
+pub const alpaca_app::command::REVERSE: i32
+pub const alpaca_app::command::SAVE_LIST: i32
+pub const alpaca_app::command::SELECT_ALL: i32
+pub const alpaca_app::command::SELECT_INVERT: i32
+pub const alpaca_app::command::SELECT_NONE: i32
+pub const alpaca_app::command::SHUFFLE: i32
+pub const alpaca_app::command::SKIN: i32
+pub const alpaca_app::command::SKINS: usize
+pub const alpaca_app::command::SORT_FILENAME: i32
+pub const alpaca_app::command::SORT_PATH: i32
+pub const alpaca_app::command::SORT_TITLE: i32
+pub const alpaca_app::command::SOURCE: i32
+pub const alpaca_app::command::SOURCES: usize
+pub const alpaca_app::command::START_OF_LIST: i32
+pub const alpaca_app::command::STOP: i32
+pub const alpaca_app::command::STOP_AFTER_CURRENT: i32
+pub const alpaca_app::command::STOP_FADE: i32
+pub const alpaca_app::command::TIME_ELAPSED: i32
+pub const alpaca_app::command::TIME_REMAINING: i32
+pub const alpaca_app::command::TIME_TOGGLE: i32
+pub const alpaca_app::command::TRACKS_BACK: i32
+pub const alpaca_app::command::TRACKS_FORWARD: i32
+pub const alpaca_app::command::VISUALIZER: i32
+pub const alpaca_app::command::VIS_ANALYZER: i32
+pub const alpaca_app::command::VIS_OFF: i32
+pub const alpaca_app::command::VIS_SCOPE: i32
+pub mod alpaca_app::settings
+pub struct alpaca_app::settings::Settings
+impl alpaca_app::settings::Settings
+pub fn alpaca_app::settings::Settings::clear(&mut self, &str)
+pub fn alpaca_app::settings::Settings::get(&self, &str) -> core::option::Option<&str>
+pub fn alpaca_app::settings::Settings::keys(&self, &str) -> alloc::vec::Vec<&str>
+pub fn alpaca_app::settings::Settings::moved_folder(&mut self, &std::path::Path, &std::path::Path)
+pub fn alpaca_app::settings::Settings::none() -> alpaca_app::settings::Settings
+pub fn alpaca_app::settings::Settings::open(&std::path::Path) -> alpaca_app::settings::Settings
+pub fn alpaca_app::settings::Settings::save(&mut self) -> core::result::Result<(), alloc::string::String>
+pub fn alpaca_app::settings::Settings::set(&mut self, &str, core::option::Option<&str>)
+pub fn alpaca_app::settings::carry_over_old_folder(&std::path::Path) -> core::option::Option<std::path::PathBuf>
+pub fn alpaca_app::settings::config_dir() -> core::option::Option<std::path::PathBuf>
+pub mod alpaca_app::vis
+pub enum alpaca_app::vis::Key
+pub alpaca_app::vis::Key::Changed
+pub alpaca_app::vis::Key::Other
+pub alpaca_app::vis::Key::Taken
+pub struct alpaca_app::vis::Presets
+pub alpaca_app::vis::Presets::random: bool
+impl alpaca_app::vis::Presets
+pub fn alpaca_app::vis::Presets::current(&self) -> core::option::Option<&std::path::Path>
+pub fn alpaca_app::vis::Presets::go(&mut self, i64) -> bool
+pub fn alpaca_app::vis::Presets::held(&self) -> bool
+pub fn alpaca_app::vis::Presets::index(&self) -> usize
+pub fn alpaca_app::vis::Presets::is_empty(&self) -> bool
+pub fn alpaca_app::vis::Presets::key(&mut self, &str) -> alpaca_app::vis::Key
+pub fn alpaca_app::vis::Presets::len(&self) -> usize
+pub fn alpaca_app::vis::Presets::pass(&mut self) -> bool
+pub fn alpaca_app::vis::Presets::read(&mut self, &std::path::Path)
+pub fn alpaca_app::vis::Presets::title(&self) -> alloc::string::String
+pub const alpaca_app::vis::STAY_SECONDS: u32
+pub fn alpaca_app::vis::by_name(&str, &str) -> core::cmp::Ordering
+pub enum alpaca_app::Ask
+pub alpaca_app::Ask::AddFolders
+pub alpaca_app::Ask::AddSongs
+pub alpaca_app::Ask::LoadList
+pub alpaca_app::Ask::OpenSongs
+pub alpaca_app::Ask::Plugin
+pub alpaca_app::Ask::Presets
+pub alpaca_app::Ask::SaveHtml
+pub alpaca_app::Ask::SaveList
+pub alpaca_app::Ask::Skin
+pub alpaca_app::Ask::Url
+impl alpaca_app::Ask
+pub fn alpaca_app::Ask::from_name(&str) -> core::option::Option<alpaca_app::Ask>
+pub fn alpaca_app::Ask::name(self) -> &'static str
+impl alpaca_app::Ask
+pub fn alpaca_app::Ask::picker(self) -> alpaca_app::Picker
+pub enum alpaca_app::Cursor
+pub alpaca_app::Cursor::Arrow
+pub alpaca_app::Cursor::Diagonal
+pub alpaca_app::Cursor::LeftRight
+pub alpaca_app::Cursor::OtherDiagonal
+pub alpaca_app::Cursor::Skin(u32)
+pub alpaca_app::Cursor::UpDown
+impl alpaca_app::Cursor
+pub const alpaca_app::Cursor::SKIN: u32
+pub fn alpaca_app::Cursor::number(self) -> u32
+pub enum alpaca_app::Menu
+pub alpaca_app::Menu::Bar = 0
+pub alpaca_app::Menu::Equalizer = 2
+pub alpaca_app::Menu::MiscOptions = 13
+pub alpaca_app::Menu::Options = 3
+pub alpaca_app::Menu::PlaylistAdd = 5
+pub alpaca_app::Menu::PlaylistList = 9
+pub alpaca_app::Menu::PlaylistMisc = 8
+pub alpaca_app::Menu::PlaylistRemove = 6
+pub alpaca_app::Menu::PlaylistRow = 10
+pub alpaca_app::Menu::PlaylistSelect = 7
+pub alpaca_app::Menu::Popup = 1
+pub alpaca_app::Menu::RemoveMisc = 12
+pub alpaca_app::Menu::Sort = 11
+pub alpaca_app::Menu::Visualization = 4
+impl alpaca_app::Menu
+pub const alpaca_app::Menu::ALL: [alpaca_app::Menu; 14]
+pub fn alpaca_app::Menu::from_number(i32) -> core::option::Option<alpaca_app::Menu>
+pub enum alpaca_app::MenuItem
+pub alpaca_app::MenuItem::Command
+pub alpaca_app::MenuItem::Command::checked: bool
+pub alpaca_app::MenuItem::Command::enabled: bool
+pub alpaca_app::MenuItem::Command::id: i32
+pub alpaca_app::MenuItem::Command::key: alloc::string::String
+pub alpaca_app::MenuItem::Command::text: alloc::string::String
+pub alpaca_app::MenuItem::Separator
+pub alpaca_app::MenuItem::Sub
+pub alpaca_app::MenuItem::Sub::items: alloc::vec::Vec<alpaca_app::MenuItem>
+pub alpaca_app::MenuItem::Sub::text: alloc::string::String
+pub enum alpaca_app::Picker
+pub alpaca_app::Picker::Open
+pub alpaca_app::Picker::Open::endings: &'static [&'static str]
+pub alpaca_app::Picker::Open::files: bool
+pub alpaca_app::Picker::Open::folders: bool
+pub alpaca_app::Picker::Open::many: bool
+pub alpaca_app::Picker::Open::title: &'static str
+pub alpaca_app::Picker::Save
+pub alpaca_app::Picker::Save::ending: &'static str
+pub alpaca_app::Picker::Save::name: &'static str
+pub alpaca_app::Picker::Save::title: &'static str
+pub alpaca_app::Picker::Text
+pub alpaca_app::Picker::Text::done: &'static str
+pub alpaca_app::Picker::Text::hint: &'static str
+pub alpaca_app::Picker::Text::placeholder: &'static str
+pub alpaca_app::Picker::Text::title: &'static str
+pub enum alpaca_app::Request
+pub alpaca_app::Request::About
+pub alpaca_app::Request::Ask(alpaca_app::Ask)
+pub alpaca_app::Request::Effects
+pub alpaca_app::Request::Error(alloc::string::String)
+pub alpaca_app::Request::Hide
+pub alpaca_app::Request::Info(usize)
+pub alpaca_app::Request::Look
+pub alpaca_app::Request::Menu
+pub alpaca_app::Request::Open(std::path::PathBuf)
+pub alpaca_app::Request::Popup
+pub alpaca_app::Request::Popup::at: core::option::Option<(i32, i32)>
+pub alpaca_app::Request::Popup::menu: alpaca_app::Menu
+pub alpaca_app::Request::Preferences
+pub alpaca_app::Request::Preset
+pub alpaca_app::Request::Preset::blend: bool
+pub alpaca_app::Request::Preset::file: std::path::PathBuf
+pub alpaca_app::Request::Preset::title: alloc::string::String
+pub alpaca_app::Request::Quit
+pub alpaca_app::Request::Reveal(std::path::PathBuf)
+pub alpaca_app::Request::Skin
+pub alpaca_app::Request::Vis(bool)
+pub alpaca_app::Request::VisArea
+impl alpaca_app::Request
+pub fn alpaca_app::Request::line(&self) -> alloc::string::String
+pub struct alpaca_app::App
+pub alpaca_app::App::options: alpaca_app::Options
+pub alpaca_app::App::player: alloc::rcs::rc::Rc<core::cell::RefCell<alpaca_player::Player>>
+pub alpaca_app::App::presets: alpaca_app::vis::Presets
+pub alpaca_app::App::settings: alpaca_app::settings::Settings
+impl alpaca_app::App
+pub fn alpaca_app::App::add(&mut self, &[alloc::string::String]) -> usize
+pub fn alpaca_app::App::command(&mut self, i32)
+pub fn alpaca_app::App::key(&mut self, &str) -> bool
+pub fn alpaca_app::App::open(&mut self, &[alloc::string::String])
+pub fn alpaca_app::App::picked(&mut self, alpaca_app::Ask, &[alloc::string::String])
+pub fn alpaca_app::App::play(&mut self, &[alloc::string::String])
+impl alpaca_app::App
+pub fn alpaca_app::App::add_plugin(&mut self, &std::path::Path) -> core::result::Result<usize, alloc::string::String>
+pub fn alpaca_app::App::is_own(&self, usize) -> bool
+pub fn alpaca_app::App::load_effects(&mut self)
+pub fn alpaca_app::App::remove_plugin(&mut self, usize)
+impl alpaca_app::App
+pub fn alpaca_app::App::asked(&mut self, &alpaca_skin::host::HostAction)
+pub fn alpaca_app::App::focus(&mut self, u32)
+pub fn alpaca_app::App::frames(&self) -> alloc::vec::Vec<(u32, alpaca_app::Area)>
+pub fn alpaca_app::App::guarded<T>(&mut self, T, impl core::ops::function::FnOnce(&mut alpaca_app::App) -> T) -> T
+pub fn alpaca_app::App::layout_point(&self, i32, i32) -> (i32, i32)
+pub fn alpaca_app::App::main_window(&self) -> core::option::Option<u32>
+pub fn alpaca_app::App::next_due_ms(&mut self) -> i64
+pub fn alpaca_app::App::places(&self) -> alloc::vec::Vec<(u32, (i32, i32))>
+pub fn alpaca_app::App::set_active(&mut self, bool)
+pub fn alpaca_app::App::set_menu_handler(&mut self, core::option::Option<alpaca_app::MenuHandler>)
+pub fn alpaca_app::App::skin(&mut self) -> core::option::Option<&mut alpaca_skin::Skin>
+pub fn alpaca_app::App::skin_name(&self) -> alloc::string::String
+pub fn alpaca_app::App::step(&mut self) -> u32
+pub fn alpaca_app::App::wear(&mut self, &std::path::Path) -> bool
+impl alpaca_app::App
+pub fn alpaca_app::App::builtin_skins(&self) -> alloc::vec::Vec<alloc::string::String>
+pub fn alpaca_app::App::new(&[alloc::string::String], &std::path::Path, (i32, i32)) -> alpaca_app::App
+pub fn alpaca_app::App::on_top(&self) -> bool
+pub fn alpaca_app::App::opacity(&self) -> i32
+pub fn alpaca_app::App::origin(&self) -> (i32, i32)
+pub fn alpaca_app::App::own_skins(&self) -> alloc::vec::Vec<alloc::string::String>
+pub fn alpaca_app::App::save(&mut self)
+pub fn alpaca_app::App::screens(&self) -> &[alpaca_app::Area]
+pub fn alpaca_app::App::set_on_top(&mut self, bool)
+pub fn alpaca_app::App::set_opacity(&mut self, i32)
+pub fn alpaca_app::App::set_screens(&mut self, &[alpaca_app::Area])
+pub fn alpaca_app::App::set_zoom(&mut self, i32)
+pub fn alpaca_app::App::skins(&self) -> alloc::vec::Vec<alloc::string::String>
+pub fn alpaca_app::App::skins_folder(&self) -> core::option::Option<std::path::PathBuf>
+pub fn alpaca_app::App::start(&mut self)
+pub fn alpaca_app::App::summary(&self) -> alloc::string::String
+pub fn alpaca_app::App::take_requests(&mut self) -> alloc::vec::Vec<alpaca_app::Request>
+pub fn alpaca_app::App::with(alpaca_app::Options, &std::path::Path, (i32, i32), core::option::Option<std::path::PathBuf>, alpaca_player::Player) -> alpaca_app::App
+pub fn alpaca_app::App::zoom(&self) -> i32
+impl alpaca_app::App
+pub fn alpaca_app::App::close_effects(&mut self)
+pub fn alpaca_app::App::close_preferences(&mut self)
+pub fn alpaca_app::App::effects_shown(&self) -> bool
+pub fn alpaca_app::App::preferences_shown(&self) -> bool
+pub fn alpaca_app::App::set_dark(&mut self, bool)
+pub fn alpaca_app::App::set_draws_panels(&mut self, bool)
+pub fn alpaca_app::App::set_panel_scale(&mut self, f32, f32)
+pub fn alpaca_app::App::set_pointer_point(&mut self, i32, i32)
+pub fn alpaca_app::App::windows(&self) -> alloc::vec::Vec<alpaca_app::View<'_>>
+impl alpaca_app::App
+pub fn alpaca_app::App::cursor_at(&mut self, i32, i32) -> alpaca_app::Cursor
+pub fn alpaca_app::App::cursor_picture(&mut self, u32) -> core::option::Option<alloc::vec::Vec<u32>>
+pub fn alpaca_app::App::double_click(&mut self, i32, i32, i32)
+pub fn alpaca_app::App::hover(&mut self, i32, i32)
+pub fn alpaca_app::App::pointer_down(&mut self, i32, i32, i32)
+pub fn alpaca_app::App::pointer_leave(&mut self)
+pub fn alpaca_app::App::pointer_move(&mut self, i32, i32)
+pub fn alpaca_app::App::pointer_up(&mut self, i32, i32)
+pub fn alpaca_app::App::right_click(&mut self, i32, i32, i32)
+pub fn alpaca_app::App::set_modifiers(&mut self, bool, bool)
+pub fn alpaca_app::App::tooltip(&mut self) -> alloc::string::String
+impl alpaca_app::App
+pub fn alpaca_app::App::dump(&self, &std::path::Path) -> core::result::Result<alloc::vec::Vec<alloc::string::String>, alloc::string::String>
+impl alpaca_app::App
+pub fn alpaca_app::App::effect_pages(&self) -> alloc::vec::Vec<alpaca_ui::panel::rows::Page>
+pub fn alpaca_app::App::set_effect_row(&mut self, usize, &str, &str)
+impl alpaca_app::App
+pub fn alpaca_app::App::file_info(&self, usize) -> core::option::Option<alloc::string::String>
+pub fn alpaca_app::App::html_list(&self) -> alloc::string::String
+pub fn alpaca_app::App::key_in(&mut self, u32, &str) -> bool
+pub fn alpaca_app::App::select(&mut self, &[usize])
+pub fn alpaca_app::App::selection(&self) -> alloc::vec::Vec<usize>
+pub fn alpaca_app::App::wheel(&mut self, (i32, i32), f32, bool)
+impl alpaca_app::App
+pub fn alpaca_app::App::menu(&self, alpaca_app::Menu) -> alloc::string::String
+pub fn alpaca_app::App::menu_items(&self, alpaca_app::Menu) -> alloc::vec::Vec<alpaca_app::MenuItem>
+impl alpaca_app::App
+pub fn alpaca_app::App::play_source(&mut self, usize)
+pub fn alpaca_app::App::source_names(&self) -> alloc::vec::Vec<alloc::string::String>
+pub fn alpaca_app::App::sources_folder(&self) -> core::option::Option<std::path::PathBuf>
+impl alpaca_app::App
+pub fn alpaca_app::App::preference_pages(&self) -> alloc::vec::Vec<alpaca_ui::panel::rows::Page>
+pub fn alpaca_app::App::preferences(&self) -> alloc::string::String
+pub fn alpaca_app::App::set_preference(&mut self, &str, &str)
+pub fn alpaca_app::App::set_time_remaining(&mut self, bool)
+pub fn alpaca_app::App::set_vis_mode(&mut self, walkit::classic::vis::VisMode)
+pub fn alpaca_app::App::time_remaining(&self) -> bool
+pub fn alpaca_app::App::vis_fps(&self) -> i32
+pub fn alpaca_app::App::vis_mesh(&self) -> (i32, i32)
+pub fn alpaca_app::App::vis_mode(&self) -> walkit::classic::vis::VisMode
+pub fn alpaca_app::App::vis_stay(&self) -> i32
+impl alpaca_app::App
+pub fn alpaca_app::App::vis_area(&self) -> core::option::Option<(u32, walkit::draw::Rect)>
+pub fn alpaca_app::App::vis_key(&mut self, &str) -> bool
+pub fn alpaca_app::App::vis_open(&self) -> bool
+pub fn alpaca_app::App::vis_random(&self) -> bool
+pub fn alpaca_app::App::vis_running(&self) -> bool
+pub fn alpaca_app::App::vis_shown(&mut self, bool)
+pub fn alpaca_app::App::vis_tick(&mut self)
+pub struct alpaca_app::Area
+pub alpaca_app::Area::h: i32
+pub alpaca_app::Area::w: i32
+pub alpaca_app::Area::x: i32
+pub alpaca_app::Area::y: i32
+impl alpaca_app::Area
+pub fn alpaca_app::Area::moved(self, i32, i32) -> alpaca_app::Area
+pub fn alpaca_app::Area::new(i32, i32, i32, i32) -> alpaca_app::Area
+pub struct alpaca_app::Options
+pub alpaca_app::Options::base: core::option::Option<std::path::PathBuf>
+pub alpaca_app::Options::bench: core::option::Option<alloc::string::String>
+pub alpaca_app::Options::clicks: alloc::vec::Vec<alloc::string::String>
+pub alpaca_app::Options::dump: core::option::Option<alloc::string::String>
+pub alpaca_app::Options::effects: alloc::vec::Vec<alloc::string::String>
+pub alpaca_app::Options::hidden: bool
+pub alpaca_app::Options::key_window: core::option::Option<alloc::string::String>
+pub alpaca_app::Options::modern: bool
+pub alpaca_app::Options::pref_presses: alloc::vec::Vec<alloc::string::String>
+pub alpaca_app::Options::presets: core::option::Option<std::path::PathBuf>
+pub alpaca_app::Options::quit_after: core::option::Option<alloc::string::String>
+pub alpaca_app::Options::show_effects: bool
+pub alpaca_app::Options::show_prefs: bool
+pub alpaca_app::Options::show_vis: bool
+pub alpaca_app::Options::skin: core::option::Option<std::path::PathBuf>
+pub alpaca_app::Options::songs: alloc::vec::Vec<alloc::string::String>
+pub alpaca_app::Options::then_skin: core::option::Option<alloc::string::String>
+pub alpaca_app::Options::volume: core::option::Option<i32>
+pub alpaca_app::Options::wasabi: core::option::Option<std::path::PathBuf>
+pub alpaca_app::Options::zoom: core::option::Option<i32>
+impl alpaca_app::Options
+pub fn alpaca_app::Options::get(&self, &str) -> core::option::Option<alloc::string::String>
+pub fn alpaca_app::Options::parse(&[alloc::string::String]) -> alpaca_app::Options
+pub struct alpaca_app::SkinPlayer(pub alloc::rcs::rc::Rc<core::cell::RefCell<alpaca_player::Player>>, pub alloc::rcs::rc::Rc<core::cell::Cell<bool>>)
+impl walkit::player::Player for alpaca_app::SkinPlayer
+pub fn alpaca_app::SkinPlayer::bitrate_kbps(&self) -> i32
+pub fn alpaca_app::SkinPlayer::channels(&self) -> i32
+pub fn alpaca_app::SkinPlayer::crossfade(&self) -> bool
+pub fn alpaca_app::SkinPlayer::decoder_name(&self) -> alloc::string::String
+pub fn alpaca_app::SkinPlayer::eject(&mut self)
+pub fn alpaca_app::SkinPlayer::eq_bands(&self) -> alloc::vec::Vec<i32>
+pub fn alpaca_app::SkinPlayer::eq_enabled(&self) -> bool
+pub fn alpaca_app::SkinPlayer::eq_preamp(&self) -> i32
+pub fn alpaca_app::SkinPlayer::length_ms(&self) -> i32
+pub fn alpaca_app::SkinPlayer::next(&mut self)
+pub fn alpaca_app::SkinPlayer::pan(&self) -> i32
+pub fn alpaca_app::SkinPlayer::pause(&mut self)
+pub fn alpaca_app::SkinPlayer::play(&mut self)
+pub fn alpaca_app::SkinPlayer::play_track(&mut self, i32)
+pub fn alpaca_app::SkinPlayer::position_ms(&self) -> i32
+pub fn alpaca_app::SkinPlayer::previous(&mut self)
+pub fn alpaca_app::SkinPlayer::repeat(&self) -> bool
+pub fn alpaca_app::SkinPlayer::sample_rate_khz(&self) -> i32
+pub fn alpaca_app::SkinPlayer::seek_to(&mut self, i32)
+pub fn alpaca_app::SkinPlayer::set_crossfade(&mut self, bool)
+pub fn alpaca_app::SkinPlayer::set_eq_band(&mut self, i32, i32)
+pub fn alpaca_app::SkinPlayer::set_eq_enabled(&mut self, bool)
+pub fn alpaca_app::SkinPlayer::set_eq_preamp(&mut self, i32)
+pub fn alpaca_app::SkinPlayer::set_pan(&mut self, i32)
+pub fn alpaca_app::SkinPlayer::set_repeat(&mut self, bool)
+pub fn alpaca_app::SkinPlayer::set_shuffle(&mut self, bool)
+pub fn alpaca_app::SkinPlayer::set_volume(&mut self, i32)
+pub fn alpaca_app::SkinPlayer::shuffle(&self) -> bool
+pub fn alpaca_app::SkinPlayer::spectrum(&self) -> alloc::vec::Vec<f32>
+pub fn alpaca_app::SkinPlayer::status(&self) -> walkit::player::Status
+pub fn alpaca_app::SkinPlayer::stop(&mut self)
+pub fn alpaca_app::SkinPlayer::tags(&self) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>
+pub fn alpaca_app::SkinPlayer::title(&self) -> alloc::string::String
+pub fn alpaca_app::SkinPlayer::track_index(&self) -> i32
+pub fn alpaca_app::SkinPlayer::tracks(&self) -> alloc::vec::Vec<walkit::player::Track>
+pub fn alpaca_app::SkinPlayer::volume(&self) -> i32
+pub fn alpaca_app::SkinPlayer::vu(&self) -> (i32, i32)
+pub fn alpaca_app::SkinPlayer::waveform(&self) -> alloc::vec::Vec<f32>
+pub struct alpaca_app::View<'a>
+pub alpaca_app::View::changed: alpaca_ui::Rect
+pub alpaca_app::View::frame: alpaca_app::Area
+pub alpaca_app::View::generation: u64
+pub alpaca_app::View::h: i32
+pub alpaca_app::View::id: u32
+pub alpaca_app::View::pixels: &'a [u32]
+pub alpaca_app::View::shadow: bool
+pub alpaca_app::View::w: i32
+pub const alpaca_app::EFFECTS_WINDOW: u32
+pub const alpaca_app::PREFERENCES_WINDOW: u32
+pub fn alpaca_app::into_view(&[alpaca_app::Area], usize, &[alpaca_app::Area], &[alpaca_app::Area]) -> alloc::vec::Vec<alpaca_app::Area>
+pub fn alpaca_app::menu_items(&str) -> alloc::vec::Vec<alpaca_app::MenuItem>
+pub fn alpaca_app::panic_text(&(dyn core::any::Any + core::marker::Send)) -> alloc::string::String
+pub fn alpaca_app::seen(alpaca_app::Area, &[alpaca_app::Area]) -> bool
+pub type alpaca_app::MenuHandler = alloc::rcs::rc::Rc<dyn core::ops::function::Fn(&str) -> i32>

@@ -19,7 +19,10 @@ for arch in ${ARCHS:-$(uname -m)}; do
     case "$arch" in
         arm64) target=aarch64-apple-darwin ;;
         x86_64) target=x86_64-apple-darwin ;;
-        *) echo "build.sh: no Rust target for $arch" >&2; exit 1 ;;
+        *)
+            echo "build.sh: no Rust target for $arch" >&2
+            exit 1
+            ;;
     esac
     # ALPACA_CORE_FEATURES names cargo features to build with, such as portable-output
     cargo build --release -p alpaca-ffi --target "$target" ${ALPACA_CORE_FEATURES:+--features "$ALPACA_CORE_FEATURES"}

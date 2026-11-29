@@ -13,7 +13,7 @@
 #[allow(unsafe_code)]
 mod windows;
 #[cfg(windows)]
-pub use self::windows::*;
+pub(crate) use self::windows::*;
 
 #[cfg(target_os = "macos")]
 // AppKit and the surfaces are the system's C and Objective-C
@@ -25,7 +25,7 @@ pub(crate) use self::mac::*;
 #[cfg(not(any(windows, target_os = "macos")))]
 mod other;
 #[cfg(not(any(windows, target_os = "macos")))]
-pub use self::other::*;
+pub(crate) use self::other::*;
 
 /// A key as a menu shows it beside its item, from how the app spells it: `ctrl+shift+k` is
 /// "Ctrl+Shift+K", `num1` "Num. 1", `return` "Enter".
