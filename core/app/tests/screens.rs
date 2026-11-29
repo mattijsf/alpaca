@@ -7,8 +7,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use alpaca_core::app::{into_view, seen, App, Area, Options};
-use alpaca_core::player::Player;
+use alpaca_app::{into_view, seen, App, Area, Options};
+use alpaca_player::Player;
 
 /// The part of the main screen the windows move on: a 2560 by 1440 screen, less a menu bar.
 const MAIN: Area = Area {

@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::time::Duration;
 
-use alpaca_core::app::{Area, MenuItem, Picker};
+use alpaca_app::{Area, MenuItem, Picker};
 use winit::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;

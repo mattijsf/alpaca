@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The C interface (`include/alpaca_core.h`): the app, its player and the skin worn, for a
-//! shell written in another language than Rust.
+//! Alpaca's app as a C interface (`include/alpaca_core.h`): the app, its player and the skin
+//! worn, for the shell written in Swift. It goes when that shell goes; nothing new is added
+//! here.
 //!
-//! This is the only module with unsafe code, and it holds no logic: every function turns its
+//! It holds no logic: every function turns its
 //! pointers into Rust values, calls one method and turns the answer back. A panic stops at
 //! this boundary: the call gives its fallback answer, and a skin whose engine panicked does
 //! nothing more. Text goes out as C strings the caller frees with [`alpaca_string_free`], and
 //! comes in as UTF-8.
+
+#![warn(missing_docs)]
 
 mod app;
 mod player;
@@ -19,7 +22,7 @@ pub use skin::*;
 
 use std::ffi::{c_char, CStr, CString};
 
-use crate::app::panic_text;
+use alpaca_app::panic_text;
 
 /// The C string at `ptr`, or an empty one for a null pointer.
 unsafe fn string(ptr: *const c_char) -> String {

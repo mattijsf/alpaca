@@ -14,10 +14,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use alpaca_core::app::{command, App, Options};
-use alpaca_core::dsp::graph::Engine;
-use alpaca_core::dsp::lua::Plugin;
-use alpaca_core::player::Player;
+use alpaca_app::{command, App, Options};
+use alpaca_dsp::graph::Engine;
+use alpaca_dsp::lua::Plugin;
+use alpaca_player::Player;
 
 const STEPS: u32 = 500;
 

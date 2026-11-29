@@ -14,8 +14,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use alpaca_core::app::{command, menu_items, App, Area, Cursor, Menu, Request};
-use alpaca_core::player::Status;
+use alpaca_app::{command, menu_items, App, Area, Cursor, Menu, Request};
+use alpaca_player::Status;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, StartCause, WindowEvent};

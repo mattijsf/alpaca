@@ -7,8 +7,8 @@ use std::ffi::{c_char, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 
-use super::{c_text, panic_text};
-use crate::player::Player;
+use crate::{c_text, panic_text};
+use alpaca_player::Player;
 
 /// The app's player behind the C interface. Every skin opened with it shows and drives it.
 pub struct AlpacaPlayer {
@@ -77,9 +77,9 @@ pub unsafe extern "C" fn alpaca_player_poll(player: *mut AlpacaPlayer) {
 #[no_mangle]
 pub unsafe extern "C" fn alpaca_player_status(player: *mut AlpacaPlayer) -> i32 {
     with_player(player, 0, |p| match p.status() {
-        crate::player::Status::Stopped => 0,
-        crate::player::Status::Playing => 1,
-        crate::player::Status::Paused => 2,
+        alpaca_player::Status::Stopped => 0,
+        alpaca_player::Status::Playing => 1,
+        alpaca_player::Status::Paused => 2,
     })
 }
 
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn alpaca_player_seek_to(player: *mut AlpacaPlayer, ms: i3
 
 /// Entry `index` of the playlist: its length in milliseconds, or -1 when there is none. The
 /// pointers that are not null get its title, its artist, its album and its file's path, each
-/// to free with [`alpaca_string_free`](super::alpaca_string_free); a tag the file does not carry comes out empty.
+/// to free with [`alpaca_string_free`](crate::alpaca_string_free); a tag the file does not carry comes out empty.
 ///
 /// # Safety
 /// `player` is null or a live player; the others are null or point at a pointer.
@@ -160,7 +160,7 @@ pub unsafe extern "C" fn alpaca_player_underruns(player: *mut AlpacaPlayer) -> u
     with_player(player, 0, |p| p.underruns())
 }
 
-/// The rack as JSON, to free with [`alpaca_string_free`](super::alpaca_string_free): `{"effects":[...]}`, each effect
+/// The rack as JSON, to free with [`alpaca_string_free`](crate::alpaca_string_free): `{"effects":[...]}`, each effect
 /// with `id`, `name`, `version`, `author`, `about`, `on`, `error` (why it is left out of the
 /// stream playing, or empty), `params` (each `id`, `name`, `kind` "number", "toggle" or
 /// "choice", `min`, `max`, `default`, `value`, `unit`, `help`, `scale`, `decimals` or -1,
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn alpaca_player_underruns(player: *mut AlpacaPlayer) -> u
 #[no_mangle]
 pub unsafe extern "C" fn alpaca_player_effects(player: *mut AlpacaPlayer) -> *mut c_char {
     let json = with_player(player, "{\"effects\":[]}".to_string(), |p| {
-        crate::dsp::describe::json(&p.rack)
+        alpaca_dsp::describe::json(&p.rack)
     });
     CString::new(json).unwrap_or_default().into_raw()
 }
@@ -258,7 +258,7 @@ pub unsafe extern "C" fn alpaca_player_take_wave(
 }
 
 /// Control `param` of effect `index` at `value` as the listener reads it ("50 %", "-3.0 dB"),
-/// to free with [`alpaca_string_free`](super::alpaca_string_free).
+/// to free with [`alpaca_string_free`](crate::alpaca_string_free).
 ///
 /// # Safety
 /// `player` is null or a live player.

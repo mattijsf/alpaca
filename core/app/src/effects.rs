@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{App, Ask, Request};
-use crate::panel::{Kind, Page, Row};
+use alpaca_ui::panel::{Kind, Page, Row};
 
 impl App {
     /// Where the listener's own plug-ins are kept: in the app's folder, beside its settings.
@@ -171,8 +171,8 @@ impl App {
                 {
                     let id = format!("p.{i}");
                     let kind = match &param.kind {
-                        crate::dsp::lua::Kind::Toggle => Kind::Toggle(*value >= 0.5),
-                        crate::dsp::lua::Kind::Choice(options) => {
+                        alpaca_dsp::lua::Kind::Toggle => Kind::Toggle(*value >= 0.5),
+                        alpaca_dsp::lua::Kind::Choice(options) => {
                             // the option nearest to where the control stands
                             let nearest = options
                                 .iter()
@@ -185,7 +185,7 @@ impl App {
                                     .collect(),
                             }
                         }
-                        crate::dsp::lua::Kind::Number => {
+                        alpaca_dsp::lua::Kind::Number => {
                             let span = param.max - param.min;
                             let part = if span > 0.0 {
                                 (value - param.min) / span
@@ -259,10 +259,10 @@ impl App {
                 };
                 let to = match &spec.kind {
                     // a slider's place between the least and the most
-                    crate::dsp::lua::Kind::Number => {
+                    alpaca_dsp::lua::Kind::Number => {
                         spec.min + (spec.max - spec.min) * number / SLIDER_STEPS as f32
                     }
-                    crate::dsp::lua::Kind::Toggle | crate::dsp::lua::Kind::Choice(_) => number,
+                    alpaca_dsp::lua::Kind::Toggle | alpaca_dsp::lua::Kind::Choice(_) => number,
                 };
                 player.rack.set_value(effect, param, to);
             }
@@ -273,7 +273,7 @@ impl App {
 /// Adds every `.lua` file of the folder `dir` to `rack`, by name. Gives each file's name with
 /// its place in the rack, or why it was refused.
 fn add_folder(
-    rack: &mut crate::dsp::rack::Rack,
+    rack: &mut alpaca_dsp::rack::Rack,
     dir: &Path,
 ) -> Vec<(String, Result<usize, String>)> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)

@@ -1,6 +1,6 @@
 [package]
 name = "alpaca-desktop"
-description = "Alpaca for Windows and Linux: the shell around the core, in Rust"
+description = "Alpaca for Windows, Linux and the Mac: the shell around the app, in Rust"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,7 +12,9 @@ name = "alpaca"
 path = "src/main.rs"
 
 [dependencies]
-alpaca-core = { workspace = true }
+alpaca-app = { workspace = true }
+# the status the shell reads while no window is in sight
+alpaca-player = { workspace = true }
 winit = { version = "0.30.12", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 
 # Windows shows the pixels through layered windows: per-pixel alpha, and a click on a clear

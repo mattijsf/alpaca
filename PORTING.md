@@ -12,11 +12,11 @@ settings file, and the app itself (`app.rs`): the command line, the menu and wha
 items does, what the skin's buttons ask for, the Visualizer's presets, what a start puts back
 and what a quit keeps. It has no line that knows its system outside two places:
 
-- `core/app/src/player/device/`: the audio device. `coreaudio.rs` is the Mac's output unit;
+- `core/audio/`: the audio device. `coreaudio.rs` is the Mac's output unit;
   `portable.rs` is the `cpal` crate (WASAPI on Windows, ALSA on Linux) with a converter for a
   song at another sample rate than the device's. Both are the same four lines to the rest:
   open for a rate with something to fill blocks, start, stop.
-- `core/app/src/host.rs`: the list of system fonts to fall back to when the app brought none.
+- `core/skin/src/host.rs` and `core/app/src/ui_fonts.rs`: the lists of system fonts.
   And `core/app/src/settings.rs` names the app's folder on each system.
 
 `cargo test --release` runs the same tests everywhere; none opens the audio device or a window.
@@ -32,8 +32,8 @@ the blocks the device takes), at volume 0, so nobody listened. It has not been r
 ## What a shell does
 
 A shell is the part written for one system: `apps/mac/` is the Mac's, in Swift. One written in
-Rust can use the core as a crate (`alpaca_core::app::App`); one in another language uses the
-C interface (`core/include/alpaca_core.h`, the `alpaca_app_` calls), which is what the Mac's
+Rust can use the app as a crate (`alpaca_app::App`); one in another language uses the
+C interface (`core/ffi/include/alpaca_core.h`, the `alpaca_app_` calls), which is what the Mac's
 does.
 
 The shell makes the app from its command line, the folder of what comes with it and the size
@@ -74,7 +74,7 @@ second shell builds its own.
 
 ## The desktop shell for Windows and Linux
 
-`apps/desktop/` is one shell in Rust for both, on `alpaca_core::app::App` as a crate. winit
+`apps/desktop/` is one shell in Rust for both, on `alpaca_app::App` as a crate. winit
 gives the windows and the events on both; `src/present/` is the part written for each system:
 layered windows on Windows, softbuffer elsewhere. It runs on the Mac too (`present/mac.rs`: a
 layer with an `IOSurface`, the system's menus, the windows as one group), where it is to take

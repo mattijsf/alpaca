@@ -8,7 +8,7 @@
 use std::ffi::c_void;
 use std::time::Duration;
 
-use alpaca_core::app::{Area, MenuItem, Picker};
+use alpaca_app::{Area, MenuItem, Picker};
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayMonitors,

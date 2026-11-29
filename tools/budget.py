@@ -53,7 +53,7 @@ def measure(binary):
 
 def main():
     subprocess.run(
-        ["cargo", "build", "--release", "--quiet", "-p", "alpaca-core", "--example", "budget"],
+        ["cargo", "build", "--release", "--quiet", "-p", "alpaca-app", "--example", "budget"],
         cwd=ROOT, check=True,
     )
     binary = ROOT / "target" / "release" / "examples" / "budget"

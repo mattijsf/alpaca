@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use alpaca_core::app::{command, App, Menu, Options, Request};
-use alpaca_core::player::{Player, Status};
-use alpaca_core::sources::{Answer, MusicSource, Question, Track};
+use alpaca_app::{command, App, Menu, Options, Request};
+use alpaca_player::{Player, Status};
+use alpaca_sources::{Answer, MusicSource, Question, Track};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("alpaca-sources-{}-{name}", std::process::id()));

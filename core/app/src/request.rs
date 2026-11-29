@@ -298,7 +298,7 @@ pub enum Picker {
 impl Ask {
     /// How the listener picks it.
     pub fn picker(self) -> Picker {
-        use crate::player::{AUDIO_TYPES, LIST_TYPES, SKIN_TYPES};
+        use alpaca_player::{AUDIO_TYPES, LIST_TYPES, SKIN_TYPES};
         let open = |files, folders, many, endings, title| Picker::Open {
             files,
             folders,

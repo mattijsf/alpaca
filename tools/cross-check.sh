@@ -53,13 +53,13 @@ rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-gnu >/dev/null
 
 echo "== Windows (x86_64-pc-windows-gnu)"
 CC_x86_64_pc_windows_gnu="$work/cc-windows" AR_x86_64_pc_windows_gnu="$work/ar-windows" \
-    cargo check --release --workspace --exclude alpaca-desktop --tests --examples \
+    cargo check --release --workspace --exclude alpaca-desktop --exclude alpaca-ffi --tests --examples \
     --target x86_64-pc-windows-gnu
 
 echo "== Linux (x86_64-unknown-linux-gnu)"
 CC_x86_64_unknown_linux_gnu="$work/cc-linux" AR_x86_64_unknown_linux_gnu="$work/ar-linux" \
     PKG_CONFIG="$work/pkg-config" PKG_CONFIG_ALLOW_CROSS=1 \
-    cargo check --release --workspace --exclude alpaca-desktop --tests --examples \
+    cargo check --release --workspace --exclude alpaca-desktop --exclude alpaca-ffi --tests --examples \
     --target x86_64-unknown-linux-gnu
 
 # the desktop shell, with clippy, since the Windows part of it builds nowhere else

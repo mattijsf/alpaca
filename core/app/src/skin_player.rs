@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use walkit::player::Track;
 
-use crate::player::{Player, Status, REQUEST_OPEN_FILES, SPECTRUM_BANDS, WAVE_SAMPLES};
+use alpaca_player::{Player, Status, REQUEST_OPEN_FILES, SPECTRUM_BANDS, WAVE_SAMPLES};
 
 /// The player as a skin sees it: walkit's `Player` over the app's one [`Player`]. While the
 /// second field is set, the skin's visualizers get silence, as Winamp's do while a visualizer

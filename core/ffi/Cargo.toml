@@ -1,0 +1,26 @@
+[package]
+name = "alpaca-ffi"
+description = "Alpaca's app behind a C interface, for the shell written in Swift"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+# the name the Xcode project links and the header carries
+name = "alpaca_core"
+crate-type = ["staticlib"]
+
+[features]
+# the portable audio device on a Mac too, to build, run and measure it there
+portable-output = ["alpaca-app/portable-output"]
+
+[dependencies]
+alpaca-app = { workspace = true }
+alpaca-dsp = { workspace = true }
+alpaca-player = { workspace = true }
+alpaca-skin = { workspace = true }
+
+[lints]
+workspace = true

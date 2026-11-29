@@ -4,8 +4,8 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use super::panic_text;
-use crate::skin::Skin;
+use crate::panic_text;
+use alpaca_skin::Skin;
 
 /// A loaded skin behind the C interface.
 pub type AlpacaSkin = Skin;
@@ -114,7 +114,7 @@ pub unsafe extern "C" fn alpaca_skin_stats(
     engine_nanos: *mut u64,
     draw_nanos: *mut u64,
 ) {
-    let stats = with_skin(skin, crate::skin::Stats::default(), |s| s.stats());
+    let stats = with_skin(skin, alpaca_skin::Stats::default(), |s| s.stats());
     for (out, value) in [
         (steps, stats.steps),
         (windows_drawn, stats.windows_drawn),

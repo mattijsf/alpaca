@@ -6,12 +6,12 @@
 
 use std::path::{Path, PathBuf};
 
-use alpaca_core::app::{
+use alpaca_app::vis::{by_name, Key, Presets};
+use alpaca_app::{
     command, menu_items, App, Area, Ask, Cursor, Menu, MenuItem, Options, Picker, Request,
 };
-use alpaca_core::host::HostAction;
-use alpaca_core::player::{Player, Status};
-use alpaca_core::vis::{by_name, Key, Presets};
+use alpaca_player::{Player, Status};
+use alpaca_skin::host::HostAction;
 
 fn resources() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources")
@@ -197,10 +197,7 @@ fn the_menu_shows_the_skins_and_the_switches() {
 
     let presets = app.menu(Menu::Equalizer);
     assert!(presets.starts_with("C\t300\t0\t0\tFlat\t\nS\n"));
-    assert_eq!(
-        presets.lines().count(),
-        2 + alpaca_core::player::EQ_PRESETS.len()
-    );
+    assert_eq!(presets.lines().count(), 2 + alpaca_player::EQ_PRESETS.len());
 }
 
 #[test]
@@ -640,7 +637,7 @@ fn what_the_listener_picks_is_done() {
     assert_eq!(app.player.borrow().entries().len(), 1);
     assert_eq!(
         app.player.borrow().status(),
-        alpaca_core::player::Status::Stopped,
+        alpaca_player::Status::Stopped,
         "adding does not play"
     );
     app.picked(Ask::OpenSongs, &[b.clone(), a.clone()]);
@@ -649,15 +646,9 @@ fn what_the_listener_picks_is_done() {
         2,
         "opening takes the playlist's place"
     );
-    assert_eq!(
-        app.player.borrow().status(),
-        alpaca_core::player::Status::Playing
-    );
+    assert_eq!(app.player.borrow().status(), alpaca_player::Status::Playing);
     app.command(command::STOP);
-    assert_eq!(
-        app.player.borrow().status(),
-        alpaca_core::player::Status::Stopped
-    );
+    assert_eq!(app.player.borrow().status(), alpaca_player::Status::Stopped);
 
     app.picked(Ask::Url, &["ftp://not.a.stream/".into()]);
     assert_eq!(
@@ -771,10 +762,7 @@ fn what_the_system_opens_before_the_start_waits_for_it() {
     assert_eq!(app.next_due_ms(), 0);
     app.step();
     assert_eq!(app.player.borrow().entries().len(), 1);
-    assert_eq!(
-        app.player.borrow().status(),
-        alpaca_core::player::Status::Playing
-    );
+    assert_eq!(app.player.borrow().status(), alpaca_player::Status::Playing);
     app.command(command::STOP);
 }
 
@@ -1534,7 +1522,7 @@ fn a_press_too_short_to_see_still_shows() {
     assert!(pressed != idle, "the button shows pressed");
     assert_eq!(
         app.player.borrow().status(),
-        alpaca_core::player::Status::Stopped,
+        alpaca_player::Status::Stopped,
         "and has not acted yet"
     );
     let due = app.next_due_ms();
@@ -1543,10 +1531,7 @@ fn a_press_too_short_to_see_still_shows() {
     app.pointer_move(x + 200, y);
     std::thread::sleep(std::time::Duration::from_millis(100));
     app.step();
-    assert_eq!(
-        app.player.borrow().status(),
-        alpaca_core::player::Status::Playing
-    );
+    assert_eq!(app.player.borrow().status(), alpaca_player::Status::Playing);
     app.step();
     assert!(pixels(&mut app) != pressed, "the button is up again");
     app.command(command::STOP);
@@ -1556,20 +1541,14 @@ fn a_press_too_short_to_see_still_shows() {
     app.step();
     std::thread::sleep(std::time::Duration::from_millis(100));
     app.pointer_up(x, y);
-    assert_eq!(
-        app.player.borrow().status(),
-        alpaca_core::player::Status::Playing
-    );
+    assert_eq!(app.player.borrow().status(), alpaca_player::Status::Playing);
     app.command(command::STOP);
 
     // a second press before the first was let go lets it go first
     app.pointer_down(x, y, 3);
     app.pointer_up(x, y);
     app.pointer_down(x, y, 4);
-    assert_eq!(
-        app.player.borrow().status(),
-        alpaca_core::player::Status::Playing
-    );
+    assert_eq!(app.player.borrow().status(), alpaca_player::Status::Playing);
     app.pointer_up(x, y);
     app.command(command::STOP);
 }
@@ -1849,16 +1828,10 @@ fn the_delete_key_removes_the_selection_and_return_plays_it() {
     app.picked(Ask::AddSongs, &[]);
     app.select(&[0]);
     assert!(app.key("return"));
-    assert_eq!(
-        app.player.borrow().status(),
-        alpaca_core::player::Status::Playing
-    );
+    assert_eq!(app.player.borrow().status(), alpaca_player::Status::Playing);
     // Winamp's keys still go to the player
     assert!(app.key("v"));
-    assert_eq!(
-        app.player.borrow().status(),
-        alpaca_core::player::Status::Stopped
-    );
+    assert_eq!(app.player.borrow().status(), alpaca_player::Status::Stopped);
     assert!(!app.key("q"), "not a key of the app's");
 }
 

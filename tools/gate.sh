@@ -18,7 +18,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --release --all-targets -- -D warnings
 # the audio device every other system uses also builds on a Mac
 if [ "$(uname)" = Darwin ]; then
-    cargo clippy --release -p alpaca-core --features portable-output -- -D warnings
+    cargo clippy --release -p alpaca-app --features portable-output -- -D warnings
 fi
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --quiet
 # in release: with debug assertions the engine's own check stops two window tests (PLAN.md)
@@ -43,7 +43,7 @@ if command -v cargo-machete >/dev/null 2>&1; then cargo machete; else missing="$
 if command -v cargo-deny >/dev/null 2>&1; then cargo deny check; else missing="$missing cargo-deny"; fi
 if command -v typos >/dev/null 2>&1; then typos; else missing="$missing typos"; fi
 if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck tools/*.sh core/build.sh
+    shellcheck tools/*.sh core/ffi/build.sh
 else
     missing="$missing shellcheck"
 fi

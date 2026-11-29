@@ -6,9 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use alpaca_core::app::{command, App, Ask, Options, Request, EFFECTS_WINDOW, PREFERENCES_WINDOW};
-use alpaca_core::panel::{Kind, Palette, Panel};
-use alpaca_core::player::Player;
+use alpaca_app::{command, App, Ask, Options, Request, EFFECTS_WINDOW, PREFERENCES_WINDOW};
+use alpaca_player::Player;
+use alpaca_ui::panel::{Kind, Palette, Panel};
 
 /// The middle of row `index` of `panel`, and the middle of its right half, where its control
 /// is.

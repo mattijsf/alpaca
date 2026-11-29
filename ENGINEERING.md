@@ -27,7 +27,7 @@ tools/cross-check.sh                  # the core and apps/desktop checked for Wi
 tools/build-windows.sh                # apps/desktop built for Windows on ARM (needs zig)
 (cd apps/mac && xcodegen generate)    # the Xcode project, after project.yml changes
 xcodebuild -project apps/mac/Alpaca.xcodeproj -scheme Alpaca -configuration Release \
-  -derivedDataPath build build        # the Mac's app; it builds the core itself (core/build.sh)
+  -derivedDataPath build build        # the Mac's app; it builds the core itself (core/ffi/build.sh)
 build/Build/Products/Release/Alpaca.app/Contents/MacOS/Alpaca [skin] [songs...]
 ```
 
@@ -71,7 +71,7 @@ submodule update --init --recursive third_party/projectm`, then `vis/build-proje
 - `tools/sizes.sh`, which lists the files over 800 lines and fails nothing
 - cargo-machete (a dependency no source uses), cargo-deny (known vulnerabilities, licenses,
   where crates come from; `deny.toml`), typos (spelling; `_typos.toml`), shellcheck
-- a check that `core/include/alpaca_core.h` and `core/app/src/ffi` name the same functions
+- a check that `core/ffi/include/alpaca_core.h` and `core/ffi/src` name the same functions
 - `swift-format lint --strict` on the Mac's shell
 - `tools/cross-check.sh`, where zig is installed: the core for Windows and Linux, and
   `apps/desktop` with clippy for both, since its Windows part builds nowhere else
@@ -89,59 +89,66 @@ window test (PLAN.md, Known about the engine).
 
 ## Architecture
 
-### Layers and dependency direction
-
-```
-shell ──▶ ffi ──▶ app ──┬──▶ skin ──▶ host, render ──▶ walkit (the engine, a crate)
-(apps/mac/)             ├──▶ player ──▶ decode, output ──▶ device  (one per system)
-                        │       └──▶ dsp: lua ──▶ graph ──▶ rack
-                        └──▶ settings, vis
-```
-
-- **A shell depends on `app` and on nothing behind it.** A shell in Rust (`apps/desktop`)
-  uses `alpaca_core::app::App` and makes every call through `App::guarded`; one in another
-  language uses `ffi`, the same thing in C. A shell
-  does not open a skin, read a setting or build a playlist itself: it asks the app.
-- **`app` decides, the shell does.** The app knows the command line, the menu, what each
-  command does, what a skin's buttons ask for, what a start puts back and what a quit keeps.
-  What only the system can do it asks of the shell as a `Request`: quit, hide, let the
-  listener pick a file, show a menu at a place, show a window. A shell draws, opens panels
-  and keeps timers. The test for where a line goes: would a shell for Windows have to write
-  it again? Then it is the core's.
-- **`ffi` holds no logic.** Every function turns its pointers into Rust values, calls one
-  method and turns the answer back. What it needs to decide belongs in the module it calls.
-- **`player`, `dsp`, `settings` and `vis` know nothing of skins**, and nothing depends on
-  `app` but `ffi`. `skin` holds the player for two things only: to let it move on before a
-  step, and to answer the playlist window's own buttons.
-- **The engine is walkit from its git repository, by release tag** (the root `Cargo.toml`). It
-  changes too often for crates.io to keep up. It is not changed from here. What it lacks is
-  noted in PLAN.md and worked around in `skin` or `host`. When the app needs what walkit's
-  main branch has and no release yet, a `rev` of that branch takes the tag's place until the
-  release.
-- **Only three places know their system**: `player/device/` (the audio device), the list of
-  system fonts in `host.rs`, and the app's folder in `settings.rs`. A `cfg(target_os)`
-  anywhere else is wrong.
-
-### Crates
+### Crates and dependency direction
 
 The Rust is one cargo workspace (the root `Cargo.toml`): the shared crates under `core/` and
 the desktop shell. One lock file, one `target/`. A crate has one role, and
 `tools/layers.txt` says which crates it may depend on; the gate holds every crate to it.
 
+```
+desktop shell ─┐              ┌─ player ─┬─ dsp
+(apps/desktop) ├─ app ────────┼─ audio   └─ sources
+Swift shell ─ ffi             ├─ skin ── walkit (the engine, another repository)
+(apps/mac)                    └─ ui
+```
+
 | Crate | Role | May depend on |
 | --- | --- | --- |
-| `alpaca-dsp` (`core/dsp`) | The effects: the engine, the rack, Lua plug-ins | none of ours |
+| `alpaca-dsp` (`core/dsp`) | The effects: the engine that runs a graph of primitives, the rack, Lua plug-ins | none of ours |
 | `alpaca-sources` (`core/sources`) | What a music source is; the desktop's sources that are programs | none of ours |
-| `alpaca-core` (`core/app`) | The rest for now: the app, the player, the skin host, the panels, the C interface. It is being split further (PLAN.md) | `alpaca-dsp`, `alpaca-sources` |
-| `alpaca-desktop` (`apps/desktop`) | The shell in Rust | `alpaca-core` |
+| `alpaca-player` (`core/player`) | The playlist, the transport, decoding, radio, the way from a file to samples, the spectrum | `alpaca-dsp`, `alpaca-sources` |
+| `alpaca-audio` (`core/audio`) | The system's audio device: the Mac's output unit, cpal elsewhere | `alpaca-player`, for the device trait |
+| `alpaca-ui` (`core/ui`) | What the app draws its own windows with: a painter of smooth shapes and text, and panels of controls | none of ours |
+| `alpaca-skin` (`core/skin`) | The skin engine's host: skin files, the fonts under every skin, the renderer, a skin's windows as pixels | none of ours |
+| `alpaca-app` (`core/app`) | The app: commands, menus, preferences, requests, screens, settings. It ties the others together | all above |
+| `alpaca-ffi` (`core/ffi`) | The app as a C interface, for the Swift shell; it goes when that shell goes | `alpaca-app` and the crates whose types it hands over |
+| `alpaca-desktop` (`apps/desktop`) | The shell in Rust | `alpaca-app`, and `alpaca-player` for the status it reads |
 
+- **`player`, `skin` and `ui` do not know each other.** Only `app` knows all three: it hands
+  the skin the player as the engine's `Player` (`skin_player.rs`), and the player a way to
+  open the audio device.
+- **A shell depends on `app` and on nothing behind it**, but for the types of the player it
+  reads. A shell in Rust uses `alpaca_app::App` and makes every call through `App::guarded`;
+  the Swift shell uses `ffi`, the same thing in C. A shell does not open a skin, read a
+  setting or build a playlist itself: it asks the app.
+- **`app` decides, the shell does.** The app knows the command line, the menu, what each
+  command does, what a skin's buttons ask for, what a start puts back and what a quit keeps.
+  What only the system can do it asks of the shell as a `Request`: quit, hide, let the
+  listener pick a file, show a menu at a place, show a window. A shell draws, opens panels
+  and keeps timers. The test for where a line goes: would a shell for Windows have to write
+  it again? Then it is a crate's under `core/`.
+- **Only `app` reads and writes the settings.** The other crates are handed values.
+- **`ffi` holds no logic**, and nothing new is added to it. Every function turns its
+  pointers into Rust values, calls one method and turns the answer back.
 - **A crate below the app is for every system.** It starts no thread and no process, opens
   no file by a path it made up, asks no clock, and has no audio device and no network in
-  it, unless a feature that says so is on (`lua`, `program`). The crates under `[portable]`
-  in `tools/layers.txt` keep to this with their default features off, and the gate builds
-  them for the browser (`wasm32-unknown-unknown`) and for Android.
+  it, unless a feature that says so is on (`lua`, `program`, `http`). The crates under
+  `[portable]` in `tools/layers.txt` are built for the browser (`wasm32-unknown-unknown`)
+  and for Android by the gate, with their default features off. Not there yet, and named
+  in PLAN.md: the player decodes on threads it starts and its rack needs Lua; the skin
+  host asks the clock and looks for the system's Arial and Tahoma by path.
 - **A heavy outside crate is used in one place** (`[only]` in `tools/layers.txt`): the Lua
-  interpreter in `alpaca-dsp`, and so on.
+  interpreter in `alpaca-dsp`, the decoders in `alpaca-player`, the audio device's crates
+  in `alpaca-audio`, pictures and zip in `alpaca-skin`. The engine, walkit, is used by
+  `alpaca-skin`, by `alpaca-app` and, for its font reader alone, by `alpaca-ui`.
+- **The engine is walkit from its git repository, by release tag** (the root `Cargo.toml`). It
+  changes too often for crates.io to keep up. It is not changed from here. What it lacks is
+  noted in PLAN.md and worked around in `alpaca-skin`. When the app needs what walkit's
+  main branch has and no release yet, a `rev` of that branch takes the tag's place until the
+  release.
+- **A `cfg(target_os)` belongs in few places**: `alpaca-audio` (the device), the list of
+  system fonts in `core/skin/src/host.rs` and `core/app/src/ui_fonts.rs`, the app's folder
+  in `core/app/src/settings.rs`, and a shell.
 - **A new area names its crate first.** A new crate gets its line in `tools/layers.txt` and
   its row here before its first source file.
 - **A crate's tests need nothing above it.** A test that needs the whole app is the app's.
@@ -150,36 +157,29 @@ the desktop shell. One lock file, one `target/`. A crate has one role, and
   when one is over, unless the machine has more to do than it has cores. A budget is raised
   by hand, in a commit that says why.
 
-### Module layout
+### Layout
 
 | Path | What it is |
 | --- | --- |
-| `core/app/src/app/` | The app: `mod.rs` the start, the look and saving; `options.rs` the command line; `request.rs` the commands' numbers, the menus' numbers and what the app asks of a shell; `pointer.rs` the mouse: presses, short taps, hover, tooltips and cursors; `menu.rs` every menu as text; `commands.rs` what each command and each pick does; `playlist.rs` the selection, file info and the list as a web page; `prefs.rs` the preferences as pages of rows and what setting one does; `worn.rs` the skin worn, its windows' places, the step and what the skin's buttons ask; `screens.rs` the screens and the rules that keep a window where one shows it; `visualizer.rs` where the visualizer shows (the skin's visualizer window, a modern skin's place for it, or the Milkdrop window), its presets and keys; `effects.rs` the Effects window as the app sees it; `panels.rs` the windows the app draws itself and the mouse on them; `checks.rs` every window written as a picture. |
-| `core/app/src/panel.rs` | A window of controls the core draws itself: pages of rows, laid out, drawn and answered. It looks the same under every skin, light or dark as the system is, and is laid out in units that a screen's sharpness turns into pixels. |
-| `core/app/src/paint.rs` | What a panel is drawn with: boxes with round corners, rings, lines, shadows and text in the system's font, smooth, at the screen's own pixels; and which part of a window two lists of shapes differ in. |
-| `core/app/src/skin.rs` | The engine running one skin, its windows set out apart, each drawn into its own pixels. |
-| `core/app/src/host.rs` | What the engine asks of an app: pictures decoded, text measured, actions and switches. |
-| `core/app/src/fonts.rs` | Arial and Tahoma under every skin: the system's real fonts where it has them, else the stand-ins in `core/resources/fonts`. |
-| `core/app/src/render.rs` | A window's draw list into pixels: only what changed, with shapes as runs of rows. |
-| `core/app/src/player/` | The playlist and transport (`mod.rs`), decoding and radio (`decode.rs`), what the audio thread runs (`output.rs`), the audio device (`device/`). |
-| `core/dsp/` | The crate `alpaca-dsp`, the effects: `graph.rs` is the engine that runs a graph of primitives; with the feature `lua`, Lua plug-ins (`lua.rs`) describe such a graph, `rack.rs` is the chain the audio passes through and `describe.rs` spells the rack out for an Effects window. Its tests, test plug-ins (with the ones made to be refused) and the `effectcost` example are with it. |
-| `core/sources/` | The crate `alpaca-sources`, music from somewhere else than a file: the contract (`lib.rs`: questions, answers, tracks, what the player needs of a source), and with the feature `program` the desktop's transport (`program.rs`: a source that is a program, asked in lines of text and read as plain samples). |
-| `core/app/src/settings.rs` | The one file kept between runs. |
-| `core/app/src/vis.rs` | The Visualizer's presets: which shows, how long, what its keys do. |
-| `core/app/src/ffi/` | The C interface, by what it takes: `app.rs`, `player.rs`, `skin.rs`. `core/include/alpaca_core.h` is written by hand, in step with it. |
-| `core/app/tests/` | The tests of what is still in the one crate, a file to an area: `app`, `windows`, `screens`, `player`, `sources`, `panel`, `settings`, `fonts`. |
+| `core/app/src/` | The app, one `impl App` over several files: `lib.rs` the start, the look and saving; `options.rs` the command line; `request.rs` the commands' numbers, the menus' numbers and what the app asks of a shell; `pointer.rs` the mouse: presses, short taps, hover, tooltips and cursors; `menu.rs` every menu as text; `commands.rs` what each command and each pick does; `playlist.rs` the selection, file info and the list as a web page; `prefs.rs` the preferences as pages of rows and what setting one does; `worn.rs` the skin worn, its windows' places, the step and what the skin's buttons ask; `skin_player.rs` the player as the skin's engine sees it; `screens.rs` the screens and the rules that keep a window where one shows it; `visualizer.rs` where the visualizer shows, its presets and keys; `effects.rs` the Effects window as the app sees it; `sources.rs` the sources found and played; `panels.rs` the windows the app draws itself and the mouse on them; `ui_fonts.rs` the fonts those are written in; `checks.rs` every window written as a picture; `settings.rs` the one file kept between runs; `vis.rs` the Visualizer's presets. |
+| `core/ui/src/` | `panel.rs`: a window of controls, pages of rows, laid out, drawn and answered; the same under every skin, light or dark as the system is, in units that a screen's sharpness turns into pixels. `paint.rs`: boxes with round corners, rings, lines and shadows, smooth, at the screen's own pixels, and which part of a window two lists of shapes differ in. `text.rs`: the fonts and the letters. |
+| `core/skin/src/` | `lib.rs`: the engine running one skin, its windows set out apart, each drawn into its own pixels. `host.rs`: what the engine asks of an app: pictures decoded, text measured, actions and switches. `fonts.rs`: Arial and Tahoma under every skin, the system's real fonts where it has them, else the stand-ins in `core/resources/fonts`. `render.rs`: a window's draw list into pixels, only what changed. |
+| `core/player/src/` | `lib.rs` the playlist and transport, `decode.rs` decoding and radio, `output.rs` what the audio thread runs, `device.rs` the audio device as the player needs it. |
+| `core/audio/src/` | The devices behind that: `coreaudio.rs`, `portable.rs` (cpal), and `resample.rs` for a song at another rate than the device's. |
+| `core/dsp/src/` | `graph.rs` is the engine that runs a graph of primitives; with the feature `lua`, Lua plug-ins (`lua.rs`) describe such a graph, `rack.rs` is the chain the audio passes through and `describe.rs` spells the rack out for an Effects window. |
+| `core/sources/src/` | `lib.rs` the contract: questions, answers, tracks, what the player needs of a source. With the feature `program`, `program.rs` is the desktop's transport: a source that is a program, asked in lines of text and read as plain samples. |
+| `core/ffi/` | The C interface, by what it takes: `app.rs`, `player.rs`, `skin.rs`. `include/alpaca_core.h` is written by hand, in step with it. `build.sh` builds the library the Xcode project links. |
+| `core/*/tests/`, `core/*/examples/` | Each crate's tests, and the programs that measure it (`effectcost`, `drawcost`, `budget`). |
 | `core/resources/` | What comes with the app on every system: the built-in skins, the fonts, the wasabi element set and the effect plug-ins. Each shell bundles this folder and hands its path to the app; the tests read it in place. |
 | `apps/mac/Sources/` | The Mac's shell: `main.swift` answers the app's requests and draws its menus; `SkinController.swift` steps the app and places the windows; `SkinWindow.swift` shows pixels; `SkinCursors.swift` shows the cursor the app names; `Tooltip.swift` shows the tooltip the app gives; `WindowCycle.swift` is Command-` through the app's windows; `Preferences.swift`, `Effects.swift`, `Visualizer.swift` and `NowPlaying.swift` are the Mac's own windows and media keys; `Checks.swift` is `--dump` and `--bench`. |
-| `apps/desktop/src/` | The shell for Windows and Linux, in Rust: `shell.rs` makes the app, steps it, places the windows and hands over the mouse and the keys; `keys.rs` names the keys as the app knows them; `present/` is the part written for each system: `windows.rs` layered windows, the screens, popup menus and messages, `mac.rs` a layer with an `IOSurface`, the menu bar and the window group, `other.rs` the same through softbuffer for Linux; `mod.rs` scales pixels by whole numbers. |
+| `apps/desktop/src/` | The shell in Rust: `shell.rs` makes the app, steps it, places the windows and hands over the mouse and the keys; `keys.rs` names the keys as the app knows them; `present/` is the part written for each system: `windows.rs` layered windows, the screens, popup menus and messages, `mac.rs` a layer with an `IOSurface`, the menu bar and the window group, `other.rs` the same through softbuffer for Linux; `mod.rs` scales pixels by whole numbers. |
 | `vis/` | Builds libprojectM from `third_party/projectm` as a library beside the app; `fresh-buffers.h`, included ahead of projectM's sources, gives a vertex buffer new storage before projectM writes it again. |
-| `tools/` | The gate, the cross-check, and `icon.sh`, which makes the Mac's icon from Alpaca's own (`apps/mac/icon/alpaca.svg`). |
+| `tools/` | The gate and what it calls (`check-crates.py` with `layers.txt`, `budget.py` with `budgets.txt`, `sizes.sh`, `check-header.sh`, `cross-check.sh`), `coverage.py`, `setup.sh`, `build-windows.sh`, and `icon.sh`, which makes the Mac's icon from Alpaca's own (`apps/mac/icon/alpaca.svg`). |
 | `spikes/` | Experiments kept for their findings; outside the gate. |
 
-**The split rule.** A file that holds two concerns is split by concern, not by length: the
-`app` module is one `impl App` over several files. A second shell gets a folder beside
-`apps/mac/`. `apps/desktop` is a crate of its own that takes the core by path, with its own
-`Cargo.lock` and `target/`; the two become a workspace only when that costs less than it
-changes (`core/build.sh`, the Xcode project and the gate all build in `core/`).
+**The split rule.** A file that holds two concerns is split by concern, not by length; the
+gate lists the files over 800 lines as the ones to look at. A second shell gets a folder
+beside `apps/mac/`.
 
 ### Threads
 

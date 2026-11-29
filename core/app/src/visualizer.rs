@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use walkit::draw::Rect;
 
 use super::{App, Request};
-use crate::skin::VIS_CONTAINER;
 use crate::vis;
+use alpaca_skin::VIS_CONTAINER;
 
 /// Steps a skin's visualizer window has to show a place for the visualizer once it opens.
 pub(super) const OPENING_STEPS: u8 = 3;
@@ -162,7 +162,7 @@ impl App {
         let main = skin.runtime.window_rect(skin.runtime.main_window()?);
         let at = skin
             .runtime
-            .window_rect(crate::skin::Skin::window_id(window));
+            .window_rect(alpaca_skin::Skin::window_id(window));
         Some([at.left - main.left, at.top - main.top, at.width, at.height])
     }
 
@@ -196,7 +196,7 @@ impl App {
             return;
         };
         let main = skin.runtime.window_rect(main);
-        let id = crate::skin::Skin::window_id(window);
+        let id = alpaca_skin::Skin::window_id(window);
         let (w, h) = skin.runtime.window_size(id);
         let (dx, dy, size) = match kept.as_deref() {
             Some(&[dx, dy, w, h]) => (dx, dy, (w, h)),

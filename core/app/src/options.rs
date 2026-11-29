@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use super::is_url;
-use crate::player::{location_kind, LocationKind};
+use alpaca_player::{location_kind, LocationKind};
 
 /// What the command line asks for.
 ///

@@ -195,6 +195,14 @@ Updated with every step. Whoever picks this up, person or model, starts here.
 
 ### The repository
 
+- [ ] For Android and the browser on the shared crates, still in the way: the player
+  decodes on threads it starts, reads files by path and takes its effects from a rack that
+  needs Lua; Lua has no build for plain wasm (a plug-in only builds a graph, so the
+  browser could take compiled programs); the skin host asks the clock for its timings and
+  looks for the system's Arial and Tahoma by path; `alpaca-ui` reads fonts with the skin
+  engine's reader. An interface over the skin engine waits for a second engine to shape
+  it: the app calls walkit's runtime directly in 54 places.
+
 - [x] One repository for every app, named Alpaca (formerly Andamp): the core in `core/`, what
   every app brings in `core/resources/`, the Mac's app in `apps/mac/`, the Android app in
   `apps/android/`, `apps/web/` kept for a shell on the core in WebAssembly (PORTING.md, The
@@ -417,12 +425,14 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
   grow into one crate that knows everything, with more skin engines, native effects, a
   media library, sources installed apart from the app, Android on the same engine and a
   player in the browser to come. One cargo workspace now holds the shared crates under
-  `core/` and the desktop shell. `alpaca-dsp` and `alpaca-sources` are out of the one crate;
-  both build for the browser and for Android with their default features off. The gate
-  holds each crate to `tools/layers.txt`, lists long files, checks what we depend on
-  (cargo-deny, cargo-machete), spelling and scripts, runs the tests with cargo-nextest and
-  keeps what the app costs within `tools/budgets.txt`. Still to come out of `alpaca-core`:
-  the player, the audio device, the panels, the skin host and the C interface.
+  `core/` and the desktop shell: `alpaca-dsp`, `alpaca-sources`, `alpaca-player`,
+  `alpaca-audio`, `alpaca-ui`, `alpaca-skin`, `alpaca-app` and `alpaca-ffi` (ENGINEERING.md
+  says what each is for). The player, the skin host and the panels do not know each other;
+  the app ties them. The gate holds each crate to `tools/layers.txt`, lists long files,
+  checks what we depend on (cargo-deny, cargo-machete), spelling and scripts, runs the
+  tests with cargo-nextest and keeps what the app costs within `tools/budgets.txt`. The
+  effects' engine, the sources' contract, the panels and the skin host build for the
+  browser and for Android.
 - 2026-11-29, the panels' look: the owner found the first Preferences and Effects windows
   looked like a debug overlay, and chose the look of a present-day app over the skin's. The
   cause was not the way of drawing them but what was drawn: the skin's pixel size doubled on

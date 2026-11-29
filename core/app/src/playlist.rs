@@ -6,8 +6,8 @@
 use std::path::PathBuf;
 
 use super::{App, Menu};
-use crate::player::{decode, Player};
-use crate::skin::Skin;
+use alpaca_player::{decode, Player};
+use alpaca_skin::Skin;
 
 /// Rows a playlist scrolls for a notch of a mouse wheel, as Winamp's does.
 const ROWS_A_NOTCH: f32 = 3.0;
@@ -294,7 +294,7 @@ impl App {
         let player = self.player.borrow();
         let path = &player.entries().get(row)?.path;
         // a file has a folder to be shown in; a stream and a source's track have none
-        (!decode::is_url(path) && crate::sources::parts(path).is_none()).then(|| path.clone())
+        (!decode::is_url(path) && alpaca_sources::parts(path).is_none()).then(|| path.clone())
     }
 
     /// What is known of the playlist's entry at `row`, for a shell to show: its title on the

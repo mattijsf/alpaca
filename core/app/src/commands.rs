@@ -7,7 +7,7 @@ use std::path::Path;
 use walkit::classic::vis::VisMode;
 
 use super::{is_url, App, Ask, Menu, Request};
-use crate::player::{location_kind, LocationKind, EQ_PRESETS};
+use alpaca_player::{location_kind, LocationKind, EQ_PRESETS};
 
 /// How long a stop with a fade takes.
 const FADE_SECONDS: f32 = 1.5;
@@ -200,7 +200,7 @@ impl App {
 
     /// Answers a key, by its name. `delete` takes the selected entries out of the playlist and
     /// `return` plays the first of them, as in Winamp's playlist; the rest are Winamp's own
-    /// keys, which the player knows ([`Player::key`](crate::player::Player::key)). False for
+    /// keys, which the player knows ([`Player::key`](alpaca_player::Player::key)). False for
     /// a key that is none of these.
     pub fn key(&mut self, key: &str) -> bool {
         match key {
@@ -219,7 +219,7 @@ impl App {
     /// Stops the song, the sound fading out over a moment first, as Winamp's Stop w/ fadeout.
     pub(super) fn stop_with_fade(&mut self) {
         let player = self.player.borrow();
-        if player.status() == crate::player::Status::Playing && self.fade.is_none() {
+        if player.status() == alpaca_player::Status::Playing && self.fade.is_none() {
             self.fade = Some((std::time::Instant::now(), player.volume()));
         }
     }

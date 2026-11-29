@@ -5,8 +5,8 @@
 //! the files are read here.
 
 use super::App;
-use crate::skin::font_files;
-use crate::text::UiFonts;
+use alpaca_skin::font_files;
+use alpaca_ui::text::UiFonts;
 
 /// The system's font for its windows, the first that is there.
 #[cfg(target_os = "macos")]

@@ -7,7 +7,7 @@ use std::path::Path;
 use walkit::classic::vis::VisMode;
 
 use super::{command, App, Menu};
-use crate::player::EQ_PRESETS;
+use alpaca_player::EQ_PRESETS;
 
 /// A menu being spelled out, a line for each item. In the menu bar, whose keys go with the
 /// command key, the parts it shares with Winamp's menus leave their Winamp keys out.

@@ -16,12 +16,13 @@ alpaca-player: alpaca-dsp alpaca-sources
 alpaca-audio: alpaca-player
 alpaca-ui:
 alpaca-skin:
-alpaca-core: alpaca-dsp alpaca-sources alpaca-player alpaca-audio alpaca-ui alpaca-skin
-alpaca-desktop: alpaca-core
+alpaca-app: alpaca-dsp alpaca-sources alpaca-player alpaca-audio alpaca-ui alpaca-skin
+alpaca-ffi: alpaca-app alpaca-dsp alpaca-player alpaca-skin
+alpaca-desktop: alpaca-app alpaca-player
 
 [only]
 mlua: alpaca-dsp
-walkit: alpaca-core alpaca-skin alpaca-ui
+walkit: alpaca-app alpaca-skin alpaca-ui
 symphonia: alpaca-player
 rustfft: alpaca-player
 ureq: alpaca-player
@@ -38,3 +39,6 @@ objc2: alpaca-desktop
 alpaca-dsp
 alpaca-sources
 alpaca-ui
+# builds for both; it still asks the clock for its timings and looks for the system's
+# Arial and Tahoma by path (PLAN.md)
+alpaca-skin

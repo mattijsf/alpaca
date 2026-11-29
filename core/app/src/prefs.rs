@@ -13,9 +13,9 @@ use std::path::PathBuf;
 use walkit::classic::vis::{AnalyzerStyle, ScopeStyle, VisMode, VisStyle};
 
 use super::{command, App, Ask, Request};
-use crate::dsp::describe::json_text;
-use crate::panel::{Kind, Page, Row};
 use crate::vis;
+use alpaca_dsp::describe::json_text;
+use alpaca_ui::panel::{Kind, Page, Row};
 
 fn row(id: &str, label: &str, kind: Kind) -> Row {
     Row {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Alpaca for Windows and Linux: the shell around `alpaca_core`'s app.
+//! Alpaca for Windows and Linux: the shell around the app (`alpaca_app`).
 //!
 //! The app decides everything; this shows its windows where it says, hands it the mouse and
 //! the keys, and does what it asks that only the system can do. winit gives the windows and

@@ -7,6 +7,7 @@ members = [
     "core/app",
     "core/audio",
     "core/dsp",
+    "core/ffi",
     "core/player",
     "core/skin",
     "core/sources",
@@ -25,7 +26,7 @@ rust-version = "1.85"
 # from git by tag, not crates.io: it changes too often for a publish each time. Main after
 # 0.10.6 for now, for the gen window's grip (walkit#47), until 0.10.7 is tagged.
 walkit = { git = "https://github.com/mattijsf/walkit", rev = "abdd91237817fd5b65520f7b31805564ca7a204c", features = ["truetype"] }
-alpaca-core = { path = "core/app" }
+alpaca-app = { path = "core/app" }
 alpaca-audio = { path = "core/audio" }
 alpaca-dsp = { path = "core/dsp" }
 alpaca-player = { path = "core/player" }

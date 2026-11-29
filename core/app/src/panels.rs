@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The windows of controls the app draws itself ([`crate::panel`]): the Preferences and the
+//! The windows of controls the app draws itself ([`alpaca_ui::panel`]): the Preferences and the
 //! Effects. A shell that shows them says so ([`App::set_draws_panels`]) and gets them with
 //! the skin's windows ([`App::windows`]); the mouse it hands over goes to a panel where one
 //! is under it.
@@ -13,11 +13,11 @@ use std::time::{Duration, Instant};
 
 use super::screens::Area;
 use super::{App, Request};
-use crate::paint::{damage, draw, Shape};
-use crate::panel::{Change, Kind, Outcome, Page, Palette, Panel, Spot};
-use crate::skin;
-use crate::text::UiFonts;
-use crate::ui::{Canvas, Rect};
+use alpaca_skin as skin;
+use alpaca_ui::paint::{damage, draw, Shape};
+use alpaca_ui::panel::{Change, Kind, Outcome, Page, Palette, Panel, Spot};
+use alpaca_ui::text::UiFonts;
+use alpaca_ui::{Canvas, Rect};
 
 /// The id of the Preferences window among the windows a shell shows: past every id the
 /// engine gives a skin's.
@@ -343,7 +343,7 @@ impl App {
     }
 
     /// Brings the panels up to date with what they show and draws those that changed. Says
-    /// what changed, as [`Skin::step`](crate::skin::Skin::step) does.
+    /// what changed, as [`Skin::step`](alpaca_skin::Skin::step) does.
     pub(super) fn step_panels(&mut self) -> u32 {
         let mut flags = 0;
         if std::mem::take(&mut self.panels_moved) {

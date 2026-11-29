@@ -19,7 +19,7 @@ pre-commit:
       glob: "apps/mac/*.swift"
       run: xcrun swift-format lint --strict {staged_files}
     c-header:
-      glob: "{core/app/src/ffi/*.rs,core/include/*.h}"
+      glob: "{core/ffi/src/*.rs,core/ffi/include/*.h}"
       run: tools/check-header.sh
 
 commit-msg:

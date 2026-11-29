@@ -23,16 +23,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "alpaca-audio"
-version = "0.1.0"
-dependencies = [
- "alpaca-player",
- "coreaudio-rs 0.14.2",
- "cpal",
-]
-
-[[package]]
-name = "alpaca-core"
+name = "alpaca-app"
 version = "0.1.0"
 dependencies = [
  "alpaca-audio",
@@ -46,10 +37,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "alpaca-audio"
+version = "0.1.0"
+dependencies = [
+ "alpaca-player",
+ "coreaudio-rs 0.14.2",
+ "cpal",
+]
+
+[[package]]
 name = "alpaca-desktop"
 version = "0.1.0"
 dependencies = [
- "alpaca-core",
+ "alpaca-app",
+ "alpaca-player",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",
@@ -68,6 +69,16 @@ version = "0.1.0"
 dependencies = [
  "mlua",
  "rtrb",
+]
+
+[[package]]
+name = "alpaca-ffi"
+version = "0.1.0"
+dependencies = [
+ "alpaca-app",
+ "alpaca-dsp",
+ "alpaca-player",
+ "alpaca-skin",
 ]
 
 [[package]]

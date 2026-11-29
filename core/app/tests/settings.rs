@@ -2,8 +2,8 @@
 
 //! What is the same on every system: the settings file, and what a file the listener opens is.
 
-use alpaca_core::player::{location_kind, LocationKind, Player};
-use alpaca_core::settings::{self, Settings};
+use alpaca_app::settings::{self, Settings};
+use alpaca_player::{location_kind, LocationKind, Player};
 use std::path::Path;
 
 fn scratch(name: &str) -> std::path::PathBuf {
@@ -121,5 +121,5 @@ fn a_location_is_known_by_its_name_and_a_folder_gives_its_songs() {
     );
     // Winamp's keys
     assert!(player.key("x") && player.key("up") && !player.key("q"));
-    assert_eq!(player.status(), alpaca_core::player::Status::Playing);
+    assert_eq!(player.status(), alpaca_player::Status::Playing);
 }

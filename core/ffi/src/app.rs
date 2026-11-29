@@ -7,9 +7,9 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::rc::Rc;
 
-use super::{c_text, lines, panic_text, string, AlpacaPlayer, AlpacaSkin};
-use crate::app::{App, Area, Ask, Menu, MenuHandler};
-use crate::vis;
+use crate::{c_text, lines, panic_text, string, AlpacaPlayer, AlpacaSkin};
+use alpaca_app::vis;
+use alpaca_app::{App, Area, Ask, Menu, MenuHandler};
 
 /// Shows a skin's popup menu: `menu` is its items as lines of text (`C`, the id, 1 when
 /// checked, 1 when disabled and the text, with tabs between, for a command; `S` for a
@@ -122,7 +122,7 @@ pub unsafe extern "C" fn alpaca_app_skin(app: *mut AlpacaApp) -> *mut AlpacaSkin
     }
 }
 
-/// The file name of the skin worn, to free with [`alpaca_string_free`](super::alpaca_string_free).
+/// The file name of the skin worn, to free with [`alpaca_string_free`](crate::alpaca_string_free).
 ///
 /// # Safety
 /// `app` is null or a live app.
@@ -153,7 +153,7 @@ pub unsafe extern "C" fn alpaca_app_next_due_ms(app: *mut AlpacaApp) -> i64 {
 }
 
 /// What the app asked of the shell since the last call, or null for nothing: a line for each
-/// request, its parts with tabs between. Free it with [`alpaca_string_free`](super::alpaca_string_free).
+/// request, its parts with tabs between. Free it with [`alpaca_string_free`](crate::alpaca_string_free).
 ///
 /// - `quit`, `hide`, `about`
 /// - `ask` and what to let the listener pick: `open_songs`, `add_songs`, `add_folders`,
@@ -189,7 +189,7 @@ pub unsafe extern "C" fn alpaca_app_take_requests(app: *mut AlpacaApp) -> *mut c
     c_text(&text)
 }
 
-/// One of the app's menus as lines of text, to free with [`alpaca_string_free`](super::alpaca_string_free): 0 the menu
+/// One of the app's menus as lines of text, to free with [`alpaca_string_free`](crate::alpaca_string_free): 0 the menu
 /// bar, 1 the same commands as one popup list, and from 2 on the popups a request `popup`
 /// names by their number. A line is as a
 /// skin's menu gives it ([`AlpacaMenuHandler`]), with the command's key after the text: a
@@ -285,7 +285,7 @@ pub unsafe extern "C" fn alpaca_app_hover(app: *mut AlpacaApp, x: i32, y: i32) {
 }
 
 /// The tooltip to show beside the mouse now, empty for none, to free with
-/// [`alpaca_string_free`](super::alpaca_string_free). Asked after each step.
+/// [`alpaca_string_free`](crate::alpaca_string_free). Asked after each step.
 ///
 /// # Safety
 /// `app` is null or a live app.
@@ -367,7 +367,7 @@ pub unsafe extern "C" fn alpaca_app_cursor(app: *mut AlpacaApp, x: i32, y: i32) 
 }
 
 /// The pictures of the cursor [`alpaca_app_cursor`] gave as `cursor` (100 or more), as whole
-/// numbers, `count` of them, to free with [`alpaca_words_free`](super::alpaca_words_free):
+/// numbers, `count` of them, to free with [`alpaca_words_free`](crate::alpaca_words_free):
 /// how many steps, then for each step the picture it shows and for how many milliseconds; how
 /// many pictures, then for each its width, its height, the tip's place from the left and from
 /// the top, and its pixels row by row from the top, each `0xAARRGGBB` with the color not
@@ -381,13 +381,13 @@ pub unsafe extern "C" fn alpaca_app_cursor_picture(
     cursor: u32,
     count: *mut usize,
 ) -> *mut u32 {
-    let slot = cursor.checked_sub(crate::app::Cursor::SKIN);
+    let slot = cursor.checked_sub(alpaca_app::Cursor::SKIN);
     let words = with_app(app, None, |a| a.cursor_picture(slot?));
-    super::give_words(words, count)
+    crate::give_words(words, count)
 }
 
 /// Answers a key pressed in window `window` of the skin (its id, as
-/// [`AlpacaWindow`](super::AlpacaWindow) has it), by the key's name. In the playlist's window "up" and "down" move the selection a row,
+/// [`AlpacaWindow`](crate::AlpacaWindow) has it), by the key's name. In the playlist's window "up" and "down" move the selection a row,
 /// "pageup" and "pagedown" a screen, "home" and "end" to the list's ends. Everywhere: "delete"
 /// takes the selected entries out of the playlist and "return" plays the first of them; "z"
 /// previous, "x" play, "c" or "space" pause, "v" stop, "b" next, "up" and "down" for the
@@ -405,7 +405,7 @@ pub unsafe extern "C" fn alpaca_app_key(
     with_app(app, false, |a| a.key_in(window, &key))
 }
 
-/// Window `window` of the skin (its id, as [`AlpacaWindow`](super::AlpacaWindow) has it) is
+/// Window `window` of the skin (its id, as [`AlpacaWindow`](crate::AlpacaWindow) has it) is
 /// the one the keys go to now, by another way than a press on it: the skin shows it as the
 /// one in front on the next step.
 ///
@@ -621,7 +621,7 @@ pub unsafe extern "C" fn alpaca_app_vis_mesh(
     }
 }
 
-/// The preferences as JSON, to free with [`alpaca_string_free`](super::alpaca_string_free),
+/// The preferences as JSON, to free with [`alpaca_string_free`](crate::alpaca_string_free),
 /// for the shell to draw as a window: `{"pages": [...]}`, each page a `title` and its `rows`.
 /// A row has an `id`, a `kind` (`toggle`, `choice`, `slider`, `action`, `text` or `heading`),
 /// a `label` and a `value` as text: `1` or `0` for a toggle, an option's value for a choice,
@@ -654,7 +654,7 @@ pub unsafe extern "C" fn alpaca_app_set_preference(
 }
 
 /// What is known of the playlist's entry at `row`, to free with
-/// [`alpaca_string_free`](super::alpaca_string_free), for a request `info`: its title on the
+/// [`alpaca_string_free`](crate::alpaca_string_free), for a request `info`: its title on the
 /// first line, then a line for each thing known, a name and its value with a colon between.
 /// Null when the playlist has no such row.
 ///
@@ -692,7 +692,7 @@ pub unsafe extern "C" fn alpaca_app_load_effects(app: *mut AlpacaApp) {
 
 /// Takes the plug-in file at `file` into the rack and keeps a copy in the app's folder. Gives
 /// its place in the rack, or -1 and, when `error` is not null, why in `*error`, to free with
-/// [`alpaca_string_free`](super::alpaca_string_free).
+/// [`alpaca_string_free`](crate::alpaca_string_free).
 ///
 /// # Safety
 /// `app` is null or a live app; `file` is a C string; `error` is null or a place for a pointer.
@@ -753,7 +753,7 @@ pub unsafe extern "C" fn alpaca_app_save(app: *mut AlpacaApp) {
 }
 
 /// What the command line gave for one of the options the shell answers itself, to free with
-/// [`alpaca_string_free`](super::alpaca_string_free), or null when it was not given: `dump`, `bench`, `quit-after`,
+/// [`alpaca_string_free`](crate::alpaca_string_free), or null when it was not given: `dump`, `bench`, `quit-after`,
 /// `then-skin`, `presets`, `key-window` with their value, `hidden`, `show-vis`, `show-effects`, `show-prefs` with `1`,
 /// and `click` and `press-pref` with a line for each.
 ///
@@ -771,7 +771,7 @@ pub unsafe extern "C" fn alpaca_app_option(
     }
 }
 
-/// What the app would keep for the next run, in a line, to free with [`alpaca_string_free`](super::alpaca_string_free).
+/// What the app would keep for the next run, in a line, to free with [`alpaca_string_free`](crate::alpaca_string_free).
 ///
 /// # Safety
 /// `app` is null or a live app.

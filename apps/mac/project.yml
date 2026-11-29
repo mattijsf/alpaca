@@ -21,7 +21,7 @@ targets:
     platform: macOS
     sources:
       - path: Sources
-      - path: ../../core/include/alpaca_core.h
+      - path: ../../core/ffi/include/alpaca_core.h
         buildPhase: none
       - path: ../../core/resources/skins
         type: folder
@@ -75,7 +75,7 @@ targets:
       base:
         PRODUCT_NAME: Alpaca
         PRODUCT_BUNDLE_IDENTIFIER: nl.mattix.alpaca.mac
-        SWIFT_OBJC_BRIDGING_HEADER: ../../core/include/alpaca_core.h
+        SWIFT_OBJC_BRIDGING_HEADER: ../../core/ffi/include/alpaca_core.h
         LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/../../target/macos
         # the Rust library and the system frameworks its audio output calls
         OTHER_LDFLAGS: -lalpaca_core -framework AudioToolbox -framework AudioUnit -framework CoreAudio
@@ -96,7 +96,7 @@ targets:
         basedOnDependencyAnalysis: false
     preBuildScripts:
       - name: Build the alpaca-core library
-        script: exec "$PROJECT_DIR/../../core/build.sh"
+        script: exec "$PROJECT_DIR/../../core/ffi/build.sh"
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(PROJECT_DIR)/../../target/macos/libalpaca_core.a

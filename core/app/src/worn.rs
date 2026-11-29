@@ -8,9 +8,9 @@ use std::path::Path;
 use super::screens::{self, Area};
 use super::skin_player::SkinPlayer;
 use super::{command, number_of, pixel, App, Ask, Menu, MenuHandler, Request, DEFAULT_SKIN};
-use crate::host::HostAction;
-use crate::player::REQUEST_OPEN_FILES;
-use crate::skin::{self, Skin};
+use alpaca_player::REQUEST_OPEN_FILES;
+use alpaca_skin::host::HostAction;
+use alpaca_skin::{self as skin, Skin};
 
 impl App {
     /// The skin worn.
@@ -470,7 +470,7 @@ impl App {
         let handler = self.menu_handler.clone();
         if let Some(skin) = self.skin.as_mut() {
             let shown = self.menu_shown.clone();
-            skin.set_menu_handler(handler.map(|show| -> crate::host::MenuHandler {
+            skin.set_menu_handler(handler.map(|show| -> alpaca_skin::host::MenuHandler {
                 Box::new(move |menu| {
                     shown.set(true);
                     show(menu)
@@ -651,7 +651,7 @@ fn parse_area(text: &str) -> Option<Area> {
 }
 
 /// The text of a panic's payload.
-pub(crate) fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+pub fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
     payload
         .downcast_ref::<&str>()
         .map(|s| (*s).to_string())

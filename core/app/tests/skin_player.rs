@@ -6,7 +6,7 @@
 use std::f32::consts::PI;
 use std::path::PathBuf;
 
-use alpaca_core::player::Player;
+use alpaca_player::Player;
 
 /// Writes `seconds` of a `hz` tone as a 16-bit stereo WAV file and gives its path.
 fn tone_file(name: &str, hz: f32, seconds: f32, sample_rate: u32) -> PathBuf {
@@ -42,10 +42,10 @@ fn tone_file(name: &str, hz: f32, seconds: f32, sample_rate: u32) -> PathBuf {
 fn a_factory_preset_sets_the_bands_and_switches_the_equalizer_on() {
     use walkit::player::Player as _;
     let player = std::rc::Rc::new(std::cell::RefCell::new(Player::silent()));
-    let skin = alpaca_core::app::SkinPlayer(player.clone(), std::rc::Rc::default());
+    let skin = alpaca_app::SkinPlayer(player.clone(), std::rc::Rc::default());
     assert!(!skin.eq_enabled());
     // Full Bass: the low bands up, the high ones down
-    let full_bass = alpaca_core::player::EQ_PRESETS
+    let full_bass = alpaca_player::EQ_PRESETS
         .iter()
         .position(|p| p.0 == "Full Bass")
         .unwrap();
@@ -66,7 +66,7 @@ fn a_factory_preset_sets_the_bands_and_switches_the_equalizer_on() {
 fn what_a_run_leaves_is_put_back_in_the_next() {
     use walkit::player::Player as _;
     let first = std::rc::Rc::new(std::cell::RefCell::new(Player::silent()));
-    let mut skin = alpaca_core::app::SkinPlayer(first.clone(), std::rc::Rc::default());
+    let mut skin = alpaca_app::SkinPlayer(first.clone(), std::rc::Rc::default());
     skin.set_eq_enabled(true);
     skin.set_eq_band(3, 200);
     skin.set_eq_preamp(90);
@@ -75,7 +75,7 @@ fn what_a_run_leaves_is_put_back_in_the_next() {
     let left = first.borrow().state();
     let second = std::rc::Rc::new(std::cell::RefCell::new(Player::silent()));
     second.borrow_mut().restore(&left);
-    let skin = alpaca_core::app::SkinPlayer(second.clone(), std::rc::Rc::default());
+    let skin = alpaca_app::SkinPlayer(second.clone(), std::rc::Rc::default());
     assert!(skin.eq_enabled() && skin.shuffle() && !skin.repeat());
     assert_eq!(
         (skin.eq_bands()[3], skin.eq_preamp(), skin.pan()),
@@ -98,7 +98,7 @@ fn a_skin_hears_silence_while_milkdrop_shows() {
     let player = Rc::new(RefCell::new(Player::silent()));
     player.borrow_mut().add(&song).unwrap();
     let quiet = Rc::new(Cell::new(true));
-    let skin = alpaca_core::app::SkinPlayer(player.clone(), quiet.clone());
+    let skin = alpaca_app::SkinPlayer(player.clone(), quiet.clone());
     // stopped, there is nothing to show either way
     assert!(skin.spectrum().is_empty() && skin.waveform().is_empty());
     player.borrow_mut().play();

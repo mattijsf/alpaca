@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::{App, Request};
-use crate::player::Entry;
-use crate::sources::{self, Question};
+use alpaca_player::Entry;
+use alpaca_sources::{self as sources, Question};
 
 /// The most tracks taken from a source at once.
 const MOST_TRACKS: usize = 5000;

@@ -17,7 +17,8 @@ impl App {
         let mut lines = vec![format!("skin {} zoom {}", self.skin_name(), self.zoom())];
         for (n, view) in self.windows().iter().enumerate() {
             let file = folder.join(format!("window-{n}-{}.png", view.id));
-            crate::host::write_png(&file, view.w, view.h, view.pixels).map_err(|e| wrong(&e))?;
+            alpaca_skin::host::write_png(&file, view.w, view.h, view.pixels)
+                .map_err(|e| wrong(&e))?;
             let f = view.frame;
             lines.push(format!(
                 "window {n} id {} frame {},{} {}x{} pixels {}x{}",
