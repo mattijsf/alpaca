@@ -4,7 +4,8 @@
 //! On X a window has the shape of what the skin draws: where the skin is clear, what is
 //! behind the window shows and takes the mouse. A pixel that is partly clear shows over
 //! black. [`x11`] asks the X server for that and for the order of the windows; [`menu`]
-//! shows popup menus, which the app draws; [`ask`] has the boxes that pick files.
+//! shows popup menus, which the app draws; [`ask`] has the boxes that pick files; [`copy`]
+//! keeps the text put on the clipboard.
 
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -22,6 +23,7 @@ mod ask;
 // a window inside another is made from the other's raw handle
 #[allow(unsafe_code)]
 mod child;
+mod copy;
 mod menu;
 mod x11;
 
@@ -348,9 +350,12 @@ pub(crate) fn clipboard() -> Option<String> {
     x11::server()?.clipboard()
 }
 
-/// Puts `text` on the clipboard: not done here, where the text stays with the app that
-/// has it and is handed over when another asks, for which the app would have to listen.
-pub(crate) fn set_clipboard(_text: &str) {}
+/// Puts `text` on the clipboard, when the windows are X windows.
+pub(crate) fn set_clipboard(text: &str) {
+    if x11::server().is_some() {
+        copy::copy(text);
+    }
+}
 
 /// Takes the app's windows out of sight: the main window is minimized, and what it owns
 /// goes with it.

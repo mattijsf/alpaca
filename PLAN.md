@@ -415,8 +415,7 @@ they come back in this order (What to do next has it too):
   - [ ] Linux, still: a real desktop (GNOME, KDE) and real hardware were not tried, nor
     Wayland, where the shell needs XWayland. A partly clear pixel shows over black. The
     menu bar a modern skin draws opens the app's menus as popups, which is what Linux
-    has. The screens are whole screens: a panel of the desktop is not left out. Text
-    selected in a field cannot be copied out of the app.
+    has. The screens are whole screens: a panel of the desktop is not left out.
   - [x] Milkdrop on Windows: `vis/build-projectm-windows.sh` builds libprojectM and GLEW
     with zig, for ARM64 and x86-64. The VM's display driver (VMware SVGA 3D) has an OpenGL
     driver for x86-64 and 32-bit programs only (`vm3dgl64.dll` is an x86-64 library), so the
@@ -499,6 +498,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, Linux: text copied or cut from a field reaches other programs (read back
+  with `xclip` in the container, and pasted into the field again).
 - 2026-11-30, the sample rate converter of the portable audio device: windowed sinc in
   place of straight lines between samples, with its cost in the budgets
   (`resample_percent`).

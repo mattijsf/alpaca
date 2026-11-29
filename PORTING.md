@@ -129,8 +129,10 @@ server with no screen, to look at a change from a Mac.
   window (an X child window): it moves with it, has its shape, and its mouse goes to the
   skin through an empty input shape.
 - **The clipboard**: pasting asks whichever program has the text for it, over the second
-  connection (`Server::clipboard`). Copying out of a field is not done: on X the text stays
-  with the app until another asks for it, and nothing here listens for that.
+  connection (`Server::clipboard`). On X text that is copied stays with the app, which
+  answers every program that asks for it: a thread waits for those on a connection of
+  its own (`other/copy.rs`), started with the first text copied and asleep otherwise.
+  The text is gone when the app ends, unless the desktop keeps a clipboard history.
 - **Picking files, messages**: the desktop's own program, `zenity` or `kdialog`, the one of
   the desktop in use first. With neither installed nothing can be picked, and a message
   goes to the terminal.
