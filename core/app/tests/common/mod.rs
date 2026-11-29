@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the app's tests share: an app started in a folder of its own, songs made for it,
+//! and what reads its menus and its playlist.
+
+#![allow(dead_code)]
+
+use std::path::{Path, PathBuf};
+
+use alpaca_app::{App, Ask, Menu, MenuItem, Options};
+use alpaca_player::Player;
+use alpaca_skin::host::HostAction;
+
+pub fn resources() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources")
+}
+
+pub fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("alpaca-app-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+pub fn args(line: &str) -> Vec<String> {
+    line.split_whitespace().map(str::to_string).collect()
+}
+
+/// The app as `line` on the command line makes it, with its own folder at `config`, started.
+pub fn start(line: &str, config: &Path) -> App {
+    let mut app = App::with(
+        Options::parse(&args(line)),
+        &resources(),
+        (1728, 1000),
+        Some(config.to_path_buf()),
+        Player::silent(),
+    );
+    app.start();
+    // the skin shows at the first step, the playlist comes back at the second
+    app.step();
+    app.step();
+    app
+}
+
+/// A second of silence as a WAV file.
+pub fn song(dir: &Path, name: &str) -> String {
+    let frames = 44100u32;
+    let mut bytes = Vec::new();
+    bytes.extend(b"RIFF");
+    bytes.extend((36 + frames * 4).to_le_bytes());
+    bytes.extend(b"WAVEfmt ");
+    bytes.extend(16u32.to_le_bytes());
+    bytes.extend(1u16.to_le_bytes());
+    bytes.extend(2u16.to_le_bytes());
+    bytes.extend(44100u32.to_le_bytes());
+    bytes.extend((44100u32 * 4).to_le_bytes());
+    bytes.extend(4u16.to_le_bytes());
+    bytes.extend(16u16.to_le_bytes());
+    bytes.extend(b"data");
+    bytes.extend((frames * 4).to_le_bytes());
+    bytes.resize(bytes.len() + (frames * 4) as usize, 0);
+    let path = dir.join(name);
+    std::fs::write(&path, bytes).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+pub fn main_corner(app: &mut App) -> (i32, i32) {
+    let zoom = app.zoom();
+    let skin = app.skin().expect("a skin is worn");
+    let main = skin.runtime.main_window().expect("a main window");
+    let rect = skin.runtime.window_rect(main);
+    (rect.left * zoom, rect.top * zoom)
+}
+
+/// The texts of a menu's top level, a line for a separator.
+pub fn top_level(app: &App, menu: Menu) -> Vec<String> {
+    app.menu_items(menu)
+        .iter()
+        .map(|item| match item {
+            MenuItem::Command { text, .. } | MenuItem::Sub { text, .. } => text.clone(),
+            MenuItem::Separator => "-".into(),
+        })
+        .collect()
+}
+
+/// Something a button of the skin asks, as the engine hands it over.
+pub fn asks(name: &str, param: Option<&str>) -> HostAction {
+    HostAction {
+        name: name.into(),
+        param: param.map(str::to_string),
+        at: Some((10, 20)),
+    }
+}
+
+/// The app with the songs `names` in its playlist, in a folder of their own.
+pub fn with_songs(scratch_name: &str, names: &[&str]) -> (App, PathBuf) {
+    let dir = scratch(scratch_name);
+    let mut app = start("", &dir);
+    let songs: Vec<String> = names.iter().map(|name| song(&dir, name)).collect();
+    app.picked(Ask::AddSongs, &songs);
+    app.step();
+    app.take_requests();
+    (app, dir)
+}
+
+pub fn titles(app: &App) -> Vec<String> {
+    app.player
+        .borrow()
+        .entries()
+        .iter()
+        .map(|e| e.title.clone())
+        .collect()
+}
+
+/// A cursor file of 2 by 2 pixels: red and green over blue and one the mask turns black, its
+/// tip at `tip`.
+pub fn cursor_file(tip: (u16, u16)) -> Vec<u8> {
+    let mut picture = Vec::new();
+    picture.extend(40u32.to_le_bytes());
+    picture.extend(2i32.to_le_bytes());
+    picture.extend(4i32.to_le_bytes());
+    picture.extend(1u16.to_le_bytes());
+    picture.extend(24u16.to_le_bytes());
+    picture.extend([0u8; 24]);
+    // rows from the bottom, three bytes a pixel, filled up to four bytes
+    picture.extend([0xff, 0, 0, 0xff, 0xff, 0xff, 0, 0]);
+    picture.extend([0, 0, 0xff, 0, 0xff, 0, 0, 0]);
+    // the mask, a bit a pixel: set for the bottom right one
+    picture.extend([0x40, 0, 0, 0]);
+    picture.extend([0, 0, 0, 0]);
+    let mut file = vec![0, 0, 2, 0, 1, 0, 2, 2, 0, 0];
+    file.extend(tip.0.to_le_bytes());
+    file.extend(tip.1.to_le_bytes());
+    file.extend((picture.len() as u32).to_le_bytes());
+    file.extend(22u32.to_le_bytes());
+    file.extend(picture);
+    file
+}
+
+/// A folder of two presets, for the visualizer's tests.
+pub fn presets_folder(name: &str) -> PathBuf {
+    let dir = scratch(name).join("presets");
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in ["A.milk", "B.milk"] {
+        std::fs::write(dir.join(file), "[preset00]\n").unwrap();
+    }
+    dir
+}
+
+/// Writes a modern skin of `skin.xml` alone into `folder`, as `name`.
+pub fn modern_skin(folder: &Path, name: &str, xml: &str) -> PathBuf {
+    use std::io::Write;
+    let file = folder.join(name);
+    let mut to = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+    to.start_file("skin.xml", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    to.write_all(xml.as_bytes()).unwrap();
+    to.finish().unwrap();
+    file
+}
