@@ -231,6 +231,11 @@ pub fn write_png(file: &std::path::Path, w: i32, h: i32, pixels: &[u32]) -> Resu
     picture.save(file).map_err(|e| e.to_string())
 }
 
+/// The picture a PNG, BMP, GIF or JPEG file's `bytes` hold; `None` for anything else.
+pub fn read_picture(bytes: &[u8]) -> Option<Picture> {
+    decode(bytes)
+}
+
 /// Decodes a PNG, BMP, GIF or JPEG into ARGB.
 fn decode(bytes: &[u8]) -> Option<Picture> {
     let rgba = image::load_from_memory(bytes).ok()?.to_rgba8();

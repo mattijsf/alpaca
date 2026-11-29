@@ -20,7 +20,7 @@ use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseScrollDelta, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::ModifiersState;
-use winit::window::{Theme, WindowId};
+use winit::window::{Icon, Theme, WindowId};
 
 use crate::present::{self, Part};
 
@@ -105,6 +105,8 @@ pub(crate) struct Shell {
     /// How sharp the screen is and whether the system is dark, as last seen: what a menu
     /// the app draws itself looks like.
     look: (f64, bool),
+    /// The app's icon, where a window shows one.
+    icon: Option<Icon>,
 }
 
 impl Shell {
@@ -138,6 +140,7 @@ impl Shell {
             vis: vis::Vis::default(),
             app_due: None,
             look: (1.0, true),
+            icon: None,
         }
     }
 
@@ -161,6 +164,11 @@ impl Shell {
         app.set_dark(dark);
         self.look = (scale, dark);
         present::look(&self.resources, scale, dark);
+        // a Mac shows the icon of the app's bundle
+        if !cfg!(target_os = "macos") {
+            self.icon = alpaca_app::icon(&self.resources)
+                .and_then(|icon| Icon::from_rgba(icon.rgba, icon.width, icon.height).ok());
+        }
         let (in_menu, owner) = (self.in_menu.clone(), self.owner.clone());
         app.set_menu_handler(Some(Rc::new(move |text: &str| {
             in_menu.set(true);
@@ -376,7 +384,9 @@ impl Shell {
                 .and_then(|main| self.shown.get(&main))
                 .map(|main| present::handle(&main.window));
             let only_shows = passive.contains(&id);
-            let Some(mut shown) = make_window(event_loop, frame, on_top, owner, only_shows) else {
+            let icon = self.icon.clone();
+            let Some(mut shown) = make_window(event_loop, frame, on_top, owner, only_shows, icon)
+            else {
                 continue;
             };
             shown.surface.set_shadow(shadows.contains(&id));

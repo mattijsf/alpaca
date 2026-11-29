@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use alpaca_app::Area;
 use winit::event_loop::ActiveEventLoop;
-use winit::window::{Window, WindowAttributes, WindowLevel};
+use winit::window::{Icon, Window, WindowAttributes, WindowLevel};
 
 use crate::present::{self, Surface};
 
@@ -35,6 +35,7 @@ pub(super) fn make_window(
     on_top: bool,
     owner: Option<present::Handle>,
     passive: bool,
+    icon: Option<Icon>,
 ) -> Option<Shown> {
     let attributes = WindowAttributes::default()
         .with_title("Alpaca")
@@ -42,6 +43,7 @@ pub(super) fn make_window(
         .with_resizable(false)
         .with_visible(false)
         .with_active(!passive)
+        .with_window_icon(icon.filter(|_| !passive))
         .with_window_level(level(on_top || passive))
         .with_position(present::position(frame.x, frame.y))
         .with_inner_size(present::size(frame.w, frame.h));

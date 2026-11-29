@@ -318,8 +318,9 @@ they come back in this order (What to do next has it too):
     keys the menus show, `--dump` and `--bench`, and the size chosen from the screen: a
     listener who never chose one gets double size where the system shows everything half
     as large again or more (`App::set_panel_scale`).
-  - [ ] Not tried on Windows: a file dropped on a window. The app has no installer, no
-    icon of its own in the taskbar and no file types it is known for.
+  - [ ] Not tried on Windows: a file dropped on a window. The app has no installer and no
+    file types it is known for; its icon shows on its windows and in the taskbar
+    (`core/resources/icon.png`, set as each window's icon), not on the program's file.
   - The skin's other windows are owned by the main one, as Winamp's are: one taskbar button,
     minimized and brought back together, and always above the main window, whatever order
     the engine has.

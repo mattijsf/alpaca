@@ -246,3 +246,14 @@ fn a_measured_stretch_is_printed_as_shares_and_rates() {
          the skin, the playlist and the first drawing took 32 ms"
     );
 }
+
+#[test]
+fn the_apps_icon_comes_with_it() {
+    let icon = alpaca_app::icon(&resources()).expect("the icon among what comes with the app");
+    assert_eq!((icon.width, icon.height), (128, 128));
+    assert_eq!(icon.rgba.len(), 128 * 128 * 4);
+    let alpha = |x: usize, y: usize| icon.rgba[(y * 128 + x) * 4 + 3];
+    assert_eq!(alpha(64, 64), 255, "solid in the middle");
+    assert_eq!(alpha(0, 0), 0, "clear in the corner");
+    assert_eq!(alpaca_app::icon(std::path::Path::new("/nowhere")), None);
+}
