@@ -1,7 +1,7 @@
 # Working in this repository
 
-Alpaca, formerly Andamp, in one repository: the shared Rust core (`core/`) and an app for each
-system under `apps/` (`mac`, `android`, `web`). The Android app has its own build, gate and
+Alpaca, formerly Andamp, in one repository: the shared Rust core (`core/`) and the apps under
+`apps/` (`desktop` for macOS, Windows and Linux, `android`, `web`). The Android app has its own build, gate and
 notes: in `apps/android/`, read its ENGINEERING.md, and the rest of this file is for the core
 and the desktop.
 
@@ -11,8 +11,8 @@ says where things stand; update Status and its log with every step you finish.
 
 - The player comes first; music sources from other apps come last. Speed is the first measure.
 - The player is for macOS, Windows and Linux ([PORTING.md](PORTING.md)). Whatever a second
-  shell would have to write again goes in `core/`, with a test; a shell (`apps/mac/` is the
-  Mac's) draws, opens panels and answers the app's requests, and decides nothing.
+  shell would have to write again goes in `core/`, with a test; the shell (`apps/desktop/`)
+  draws, opens panels and answers the app's requests, and decides nothing.
 - The engine is `walkit` from its git repository, by release tag in the root `Cargo.toml`, not
   crates.io; between its releases it may take a revision of walkit's main branch. Do not
   change the engine from here; work with what it offers and note what is missing in PLAN.md.
@@ -20,7 +20,7 @@ says where things stand; update Status and its log with every step you finish.
   variables under `bash -c '…'`. A measurement in `spikes/README.md` was wrong once for this
   reason: the app got `--builtin --modern` as one argument.
 - Check a change yourself before saying it works: `tools/gate.sh`, then the app with
-  `--dump <folder>` and look at the pictures, or `--bench <seconds>` for cost. Run the app
+  `--dump <folder>` and look at the pictures, or `tools/budget.py` for cost. Run the app
   with `--volume 0` unless the owner asks to hear it.
 - The gate builds a lot: when the disk is nearly full, `cargo clean` gives back
   several gigabytes.

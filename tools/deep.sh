@@ -15,7 +15,7 @@ set -eu
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
-# every crate but the C interface, whose surface is the header
+# every crate of the core
 crates="alpaca-dsp alpaca-sources alpaca-player alpaca-audio alpaca-ui alpaca-skin alpaca-app"
 
 surface() {

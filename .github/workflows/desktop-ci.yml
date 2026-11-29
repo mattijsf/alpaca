@@ -1,4 +1,4 @@
-# The gate on a Mac, the core's tests on Windows and Linux, and the Mac's app.
+# The gate on a Mac, the core's tests on Windows and Linux, and the Mac's app bundle.
 name: Desktop CI
 
 # Manual-only to keep Actions minutes near zero: the lefthook pre-push gate runs the same
@@ -32,7 +32,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       # no test opens the audio device or a window, so the same tests run everywhere
-      - run: cargo test --release --workspace --exclude alpaca-desktop --exclude alpaca-ffi
+      - run: cargo test --release --workspace --exclude alpaca-desktop
 
   app:
     name: the Mac's app
@@ -40,9 +40,4 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - run: brew install xcodegen
-      - run: xcodegen generate
-        working-directory: apps/mac
-      - run: >
-          xcodebuild -project apps/mac/Alpaca.xcodeproj -scheme Alpaca -configuration Release
-          -derivedDataPath build build
+      - run: tools/bundle-mac.sh

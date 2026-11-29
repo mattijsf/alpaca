@@ -43,10 +43,10 @@ pub enum Cursor {
 }
 
 impl Cursor {
-    /// The first of the numbers that name a skin's own cursors in the C interface.
+    /// The first of the numbers that name a skin's cursors.
     pub const SKIN: u32 = 100;
 
-    /// The cursor as the C interface numbers it: 0 to 4 for the system's, and
+    /// The cursor as a number: 0 to 4 for the system's, and
     /// [`Cursor::SKIN`] and up for the skin's own.
     pub fn number(self) -> u32 {
         match self {

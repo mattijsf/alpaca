@@ -1,6 +1,6 @@
 # Plan
 
-Alpaca for macOS: Winamp on the Mac's desktop, from real skin files, on the
+Alpaca for the desktop: Winamp on macOS, Windows and Linux, from real skin files, on the
 [walkit](https://github.com/mattijsf/walkit) engine. The player itself comes first. Music
 sources from other apps come last, on top of a player that is whole without them.
 
@@ -88,6 +88,18 @@ that changes nothing but the visualizer. Of the start, 30 to 60 ms is the skin o
 ## Status
 
 Updated with every step. Whoever picks this up, person or model, starts here.
+
+Since 2026-11-29 the Mac's app is the desktop shell (`apps/desktop`), as on Windows and
+Linux; the Swift shell and the C interface it used are gone. The items below that were done
+in the Swift shell say what the app did then. The desktop shell does not do these yet, and
+they come back in this order (What to do next has it too):
+
+- [ ] `--bench`, the way to measure a run with its windows
+- [ ] tooltips (`App::tooltip`)
+- [ ] a skin's cursors (`App::cursor_picture`)
+- [ ] the media keys and Now Playing on the Mac, the same on Windows (SMTC)
+- [ ] the Milkdrop window (libprojectM; `vis/` still builds it)
+- [ ] Command-` through the app's windows on the Mac
 
 - [x] 1. Windows: one desktop window for each of the skin's, drawn only when it changes;
   drags, docking and snapping by the engine; double size; always on top; the skin's close,
@@ -338,12 +350,17 @@ Updated with every step. Whoever picks this up, person or model, starts here.
     exist, with fixed titles, and only a classic skin says where the client area is. The
     Preferences and the Effects no longer wait for it: they are windows with a look that is
     not the skin's.
-  - [ ] What the Swift shell has and this one lacks on the Mac, before `apps/mac/Sources` can
-    go: file pickers, the Preferences, Effects and Milkdrop windows, file info, tooltips, a
-    skin's own cursors, Now Playing and media keys, files from Finder and dropped on a
-    window, Command-` through the windows, hover while another app has the keys, saving when
-    the app goes to the background, `--dump`, `--bench` and `--click`, and the app's bundle
-    with its icon (it runs from a bundle made by hand for now).
+  - [x] The Mac's app is this shell (2026-11-29): `tools/bundle-mac.sh` makes `Alpaca.app`
+    with `apps/mac/Info.plist`, the icon and `core/resources`; songs and skins opened from
+    Finder, at the start and while it runs, reach `App::open`. Used on the Mac in the
+    background, a silent song playing: the transport, the seek bar and the volume, the
+    equalizer and the playlist shown and hidden, the group dragged and a window taken off
+    it, both built-in skins, the Preferences' pages, switches, sliders and double size, an
+    effect switched on, a stream's address asked for, files opened both ways. Letter keys,
+    right clicks and pasting were not reached that way. Beside the Windows build in the VM,
+    all six windows of the two built-in skins are the same pixels.
+  - [ ] Left in `alpaca-app` from the Swift shell and unused now: the preferences and the
+    rack as JSON, the requests that asked a shell to show them (`set_draws_panels`).
   - [ ] Linux builds and passes clippy (`tools/cross-check.sh`) but has not been run: opaque
     windows through softbuffer, no popup menus, no order of windows, not grouped.
   - [ ] Milkdrop on Windows: the VM's display driver (VMware SVGA 3D) has an ARM64 OpenGL
@@ -395,6 +412,8 @@ Updated with every step. Whoever picks this up, person or model, starts here.
 
 ### What to do next, in this order
 
+0. What the Swift shell did and the desktop shell does not, in the order at the top of
+   Status.
 1. Looked at, by the owner on 2026-11-24, with the build of that day: dragging, docking and
    snapping feel right; a click on a clear corner of a shaped window reaches what is under it;
    it sounds right, and the equalizer and an effect do what they should; the Effects and
@@ -418,6 +437,15 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-29, one shell: the owner chose the Rust shell for the Mac too. `apps/mac/Sources`,
+  the Xcode project, `core/ffi` with its C header, and their checks in the gate and the
+  hooks are gone; `apps/mac/` keeps `Info.plist` and the icon. The Mac hands files to a
+  running app as an "open documents" Apple Event, which winit does not pass on: the shell
+  installs a handler for it when the app has finished launching
+  (`present::accept_files`). `open -n -a <app> <file>` is the way to try it; without `-a`
+  the file goes to the system's default app. With the Swift shell went Milkdrop's window,
+  tooltips, a skin's cursors, Now Playing, Command-` and `--bench`, until the desktop
+  shell has them.
 - 2026-11-29, the core as a workspace of crates: the owner asked that the core does not
   grow into one crate that knows everything, with more skin engines, native effects, a
   media library, sources installed apart from the app, Android on the same engine and a

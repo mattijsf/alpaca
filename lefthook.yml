@@ -4,8 +4,7 @@
 # apps/android. Each hook runs only for the part a commit or push touches.
 #
 # pre-commit: fast format checks on what a commit touches. Nothing is rewritten: fix with
-# `cargo fmt --all` or
-# `xcrun swift-format format -i -r apps/mac/Sources` and commit again.
+# `cargo fmt --all` and commit again.
 pre-commit:
   parallel: true
   commands:
@@ -17,17 +16,11 @@ pre-commit:
       exclude: "apps/android/**"
       run: command -v taplo >/dev/null 2>&1 && taplo fmt --check {staged_files} 2>/dev/null || true
     shell:
-      glob: "{tools/*.sh,core/ffi/build.sh}"
+      glob: "tools/*.sh"
       run: command -v shellcheck >/dev/null 2>&1 && shellcheck {staged_files} && shfmt -d {staged_files} || true
     typos:
       # spelling in what is staged; `typos -w <file>` fixes, _typos.toml holds the exceptions
       run: command -v typos >/dev/null 2>&1 && typos --force-exclude {staged_files} || true
-    swift-format:
-      glob: "apps/mac/*.swift"
-      run: xcrun swift-format lint --strict {staged_files}
-    c-header:
-      glob: "{core/ffi/src/*.rs,core/ffi/include/*.h}"
-      run: tools/check-header.sh
 
 commit-msg:
   commands:

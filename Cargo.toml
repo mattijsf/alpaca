@@ -7,7 +7,6 @@ members = [
     "core/app",
     "core/audio",
     "core/dsp",
-    "core/ffi",
     "core/player",
     "core/skin",
     "core/sources",
@@ -76,7 +75,7 @@ cognitive_complexity = "warn"
 opt-level = 3
 lto = true
 codegen-units = 1
-# a panic in the engine unwinds to the C boundary or to App::guarded, where the app reports
+# a panic in the engine unwinds to App::guarded, where the app reports
 # it as the skin's failure and goes on
 panic = "unwind"
 debug = "line-tables-only"

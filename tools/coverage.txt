@@ -5,7 +5,6 @@ apps/desktop     9.6
 core/app         88.4
 core/audio       44.8
 core/dsp         84.6
-core/ffi         0.0
 core/player      82.4
 core/skin        81.2
 core/sources     92.2

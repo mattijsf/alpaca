@@ -51,17 +51,17 @@ chmod +x "$work/pkg-config"
 
 rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-gnu >/dev/null
 
-# clippy with warnings as errors, for every crate but the Swift shell's C interface: what is
-# only compiled on another system is linted nowhere else
+# clippy with warnings as errors, for every crate: what is only compiled on another system
+# is linted nowhere else
 echo "== Windows (x86_64-pc-windows-gnu)"
 CC_x86_64_pc_windows_gnu="$work/cc-windows" AR_x86_64_pc_windows_gnu="$work/ar-windows" \
-    cargo clippy --release --workspace --exclude alpaca-ffi --all-targets \
+    cargo clippy --release --workspace --all-targets \
     --target x86_64-pc-windows-gnu -- -D warnings
 
 echo "== Linux (x86_64-unknown-linux-gnu)"
 CC_x86_64_unknown_linux_gnu="$work/cc-linux" AR_x86_64_unknown_linux_gnu="$work/ar-linux" \
     PKG_CONFIG="$work/pkg-config" PKG_CONFIG_ALLOW_CROSS=1 \
-    cargo clippy --release --workspace --exclude alpaca-ffi --all-targets \
+    cargo clippy --release --workspace --all-targets \
     --target x86_64-unknown-linux-gnu -- -D warnings
 
 echo "the core and the desktop shell compile for Windows and Linux"

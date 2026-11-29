@@ -74,16 +74,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "alpaca-ffi"
-version = "0.1.0"
-dependencies = [
- "alpaca-app",
- "alpaca-dsp",
- "alpaca-player",
- "alpaca-skin",
-]
-
-[[package]]
 name = "alpaca-player"
 version = "0.1.0"
 dependencies = [

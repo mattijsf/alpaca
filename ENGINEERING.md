@@ -1,11 +1,11 @@
 # Alpaca for the desktop: engineering notes
 
-Alpaca for the desktop is Winamp's player on macOS, and later Windows and Linux: classic and
-modern skins run by the walkit engine, each of a skin's windows a window of its own on the
-desktop, with a real player behind them. It is built in two parts. `core/` is a Rust crate
-that is the app, the same on every system. A shell is the part written for one system;
-`apps/mac/` is the Mac's, in Swift; `apps/desktop/` is the one for Windows and Linux, in
-Rust, started, which also runs on the Mac and is to take the Swift shell's place. `apps/android/` is the Android app, which has its own
+Alpaca for the desktop is Winamp's player on macOS, Windows and Linux: classic and modern
+skins run by the walkit engine, each of a skin's windows a window of its own on the
+desktop, with a real player behind them. It is built in two parts. `core/` holds the Rust
+crates that are the app, the same on every system. A shell is the part written for a
+system; `apps/desktop/` is the one shell for all three, in Rust, and `apps/mac/` holds what
+the Mac's app bundle needs besides. `apps/android/` is the Android app, which has its own
 build and notes and does not use the core yet; `apps/web/` is kept for a shell on the core
 built for WebAssembly.
 
@@ -19,31 +19,29 @@ what a shell for another system has to do.
 ## Commands
 
 ```bash
-tools/gate.sh                         # the push gate: format, lints, docs, tests, header, Swift
+tools/gate.sh                         # the push gate: format, lints, docs, tests, budgets
 cargo test --workspace --release      # the tests alone
 cargo fmt --all                       # format the Rust
-xcrun swift-format format -i -r apps/mac/Sources  # format the Swift
 tools/cross-check.sh                  # the core and apps/desktop checked for Windows and Linux (needs zig)
 tools/build-windows.sh                # apps/desktop built for Windows on ARM (needs zig)
-(cd apps/mac && xcodegen generate)    # the Xcode project, after project.yml changes
-xcodebuild -project apps/mac/Alpaca.xcodeproj -scheme Alpaca -configuration Release \
-  -derivedDataPath build build        # the Mac's app; it builds the core itself (core/ffi/build.sh)
-build/Build/Products/Release/Alpaca.app/Contents/MacOS/Alpaca [skin] [songs...]
+tools/bundle-mac.sh                   # the Mac's app: target/Alpaca.app (--dev: Alpaca Dev.app)
+cargo run --release -p alpaca-desktop -- [skin] [songs...]
 ```
 
 `--dump <folder>` writes every window as a PNG after two seconds and quits: the way to look at
-a change with nobody at the screen. `--bench <seconds>` prints what that stretch cost. Both
-start from no settings and leave none. Add `--volume 0` to every run that is not for
-listening.
+a change with nobody at the screen. It starts from no settings and leaves none. Any other
+run reads and writes the listener's settings: give a run for checking another `HOME`. Add
+`--volume 0` to every run that is not for listening. `--bench <seconds>`, which prints what
+a stretch cost, is not in the desktop shell yet (PLAN.md); `tools/budget.py` measures the
+app with no window.
 
 ### Setup
 
-It needs Xcode, rustup's Rust (`rust-toolchain.toml` names the toolchain and its components)
-and [XcodeGen](https://github.com/yonaskolb/XcodeGen). Run `lefthook install` once
+It needs rustup's Rust (`rust-toolchain.toml` names the toolchain and its components) and,
+on a Mac, Xcode's command line tools. Run `lefthook install` once
 (`brew install lefthook`). It wires three hooks:
 
-- pre-commit: rustfmt, swift-format (`.swift-format`), the C header check, spelling, and the
-  layout of TOML files and scripts, only for what a commit touches. Checks only; nothing is
+- pre-commit: rustfmt, spelling, and the layout of TOML files and scripts, only for what a commit touches. Checks only; nothing is
   rewritten.
 - commit-msg: Conventional Commits (`tools/check-commit-message.sh`).
 - pre-push: the gate.
@@ -73,8 +71,6 @@ submodule update --init --recursive third_party/projectm`, then `vis/build-proje
 - cargo-machete (a dependency no source uses), cargo-deny (known vulnerabilities, licenses,
   where crates come from; `deny.toml`), typos (spelling; `_typos.toml`), shellcheck and
   shfmt on the scripts, taplo on the TOML files (`.taplo.toml`), actionlint on the workflow
-- a check that `core/ffi/include/alpaca_core.h` and `core/ffi/src` name the same functions
-- `swift-format lint --strict` on the Mac's shell
 - `tools/cross-check.sh`, where zig is installed: clippy with warnings as errors for
   Windows and Linux, over every crate with its tests, since what is only compiled there
   is linted nowhere else
@@ -85,7 +81,7 @@ and named, so the gate runs on a machine that has only Rust.
 
 It is one script so the hook, CI and this file cannot disagree about what it contains. CI
 (`.github/workflows/desktop-ci.yml`) runs only when started by hand: the gate on a Mac, the core's
-tests on Windows and Linux, and a build of the Mac's app. The gate does not build the app.
+tests on Windows and Linux, and the Mac's app bundle. The gate does not make the bundle.
 
 The tests run in release: with debug assertions on, a check inside the engine can stop a
 window test (PLAN.md, Known about the engine).
@@ -99,10 +95,10 @@ the desktop shell. One lock file, one `target/`. A crate has one role, and
 `tools/layers.txt` says which crates it may depend on; the gate holds every crate to it.
 
 ```
-desktop shell ─┐              ┌─ player ─┬─ dsp
-(apps/desktop) ├─ app ────────┼─ audio   └─ sources
-Swift shell ─ ffi             ├─ skin ── walkit (the engine, another repository)
-(apps/mac)                    └─ ui
+                              ┌─ player ─┬─ dsp
+desktop shell ─── app ────────┼─ audio   └─ sources
+(apps/desktop)                ├─ skin ── walkit (the engine, another repository)
+                              └─ ui
 ```
 
 | Crate | Role | May depend on |
@@ -114,25 +110,21 @@ Swift shell ─ ffi             ├─ skin ── walkit (the engine, another r
 | `alpaca-ui` (`core/ui`) | What the app draws its own windows with: a painter of smooth shapes and text, and panels of controls | none of ours |
 | `alpaca-skin` (`core/skin`) | The skin engine's host: skin files, the fonts under every skin, the renderer, a skin's windows as pixels | none of ours |
 | `alpaca-app` (`core/app`) | The app: commands, menus, preferences, requests, screens, settings. It ties the others together | all above |
-| `alpaca-ffi` (`core/ffi`) | The app as a C interface, for the Swift shell; it goes when that shell goes | `alpaca-app` and the crates whose types it hands over |
-| `alpaca-desktop` (`apps/desktop`) | The shell in Rust | `alpaca-app`, and `alpaca-player` for the status it reads |
+| `alpaca-desktop` (`apps/desktop`) | The shell | `alpaca-app`, and `alpaca-player` for the status it reads |
 
 - **`player`, `skin` and `ui` do not know each other.** Only `app` knows all three: it hands
   the skin the player as the engine's `Player` (`skin_player.rs`), and the player a way to
   open the audio device.
 - **A shell depends on `app` and on nothing behind it**, but for the types of the player it
-  reads. A shell in Rust uses `alpaca_app::App` and makes every call through `App::guarded`;
-  the Swift shell uses `ffi`, the same thing in C. A shell does not open a skin, read a
-  setting or build a playlist itself: it asks the app.
+  reads. It uses `alpaca_app::App` and makes every call through `App::guarded`. A shell
+  does not open a skin, read a setting or build a playlist itself: it asks the app.
 - **`app` decides, the shell does.** The app knows the command line, the menu, what each
   command does, what a skin's buttons ask for, what a start puts back and what a quit keeps.
   What only the system can do it asks of the shell as a `Request`: quit, hide, let the
   listener pick a file, show a menu at a place, show a window. A shell draws, opens panels
-  and keeps timers. The test for where a line goes: would a shell for Windows have to write
+  and keeps timers. The test for where a line goes: would another shell have to write
   it again? Then it is a crate's under `core/`.
 - **Only `app` reads and writes the settings.** The other crates are handed values.
-- **`ffi` holds no logic**, and nothing new is added to it. Every function turns its
-  pointers into Rust values, calls one method and turns the answer back.
 - **A crate below the app is for every system.** It starts no thread and no process, opens
   no file by a path it made up, asks no clock, and has no audio device and no network in
   it, unless a feature that says so is on (`lua`, `program`, `http`). The crates under
@@ -171,18 +163,17 @@ Swift shell ─ ffi             ├─ skin ── walkit (the engine, another r
 | `core/audio/src/` | The devices behind that: `coreaudio.rs`, `portable.rs` (cpal), and `resample.rs` for a song at another rate than the device's. |
 | `core/dsp/src/` | `graph/` is the engine that runs a graph of primitives (`mod.rs` the graph, `compile.rs` the checks and the lowering, `program.rs` the compiled program, `prims.rs` the arithmetic, `engine.rs` the run); with the feature `lua`, Lua plug-ins (`lua.rs`) describe such a graph, `rack.rs` is the chain the audio passes through and `describe.rs` spells the rack out for an Effects window. |
 | `core/sources/src/` | `lib.rs` the contract: questions, answers, tracks, what the player needs of a source. With the feature `program`, `program.rs` is the desktop's transport: a source that is a program, asked in lines of text and read as plain samples. |
-| `core/ffi/` | The C interface, by what it takes: `app.rs`, `player.rs`, `skin.rs`. `include/alpaca_core.h` is written by hand, in step with it. `build.sh` builds the library the Xcode project links. |
 | `core/*/tests/`, `core/*/examples/` | Each crate's tests, a file to an area, and the programs that measure it (`effectcost`, `drawcost`, `budget`). The app's are `start`, `menus`, `skin_windows`, `playlist`, `visualizer`, `panel`, `screens`, `settings`, `sources` and `skin_player`, with what they share in `tests/common`. |
-| `core/resources/` | What comes with the app on every system: the built-in skins, the fonts, the wasabi element set and the effect plug-ins. Each shell bundles this folder and hands its path to the app; the tests read it in place. |
-| `apps/mac/Sources/` | The Mac's shell: `main.swift` answers the app's requests and draws its menus; `SkinController.swift` steps the app and places the windows; `SkinWindow.swift` shows pixels; `SkinCursors.swift` shows the cursor the app names; `Tooltip.swift` shows the tooltip the app gives; `WindowCycle.swift` is Command-` through the app's windows; `Preferences.swift`, `Effects.swift`, `Visualizer.swift` and `NowPlaying.swift` are the Mac's own windows and media keys; `Checks.swift` is `--dump` and `--bench`. |
-| `apps/desktop/src/` | The shell in Rust: `shell.rs` makes the app, steps it, places the windows and hands over the mouse and the keys; `keys.rs` names the keys as the app knows them; `present/` is the part written for each system: `windows.rs` layered windows, the screens, popup menus and messages, `mac.rs` a layer with an `IOSurface`, the menu bar and the window group, `other.rs` the same through softbuffer for Linux; `mod.rs` scales pixels by whole numbers. |
+| `core/resources/` | What comes with the app on every system: the built-in skins, the fonts, the wasabi element set and the effect plug-ins. The shell finds this folder beside the program or in the Mac's bundle and hands its path to the app; the tests read it in place. |
+| `apps/desktop/src/` | The shell: `main.rs` finds what comes with the app and starts the event loop; `shell.rs` makes the app, steps it, places the windows and hands over the mouse and the keys; `keys.rs` names the keys as the app knows them; `present/` is the part written for each system: `windows.rs` layered windows, the screens, popup menus and messages, `mac.rs` a layer with an `IOSurface`, the menu bar, the window group, the panels that pick files and the files Finder opens, `other.rs` the same through softbuffer for Linux; `mod.rs` scales pixels by whole numbers. |
+| `apps/mac/` | The Mac's bundle: `Info.plist` and the icon (`icon/alpaca.svg`, `Resources/AppIcon.icns`). `tools/bundle-mac.sh` puts the shell and `core/resources` in it. |
 | `vis/` | Builds libprojectM from `third_party/projectm` as a library beside the app; `fresh-buffers.h`, included ahead of projectM's sources, gives a vertex buffer new storage before projectM writes it again. |
-| `tools/` | The gate and what it calls (`check-crates.py` with `layers.txt`, `budget.py` with `budgets.txt`, `sizes.sh`, `check-header.sh`, `cross-check.sh`), `coverage.py`, `setup.sh`, `build-windows.sh`, and `icon.sh`, which makes the Mac's icon from Alpaca's own (`apps/mac/icon/alpaca.svg`). |
+| `tools/` | The gate and what it calls (`check-crates.py` with `layers.txt`, `budget.py` with `budgets.txt`, `sizes.sh`, `cross-check.sh`), `coverage.py`, `setup.sh`, `build-windows.sh`, `bundle-mac.sh`, and `icon.sh`, which makes the Mac's icon from Alpaca's own (`apps/mac/icon/alpaca.svg`). |
 | `spikes/` | Experiments kept for their findings; outside the gate. |
 
 **The split rule.** A file that holds two concerns is split by concern, not by length; the
-gate lists the files over 800 lines as the ones to look at. A second shell gets a folder
-beside `apps/mac/`.
+gate lists the files over 800 lines as the ones to look at. Another shell gets a folder
+beside `apps/desktop/`.
 
 ### Threads
 
@@ -214,7 +205,7 @@ beside `apps/mac/`.
   shell that shows the app's own windows (`App::set_draws_panels`, `App::windows`), which is
   the way on from here. Such a window is not the skin's: it keeps its size when the skin is
   shown larger, and has the screen's pixels (`App::set_panel_scale`), so its place is kept
-  in points; the Swift shell still draws the kinds itself and knows nothing of what a row means. A
+  in points. A
   new preference is a row and a line in `set_preference`, with a test, and no shell changes.
 - **The shell learns of a change by a request**, not by asking: `skin` when another is worn,
   `look` when the size, the opacity or staying on top changed, `menu` when the bar did.
@@ -228,8 +219,9 @@ beside `apps/mac/`.
 - **The first window comes before everything else.** The songs of a start are read after
   the skin's first drawing; plug-ins load when the Effects window opens, or at the start only
   when one was left on.
-- **A change to the step, the renderer or the audio path is measured before and after** with
-  `--bench`, playing and idle, and PLAN.md's table is brought up to date.
+- **A change to the step, the renderer or the audio path is measured before and after**,
+  playing and idle (`tools/budget.py`, and `--bench` once the shell has it), and PLAN.md's
+  table is brought up to date.
 
 ## Testing
 
@@ -246,7 +238,7 @@ A change is done when the gate passes and, where it shows, the app was looked at
 - **A test makes its own files** in a scratch folder: songs as WAV bytes, settings, presets.
   The skins are the ones that come with the app.
 - **What only a shell can show is checked through the app**: `--dump` for pictures,
-  `--bench` for cost, `--click`, `--press-pref`, `--key-window` and `--quit-after` for what
+  `--click`, `--press-pref`, `--key-window` and `--quit-after` for what
   a click, a switch of the Preferences window, the keys going to another window or a restart
   does.
   What nobody has checked is said so in PLAN.md.
@@ -278,17 +270,14 @@ A change is done when the gate passes and, where it shows, the app was looked at
   (`unreachable_pub`).
 - **Every public item has a doc comment** (`#![warn(missing_docs)]`), and a function that
   can fail says when under `# Errors`.
-- **Unsafe code is in `alpaca-ffi` and in a shell's part for its system only**; every other
+- **Unsafe code is in a shell's part for its system only** (`apps/desktop/src/present/`); every other
   crate has `#![forbid(unsafe_code)]`. Every unsafe function says what its caller promises under
   `# Safety`.
-- **A panic stops at the C boundary**: the call gives its fallback answer, and a skin whose
+- **A panic stops at `App::guarded`**: the call gives its fallback answer, and a skin whose
   engine panicked does nothing more. Library code does not `unwrap` what can fail at run
   time; what can go wrong for the listener is a `Result` with a message they can read.
-- **Swift formatting** is Apple's swift-format (`.swift-format`: 4 spaces, 120 columns), which
-  comes with Xcode. The shell's code opens, draws and forwards; an `if` that decides what the
-  app does is in the wrong language.
-- **The C header is written by hand.** A function added to `ffi` is added to the header with
-  the same words; the gate checks the names.
+- **The shell's code opens, draws and forwards.** An `if` that decides what the app does is
+  in the wrong crate.
 - **Comments and docs** say what the code does and why, in plain words. Every source file
   starts with the SPDX line.
 - **Commits**: a conventional type, then a sentence that says what is now true. No

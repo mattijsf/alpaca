@@ -193,7 +193,7 @@ impl Menu {
         Menu::MiscOptions,
     ];
 
-    /// The menu with the number `kind`, as the C interface names it.
+    /// The menu with the number `kind`.
     pub fn from_number(kind: i32) -> Option<Menu> {
         Menu::ALL.into_iter().find(|m| *m as i32 == kind)
     }
@@ -238,7 +238,7 @@ impl Ask {
         (Ask::Plugin, "plugin"),
     ];
 
-    /// The word the C interface names it by.
+    /// The word a shell is given for it.
     pub fn name(self) -> &'static str {
         Self::ALL
             .iter()

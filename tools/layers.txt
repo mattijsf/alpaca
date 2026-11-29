@@ -17,7 +17,6 @@ alpaca-audio: alpaca-player
 alpaca-ui:
 alpaca-skin:
 alpaca-app: alpaca-dsp alpaca-sources alpaca-player alpaca-audio alpaca-ui alpaca-skin
-alpaca-ffi: alpaca-app alpaca-dsp alpaca-player alpaca-skin
 alpaca-desktop: alpaca-app alpaca-player
 
 [only]

@@ -98,7 +98,7 @@ pub struct Skin {
     selected: Vec<usize>,
     /// What the app has done before every step: its player moves on there.
     pub before_step: Option<Box<dyn FnMut()>>,
-    /// Set when the engine panicked behind the C interface: the skin does nothing more.
+    /// Set when the engine panicked: the skin does nothing more.
     pub broken: bool,
     /// Whether it is a classic skin (`.wsz`), not a modern one.
     pub classic: bool,

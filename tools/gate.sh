@@ -1,8 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The push gate: formatting, lints with warnings as errors, the docs' links, every test, that
-# the C header and the Rust behind it name the same functions, the shells' format and lints,
+# The push gate: formatting, lints with warnings as errors, the docs' links, every test,
 # that each crate keeps to its place (tools/layers.txt), what we depend on, spelling, and
 # what the app costs (tools/budgets.txt).
 # The pre-push hook runs it (lefthook.yml); CI runs it only when started by hand. A check
@@ -43,13 +42,13 @@ if command -v cargo-machete >/dev/null 2>&1; then cargo machete; else missing="$
 if command -v cargo-deny >/dev/null 2>&1; then cargo deny check; else missing="$missing cargo-deny"; fi
 if command -v typos >/dev/null 2>&1; then typos; else missing="$missing typos"; fi
 if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck tools/*.sh core/ffi/build.sh
+    shellcheck tools/*.sh
 else
     missing="$missing shellcheck"
 fi
 # one layout for the scripts, the TOML files and the workflow
 if command -v shfmt >/dev/null 2>&1; then
-    shfmt -d tools/*.sh core/ffi/build.sh
+    shfmt -d tools/*.sh
 else
     missing="$missing shfmt"
 fi
@@ -65,14 +64,6 @@ else
 fi
 if [ -n "$missing" ]; then
     echo "gate: not installed, so not checked:$missing (tools/setup.sh)"
-fi
-
-# every function behind the C interface is in the header, and the other way round
-tools/check-header.sh
-
-# the Mac's shell: Apple's swift-format, which comes with Xcode
-if command -v xcrun >/dev/null 2>&1 && xcrun --find swift-format >/dev/null 2>&1; then
-    xcrun swift-format lint --strict -r apps/mac/Sources
 fi
 
 # the core and the desktop shell still compile for Windows and Linux, where zig is there to be

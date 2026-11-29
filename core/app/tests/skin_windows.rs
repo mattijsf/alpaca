@@ -310,7 +310,7 @@ fn a_classic_skins_own_cursor_shows_where_the_skin_has_one() {
         let id = skin.runtime.main_window().unwrap();
         skin.runtime.window_rect(id)
     };
-    // over the volume slider it is the skin's; the C interface numbers those from 100
+    // over the volume slider it is the skin's, numbered from 100
     let over_volume = app.cursor_at(main.left + 130, main.top + 62);
     assert_eq!(over_volume, Cursor::Skin(0));
     assert_eq!(over_volume.number(), Cursor::SKIN);
