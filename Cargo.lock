@@ -23,18 +23,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "alpaca-audio"
+version = "0.1.0"
+dependencies = [
+ "alpaca-player",
+ "coreaudio-rs 0.14.2",
+ "cpal",
+]
+
+[[package]]
 name = "alpaca-core"
 version = "0.1.0"
 dependencies = [
+ "alpaca-audio",
  "alpaca-dsp",
+ "alpaca-player",
  "alpaca-sources",
- "coreaudio-rs 0.14.2",
- "cpal",
  "image",
- "rtrb",
- "rustfft",
- "symphonia",
- "ureq",
  "walkit",
  "zip",
 ]
@@ -62,6 +67,18 @@ version = "0.1.0"
 dependencies = [
  "mlua",
  "rtrb",
+]
+
+[[package]]
+name = "alpaca-player"
+version = "0.1.0"
+dependencies = [
+ "alpaca-dsp",
+ "alpaca-sources",
+ "rtrb",
+ "rustfft",
+ "symphonia",
+ "ureq",
 ]
 
 [[package]]

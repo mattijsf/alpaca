@@ -1,0 +1,26 @@
+[package]
+name = "alpaca-audio"
+description = "The system's audio device for Alpaca's player: the Mac's output unit, and cpal everywhere else"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[features]
+# the portable audio device on a Mac too, to build, run and measure it there
+portable-output = ["dep:cpal"]
+
+[dependencies]
+alpaca-player = { workspace = true }
+
+# the Mac's own output unit there, the cpal crate everywhere else
+[target.'cfg(target_os = "macos")'.dependencies]
+coreaudio-rs = { version = "0.14.2", default-features = false, features = ["audio_unit", "core_audio"] }
+cpal = { version = "0.16", optional = true }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+cpal = "0.16"
+
+[lints]
+workspace = true

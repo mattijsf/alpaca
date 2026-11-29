@@ -32,7 +32,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       # no test opens the audio device or a window, so the same tests run everywhere
-      - run: cargo test --release -p alpaca-core
+      - run: cargo test --release --workspace --exclude alpaca-desktop
 
   app:
     name: the Mac's app

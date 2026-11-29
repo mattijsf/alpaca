@@ -3,7 +3,14 @@
 # for and which may depend on which.
 [workspace]
 resolver = "2"
-members = ["core/app", "core/dsp", "core/sources", "apps/desktop"]
+members = [
+    "core/app",
+    "core/audio",
+    "core/dsp",
+    "core/player",
+    "core/sources",
+    "apps/desktop",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,7 +24,9 @@ rust-version = "1.85"
 # 0.10.6 for now, for the gen window's grip (walkit#47), until 0.10.7 is tagged.
 walkit = { git = "https://github.com/mattijsf/walkit", rev = "abdd91237817fd5b65520f7b31805564ca7a204c", features = ["truetype"] }
 alpaca-core = { path = "core/app" }
+alpaca-audio = { path = "core/audio" }
 alpaca-dsp = { path = "core/dsp" }
+alpaca-player = { path = "core/player" }
 alpaca-sources = { path = "core/sources" }
 
 # clippy's pedantic set, as in walkit, less the ones that fight code written in i32 layout

@@ -14,26 +14,14 @@ crate-type = ["staticlib", "rlib"]
 walkit = { workspace = true }
 alpaca-dsp = { workspace = true }
 alpaca-sources = { workspace = true }
+alpaca-player = { workspace = true }
+alpaca-audio = { workspace = true }
 image = { version = "0.25.10", default-features = false, features = ["png", "bmp", "gif", "jpeg"] }
 zip = { version = "2.6.1", default-features = false, features = ["deflate"] }
-# the audio: decoding, the output unit, the ring between them, and the visualizer's spectrum
-symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "aac", "isomp4", "alac", "flac", "ogg", "vorbis", "wav", "pcm", "aiff"] }
-rtrb = "0.4.1"
-rustfft = "6.4.1"
-# internet radio: the stream over HTTP
-ureq = "3"
-
-# the audio device: the Mac's own output unit there, the cpal crate everywhere else
-[target.'cfg(target_os = "macos")'.dependencies]
-coreaudio-rs = { version = "0.14.2", default-features = false, features = ["audio_unit", "core_audio"] }
-cpal = { version = "0.16", optional = true }
-
-[target.'cfg(not(target_os = "macos"))'.dependencies]
-cpal = "0.16"
 
 [lints]
 workspace = true
 
 [features]
 # the portable audio device on a Mac too, to build, run and measure it there
-portable-output = ["dep:cpal"]
+portable-output = ["alpaca-audio/portable-output"]

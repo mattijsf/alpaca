@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The player: the playlist, the transport and the audio behind them.
+//! Alpaca's player: the playlist, the transport and the audio behind them.
 //!
 //! [`Player`] lives on the main thread. A song is decoded on a thread of its own
 //! ([`decode`]) into a ring that the output's callback empties ([`output`]). The audio device
 //! is not here: the player is handed a way to open one ([`device`]).
+
+#![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 pub mod decode;
 pub mod device;
@@ -18,8 +21,8 @@ use std::sync::Arc;
 use rustfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
 
-use crate::dsp::rack::Rack;
-use crate::sources::{self, MusicSource};
+use alpaca_dsp::rack::Rack;
+use alpaca_sources::{self as sources, MusicSource};
 use decode::{FileInfo, Stream};
 use output::{Output, Shared, Source};
 

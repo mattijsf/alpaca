@@ -11,7 +11,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 
 use super::resample::Resampler;
-use crate::player::device::{Device, Fill};
+use alpaca_player::device::{Device, Fill};
 
 /// The system's default output device through `cpal`, open for one sample rate.
 pub struct Output {

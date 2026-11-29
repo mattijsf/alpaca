@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The way out: the system's default audio device ([`device`](super::device)), fed from the
+//! The way out: the system's default audio device ([`device`](crate::device)), fed from the
 //! decoder's ring.
 //!
 //! The device asks for blocks of stereo samples at the song's own sample rate. What fills
@@ -13,9 +13,9 @@ use std::f32::consts::PI;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use super::decode::Stream;
-use super::device::{Device, Open};
-use crate::dsp::rack::RackVoice;
+use crate::decode::Stream;
+use crate::device::{Device, Open};
+use alpaca_dsp::rack::RackVoice;
 
 /// The equalizer's bands, as Winamp has them, in Hz.
 pub const EQ_BANDS: [f32; 10] = [

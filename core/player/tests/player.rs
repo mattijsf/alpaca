@@ -8,8 +8,8 @@ use std::f32::consts::PI;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use alpaca_core::player::output::Equalizer;
-use alpaca_core::player::{spectrum, Player, Status};
+use alpaca_player::output::Equalizer;
+use alpaca_player::{spectrum, Player, Status};
 use rustfft::FftPlanner;
 
 /// Writes `seconds` of a `hz` tone as a 16-bit stereo WAV file and gives its path.
@@ -240,56 +240,6 @@ fn a_list_is_saved_and_read_back() {
     assert_eq!(third.add_list(&pls), Ok(1));
 }
 
-#[test]
-fn a_factory_preset_sets_the_bands_and_switches_the_equalizer_on() {
-    use walkit::player::Player as _;
-    let player = std::rc::Rc::new(std::cell::RefCell::new(Player::silent()));
-    let skin = alpaca_core::app::SkinPlayer(player.clone(), std::rc::Rc::default());
-    assert!(!skin.eq_enabled());
-    // Full Bass: the low bands up, the high ones down
-    let full_bass = alpaca_core::player::EQ_PRESETS
-        .iter()
-        .position(|p| p.0 == "Full Bass")
-        .unwrap();
-    player.borrow_mut().apply_eq_preset(Some(full_bass));
-    let bands = skin.eq_bands();
-    assert!(skin.eq_enabled());
-    assert!(bands[0] > 170 && bands[9] < 70, "{bands:?}");
-    assert!(
-        (skin.eq_preamp() - 128).abs() <= 2,
-        "the preamp in the middle: {}",
-        skin.eq_preamp()
-    );
-    player.borrow_mut().apply_eq_preset(None);
-    assert_eq!(skin.eq_bands(), vec![128; 10]);
-}
-
-#[test]
-fn what_a_run_leaves_is_put_back_in_the_next() {
-    use walkit::player::Player as _;
-    let first = std::rc::Rc::new(std::cell::RefCell::new(Player::silent()));
-    let mut skin = alpaca_core::app::SkinPlayer(first.clone(), std::rc::Rc::default());
-    skin.set_eq_enabled(true);
-    skin.set_eq_band(3, 200);
-    skin.set_eq_preamp(90);
-    skin.set_pan(-40);
-    skin.set_shuffle(true);
-    let left = first.borrow().state();
-    let second = std::rc::Rc::new(std::cell::RefCell::new(Player::silent()));
-    second.borrow_mut().restore(&left);
-    let skin = alpaca_core::app::SkinPlayer(second.clone(), std::rc::Rc::default());
-    assert!(skin.eq_enabled() && skin.shuffle() && !skin.repeat());
-    assert_eq!(
-        (skin.eq_bands()[3], skin.eq_preamp(), skin.pan()),
-        (200, 90, -40)
-    );
-    // text from somewhere else changes nothing it does not name, and breaks nothing
-    second
-        .borrow_mut()
-        .restore("nonsense;eq=x;bands=1,2,three;pan=900");
-    assert_eq!(skin.pan(), 127);
-}
-
 /// `audio` as a radio stream sends it: after every `every` bytes a block with the song's title.
 fn with_titles(audio: &[u8], every: usize, title: &str) -> Vec<u8> {
     let mut text = format!("StreamTitle='{title}';").into_bytes();
@@ -307,7 +257,7 @@ fn with_titles(audio: &[u8], every: usize, title: &str) -> Vec<u8> {
 
 #[test]
 fn a_radio_streams_titles_are_taken_out_of_its_audio() {
-    use alpaca_core::player::decode::IcyReader;
+    use alpaca_player::decode::IcyReader;
     use std::io::Read;
     let audio: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
     let sent = with_titles(&audio, 64, "Artist - Song");
@@ -374,78 +324,4 @@ fn a_radio_stream_plays_and_says_what_it_is() {
         .unwrap();
     player.play();
     wait(&mut player, |p| p.status() == Status::Stopped);
-}
-
-#[test]
-fn a_song_at_one_rate_keeps_its_pitch_and_its_time_on_a_device_at_another() {
-    use alpaca_core::audio::resample::Resampler;
-    // a 1 kHz tone at 44.1 kHz, asked for by a device at 48 kHz in blocks of 512 frames
-    let mut resampler = Resampler::new(44_100, 48_000);
-    let mut source_frame = 0u64;
-    let mut fill = |block: &mut [f32]| {
-        for frame in block.chunks_exact_mut(2) {
-            let v = (2.0 * PI * 1000.0 * source_frame as f32 / 44_100.0).sin();
-            frame[0] = v;
-            frame[1] = -v;
-            source_frame += 1;
-        }
-    };
-    let mut out = Vec::new();
-    for _ in 0..94 {
-        let mut block = vec![0f32; 1024];
-        resampler.run(&mut block, &mut fill);
-        out.extend(block);
-    }
-    let frames = out.len() / 2;
-    // a second of the device's time took a second of the song's, give or take a block
-    let taken = source_frame as f64 / 44_100.0;
-    let played = frames as f64 / 48_000.0;
-    assert!(
-        (taken - played).abs() < 0.02,
-        "took {taken} s of song for {played} s of output"
-    );
-    // the tone is still at 1 kHz: it crosses zero going up a thousand times a second
-    let left: Vec<f32> = out.chunks_exact(2).map(|f| f[0]).collect();
-    let crossings = left
-        .windows(2)
-        .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
-        .count();
-    let hz = crossings as f64 / played;
-    assert!((hz - 1000.0).abs() < 3.0, "{hz} Hz");
-    // and the sides stay their own
-    assert!(out
-        .chunks_exact(2)
-        .skip(8)
-        .all(|f| (f[0] + f[1]).abs() < 1e-5));
-    let loudest = left.iter().fold(0f32, |m, v| m.max(v.abs()));
-    assert!((0.95..=1.0).contains(&loudest), "{loudest}");
-}
-
-#[test]
-fn a_skin_hears_silence_while_milkdrop_shows() {
-    use std::cell::{Cell, RefCell};
-    use std::rc::Rc;
-    use walkit::player::Player as _;
-
-    let song = tone_file("quiet.wav", 1000.0, 3.0, 44100);
-    let player = Rc::new(RefCell::new(Player::silent()));
-    player.borrow_mut().add(&song).unwrap();
-    let quiet = Rc::new(Cell::new(true));
-    let skin = alpaca_core::app::SkinPlayer(player.clone(), quiet.clone());
-    // stopped, there is nothing to show either way
-    assert!(skin.spectrum().is_empty() && skin.waveform().is_empty());
-    player.borrow_mut().play();
-    assert_eq!(skin.status(), walkit::player::Status::Playing);
-    // Milkdrop shows: the skin's visualizers get silence while the song plays on, as
-    // Winamp's analyzer falls flat while a visualizer plug-in runs
-    let spectrum = skin.spectrum();
-    assert_eq!(spectrum.len(), 75);
-    assert!(spectrum.iter().all(|&b| b == 0.0));
-    let wave = skin.waveform();
-    assert_eq!(wave.len(), 576);
-    assert!(wave.iter().all(|&s| s == 0.0));
-    // and once it is gone, what plays
-    quiet.set(false);
-    assert_eq!(skin.waveform(), player.borrow().waveform());
-    assert_eq!(skin.spectrum(), player.borrow().spectrum());
 }

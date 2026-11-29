@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Checks the workspace's crates against tools/layers.txt: each crate depends only on the
-crates it may, the heavy outside crates are each used in one place, and the crates meant
-for every system build for the browser and for Android with their default features off.
+crates it may, the heavy outside crates are each used in one place, every crate with
+features that are on by default also builds with them off, and the crates meant for every
+system build for the browser and for Android that way.
 
     tools/check-crates.py            all of it
     tools/check-crates.py --layers   the dependencies only, which needs no build
@@ -35,14 +36,34 @@ def read_layers():
     return uses, only, portable
 
 
-def workspace():
-    """Every crate of the workspace with the names of what it depends on directly."""
+def packages():
     out = subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--no-deps"],
         cwd=ROOT, check=True, capture_output=True, text=True,
     ).stdout
-    packages = json.loads(out)["packages"]
-    return {p["name"]: {d["name"] for d in p["dependencies"]} for p in packages}
+    return json.loads(out)["packages"]
+
+
+def workspace():
+    """Every crate of the workspace with the names of what it depends on directly."""
+    return {p["name"]: {d["name"] for d in p["dependencies"]} for p in packages()}
+
+
+def check_features():
+    """A crate whose features are on by default builds with them off as well."""
+    wrong = []
+    for package in packages():
+        if not package["features"].get("default"):
+            continue
+        done = subprocess.run(
+            ["cargo", "clippy", "--release", "--quiet", "-p", package["name"],
+             "--no-default-features", "--", "-D", "warnings"],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        if done.returncode != 0:
+            wrong.append(f"{package['name']} does not build with its default features off:\n"
+                         f"{done.stderr.strip()}")
+    return wrong
 
 
 def check_layers(uses, only):
@@ -88,13 +109,15 @@ def main():
     uses, only, portable = read_layers()
     wrong = check_layers(uses, only)
     if "--layers" not in sys.argv:
+        wrong += check_features()
         wrong += check_portable(portable)
     for line in wrong:
         print(f"check-crates: {line}", file=sys.stderr)
     if wrong:
         sys.exit(1)
     what = "layers hold" if "--layers" in sys.argv else (
-        f"layers hold; {', '.join(portable)} build for {' and '.join(TARGETS)}")
+        f"layers hold; default features can be off; {', '.join(portable)} build for "
+        f"{' and '.join(TARGETS)}")
     print(f"check-crates: {what}")
 
 

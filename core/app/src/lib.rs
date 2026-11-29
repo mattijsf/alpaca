@@ -23,7 +23,7 @@
 #![deny(unsafe_code)]
 
 pub mod app;
-pub mod audio;
+pub use alpaca_audio as audio;
 // until every user names the crate itself
 pub use alpaca_dsp as dsp;
 #[allow(unsafe_code)]
@@ -32,7 +32,7 @@ pub mod fonts;
 pub mod host;
 pub mod paint;
 pub mod panel;
-pub mod player;
+pub use alpaca_player as player;
 pub mod render;
 pub mod settings;
 pub mod skin;

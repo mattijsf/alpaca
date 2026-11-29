@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The system's audio device, for the player ([`crate::player::device`]).
+//! The system's audio device, for the player ([`alpaca_player::device`]).
 //!
 //! - On macOS it is the default output unit (`coreaudio`), which converts the song's
 //!   sample rate for the device itself.
@@ -10,7 +10,9 @@
 //! The feature `portable-output` takes the portable one on macOS too, so that it can be built,
 //! run and measured on a Mac.
 
-use crate::player::device::{Device, Fill};
+#![warn(missing_docs)]
+
+use alpaca_player::device::{Device, Fill};
 
 #[cfg(all(target_os = "macos", not(feature = "portable-output")))]
 mod coreaudio;

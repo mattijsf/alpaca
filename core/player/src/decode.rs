@@ -15,7 +15,9 @@ use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
 use symphonia::core::errors::Error;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
-use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ReadOnlySource};
+#[cfg(feature = "http")]
+use symphonia::core::io::ReadOnlySource;
+use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::{MetadataOptions, MetadataRevision, StandardTagKey};
 use symphonia::core::probe::{Hint, ProbeResult};
 use symphonia::core::units::Time;
@@ -144,8 +146,10 @@ impl<R: Read> Read for IcyReader<R> {
 }
 
 /// A reader other threads may hold but only one reads at a time.
+#[cfg(feature = "http")]
 struct Shared<R>(Mutex<R>);
 
+#[cfg(feature = "http")]
 impl<R: Read> Read for Shared<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         match self.0.get_mut() {
@@ -179,7 +183,14 @@ fn open(path: &Path) -> Result<Opened, String> {
     probed(source, &hint)
 }
 
+/// Without the feature `http` there is no network to ask.
+#[cfg(not(feature = "http"))]
+fn open_url(_url: &str, _stream: &Arc<Stream>) -> Result<Opened, String> {
+    Err("this build has no network for radio".into())
+}
+
 /// Opens the radio stream at `url`: asks for it with its titles, and reads on from the answer.
+#[cfg(feature = "http")]
 fn open_url(url: &str, stream: &Arc<Stream>) -> Result<Opened, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(10)))

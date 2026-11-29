@@ -12,17 +12,19 @@
 [uses]
 alpaca-dsp:
 alpaca-sources:
-alpaca-core: alpaca-dsp alpaca-sources
+alpaca-player: alpaca-dsp alpaca-sources
+alpaca-audio: alpaca-player
+alpaca-core: alpaca-dsp alpaca-sources alpaca-player alpaca-audio
 alpaca-desktop: alpaca-core
 
 [only]
 mlua: alpaca-dsp
 walkit: alpaca-core
-symphonia: alpaca-core
-rustfft: alpaca-core
-cpal: alpaca-core
-coreaudio-rs: alpaca-core
-ureq: alpaca-core
+symphonia: alpaca-player
+rustfft: alpaca-player
+ureq: alpaca-player
+cpal: alpaca-audio
+coreaudio-rs: alpaca-audio
 image: alpaca-core
 zip: alpaca-core
 winit: alpaca-desktop

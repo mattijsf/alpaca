@@ -7,7 +7,7 @@ use coreaudio::audio_unit::audio_format::LinearPcmFlags;
 use coreaudio::audio_unit::render_callback::{self, data};
 use coreaudio::audio_unit::{AudioUnit, Element, IOType, SampleFormat, Scope, StreamFormat};
 
-use crate::player::device::{Device, Fill};
+use alpaca_player::device::{Device, Fill};
 
 /// `kAudioDevicePropertyBufferFrameSize`: how many frames the device asks for at a time.
 const DEVICE_BUFFER_FRAME_SIZE: u32 = 0x6673_697a;
