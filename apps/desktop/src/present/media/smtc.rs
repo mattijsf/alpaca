@@ -2,7 +2,8 @@
 
 //! Windows: the System Media Transport Controls, which the media overlay and the keyboard's
 //! keys go through, by way of souvlaki. The controls belong to a window: the skin's main
-//! one. A skin that is put on brings another, and the controls are made again for it.
+//! one. A skin that is put on brings another, and the controls are made again for it. They
+//! are first made when a song shows: the system loads a good deal for them.
 
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -42,20 +43,16 @@ pub(crate) fn take_media_keys(pressed: Pressed) {
     STATE.with_borrow_mut(|state| state.pressed = Some(pressed));
 }
 
-/// Says which window is the main one: the controls are made for it, and show the song the
-/// system was last told.
+/// Says which window is the main one: the controls belong to it. Controls made for another
+/// window go, and come again for this one when a song shows.
 pub(crate) fn media_window(window: Handle) {
     STATE.with_borrow_mut(|state| {
         if window == state.window || window == 0 {
             return;
         }
         state.window = window;
-        // the old ones go before the new ones come: a window has one set
         state.controls = None;
-        state.controls = made(window, state.pressed.clone());
-        if let Some(controls) = state.controls.as_mut() {
-            tell(controls, state.song.as_ref());
-        }
+        state.show();
     });
 }
 
@@ -63,10 +60,21 @@ pub(crate) fn media_window(window: Handle) {
 pub(crate) fn tell_now_playing(song: Option<&NowPlaying>) {
     STATE.with_borrow_mut(|state| {
         state.song = song.cloned();
-        if let Some(controls) = state.controls.as_mut() {
-            tell(controls, song);
-        }
+        state.show();
     });
+}
+
+impl State {
+    /// Hands the controls the song. They are made with the first song there is: a player
+    /// with nothing to play has none, and does not load what the system needs for them.
+    fn show(&mut self) {
+        if self.controls.is_none() && self.song.is_some() && self.window != 0 {
+            self.controls = made(self.window, self.pressed.clone());
+        }
+        if let Some(controls) = self.controls.as_mut() {
+            tell(controls, self.song.as_ref());
+        }
+    }
 }
 
 /// The controls of the window `window`, with their keys going to `pressed`. `None` on a
