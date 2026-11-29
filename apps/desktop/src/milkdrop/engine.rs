@@ -27,6 +27,32 @@ const NEVER: f64 = 100_000.0;
 
 type Handle = *mut c_void;
 
+/// GLEW, which the engine is built against on Windows: the system's OpenGL library has the
+/// calls of OpenGL 1.1 only, and GLEW looks up the rest in the context that is current.
+#[cfg(windows)]
+struct Glew {
+    /// `glewInit`: 0 when it found them.
+    init: unsafe extern "system" fn() -> c_uint,
+    _loaded: libloading::Library,
+}
+
+#[cfg(windows)]
+impl Glew {
+    /// GLEW from beside the engine at `engine`, where the engine found it too.
+    fn beside(engine: &Path) -> Option<Glew> {
+        // the same library the engine has loaded already
+        let loaded = unsafe { libloading::Library::new(engine.with_file_name("glew32.dll")) }
+            .or_else(|_| unsafe { libloading::Library::new("glew32.dll") })
+            .ok()?;
+        // GLEW's function of that name takes nothing and gives a number
+        let init = unsafe { *loaded.get(b"glewInit\0").ok()? };
+        Some(Glew {
+            init,
+            _loaded: loaded,
+        })
+    }
+}
+
 /// The library's C functions.
 pub(crate) struct Library {
     create: unsafe extern "C" fn() -> Handle,
@@ -41,6 +67,8 @@ pub(crate) struct Library {
     set_mesh_size: unsafe extern "C" fn(Handle, usize, usize),
     set_soft_cut: unsafe extern "C" fn(Handle, f64),
     set_preset_duration: unsafe extern "C" fn(Handle, f64),
+    #[cfg(windows)]
+    glew: Option<Glew>,
     /// Keeps the functions above in memory.
     _loaded: libloading::Library,
 }
@@ -76,6 +104,8 @@ impl Library {
                 set_mesh_size: *loaded.get(b"projectm_set_mesh_size\0").ok()?,
                 set_soft_cut: *loaded.get(b"projectm_set_soft_cut_duration\0").ok()?,
                 set_preset_duration: *loaded.get(b"projectm_set_preset_duration\0").ok()?,
+                #[cfg(windows)]
+                glew: Glew::beside(file),
                 _loaded: loaded,
             })
         }
@@ -92,6 +122,13 @@ impl Engine {
     /// Makes an engine in the current OpenGL context, which must be 3.3 core or newer.
     /// `None` when the library could not start in it.
     pub(crate) fn new(library: &Rc<Library>) -> Option<Engine> {
+        #[cfg(windows)]
+        if let Some(glew) = &library.glew {
+            // the caller has a context current, which is what GLEW reads
+            if unsafe { (glew.init)() } != 0 {
+                return None;
+            }
+        }
         // the caller has a context current, which is all the library asks
         let handle = unsafe { (library.create)() };
         if handle.is_null() {

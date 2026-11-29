@@ -359,6 +359,12 @@ pub(crate) fn gl_size(window: &Window) -> (u32, u32) {
     (size.width.round() as u32, size.height.round() as u32)
 }
 
+/// Shows a window OpenGL draws in over one of the skin's: without the keys, and the mouse
+/// goes to the skin's window under it.
+pub(crate) fn show_over(window: &Window) {
+    show_passive(window);
+}
+
 /// Gives the keys to `window` and leaves the windows in their order.
 pub(crate) fn give_keys(window: &Window) {
     if let Some(ns_window) = view(handle(window)).and_then(|view| view.window()) {

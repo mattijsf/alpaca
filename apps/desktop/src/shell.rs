@@ -725,10 +725,16 @@ impl ApplicationHandler<Wake> for Shell {
         if self.in_menu.get() {
             return;
         }
-        if self.vis.is(window) {
-            self.vis_event(event_loop, event);
-            return;
-        }
+        let window = if self.vis.is(window) {
+            // over the skin, what its window gets is the skin's window's
+            let Some(host) = self.skin_window_for(&event) else {
+                self.vis_event(event_loop, event);
+                return;
+            };
+            host
+        } else {
+            window
+        };
         let Some(&id) = self.ids.get(&window) else {
             return;
         };

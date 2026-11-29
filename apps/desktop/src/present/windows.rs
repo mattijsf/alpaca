@@ -582,6 +582,13 @@ pub(crate) fn gl_size(window: &Window) -> (u32, u32) {
     (size.width, size.height)
 }
 
+/// Shows a window OpenGL draws in over one of the skin's, without the keys. Its mouse is
+/// not let through: that takes a layered window here, which shows nothing OpenGL draws. The
+/// shell hands what it gets to the skin's window instead.
+pub(crate) fn show_over(window: &Window) {
+    window.set_visible(true);
+}
+
 /// Gives the keys to `window`.
 pub(crate) fn give_keys(window: &Window) {
     window.focus_window();

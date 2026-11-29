@@ -37,21 +37,14 @@ enum Place {
     Skin(u32),
 }
 
-/// The engine's library, which is looked for once.
-#[derive(Default)]
-enum Engine {
-    /// Not asked for yet.
-    #[default]
-    Unasked,
-    /// Not beside the app.
-    Missing,
-    Found(Rc<Library>),
-}
-
 /// Milkdrop as the shell shows it.
 #[derive(Default)]
 pub(super) struct Vis {
-    library: Engine,
+    /// The engine's library, once it was found.
+    library: Option<Rc<Library>>,
+    /// Why Milkdrop cannot show on this system, once that is known: the engine is not
+    /// beside the app, or the system has no OpenGL for it.
+    cannot: Option<String>,
     milkdrop: Option<Milkdrop>,
     place: Option<Place>,
     /// Where the window over the skin is on the desktop, as last put.
@@ -108,15 +101,11 @@ impl Vis {
         self.title = title;
     }
 
-    /// Whether the engine was looked for and is not beside the app.
-    fn engine_missing(&self) -> bool {
-        matches!(self.library, Engine::Missing)
-    }
-
     /// Ends Milkdrop, its window with it.
     pub(super) fn end(&mut self) {
         *self = Vis {
-            library: std::mem::take(&mut self.library),
+            library: self.library.take(),
+            cannot: self.cannot.take(),
             preset: self.preset.take(),
             title: std::mem::take(&mut self.title),
             ..Vis::default()
@@ -156,32 +145,49 @@ impl Shell {
         event_loop: &ActiveEventLoop,
         attributes: WindowAttributes,
     ) -> bool {
-        if matches!(self.vis.library, Engine::Unasked) {
-            let found = Library::find(&Shell::engine_folders());
-            if found.is_none() {
-                eprintln!("alpaca: the Milkdrop engine, libprojectM, is not beside the app");
-            }
-            self.vis.library = found.map_or(Engine::Missing, Engine::Found);
+        if self.vis.cannot.is_some() {
+            return false;
         }
-        let Engine::Found(library) = &self.vis.library else {
+        if self.vis.library.is_none() {
+            self.vis.library = Library::find(&Shell::engine_folders());
+        }
+        let Some(library) = self.vis.library.clone() else {
+            self.vis_cannot(
+                "The Milkdrop engine, libprojectM, is not beside the app.\n\n\
+                 Build it with vis/build-projectm.sh, then build the app again.",
+            );
             return false;
         };
-        let library = library.clone();
         let moved = match self.vis.milkdrop.as_mut() {
             Some(milkdrop) => milkdrop.move_to(event_loop, attributes),
-            None => Milkdrop::open(&library, event_loop, attributes).map(|milkdrop| {
-                // an engine made anew starts on the preset that shows, and is told its pace
-                if let (Some(file), None) = (&self.vis.preset, &self.vis.wanted) {
-                    self.vis.wanted = Some((file.clone(), false));
+            None => match Milkdrop::open(&library, event_loop, attributes) {
+                Ok(milkdrop) => {
+                    // an engine made anew starts on the preset that shows, and is told
+                    // its pace
+                    if let (Some(file), None) = (&self.vis.preset, &self.vis.wanted) {
+                        self.vis.wanted = Some((file.clone(), false));
+                    }
+                    self.vis.pace = (0, (0, 0));
+                    self.vis.milkdrop = Some(milkdrop);
+                    Ok(())
                 }
-                self.vis.pace = (0, (0, 0));
-                self.vis.milkdrop = Some(milkdrop);
-            }),
+                Err(error) => {
+                    self.vis_cannot(&format!("Milkdrop cannot show here: {error}."));
+                    return false;
+                }
+            },
         };
         if let Err(error) = &moved {
-            eprintln!("alpaca: Milkdrop cannot show: {error}");
+            eprintln!("alpaca: Milkdrop stays where it is: {error}");
         }
         moved.is_ok()
+    }
+
+    /// Milkdrop cannot show on this system, for the reason `why`: kept, so it is not tried
+    /// again at every step.
+    fn vis_cannot(&mut self, why: &str) {
+        eprintln!("alpaca: {}", why.replace('\n', " "));
+        self.vis.cannot = Some(why.to_string());
     }
 
     /// Opens the Milkdrop window or closes it, as the app asked, and tells the app so.
@@ -197,11 +203,9 @@ impl Shell {
                 .with_inner_size(present::size(frame.w, frame.h))
                 .with_min_inner_size(present::size(MILKDROP_SMALLEST.0, MILKDROP_SMALLEST.1));
             if !self.milkdrop_into(event_loop, attributes) {
-                if self.vis.engine_missing() {
-                    present::message(
-                        "The Milkdrop engine is not beside the app.\n\n\
-                         Build it with vis/build-projectm.sh, then build the app again.",
-                    );
+                // the listener asked for the window: they are told why it stays away
+                if let Some(why) = &self.vis.cannot {
+                    present::message(why);
                 }
                 return;
             }
@@ -252,11 +256,8 @@ impl Shell {
             return;
         };
         if self.vis.place != Some(Place::Skin(host)) {
-            if self.vis.engine_missing() {
-                return;
-            }
-            // a click there is the skin's: a drag moves its window, a double click asks
-            // for the Milkdrop window
+            // what happens there is the skin's (see `skin_window_for`): a drag moves its
+            // window, a double click asks for the Milkdrop window
             let attributes = WindowAttributes::default()
                 .with_title("Alpaca")
                 .with_decorations(false)
@@ -270,7 +271,7 @@ impl Shell {
                 return;
             }
             if let Some(milkdrop) = &self.vis.milkdrop {
-                present::show_passive(milkdrop.window());
+                present::show_over(milkdrop.window());
                 present::hold(owner, present::handle(milkdrop.window()));
             }
             self.vis.place = Some(Place::Skin(host));
@@ -357,6 +358,28 @@ impl Shell {
             milkdrop.frame(&app.player.borrow_mut().take_wave(WAVE));
         }
         milkdrop.picture(&app.player.borrow_mut().take_wave(WAVE))
+    }
+
+    /// The skin's window that `event` in Milkdrop's window belongs to: the one Milkdrop is
+    /// over, for the mouse, the keys and the focus. `None` for what is the window's own, and
+    /// for everything in the Milkdrop window. A system that lets the mouse through such a
+    /// window sends none of these in the first place.
+    pub(super) fn skin_window_for(&self, event: &WindowEvent) -> Option<WindowId> {
+        let Some(Place::Skin(host)) = self.vis.place else {
+            return None;
+        };
+        let own = matches!(
+            event,
+            WindowEvent::Resized(_)
+                | WindowEvent::Moved(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Occluded(_)
+                | WindowEvent::CloseRequested
+                | WindowEvent::Destroyed
+                | WindowEvent::RedrawRequested
+        );
+        let shown = self.shown.get(&host).filter(|_| !own)?;
+        Some(shown.window.id())
     }
 
     /// What happened to the window Milkdrop shows in.

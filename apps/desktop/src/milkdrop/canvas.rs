@@ -7,7 +7,7 @@
 //! window when Milkdrop moves between the skin and the Milkdrop window, so the engine made
 //! in it draws on.
 
-use std::ffi::{c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 use std::num::NonZeroU32;
 use std::rc::Rc;
 
@@ -25,6 +25,10 @@ use winit::window::{Window, WindowAttributes};
 
 use crate::present;
 
+/// The OpenGL version the engine needs at least.
+const NEEDED: (u32, u32) = (3, 3);
+/// `GL_VERSION`.
+const VERSION: u32 = 0x1F02;
 /// `GL_BGRA`: blue first, which read as one number is `0xAARRGGBB`.
 const BGRA: u32 = 0x80E1;
 /// `GL_UNSIGNED_BYTE`.
@@ -34,6 +38,7 @@ const PACK_ALIGNMENT: u32 = 0x0D05;
 
 type ReadPixels = unsafe extern "system" fn(i32, i32, i32, i32, u32, u32, *mut c_void);
 type PixelStore = unsafe extern "system" fn(u32, i32);
+type GetString = unsafe extern "system" fn(u32) -> *const c_char;
 
 /// A window with an OpenGL context current in it.
 pub(crate) struct Canvas {
@@ -58,11 +63,11 @@ impl Canvas {
         let template = ConfigTemplateBuilder::new()
             .with_alpha_size(8)
             .with_transparency(false);
-        // the picture is drawn into the engine's own buffers first: the window's needs no
-        // samples of its own
+        // one the graphics card draws, before one the system draws itself; and the picture
+        // is drawn into the engine's own buffers first, so the window's needs no samples
         let plainest = |configs: Box<dyn Iterator<Item = Config> + '_>| {
             configs
-                .min_by_key(GlConfig::num_samples)
+                .min_by_key(|config| (!config.hardware_accelerated(), config.num_samples()))
                 .expect("a system that lists no configuration reports an error instead")
         };
         let (window, config) = DisplayBuilder::new()
@@ -72,7 +77,10 @@ impl Canvas {
         let window = Rc::new(window.ok_or("the window did not open")?);
         let handle = window.window_handle().map_err(|e| wrong(&e))?.as_raw();
         let wanted = ContextAttributesBuilder::new()
-            .with_context_api(ContextApi::OpenGl(Some(Version::new(3, 3))))
+            .with_context_api(ContextApi::OpenGl(Some(Version::new(
+                NEEDED.0 as u8,
+                NEEDED.1 as u8,
+            ))))
             .with_profile(GlProfile::Core)
             .build(Some(handle));
         // the window the handle names is alive, and outlives the context: see the fields
@@ -87,7 +95,14 @@ impl Canvas {
             window,
         };
         canvas.settle();
-        Ok(canvas)
+        match canvas.version() {
+            Some(version) if version >= NEEDED => Ok(canvas),
+            Some((major, minor)) => Err(format!(
+                "this system's OpenGL is version {major}.{minor}, and Milkdrop needs {}.{}",
+                NEEDED.0, NEEDED.1
+            )),
+            None => Err("this system's OpenGL does not say which version it is".into()),
+        }
     }
 
     /// Moves the context into a new window with `attributes`; the one it was in closes.
@@ -120,6 +135,27 @@ impl Canvas {
             .set_swap_interval(&self.context, SwapInterval::DontWait);
         present::plain_pixels(&self.window);
         self.fit();
+    }
+
+    /// The version of OpenGL the context has, which can be older than the one asked for
+    /// where a system has no driver for its graphics card: major and minor.
+    fn version(&self) -> Option<(u32, u32)> {
+        let get = self.config.display().get_proc_address(c"glGetString");
+        if get.is_null() {
+            return None;
+        }
+        // the address is OpenGL's function of that name, which gives text that stays
+        let text = unsafe {
+            let get: GetString = std::mem::transmute(get);
+            let text = get(VERSION);
+            if text.is_null() {
+                return None;
+            }
+            CStr::from_ptr(text).to_string_lossy()
+        };
+        // "4.1 Metal - 89.4", "1.1.0", "3.3.0 NVIDIA 550.54"
+        let mut numbers = text.split(['.', ' ']).map(str::parse::<u32>);
+        Some((numbers.next()?.ok()?, numbers.next()?.ok()?))
     }
 
     /// The window the context draws in.

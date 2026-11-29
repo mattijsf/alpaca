@@ -212,6 +212,12 @@ pub(crate) fn gl_size(window: &Window) -> (u32, u32) {
     (size.width, size.height)
 }
 
+/// Shows a window OpenGL draws in over one of the skin's: without the keys, and the mouse
+/// goes to the skin's window under it.
+pub(crate) fn show_over(window: &Window) {
+    show_passive(window);
+}
+
 /// Gives the keys to `window`.
 pub(crate) fn give_keys(window: &Window) {
     window.focus_window();
