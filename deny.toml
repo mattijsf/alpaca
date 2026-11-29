@@ -6,18 +6,6 @@ all-features = true
 
 [advisories]
 version = 2
-# zip 2.6: every one of these is in writing entries to disk (`extract`), in the stream
-# reader or in AES entries. A skin is read with `ZipArchive::by_index` into memory and
-# nothing else of the crate is called (core/skin/src/lib.rs). They go with the move to a
-# current zip (PLAN.md).
-ignore = [
-    "RUSTSEC-2026-0367",
-    "RUSTSEC-2026-0368",
-    "RUSTSEC-2026-0369",
-    "RUSTSEC-2026-0429",
-    "RUSTSEC-2026-0545",
-    "RUSTSEC-2026-0548",
-]
 
 [licenses]
 version = 2

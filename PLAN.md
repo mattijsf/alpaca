@@ -410,9 +410,6 @@ Updated with every step. Whoever picks this up, person or model, starts here.
 4. Step 7, the App Store: the sandbox (files by bookmark, the network for radio), signing.
    The plug-in folder and the settings are already under the app's own names.
 5. AVS.
-6. A current `zip` crate. The one in use (2.6) has advisories in writing entries to disk, its
-   stream reader and AES entries, none of which a skin's reading calls; `deny.toml` lists
-   them until the move.
 
 What comes with the app: walkit-classic (the skin shown first, and the one under every
 classic skin) and walkit-modern, walkit's example skins; Alpaca's own element set under modern

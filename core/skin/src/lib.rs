@@ -729,8 +729,13 @@ pub fn unzip(bytes: Vec<u8>) -> Result<MemoryFiles, String> {
         if total > MAX_TOTAL {
             return Err("the archive is too large".into());
         }
-        all.insert(entry.name(), bytes);
-        names.push(entry.name().to_string());
+        // a name the archive spells in no encoding the reader knows is read as it can be
+        let name = match entry.name() {
+            Ok(name) => name.into_owned(),
+            Err(_) => String::from_utf8_lossy(entry.name_raw()).into_owned(),
+        };
+        all.insert(&name, bytes);
+        names.push(name);
     }
     let folder = files::skin_folder(names.iter().map(String::as_str)).unwrap_or_default();
     Ok(all.in_folder(&folder))
