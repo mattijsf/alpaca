@@ -23,6 +23,7 @@
 #![deny(unsafe_code)]
 
 pub mod app;
+pub mod audio;
 // until every user names the crate itself
 pub use alpaca_dsp as dsp;
 #[allow(unsafe_code)]

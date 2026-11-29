@@ -121,5 +121,5 @@ fn a_location_is_known_by_its_name_and_a_folder_gives_its_songs() {
     );
     // Winamp's keys
     assert!(player.key("x") && player.key("up") && !player.key("q"));
-    assert_eq!(player.status(), walkit::player::Status::Playing);
+    assert_eq!(player.status(), alpaca_core::player::Status::Playing);
 }

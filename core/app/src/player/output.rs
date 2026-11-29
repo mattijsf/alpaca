@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize
 use std::sync::Arc;
 
 use super::decode::Stream;
-use super::device::Device;
+use super::device::{Device, Open};
 use crate::dsp::rack::RackVoice;
 
 /// The equalizer's bands, as Winamp has them, in Hz.
@@ -384,7 +384,7 @@ impl Voice {
 
 /// The output: the device, set to one sample rate, and the rings to its audio thread.
 pub struct Output {
-    device: Device,
+    device: Box<dyn Device>,
     sources: rtrb::Producer<Source>,
     replaced: rtrb::Consumer<Source>,
     /// The sample rate the device is asked for.
@@ -393,8 +393,14 @@ pub struct Output {
 }
 
 impl Output {
-    /// Opens the default output for stereo float at `sample_rate`, with `rack` as its effects.
-    pub fn new(sample_rate: u32, shared: Arc<Shared>, rack: RackVoice) -> Result<Output, String> {
+    /// Opens the output `open` gives for stereo float at `sample_rate`, with `rack` as its
+    /// effects.
+    pub fn new(
+        sample_rate: u32,
+        shared: Arc<Shared>,
+        rack: RackVoice,
+        open: Open,
+    ) -> Result<Output, String> {
         let (sources, incoming) = rtrb::RingBuffer::new(8);
         let (done, replaced) = rtrb::RingBuffer::new(8);
         let mut voice = Voice {
@@ -407,7 +413,7 @@ impl Output {
             rack,
             tap_at: 0,
         };
-        let device = Device::open(
+        let device = open(
             sample_rate,
             Box::new(move |out: &mut [f32]| voice.render(out)),
         )

@@ -80,8 +80,8 @@ pub struct Skin {
     desk: Rc<Desk>,
     /// The rows selected in the playlist window, as the skin last said.
     selected: Vec<usize>,
-    /// The app's player, when the skin shows it: asked to move on before every step.
-    pub player: Option<Rc<RefCell<crate::player::Player>>>,
+    /// What the app has done before every step: its player moves on there.
+    pub before_step: Option<Box<dyn FnMut()>>,
     /// Set when the engine panicked behind the C interface: the skin does nothing more.
     pub broken: bool,
     /// Whether it is a classic skin (`.wsz`), not a modern one.
@@ -208,7 +208,7 @@ impl Skin {
             stats: Stats::default(),
             desk,
             selected: Vec::new(),
-            player: None,
+            before_step: None,
             broken: false,
             classic,
         })
@@ -244,8 +244,8 @@ impl Skin {
     /// Runs the engine's timers and animations and brings the windows up to date: their
     /// places, and the pixels of those that changed. Says what changed, [`MOVED`] and [`DRAWN`].
     pub fn step(&mut self) -> u32 {
-        if let Some(player) = &self.player {
-            player.borrow_mut().poll();
+        if let Some(before) = &mut self.before_step {
+            before();
         }
         let began = Instant::now();
         let ticked = self.runtime.tick();

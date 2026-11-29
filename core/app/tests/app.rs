@@ -640,7 +640,7 @@ fn what_the_listener_picks_is_done() {
     assert_eq!(app.player.borrow().entries().len(), 1);
     assert_eq!(
         app.player.borrow().status(),
-        walkit::player::Status::Stopped,
+        alpaca_core::player::Status::Stopped,
         "adding does not play"
     );
     app.picked(Ask::OpenSongs, &[b.clone(), a.clone()]);
@@ -651,12 +651,12 @@ fn what_the_listener_picks_is_done() {
     );
     assert_eq!(
         app.player.borrow().status(),
-        walkit::player::Status::Playing
+        alpaca_core::player::Status::Playing
     );
     app.command(command::STOP);
     assert_eq!(
         app.player.borrow().status(),
-        walkit::player::Status::Stopped
+        alpaca_core::player::Status::Stopped
     );
 
     app.picked(Ask::Url, &["ftp://not.a.stream/".into()]);
@@ -773,7 +773,7 @@ fn what_the_system_opens_before_the_start_waits_for_it() {
     assert_eq!(app.player.borrow().entries().len(), 1);
     assert_eq!(
         app.player.borrow().status(),
-        walkit::player::Status::Playing
+        alpaca_core::player::Status::Playing
     );
     app.command(command::STOP);
 }
@@ -1534,7 +1534,7 @@ fn a_press_too_short_to_see_still_shows() {
     assert!(pressed != idle, "the button shows pressed");
     assert_eq!(
         app.player.borrow().status(),
-        walkit::player::Status::Stopped,
+        alpaca_core::player::Status::Stopped,
         "and has not acted yet"
     );
     let due = app.next_due_ms();
@@ -1545,7 +1545,7 @@ fn a_press_too_short_to_see_still_shows() {
     app.step();
     assert_eq!(
         app.player.borrow().status(),
-        walkit::player::Status::Playing
+        alpaca_core::player::Status::Playing
     );
     app.step();
     assert!(pixels(&mut app) != pressed, "the button is up again");
@@ -1558,7 +1558,7 @@ fn a_press_too_short_to_see_still_shows() {
     app.pointer_up(x, y);
     assert_eq!(
         app.player.borrow().status(),
-        walkit::player::Status::Playing
+        alpaca_core::player::Status::Playing
     );
     app.command(command::STOP);
 
@@ -1568,7 +1568,7 @@ fn a_press_too_short_to_see_still_shows() {
     app.pointer_down(x, y, 4);
     assert_eq!(
         app.player.borrow().status(),
-        walkit::player::Status::Playing
+        alpaca_core::player::Status::Playing
     );
     app.pointer_up(x, y);
     app.command(command::STOP);
@@ -1851,13 +1851,13 @@ fn the_delete_key_removes_the_selection_and_return_plays_it() {
     assert!(app.key("return"));
     assert_eq!(
         app.player.borrow().status(),
-        walkit::player::Status::Playing
+        alpaca_core::player::Status::Playing
     );
     // Winamp's keys still go to the player
     assert!(app.key("v"));
     assert_eq!(
         app.player.borrow().status(),
-        walkit::player::Status::Stopped
+        alpaca_core::player::Status::Stopped
     );
     assert!(!app.key("q"), "not a key of the app's");
 }

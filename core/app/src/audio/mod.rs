@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The audio device: the one part of the player that differs from system to system.
-//!
-//! A [`Device`] is opened for a sample rate with something to fill its blocks: stereo, 32-bit
-//! float, left and right in turn, at that rate. It calls it on the audio thread while it is
-//! started, and not at all while it is stopped.
+//! The system's audio device, for the player ([`crate::player::device`]).
 //!
 //! - On macOS it is the default output unit (`coreaudio`), which converts the song's
 //!   sample rate for the device itself.
@@ -14,17 +10,21 @@
 //! The feature `portable-output` takes the portable one on macOS too, so that it can be built,
 //! run and measured on a Mac.
 
-/// Fills a block: as many samples as it has room for, left and right in turn.
-pub type Fill = Box<dyn FnMut(&mut [f32]) + Send>;
+use crate::player::device::{Device, Fill};
 
 #[cfg(all(target_os = "macos", not(feature = "portable-output")))]
 mod coreaudio;
 #[cfg(all(target_os = "macos", not(feature = "portable-output")))]
-pub use coreaudio::Device;
+use coreaudio::Output;
 
 #[cfg(any(not(target_os = "macos"), feature = "portable-output"))]
 mod portable;
 #[cfg(any(not(target_os = "macos"), feature = "portable-output"))]
-pub use portable::Device;
+use portable::Output;
 
 pub mod resample;
+
+/// Opens the system's default output for stereo float at `sample_rate`, filled by `fill`.
+pub fn open(sample_rate: u32, fill: Fill) -> Result<Box<dyn Device>, String> {
+    Ok(Box::new(Output::open(sample_rate, fill)?))
+}

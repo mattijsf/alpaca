@@ -7,7 +7,7 @@ use coreaudio::audio_unit::audio_format::LinearPcmFlags;
 use coreaudio::audio_unit::render_callback::{self, data};
 use coreaudio::audio_unit::{AudioUnit, Element, IOType, SampleFormat, Scope, StreamFormat};
 
-use super::Fill;
+use crate::player::device::{Device, Fill};
 
 /// `kAudioDevicePropertyBufferFrameSize`: how many frames the device asks for at a time.
 const DEVICE_BUFFER_FRAME_SIZE: u32 = 0x6673_697a;
@@ -15,13 +15,13 @@ const DEVICE_BUFFER_FRAME_SIZE: u32 = 0x6673_697a;
 const BLOCK_FRAMES: u32 = 2048;
 
 /// The Mac's default output unit, open for one sample rate.
-pub struct Device {
+pub struct Output {
     unit: AudioUnit,
 }
 
-impl Device {
+impl Output {
     /// Opens the default output for stereo float at `sample_rate`, filled by `fill`.
-    pub fn open(sample_rate: u32, mut fill: Fill) -> Result<Device, String> {
+    pub fn open(sample_rate: u32, mut fill: Fill) -> Result<Output, String> {
         let error = |e: coreaudio::Error| e.to_string();
         let mut unit = AudioUnit::new(IOType::DefaultOutput).map_err(error)?;
         unit.uninitialize().map_err(error)?;
@@ -47,16 +47,18 @@ impl Device {
         })
         .map_err(error)?;
         unit.initialize().map_err(error)?;
-        Ok(Device { unit })
+        Ok(Output { unit })
     }
+}
 
+impl Device for Output {
     /// Starts the unit; false when it did not start.
-    pub fn start(&mut self) -> bool {
+    fn start(&mut self) -> bool {
         self.unit.start().is_ok()
     }
 
     /// Stops the unit: no callback, no wakeups.
-    pub fn stop(&mut self) {
+    fn stop(&mut self) {
         let _ = self.unit.stop();
     }
 }

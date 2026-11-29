@@ -3,43 +3,47 @@
 //! The player: the playlist, the transport and the audio behind them.
 //!
 //! [`Player`] lives on the main thread. A song is decoded on a thread of its own
-//! ([`decode`]) into a ring that the output's callback empties ([`output`]). The skin reads and
-//! drives the player through [`SkinPlayer`], which is walkit's `Player` over the same object,
-//! so the app's menus and the skin's buttons act on one player, and a skin can be changed
-//! while a song plays.
+//! ([`decode`]) into a ring that the output's callback empties ([`output`]). The audio device
+//! is not here: the player is handed a way to open one ([`device`]).
 
 pub mod decode;
 pub mod device;
 pub mod output;
 
-use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use rustfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
-/// Whether the player plays, is paused or stopped, as [`Player::status`] says.
-pub use walkit::player::Status;
-use walkit::player::Track;
 
 use crate::dsp::rack::Rack;
 use crate::sources::{self, MusicSource};
 use decode::{FileInfo, Stream};
 use output::{Output, Shared, Source};
 
+/// Whether the player plays, is paused or stopped, as [`Player::status`] says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    /// Nothing plays.
+    Stopped,
+    /// The song plays.
+    Playing,
+    /// The song is paused.
+    Paused,
+}
+
 /// How many samples the spectrum is worked out from.
 const FFT_SIZE: usize = 1024;
 /// How many bands a skin's visualizer gets, as Winamp hands them out.
-const SPECTRUM_BANDS: usize = 75;
+pub const SPECTRUM_BANDS: usize = 75;
 /// The lowest and highest frequency the bands cover, in Hz.
 const SPECTRUM_RANGE: (f32, f32) = (40.0, 16000.0);
 /// How far below full scale a band still shows, in dB.
 const SPECTRUM_FLOOR_DB: f32 = 66.0;
 /// How many samples of the wave a skin's oscilloscope gets.
-const WAVE_SAMPLES: usize = 576;
+pub const WAVE_SAMPLES: usize = 576;
 
 /// The equalizer's seventeen factory presets: a name, the preamp and the ten bands, on
 /// Winamp's slider scale of 0..63 with 32 in the middle. The same table as Alpaca on Android,
@@ -73,12 +77,13 @@ pub const EQ_PRESETS: [(&str, i32, [i32; 10]); 17] = [
 ];
 
 /// The file name endings of the audio files a folder is searched for.
-pub(crate) const AUDIO_TYPES: [&str; 13] = [
+pub const AUDIO_TYPES: [&str; 13] = [
     "mp3", "m4a", "m4b", "mp4", "aac", "flac", "ogg", "oga", "wav", "wave", "aif", "aiff", "caf",
 ];
-/// The file name endings of a playlist file, and of a skin.
-pub(crate) const LIST_TYPES: [&str; 3] = ["m3u", "m3u8", "pls"];
-pub(crate) const SKIN_TYPES: [&str; 3] = ["wsz", "wal", "zip"];
+/// The file name endings of a playlist file.
+pub const LIST_TYPES: [&str; 3] = ["m3u", "m3u8", "pls"];
+/// The file name endings of a skin.
+pub const SKIN_TYPES: [&str; 3] = ["wsz", "wal", "zip"];
 
 /// What a file or an address the listener opens is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,23 +234,25 @@ pub struct Player {
     /// The entries played since shuffle came on, so that previous goes back through them.
     shuffled: Vec<usize>,
     seed: u32,
-    /// Whether the output may make sound: tests leave it shut.
-    audible: bool,
+    /// How the audio device is opened; `None` for a player that makes no sound, as the
+    /// tests' is.
+    open: Option<device::Open>,
     /// The effects the audio passes through after the equalizer.
     pub rack: Rack,
     /// Up to where the visualizer window has taken the samples heard.
     wave_cursor: usize,
 }
 
-impl Default for Player {
-    fn default() -> Self {
-        Player::new()
-    }
-}
-
 impl Player {
-    /// A player with an empty playlist, stopped.
-    pub fn new() -> Player {
+    /// A player with an empty playlist, stopped, that plays through the device `open` opens.
+    pub fn new(open: device::Open) -> Player {
+        let mut player = Player::silent();
+        player.open = Some(open);
+        player
+    }
+
+    /// A player that decodes and keeps time but opens no audio output.
+    pub fn silent() -> Player {
         let shared = Shared::new();
         // not all the way up at the first start
         shared.volume.set(FIRST_VOLUME as f32 / 255.0);
@@ -272,17 +279,10 @@ impl Player {
             fft: FftPlanner::new().plan_fft_forward(FFT_SIZE),
             shuffled: Vec::new(),
             seed: 0x2545_f491,
-            audible: true,
+            open: None,
             rack: Rack::default(),
             wave_cursor: 0,
         }
-    }
-
-    /// A player that decodes and keeps time but opens no audio output.
-    pub fn silent() -> Player {
-        let mut player = Player::new();
-        player.audible = false;
-        player
     }
 
     // the playlist
@@ -523,6 +523,37 @@ impl Player {
         self.repeat = on;
     }
 
+    /// Whether a song fades into the next.
+    pub fn crossfade(&self) -> bool {
+        self.crossfade
+    }
+
+    /// Fades a song into the next, or not.
+    pub fn set_crossfade(&mut self, on: bool) {
+        self.crossfade = on;
+    }
+
+    /// Whether the equalizer is on.
+    pub fn eq_enabled(&self) -> bool {
+        self.eq_on
+    }
+
+    /// Where the equalizer's ten bands stand.
+    pub fn eq_bands(&self) -> [i32; 10] {
+        self.eq_bands
+    }
+
+    /// Where the equalizer's preamp stands.
+    pub fn eq_preamp(&self) -> i32 {
+        self.eq_preamp
+    }
+
+    /// Asks the app for something, by its `REQUEST_` bits: it reads them with
+    /// [`Player::take_requests`].
+    pub fn request(&mut self, bits: u32) {
+        self.requests |= bits;
+    }
+
     /// Adds the songs a playlist file names (`.m3u`, `.m3u8` or `.pls`); how many joined.
     pub fn add_list(&mut self, list: &Path) -> Result<usize, String> {
         let text = std::fs::read(list).map_err(|e| e.to_string())?;
@@ -572,7 +603,8 @@ impl Player {
         self.index
     }
 
-    fn entry(&self) -> Option<&Entry> {
+    /// The entry that plays, or would: the one at [`Player::index`].
+    pub fn entry(&self) -> Option<&Entry> {
         self.playlist.get(self.index)
     }
 
@@ -645,7 +677,7 @@ impl Player {
         let Some(ring) = playing.waiting.take() else {
             return;
         };
-        if self.audible {
+        if let Some(open) = self.open {
             // the unit takes one sample rate: a song at another gets a unit of its own
             if self.output.as_ref().is_some_and(|o| o.sample_rate != rate) {
                 self.output = None;
@@ -653,7 +685,7 @@ impl Player {
             if self.output.is_none() {
                 // the effects are built for the song's sample rate with the unit
                 let rack = self.rack.connect(rate);
-                match Output::new(rate, self.shared.clone(), rack) {
+                match Output::new(rate, self.shared.clone(), rack, open) {
                     Ok(output) => self.output = Some(output),
                     Err(message) => eprintln!("alpaca: {message}"),
                 }
@@ -1249,171 +1281,4 @@ pub fn spectrum(samples: &[f32], sample_rate: u32, fft: &dyn Fft<f32>) -> Vec<f3
             ((db + SPECTRUM_FLOOR_DB) / SPECTRUM_FLOOR_DB).clamp(0.0, 1.0)
         })
         .collect()
-}
-
-/// The player as a skin sees it: walkit's `Player` over the app's one [`Player`]. While the
-/// second field is set, the skin's visualizers get silence, as Winamp's do while a visualizer
-/// plug-in runs.
-pub struct SkinPlayer(pub Rc<RefCell<Player>>, pub Rc<Cell<bool>>);
-
-impl SkinPlayer {
-    /// Whether the skin's visualizers get silence in place of what plays.
-    fn quiet(&self) -> bool {
-        self.1.get() && self.0.borrow().status() == Status::Playing
-    }
-}
-
-impl walkit::player::Player for SkinPlayer {
-    fn status(&self) -> Status {
-        self.0.borrow().status()
-    }
-    fn position_ms(&self) -> i32 {
-        self.0.borrow().position_ms()
-    }
-    fn length_ms(&self) -> i32 {
-        self.0.borrow().length_ms()
-    }
-    fn title(&self) -> String {
-        self.0
-            .borrow()
-            .entry()
-            .map(|e| e.title.clone())
-            .unwrap_or_default()
-    }
-    fn bitrate_kbps(&self) -> i32 {
-        self.0.borrow().entry().map_or(0, |e| e.info.bitrate_kbps)
-    }
-    fn sample_rate_khz(&self) -> i32 {
-        self.0
-            .borrow()
-            .entry()
-            .map_or(0, |e| (e.info.sample_rate / 1000) as i32)
-    }
-    fn channels(&self) -> i32 {
-        self.0
-            .borrow()
-            .entry()
-            .map_or(0, |e| e.info.channels as i32)
-    }
-    fn tags(&self) -> BTreeMap<String, String> {
-        self.0
-            .borrow()
-            .entry()
-            .map(|e| e.info.tags.clone())
-            .unwrap_or_default()
-    }
-    fn decoder_name(&self) -> String {
-        self.0
-            .borrow()
-            .entry()
-            .map(|e| e.info.codec.clone())
-            .unwrap_or_default()
-    }
-    fn volume(&self) -> i32 {
-        self.0.borrow().volume()
-    }
-    fn set_volume(&mut self, v: i32) {
-        self.0.borrow_mut().set_volume(v);
-    }
-    fn shuffle(&self) -> bool {
-        self.0.borrow().shuffle
-    }
-    fn set_shuffle(&mut self, on: bool) {
-        let mut p = self.0.borrow_mut();
-        p.shuffle = on;
-        p.shuffled.clear();
-    }
-    fn repeat(&self) -> bool {
-        self.0.borrow().repeat
-    }
-    fn set_repeat(&mut self, on: bool) {
-        self.0.borrow_mut().repeat = on;
-    }
-    fn crossfade(&self) -> bool {
-        self.0.borrow().crossfade
-    }
-    fn set_crossfade(&mut self, on: bool) {
-        self.0.borrow_mut().crossfade = on;
-    }
-    fn eq_enabled(&self) -> bool {
-        self.0.borrow().eq_on
-    }
-    fn set_eq_enabled(&mut self, on: bool) {
-        self.0.borrow_mut().set_eq_enabled(on);
-    }
-    fn eq_bands(&self) -> Vec<i32> {
-        self.0.borrow().eq_bands.to_vec()
-    }
-    fn eq_preamp(&self) -> i32 {
-        self.0.borrow().eq_preamp
-    }
-    fn set_eq_preamp(&mut self, v: i32) {
-        self.0.borrow_mut().set_eq_preamp(v);
-    }
-    fn pan(&self) -> i32 {
-        self.0.borrow().pan()
-    }
-    fn set_pan(&mut self, v: i32) {
-        self.0.borrow_mut().set_pan(v);
-    }
-    fn play(&mut self) {
-        self.0.borrow_mut().play();
-    }
-    fn pause(&mut self) {
-        self.0.borrow_mut().pause();
-    }
-    fn stop(&mut self) {
-        self.0.borrow_mut().stop();
-    }
-    fn next(&mut self) {
-        self.0.borrow_mut().next();
-    }
-    fn previous(&mut self) {
-        self.0.borrow_mut().previous();
-    }
-    fn eject(&mut self) {
-        self.0.borrow_mut().requests |= REQUEST_OPEN_FILES;
-    }
-    fn seek_to(&mut self, ms: i32) {
-        self.0.borrow_mut().seek_to(ms);
-    }
-    fn set_eq_band(&mut self, band: i32, value: i32) {
-        if let Ok(band) = usize::try_from(band) {
-            self.0.borrow_mut().set_eq_band(band, value);
-        }
-    }
-    fn tracks(&self) -> Vec<Track> {
-        self.0
-            .borrow()
-            .entries()
-            .iter()
-            .map(|e| Track {
-                title: e.title.clone(),
-                length_ms: e.info.length_ms,
-            })
-            .collect()
-    }
-    fn track_index(&self) -> i32 {
-        self.0.borrow().index() as i32
-    }
-    fn play_track(&mut self, index: i32) {
-        if let Ok(index) = usize::try_from(index) {
-            self.0.borrow_mut().play_index(index);
-        }
-    }
-    fn spectrum(&self) -> Vec<f32> {
-        if self.quiet() {
-            return vec![0.0; SPECTRUM_BANDS];
-        }
-        self.0.borrow().spectrum()
-    }
-    fn waveform(&self) -> Vec<f32> {
-        if self.quiet() {
-            return vec![0.0; WAVE_SAMPLES];
-        }
-        self.0.borrow().waveform()
-    }
-    fn vu(&self) -> (i32, i32) {
-        self.0.borrow().vu()
-    }
 }

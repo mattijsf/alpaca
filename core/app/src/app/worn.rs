@@ -6,9 +6,10 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
 use super::screens::{self, Area};
+use super::skin_player::SkinPlayer;
 use super::{command, number_of, pixel, App, Ask, Menu, MenuHandler, Request, DEFAULT_SKIN};
 use crate::host::HostAction;
-use crate::player::{SkinPlayer, REQUEST_OPEN_FILES};
+use crate::player::REQUEST_OPEN_FILES;
 use crate::skin::{self, Skin};
 
 impl App {
@@ -338,7 +339,8 @@ impl App {
             Some(&kept),
             |_| Box::new(SkinPlayer(player, quiet)),
         )?;
-        skin.player = Some(self.player.clone());
+        let moving = self.player.clone();
+        skin.before_step = Some(Box::new(move || moving.borrow_mut().poll()));
         // its places are kept too, as the engine has them now: a window moved since the last
         // step shows at its new place after the engine's next one
         if let Some(old) = self.skin.as_mut() {

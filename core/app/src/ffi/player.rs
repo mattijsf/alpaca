@@ -77,9 +77,9 @@ pub unsafe extern "C" fn alpaca_player_poll(player: *mut AlpacaPlayer) {
 #[no_mangle]
 pub unsafe extern "C" fn alpaca_player_status(player: *mut AlpacaPlayer) -> i32 {
     with_player(player, 0, |p| match p.status() {
-        walkit::player::Status::Stopped => 0,
-        walkit::player::Status::Playing => 1,
-        walkit::player::Status::Paused => 2,
+        crate::player::Status::Stopped => 0,
+        crate::player::Status::Playing => 1,
+        crate::player::Status::Paused => 2,
     })
 }
 

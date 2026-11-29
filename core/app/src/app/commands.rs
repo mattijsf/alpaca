@@ -219,7 +219,7 @@ impl App {
     /// Stops the song, the sound fading out over a moment first, as Winamp's Stop w/ fadeout.
     pub(super) fn stop_with_fade(&mut self) {
         let player = self.player.borrow();
-        if player.status() == walkit::player::Status::Playing && self.fade.is_none() {
+        if player.status() == crate::player::Status::Playing && self.fade.is_none() {
             self.fade = Some((std::time::Instant::now(), player.volume()));
         }
     }

@@ -24,6 +24,7 @@ mod pointer;
 mod prefs;
 mod request;
 mod screens;
+mod skin_player;
 mod sources;
 mod visualizer;
 mod worn;
@@ -34,6 +35,7 @@ pub use panels::{View, EFFECTS_WINDOW, PREFERENCES_WINDOW};
 pub use pointer::Cursor;
 pub use request::{command, Ask, Menu, Picker, Request};
 pub use screens::{into_view, seen, Area};
+pub use skin_player::SkinPlayer;
 pub(crate) use worn::panic_text;
 
 use std::cell::{Cell, RefCell};
@@ -41,10 +43,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use walkit::player::Status;
-
 use crate::fonts::Fonts;
-use crate::player::{location_kind, LocationKind, Player};
+use crate::player::{location_kind, LocationKind, Player, Status};
 use crate::settings::{self, Settings};
 use crate::skin::Skin;
 use crate::vis::Presets;
@@ -170,7 +170,7 @@ impl App {
             resources,
             screen,
             settings::config_dir(),
-            Player::new(),
+            Player::new(crate::audio::open),
         )
     }
 

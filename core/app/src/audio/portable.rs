@@ -11,10 +11,10 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 
 use super::resample::Resampler;
-use super::Fill;
+use crate::player::device::{Device, Fill};
 
 /// The system's default output device through `cpal`, open for one sample rate.
-pub struct Device {
+pub struct Output {
     stream: cpal::Stream,
 }
 
@@ -57,9 +57,9 @@ impl Feed {
     }
 }
 
-impl Device {
+impl Output {
     /// Opens the default output, filled by `fill` with stereo at `sample_rate`.
-    pub fn open(sample_rate: u32, fill: Fill) -> Result<Device, String> {
+    pub fn open(sample_rate: u32, fill: Fill) -> Result<Output, String> {
         let device = cpal::default_host()
             .default_output_device()
             .ok_or("there is no audio output")?;
@@ -102,16 +102,18 @@ impl Device {
         .map_err(|e| e.to_string())?;
         // a stream may start by itself: it waits until it is asked
         let _ = stream.pause();
-        Ok(Device { stream })
+        Ok(Output { stream })
     }
+}
 
+impl Device for Output {
     /// Starts the stream; false when it did not start.
-    pub fn start(&mut self) -> bool {
+    fn start(&mut self) -> bool {
         self.stream.play().is_ok()
     }
 
     /// Stops the stream: no callback, no wakeups.
-    pub fn stop(&mut self) {
+    fn stop(&mut self) {
         let _ = self.stream.pause();
     }
 }
