@@ -40,29 +40,29 @@ use winit::window::Window;
 use super::{key_label, scale, Part};
 
 /// A place on the desktop as winit takes it: in pixels here.
-pub fn position(x: i32, y: i32) -> Position {
+pub(crate) fn position(x: i32, y: i32) -> Position {
     PhysicalPosition::new(x, y).into()
 }
 
 /// The pixels a point of the desktop is, on a screen that shows everything `scale` times as
 /// large: a point here is a pixel.
-pub fn density(_scale: f64) -> f64 {
+pub(crate) fn density(_scale: f64) -> f64 {
     1.0
 }
 
 /// A size on the desktop as winit takes it: in pixels here.
-pub fn size(w: i32, h: i32) -> Size {
+pub(crate) fn size(w: i32, h: i32) -> Size {
     PhysicalSize::new(w.max(1) as u32, h.max(1) as u32).into()
 }
 
 /// The menu bar: this system has none for the player, whose menus are popups.
-pub fn menu_bar(_items: &[MenuItem], _picked: Box<dyn Fn(i32)>) {}
+pub(crate) fn menu_bar(_items: &[MenuItem], _picked: Box<dyn Fn(i32)>) {}
 
 /// A window's handle, as the system's calls take it.
-pub type Handle = isize;
+pub(crate) type Handle = isize;
 
 /// The system's handle of `window`.
-pub fn handle(window: &Window) -> Handle {
+pub(crate) fn handle(window: &Window) -> Handle {
     match window.window_handle().map(|h| h.as_raw()) {
         Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
         _ => 0,
@@ -74,7 +74,7 @@ fn hwnd(handle: Handle) -> HWND {
 }
 
 /// The pixels of one window and the bitmap the system takes them from.
-pub struct Surface {
+pub(crate) struct Surface {
     hwnd: HWND,
     dc: HDC,
     bitmap: HBITMAP,
@@ -86,7 +86,7 @@ pub struct Surface {
 impl Surface {
     /// Makes `window` a layered window, to be shown with [`Surface::show`]. It stays out of
     /// sight until then.
-    pub fn new(window: &Window) -> Surface {
+    pub(crate) fn new(window: &Window) -> Surface {
         let hwnd = hwnd(handle(window));
         layered(hwnd);
         Surface {
@@ -100,13 +100,13 @@ impl Surface {
 
     /// The system gives a layered window no shadow.
     #[allow(clippy::unused_self)]
-    pub fn set_shadow(&mut self, _shadow: bool) {}
+    pub(crate) fn set_shadow(&mut self, _shadow: bool) {}
 
     /// Shows `pixels`, `w` by `h`, `zoom` times as large at `frame` on the desktop, `opacity`
     /// percent of it over what is behind. Only `changed` is copied again when the size is
     /// the same as before; all of it with `None`.
     #[allow(clippy::too_many_arguments)]
-    pub fn show(
+    pub(crate) fn show(
         &mut self,
         pixels: &[u32],
         w: i32,
@@ -135,7 +135,7 @@ impl Surface {
     }
 
     /// Gives the system the bitmap as it is, at `frame` and `opacity` percent.
-    pub fn update(&self, frame: Area, opacity: i32) {
+    pub(crate) fn update(&self, frame: Area, opacity: i32) {
         if self.bits.is_null() {
             return;
         }
@@ -171,7 +171,7 @@ impl Surface {
     }
 
     /// Moves the window to `frame`'s corner; its size comes with its pixels.
-    pub fn place(&self, frame: Area) {
+    pub(crate) fn place(&self, frame: Area) {
         unsafe {
             SetWindowPos(
                 self.hwnd,
@@ -269,7 +269,7 @@ fn layered(hwnd: HWND) {
 }
 
 /// Puts the windows in this order, the first at the bottom, without taking the focus.
-pub fn order(bottom_to_top: &[Handle]) {
+pub(crate) fn order(bottom_to_top: &[Handle]) {
     for handle in bottom_to_top {
         unsafe {
             SetWindowPos(
@@ -288,7 +288,7 @@ pub fn order(bottom_to_top: &[Handle]) {
 /// The part of each screen the windows move on, less the taskbar, on the desktop: the main
 /// screen first. Windows counts the desktop from the main screen's top left, y down, which
 /// is the core's space as it is.
-pub fn screens(_event_loop: &ActiveEventLoop) -> Vec<Area> {
+pub(crate) fn screens(_event_loop: &ActiveEventLoop) -> Vec<Area> {
     unsafe extern "system" fn each(
         monitor: HMONITOR,
         _dc: HDC,
@@ -323,13 +323,13 @@ pub fn screens(_event_loop: &ActiveEventLoop) -> Vec<Area> {
 }
 
 /// Where the mouse is on the desktop.
-pub fn cursor() -> Option<(i32, i32)> {
+pub(crate) fn cursor() -> Option<(i32, i32)> {
     let mut at = POINT { x: 0, y: 0 };
     (unsafe { GetCursorPos(&raw mut at) } != 0).then_some((at.x, at.y))
 }
 
 /// How soon and how near a second press is to make a double click.
-pub fn double_click() -> (Duration, i32) {
+pub(crate) fn double_click() -> (Duration, i32) {
     let ms = unsafe { GetDoubleClickTime() };
     let reach = unsafe { GetSystemMetrics(SM_CXDOUBLECLK) } / 2;
     (Duration::from_millis(u64::from(ms)), reach.max(1))
@@ -337,7 +337,7 @@ pub fn double_click() -> (Duration, i32) {
 
 /// Shows `items` as a popup menu at `at` on the desktop, or at the mouse, for the window
 /// `owner`, and gives the number picked: 0 for none. It returns when the menu is gone.
-pub fn popup(items: &[MenuItem], at: Option<(i32, i32)>, owner: Handle) -> i32 {
+pub(crate) fn popup(items: &[MenuItem], at: Option<(i32, i32)>, owner: Handle) -> i32 {
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain(Some(0)).collect()
     }
@@ -408,7 +408,7 @@ pub fn popup(items: &[MenuItem], at: Option<(i32, i32)>, owner: Handle) -> i32 {
 }
 
 /// Tells the listener something: `title`, and `text` under it.
-pub fn info(title: &str, text: &str) {
+pub(crate) fn info(title: &str, text: &str) {
     // a box with no text of its own says its title as the text
     let (title, text) = if text.is_empty() {
         ("Alpaca", title)
@@ -435,7 +435,7 @@ fn narrow(buffer: &[u16]) -> String {
 /// Lets the listener pick what `picker` asks for, with the system's panel for it, and gives
 /// what they picked: paths; nothing when they picked nothing. A panel for files here cannot
 /// also pick folders, so songs are picked as files; a line of text cannot be asked for yet.
-pub fn ask(picker: &Picker, owner: Handle) -> Vec<String> {
+pub(crate) fn ask(picker: &Picker, owner: Handle) -> Vec<String> {
     match *picker {
         Picker::Open {
             files: true,
@@ -542,25 +542,25 @@ fn folder(owner: Handle, title: &str) -> Option<String> {
 
 /// The program that opens a file with what the system opens it with, and the one that shows
 /// a file in its folder, each with what goes before the file.
-pub const OPEN: (&str, &[&str]) = ("explorer", &[]);
+pub(crate) const OPEN: (&str, &[&str]) = ("explorer", &[]);
 /// See [`OPEN`].
-pub const REVEAL: (&str, &[&str]) = ("explorer", &["/select,"]);
+pub(crate) const REVEAL: (&str, &[&str]) = ("explorer", &["/select,"]);
 
 /// Takes the window `other` into the group around `main`: nothing to do here, where a window
 /// is owned by the main one from the start, or not grouped at all.
-pub fn hold(_main: Handle, _other: Handle) {}
+pub(crate) fn hold(_main: Handle, _other: Handle) {}
 
 /// Lets `other` go from the group around `main` before it moves: nothing to do here, where
 /// the system moves no window along with another.
-pub fn let_go(_main: Handle, _other: Handle) {}
+pub(crate) fn let_go(_main: Handle, _other: Handle) {}
 
 /// Takes the app's windows out of sight: the main window is minimized, and what it owns
 /// goes with it.
-pub fn hide(main: &Window) {
+pub(crate) fn hide(main: &Window) {
     main.set_minimized(true);
 }
 
 /// Shows who made the app.
-pub fn about() {
+pub(crate) fn about() {
     info("Alpaca", concat!("Version ", env!("CARGO_PKG_VERSION")));
 }

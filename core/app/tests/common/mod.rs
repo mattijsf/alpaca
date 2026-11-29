@@ -11,23 +11,23 @@ use alpaca_app::{App, Ask, Menu, MenuItem, Options};
 use alpaca_player::Player;
 use alpaca_skin::host::HostAction;
 
-pub fn resources() -> PathBuf {
+pub(crate) fn resources() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources")
 }
 
-pub fn scratch(name: &str) -> PathBuf {
+pub(crate) fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("alpaca-app-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-pub fn args(line: &str) -> Vec<String> {
+pub(crate) fn args(line: &str) -> Vec<String> {
     line.split_whitespace().map(str::to_string).collect()
 }
 
 /// The app as `line` on the command line makes it, with its own folder at `config`, started.
-pub fn start(line: &str, config: &Path) -> App {
+pub(crate) fn start(line: &str, config: &Path) -> App {
     let mut app = App::with(
         Options::parse(&args(line)),
         &resources(),
@@ -43,7 +43,7 @@ pub fn start(line: &str, config: &Path) -> App {
 }
 
 /// A second of silence as a WAV file.
-pub fn song(dir: &Path, name: &str) -> String {
+pub(crate) fn song(dir: &Path, name: &str) -> String {
     let frames = 44100u32;
     let mut bytes = Vec::new();
     bytes.extend(b"RIFF");
@@ -64,7 +64,7 @@ pub fn song(dir: &Path, name: &str) -> String {
     path.to_string_lossy().into_owned()
 }
 
-pub fn main_corner(app: &mut App) -> (i32, i32) {
+pub(crate) fn main_corner(app: &mut App) -> (i32, i32) {
     let zoom = app.zoom();
     let skin = app.skin().expect("a skin is worn");
     let main = skin.runtime.main_window().expect("a main window");
@@ -73,7 +73,7 @@ pub fn main_corner(app: &mut App) -> (i32, i32) {
 }
 
 /// The texts of a menu's top level, a line for a separator.
-pub fn top_level(app: &App, menu: Menu) -> Vec<String> {
+pub(crate) fn top_level(app: &App, menu: Menu) -> Vec<String> {
     app.menu_items(menu)
         .iter()
         .map(|item| match item {
@@ -84,7 +84,7 @@ pub fn top_level(app: &App, menu: Menu) -> Vec<String> {
 }
 
 /// Something a button of the skin asks, as the engine hands it over.
-pub fn asks(name: &str, param: Option<&str>) -> HostAction {
+pub(crate) fn asks(name: &str, param: Option<&str>) -> HostAction {
     HostAction {
         name: name.into(),
         param: param.map(str::to_string),
@@ -93,7 +93,7 @@ pub fn asks(name: &str, param: Option<&str>) -> HostAction {
 }
 
 /// The app with the songs `names` in its playlist, in a folder of their own.
-pub fn with_songs(scratch_name: &str, names: &[&str]) -> (App, PathBuf) {
+pub(crate) fn with_songs(scratch_name: &str, names: &[&str]) -> (App, PathBuf) {
     let dir = scratch(scratch_name);
     let mut app = start("", &dir);
     let songs: Vec<String> = names.iter().map(|name| song(&dir, name)).collect();
@@ -103,7 +103,7 @@ pub fn with_songs(scratch_name: &str, names: &[&str]) -> (App, PathBuf) {
     (app, dir)
 }
 
-pub fn titles(app: &App) -> Vec<String> {
+pub(crate) fn titles(app: &App) -> Vec<String> {
     app.player
         .borrow()
         .entries()
@@ -114,7 +114,7 @@ pub fn titles(app: &App) -> Vec<String> {
 
 /// A cursor file of 2 by 2 pixels: red and green over blue and one the mask turns black, its
 /// tip at `tip`.
-pub fn cursor_file(tip: (u16, u16)) -> Vec<u8> {
+pub(crate) fn cursor_file(tip: (u16, u16)) -> Vec<u8> {
     let mut picture = Vec::new();
     picture.extend(40u32.to_le_bytes());
     picture.extend(2i32.to_le_bytes());
@@ -138,7 +138,7 @@ pub fn cursor_file(tip: (u16, u16)) -> Vec<u8> {
 }
 
 /// A folder of two presets, for the visualizer's tests.
-pub fn presets_folder(name: &str) -> PathBuf {
+pub(crate) fn presets_folder(name: &str) -> PathBuf {
     let dir = scratch(name).join("presets");
     std::fs::create_dir_all(&dir).unwrap();
     for file in ["A.milk", "B.milk"] {
@@ -148,7 +148,7 @@ pub fn presets_folder(name: &str) -> PathBuf {
 }
 
 /// Writes a modern skin of `skin.xml` alone into `folder`, as `name`.
-pub fn modern_skin(folder: &Path, name: &str, xml: &str) -> PathBuf {
+pub(crate) fn modern_skin(folder: &Path, name: &str, xml: &str) -> PathBuf {
     use std::io::Write;
     let file = folder.join(name);
     let mut to = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());

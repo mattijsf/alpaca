@@ -333,6 +333,10 @@ function build(g, ctx)
 end
 "#;
 
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "one walk through the rack, start to end"
+)]
 #[test]
 fn the_effects_are_pages_of_the_rack() {
     let config = scratch("effects");

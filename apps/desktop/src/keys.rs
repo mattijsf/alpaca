@@ -11,7 +11,7 @@ use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 /// of the number pad), with `ctrl+`, `alt+` and `shift+` before it, in that order, for those
 /// held. `None` for a key it has no name for, and for any key with the system key held
 /// (Command on a Mac), which is the system's or the menu bar's.
-pub fn name(event: &KeyEvent, held: ModifiersState) -> Option<String> {
+pub(crate) fn name(event: &KeyEvent, held: ModifiersState) -> Option<String> {
     if held.super_key() {
         return None;
     }

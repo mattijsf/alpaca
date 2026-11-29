@@ -37,29 +37,29 @@ use winit::window::Window;
 use super::Part;
 
 /// A window, as the calls here take it: its view.
-pub type Handle = usize;
+pub(crate) type Handle = usize;
 
 /// BGRA, 8 bits each: `kCVPixelFormatType_32BGRA`.
 const BGRA: i32 = i32::from_be_bytes(*b"BGRA");
 
 /// A place on the desktop as winit takes it: in points here.
-pub fn position(x: i32, y: i32) -> Position {
+pub(crate) fn position(x: i32, y: i32) -> Position {
     LogicalPosition::new(x, y).into()
 }
 
 /// The pixels a point of the desktop is, on a screen that shows everything `scale` times as
 /// large: a point here is the system's, of that many pixels.
-pub fn density(scale: f64) -> f64 {
+pub(crate) fn density(scale: f64) -> f64 {
     scale
 }
 
 /// A size on the desktop as winit takes it: in points here.
-pub fn size(w: i32, h: i32) -> Size {
+pub(crate) fn size(w: i32, h: i32) -> Size {
     LogicalSize::new(w.max(1), h.max(1)).into()
 }
 
 /// The view of `window`, as a number.
-pub fn handle(window: &Window) -> Handle {
+pub(crate) fn handle(window: &Window) -> Handle {
     match window.window_handle().map(|h| h.as_raw()) {
         Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,
         _ => 0,
@@ -85,7 +85,7 @@ fn desktop_top(mtm: MainThreadMarker) -> f64 {
 
 /// The pixels of one window: two surfaces taken in turn, since the window server may still
 /// read the one shown.
-pub struct Surface {
+pub(crate) struct Surface {
     window: Rc<Window>,
     ns_window: Option<Retained<NSWindow>>,
     layer: Retained<CALayer>,
@@ -105,7 +105,7 @@ pub struct Surface {
 impl Surface {
     /// Makes `window` clear where the skin draws nothing, with no shadow, never moved by the
     /// system, and gives its view a layer for the pixels.
-    pub fn new(window: &Rc<Window>) -> Surface {
+    pub(crate) fn new(window: &Rc<Window>) -> Surface {
         let layer = CALayer::new();
         layer.setOpaque(false);
         // statics of the system's, always there
@@ -144,7 +144,7 @@ impl Surface {
 
     /// Says whether the window has the system's shadow under it, around what it shows. Said
     /// before the window is first shown.
-    pub fn set_shadow(&mut self, shadow: bool) {
+    pub(crate) fn set_shadow(&mut self, shadow: bool) {
         self.shadow = shadow;
         if let Some(ns_window) = &self.ns_window {
             ns_window.setHasShadow(shadow);
@@ -155,7 +155,7 @@ impl Surface {
     /// over what is behind: the window server makes them as large as the frame. Only
     /// `changed` is copied again when the size is the same as before; all of it with `None`.
     #[allow(clippy::too_many_arguments)]
-    pub fn show(
+    pub(crate) fn show(
         &mut self,
         pixels: &[u32],
         w: i32,
@@ -216,7 +216,7 @@ impl Surface {
     }
 
     /// Puts the window at `frame`'s corner, `opacity` percent of it over what is behind.
-    pub fn update(&self, frame: Area, opacity: i32) {
+    pub(crate) fn update(&self, frame: Area, opacity: i32) {
         self.place(frame);
         if let Some(ns_window) = &self.ns_window {
             ns_window.setAlphaValue(f64::from(opacity.clamp(0, 100)) / 100.0);
@@ -224,7 +224,7 @@ impl Surface {
     }
 
     /// Moves the window to `frame`'s corner; its size comes with its pixels.
-    pub fn place(&self, frame: Area) {
+    pub(crate) fn place(&self, frame: Area) {
         self.window.set_outer_position(position(frame.x, frame.y));
     }
 }
@@ -291,7 +291,7 @@ fn copy(surface: &IOSurfaceRef, pixels: &[u32], w: i32, part: Part) {
 
 /// Puts the windows in this order, the first at the bottom. While the app has the keys they
 /// go to the one on top.
-pub fn order(bottom_to_top: &[Handle]) {
+pub(crate) fn order(bottom_to_top: &[Handle]) {
     let windows = bottom_to_top
         .iter()
         .filter_map(|handle| view(*handle).and_then(|view| view.window()));
@@ -310,7 +310,7 @@ pub fn order(bottom_to_top: &[Handle]) {
 /// Takes the window `other` into the group around `main`: the system then shows the player
 /// as one in Mission Control, brings its windows forward together, and moves the others
 /// along when the main one moves. `other` must be in sight: joining shows it.
-pub fn hold(main: Handle, other: Handle) {
+pub(crate) fn hold(main: Handle, other: Handle) {
     let window = |handle| view(handle).and_then(|view| view.window());
     let (Some(main), Some(other)) = (window(main), window(other)) else {
         return;
@@ -322,7 +322,7 @@ pub fn hold(main: Handle, other: Handle) {
 }
 
 /// Lets `other` go from the group around `main`, so it stays where it is when `main` moves.
-pub fn let_go(main: Handle, other: Handle) {
+pub(crate) fn let_go(main: Handle, other: Handle) {
     let window = |handle| view(handle).and_then(|view| view.window());
     if let (Some(main), Some(other)) = (window(main), window(other)) {
         if other.parentWindow().as_deref() == Some(&*main) {
@@ -332,24 +332,24 @@ pub fn let_go(main: Handle, other: Handle) {
 }
 
 /// Takes the app's windows out of sight, as the system's Hide does.
-pub fn hide(_main: &Window) {
+pub(crate) fn hide(_main: &Window) {
     NSApplication::sharedApplication(main_thread()).hide(None);
 }
 
 /// Shows who made the app.
-pub fn about() {
+pub(crate) fn about() {
     NSApplication::sharedApplication(main_thread()).orderFrontStandardAboutPanel(None);
 }
 
 /// The program that opens a file with what the system opens it with, and the one that shows
 /// a file in its folder, each with what goes before the file.
-pub const OPEN: (&str, &[&str]) = ("open", &[]);
+pub(crate) const OPEN: (&str, &[&str]) = ("open", &[]);
 /// See [`OPEN`].
-pub const REVEAL: (&str, &[&str]) = ("open", &["-R"]);
+pub(crate) const REVEAL: (&str, &[&str]) = ("open", &["-R"]);
 
 /// The part of each screen the windows move on, less the menu bar and the Dock, in whole
 /// points inside it: the main screen first, the one with the menu bar.
-pub fn screens(_event_loop: &ActiveEventLoop) -> Vec<Area> {
+pub(crate) fn screens(_event_loop: &ActiveEventLoop) -> Vec<Area> {
     let mtm = main_thread();
     let top = desktop_top(mtm);
     NSScreen::screens(mtm)
@@ -374,14 +374,14 @@ pub fn screens(_event_loop: &ActiveEventLoop) -> Vec<Area> {
 /// Where the mouse is on the desktop.
 // an Option as on the systems that cannot always say
 #[allow(clippy::unnecessary_wraps)]
-pub fn cursor() -> Option<(i32, i32)> {
+pub(crate) fn cursor() -> Option<(i32, i32)> {
     let at = NSEvent::mouseLocation();
     let top = desktop_top(main_thread());
     Some((at.x.floor() as i32, (top - at.y).floor() as i32))
 }
 
 /// How soon and how near a second press is to make a double click.
-pub fn double_click() -> (Duration, i32) {
+pub(crate) fn double_click() -> (Duration, i32) {
     (Duration::from_secs_f64(NSEvent::doubleClickInterval()), 4)
 }
 
@@ -514,7 +514,7 @@ fn menu(mtm: MainThreadMarker, title: &str, items: &[MenuItem], bar: bool) -> Re
 
 /// Shows `items` as a popup menu at `at` on the desktop, or at the mouse, and gives the
 /// number picked: 0 for none. It returns when the menu is gone.
-pub fn popup(items: &[MenuItem], at: Option<(i32, i32)>, _owner: Handle) -> i32 {
+pub(crate) fn popup(items: &[MenuItem], at: Option<(i32, i32)>, _owner: Handle) -> i32 {
     let mtm = main_thread();
     if items.is_empty() {
         return 0;
@@ -533,7 +533,7 @@ pub fn popup(items: &[MenuItem], at: Option<(i32, i32)>, _owner: Handle) -> i32 
 
 /// Makes `items` the menu bar: its top level is the bar's menus. `picked` is told the number
 /// of an item when the listener picks one, by the mouse or by its key.
-pub fn menu_bar(items: &[MenuItem], picked: Picked) {
+pub(crate) fn menu_bar(items: &[MenuItem], picked: Picked) {
     let mtm = main_thread();
     BAR.set(Some(picked));
     let bar = menu(mtm, "", items, true);
@@ -541,7 +541,7 @@ pub fn menu_bar(items: &[MenuItem], picked: Picked) {
 }
 
 /// Tells the listener something: `title`, and `text` under it.
-pub fn info(title: &str, text: &str) {
+pub(crate) fn info(title: &str, text: &str) {
     let alert = NSAlert::new(main_thread());
     alert.setMessageText(&NSString::from_str(title));
     alert.setInformativeText(&NSString::from_str(text));
@@ -550,7 +550,7 @@ pub fn info(title: &str, text: &str) {
 
 /// Lets the listener pick what `picker` asks for, with the system's panel for it, and gives
 /// what they picked: paths, or the text typed; nothing when they picked nothing.
-pub fn ask(picker: &Picker, _owner: Handle) -> Vec<String> {
+pub(crate) fn ask(picker: &Picker, _owner: Handle) -> Vec<String> {
     let mtm = main_thread();
     let text = NSString::from_str;
     let endings = |endings: &[&str]| {

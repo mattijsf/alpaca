@@ -150,9 +150,15 @@ pub trait MusicSource: Send + Sync {
     /// What it is called.
     fn name(&self) -> &str;
     /// One page of what it has, the first being 0; or why it cannot say.
+    ///
+    /// # Errors
+    /// Says why the source could not answer.
     fn ask(&self, question: &Question, page: u32) -> Result<Answer, String>;
     /// The sound of `track` from `from_ms` on: 16-bit samples, two channels, 44,100 a second,
     /// the low byte first, until the track is over. Dropping the reader ends it.
+    ///
+    /// # Errors
+    /// Says why the track's sound could not be opened.
     fn audio(&self, track: &str, from_ms: i32) -> Result<Box<dyn Read + Send>, String>;
 }
 

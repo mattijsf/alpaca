@@ -215,6 +215,9 @@ impl Assets {
 
 /// Writes a window's pixels (`w` x `h`, rows top first, `0xAARRGGBB` with the color
 /// multiplied by the alpha) to `file` as a PNG, whose colors are not multiplied.
+///
+/// # Errors
+/// Says why the file could not be written.
 pub fn write_png(file: &std::path::Path, w: i32, h: i32, pixels: &[u32]) -> Result<(), String> {
     let mut picture = image::RgbaImage::new(w.max(0) as u32, h.max(0) as u32);
     for (pixel, out) in pixels.iter().zip(picture.pixels_mut()) {

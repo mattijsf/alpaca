@@ -66,6 +66,9 @@ impl App {
     /// Takes the plug-in file at `file` into the rack and keeps a copy in the app's folder
     /// under its id, so a newer version takes the older one's place. Gives its place in the
     /// rack, or why it is not a plug-in the app can run.
+    ///
+    /// # Errors
+    /// Says why the file is not a plug-in or could not be kept.
     pub fn add_plugin(&mut self, file: &Path) -> Result<usize, String> {
         self.load_effects();
         let source = std::fs::read_to_string(file).map_err(|e| e.to_string())?;

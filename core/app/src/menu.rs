@@ -153,132 +153,8 @@ impl App {
         let some = rows > 0;
         let picked = !self.selection().is_empty();
         match menu {
-            Menu::Bar => {
-                m.sub("Alpaca");
-                m.item(command::ABOUT, "About Alpaca", "", false);
-                m.separator();
-                m.item(command::PREFERENCES, "Preferences…", ",", false);
-                m.separator();
-                m.item(command::QUIT, "Quit Alpaca", "q", false);
-                m.end();
-                m.sub("File");
-                m.item(command::OPEN_FILES, "Open Files…", "o", false);
-                m.item(command::ADD_FILES, "Add Files…", "l", false);
-                m.item(command::ADD_FOLDER, "Add Folder…", "shift+l", false);
-                m.item(command::ADD_URL, "Add Radio Stream…", "u", false);
-                // each music source the listener has: everything it has, played
-                for (n, name) in self
-                    .source_names()
-                    .iter()
-                    .take(command::SOURCES)
-                    .enumerate()
-                {
-                    m.item(
-                        command::SOURCE + n as i32,
-                        &format!("Play {name}"),
-                        "",
-                        false,
-                    );
-                }
-                m.separator();
-                m.item(command::LOAD_LIST, "Load Playlist…", "", false);
-                m.item(command::SAVE_LIST, "Save Playlist…", "s", false);
-                m.separator();
-                m.item(command::OPEN_SKIN, "Open Skin…", "shift+o", false);
-                m.end();
-                // Winamp's keys, with the command key: Z X C V B
-                m.sub("Play");
-                m.item(command::PREVIOUS, "Previous", "z", false);
-                m.item(command::PLAY, "Play", "x", false);
-                m.item(command::PAUSE, "Pause", "c", false);
-                m.item(command::STOP, "Stop", "v", false);
-                m.item(command::NEXT, "Next", "b", false);
-                m.separator();
-                self.modes(&mut m, "r", "shift+s");
-                m.end();
-                m.sub("Playlist");
-                m.item(command::SELECT_ALL, "Select All", "a", false);
-                m.item(command::SELECT_NONE, "Select None", "shift+a", false);
-                m.item(command::SELECT_INVERT, "Invert Selection", "i", false);
-                m.separator();
-                self.removals(&mut m, picked, some);
-                m.separator();
-                m.sub("Sort");
-                Self::sorts(&mut m, rows > 1);
-                m.end();
-                m.plain(command::FILE_INFO, "File Info…", some);
-                m.end();
-                m.sub("Skins");
-                self.skin_items(&mut m);
-                m.end();
-                m.sub("View");
-                m.item(command::DOUBLE_SIZE, "Double Size", "d", self.zoom > 1);
-                m.item(command::ON_TOP, "Always on Top", "t", self.on_top);
-                self.opacities(&mut m);
-                m.separator();
-                m.item(command::EFFECTS, "Effects…", "e", false);
-                m.item(
-                    command::VISUALIZER,
-                    "Visualizer",
-                    "shift+k",
-                    self.vis_running(),
-                );
-                m.sub("Visualization");
-                self.visualization(&mut m);
-                m.end();
-                m.end();
-            }
-            // Winamp's main menu, item for item where the app has the thing, with its keys
-            Menu::Popup => {
-                m.item(command::ABOUT, "Alpaca...", "", false);
-                m.separator();
-                m.sub("Play");
-                m.item(command::OPEN_FILES, "File...", "l", false);
-                m.item(command::ADD_URL, "URL...", "ctrl+l", false);
-                m.item(command::ADD_FOLDER, "Folder...", "shift+l", false);
-                // each music source the listener has: everything it has, played
-                let sources = self.source_names();
-                if !sources.is_empty() {
-                    m.separator();
-                }
-                for (n, name) in sources.iter().take(command::SOURCES).enumerate() {
-                    m.item(command::SOURCE + n as i32, name, "", false);
-                }
-                m.end();
-                m.keyed(command::FILE_INFO, "View file info...", "alt+3", some);
-                m.separator();
-                let shown = |container: &str| {
-                    self.skin.as_ref().is_some_and(|skin| {
-                        let window = skin.runtime.window_of(container);
-                        window.is_some_and(|w| skin.windows().iter().any(|s| s.id == w.0))
-                    })
-                };
-                m.item(
-                    command::PLAYLIST_EDITOR,
-                    "Playlist Editor",
-                    "alt+e",
-                    shown("pledit"),
-                );
-                m.item(command::EQUALIZER, "Equalizer", "alt+g", shown("equalizer"));
-                m.item(command::EFFECTS, "Effects", "", self.effects_shown());
-                m.separator();
-                m.sub("Options");
-                self.options(&mut m);
-                m.end();
-                m.sub("Playback");
-                self.playback(&mut m);
-                m.end();
-                m.sub("Visualization");
-                self.visualization(&mut m);
-                m.end();
-                m.sub("Skins");
-                m.item(command::OPEN_SKIN, "Load skin...", "", false);
-                m.separator();
-                self.skin_items(&mut m);
-                m.end();
-                m.separator();
-                m.item(command::QUIT, "Exit", "alt+f4", false);
-            }
+            Menu::Bar => self.bar(&mut m),
+            Menu::Popup => self.main_menu(&mut m),
             Menu::Equalizer => {
                 m.item(command::EQ_PRESET, "Flat", "", false);
                 m.separator();
@@ -334,6 +210,141 @@ impl App {
             Menu::MiscOptions => Self::misc_options(&mut m, some),
         }
         m.0
+    }
+
+    /// The menu bar of a system that has one: the app's menu, File, Play, Options, Skins.
+    fn bar(&self, m: &mut Lines) {
+        // what the playlist's commands would act on
+        let rows = self.player.borrow().entries().len();
+        let some = rows > 0;
+        let picked = !self.selection().is_empty();
+        m.sub("Alpaca");
+        m.item(command::ABOUT, "About Alpaca", "", false);
+        m.separator();
+        m.item(command::PREFERENCES, "Preferences…", ",", false);
+        m.separator();
+        m.item(command::QUIT, "Quit Alpaca", "q", false);
+        m.end();
+        m.sub("File");
+        m.item(command::OPEN_FILES, "Open Files…", "o", false);
+        m.item(command::ADD_FILES, "Add Files…", "l", false);
+        m.item(command::ADD_FOLDER, "Add Folder…", "shift+l", false);
+        m.item(command::ADD_URL, "Add Radio Stream…", "u", false);
+        // each music source the listener has: everything it has, played
+        for (n, name) in self
+            .source_names()
+            .iter()
+            .take(command::SOURCES)
+            .enumerate()
+        {
+            m.item(
+                command::SOURCE + n as i32,
+                &format!("Play {name}"),
+                "",
+                false,
+            );
+        }
+        m.separator();
+        m.item(command::LOAD_LIST, "Load Playlist…", "", false);
+        m.item(command::SAVE_LIST, "Save Playlist…", "s", false);
+        m.separator();
+        m.item(command::OPEN_SKIN, "Open Skin…", "shift+o", false);
+        m.end();
+        // Winamp's keys, with the command key: Z X C V B
+        m.sub("Play");
+        m.item(command::PREVIOUS, "Previous", "z", false);
+        m.item(command::PLAY, "Play", "x", false);
+        m.item(command::PAUSE, "Pause", "c", false);
+        m.item(command::STOP, "Stop", "v", false);
+        m.item(command::NEXT, "Next", "b", false);
+        m.separator();
+        self.modes(m, "r", "shift+s");
+        m.end();
+        m.sub("Playlist");
+        m.item(command::SELECT_ALL, "Select All", "a", false);
+        m.item(command::SELECT_NONE, "Select None", "shift+a", false);
+        m.item(command::SELECT_INVERT, "Invert Selection", "i", false);
+        m.separator();
+        self.removals(m, picked, some);
+        m.separator();
+        m.sub("Sort");
+        Self::sorts(m, rows > 1);
+        m.end();
+        m.plain(command::FILE_INFO, "File Info…", some);
+        m.end();
+        m.sub("Skins");
+        self.skin_items(m);
+        m.end();
+        m.sub("View");
+        m.item(command::DOUBLE_SIZE, "Double Size", "d", self.zoom > 1);
+        m.item(command::ON_TOP, "Always on Top", "t", self.on_top);
+        self.opacities(m);
+        m.separator();
+        m.item(command::EFFECTS, "Effects…", "e", false);
+        m.item(
+            command::VISUALIZER,
+            "Visualizer",
+            "shift+k",
+            self.vis_running(),
+        );
+        m.sub("Visualization");
+        self.visualization(m);
+        m.end();
+        m.end();
+    }
+
+    /// The main menu, as Winamp has it: what a right click shows where nothing has a menu
+    /// of its own.
+    fn main_menu(&self, m: &mut Lines) {
+        let some = !self.player.borrow().entries().is_empty();
+        m.item(command::ABOUT, "Alpaca...", "", false);
+        m.separator();
+        m.sub("Play");
+        m.item(command::OPEN_FILES, "File...", "l", false);
+        m.item(command::ADD_URL, "URL...", "ctrl+l", false);
+        m.item(command::ADD_FOLDER, "Folder...", "shift+l", false);
+        // each music source the listener has: everything it has, played
+        let sources = self.source_names();
+        if !sources.is_empty() {
+            m.separator();
+        }
+        for (n, name) in sources.iter().take(command::SOURCES).enumerate() {
+            m.item(command::SOURCE + n as i32, name, "", false);
+        }
+        m.end();
+        m.keyed(command::FILE_INFO, "View file info...", "alt+3", some);
+        m.separator();
+        let shown = |container: &str| {
+            self.skin.as_ref().is_some_and(|skin| {
+                let window = skin.runtime.window_of(container);
+                window.is_some_and(|w| skin.windows().iter().any(|s| s.id == w.0))
+            })
+        };
+        m.item(
+            command::PLAYLIST_EDITOR,
+            "Playlist Editor",
+            "alt+e",
+            shown("pledit"),
+        );
+        m.item(command::EQUALIZER, "Equalizer", "alt+g", shown("equalizer"));
+        m.item(command::EFFECTS, "Effects", "", self.effects_shown());
+        m.separator();
+        m.sub("Options");
+        self.options(m);
+        m.end();
+        m.sub("Playback");
+        self.playback(m);
+        m.end();
+        m.sub("Visualization");
+        self.visualization(m);
+        m.end();
+        m.sub("Skins");
+        m.item(command::OPEN_SKIN, "Load skin...", "", false);
+        m.separator();
+        self.skin_items(m);
+        m.end();
+        m.separator();
+        m.item(command::QUIT, "Exit", "alt+f4", false);
     }
 
     /// The skins that come with the app, then the listener's own under a line, the one

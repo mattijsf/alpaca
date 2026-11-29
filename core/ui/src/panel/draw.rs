@@ -225,38 +225,7 @@ impl Panel {
                     out.line(&points, 1.4, p.dim);
                 }
             }
-            Kind::Slider {
-                value,
-                min,
-                max,
-                unit,
-                text,
-                ..
-            } => {
-                let room = TRACK_X as f32 - inset - 10.0;
-                out.text(&row.label, label_x, cy, TEXT, false, p.text, room, Cut::End);
-                let moving = matches!(self.dragged, Some((dragged, _)) if dragged == index);
-                let value = match self.dragged {
-                    Some((dragged, value)) if dragged == index => value,
-                    _ => *value,
-                };
-                let track = self.track(rect);
-                let (x, tw) = (track.left as f32, track.width as f32);
-                let span = (max - min).max(1);
-                let part = (value - min).clamp(0, span) as f32 / span as f32;
-                let at = x + (tw - 1.0) * part;
-                out.fill(x, cy - 2.0, tw, 4.0, 2.0, p.track);
-                out.fill(x, cy - 2.0, at - x, 4.0, 2.0, p.accent);
-                let knob = KNOB as f32 + if moving || lit { 2.0 } else { 0.0 };
-                out.knob(at - knob / 2.0, cy - knob / 2.0, knob, p.knob);
-                let said = if text.is_empty() {
-                    format!("{value}{unit}")
-                } else {
-                    text.clone()
-                };
-                let room = VALUE_W as f32;
-                out.text_right(&said, right - inset, cy, SMALL, p.dim, room);
-            }
+            Kind::Slider { .. } => self.draw_slider(out, index, row, rect),
             Kind::Action => {
                 let back = match (held, lit) {
                     (true, _) => p.select,
@@ -285,6 +254,50 @@ impl Panel {
                 out.text_right(value, right - inset, cy, TEXT, p.dim, room - label - 16.0);
             }
         }
+    }
+
+    /// A slider's row: its label, its track up to where it stands, its knob and its value.
+    fn draw_slider(&self, out: &mut Pen, index: usize, row: &Row, rect: Rect) {
+        let Kind::Slider {
+            value,
+            min,
+            max,
+            unit,
+            text,
+            ..
+        } = &row.kind
+        else {
+            return;
+        };
+        let p = self.palette;
+        let lit = self.over(Spot::Row(index));
+        let inset = INSET as f32;
+        let right = rect.right() as f32;
+        let cy = rect.top as f32 + rect.height as f32 / 2.0;
+        let label_x = rect.left as f32 + inset;
+        let room = TRACK_X as f32 - inset - 10.0;
+        out.text(&row.label, label_x, cy, TEXT, false, p.text, room, Cut::End);
+        let moving = matches!(self.dragged, Some((dragged, _)) if dragged == index);
+        let value = match self.dragged {
+            Some((dragged, value)) if dragged == index => value,
+            _ => *value,
+        };
+        let track = self.track(rect);
+        let (x, tw) = (track.left as f32, track.width as f32);
+        let span = (max - min).max(1);
+        let part = (value - min).clamp(0, span) as f32 / span as f32;
+        let at = x + (tw - 1.0) * part;
+        out.fill(x, cy - 2.0, tw, 4.0, 2.0, p.track);
+        out.fill(x, cy - 2.0, at - x, 4.0, 2.0, p.accent);
+        let knob = KNOB as f32 + if moving || lit { 2.0 } else { 0.0 };
+        out.knob(at - knob / 2.0, cy - knob / 2.0, knob, p.knob);
+        let said = if text.is_empty() {
+            format!("{value}{unit}")
+        } else {
+            text.clone()
+        };
+        let room = VALUE_W as f32;
+        out.text_right(&said, right - inset, cy, SMALL, p.dim, room);
     }
 }
 

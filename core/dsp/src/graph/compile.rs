@@ -29,6 +29,14 @@ struct Pending {
 }
 
 /// Checks `graph` and arranges it into a program, or says everything that is wrong with it.
+///
+/// # Errors
+/// Gives every reason the graph is refused: a node that is not wired right, a loop with no
+/// delay in it, more nodes or more delay than the limits allow.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the checks, in the order a graph is refused by"
+)]
 pub fn compile(graph: &Graph) -> Result<Program, Vec<String>> {
     let mut errors = Vec::new();
     let n = graph.nodes.len();
@@ -284,6 +292,10 @@ fn constant(constants: &mut Vec<f32>, pool_start: usize, value: f32) -> Slot {
 
 /// Arranges a checked graph into a program: the control instructions, then the ones that run
 /// every frame, then the writes into the delay lines and the feedback pairs.
+#[expect(
+    clippy::too_many_lines,
+    reason = "an arm for each primitive, all in one place"
+)]
 fn lower(graph: &Graph, order: &[usize], writers: &[usize], control: &[bool]) -> Program {
     let rate = graph.sample_rate.max(1) as f32;
     let mut constants: Vec<f32> = Vec::new();

@@ -395,6 +395,9 @@ pub struct Output {
 impl Output {
     /// Opens the output `open` gives for stereo float at `sample_rate`, with `rack` as its
     /// effects.
+    ///
+    /// # Errors
+    /// Says why the audio device did not open.
     pub fn new(
         sample_rate: u32,
         shared: Arc<Shared>,

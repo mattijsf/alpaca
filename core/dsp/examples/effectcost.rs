@@ -4,6 +4,8 @@
 //! .lua files>`. It runs ten seconds of stereo noise through each at 44.1 kHz and prints the
 //! size of its program and the share of one core it takes while a song plays.
 
+#![expect(clippy::print_stdout, reason = "it prints what it measured")]
+
 use std::path::Path;
 use std::time::Instant;
 

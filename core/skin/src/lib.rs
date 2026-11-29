@@ -121,6 +121,9 @@ impl Skin {
     /// folder the skin's file is in, where a skin it builds on is looked for. `kept` is what
     /// the skin kept when it was last worn: its scripts read it as they start.
     #[allow(clippy::too_many_arguments)]
+    ///
+    /// # Errors
+    /// Says why the bytes are not a skin the engine can run.
     pub fn open(
         bytes: Vec<u8>,
         file_name: &str,
@@ -280,10 +283,10 @@ impl Skin {
             {
                 let mut old = std::mem::take(&mut self.windows);
                 for (id, rect) in placed {
-                    let at = old
-                        .iter()
-                        .position(|w| w.id == id.0)
-                        .expect("checked above");
+                    // every one is there: checked above
+                    let Some(at) = old.iter().position(|w| w.id == id.0) else {
+                        continue;
+                    };
                     let mut window = old.swap_remove(at);
                     window.rect = rect;
                     self.windows.push(window);
@@ -699,6 +702,9 @@ pub fn read_folder(dir: &Path) -> MemoryFiles {
 
 /// The files of a zip archive in memory. A skin zipped inside a folder has that folder
 /// stripped.
+///
+/// # Errors
+/// Says why the bytes are not a zip archive.
 pub fn unzip(bytes: Vec<u8>) -> Result<MemoryFiles, String> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
     let mut all = MemoryFiles::new();

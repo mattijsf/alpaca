@@ -209,7 +209,23 @@ impl App {
     /// The preferences as pages of rows: what the listener can set, by kind, with what each
     /// is set to now.
     pub fn preference_pages(&self) -> Vec<Page> {
-        let player = self.player.borrow();
+        let page = |title: &str, rows: Vec<Row>| Page {
+            title: title.to_string(),
+            lit: false,
+            rows,
+        };
+        vec![
+            page("Look", self.look_rows()),
+            page("Playback", self.playback_rows()),
+            page("Visualizer", self.visualizer_rows()),
+            page("Effects", self.effects_rows()),
+            page("About", self.about_rows()),
+        ]
+    }
+
+    /// The skin worn among those there are, and the windows' size, place in front and
+    /// opacity.
+    fn look_rows(&self) -> Vec<Row> {
         let worn = self.skin_name();
         let skins = self.skins();
         let mut skin_options: Vec<(String, String)> = skins
@@ -229,10 +245,7 @@ impl App {
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_str()))
             .collect();
-        let style = self.vis_style();
-        let folder = |path: Option<PathBuf>| path.map(|p| p.to_string_lossy().into_owned());
-
-        let look = [
+        vec![
             heading("Skin"),
             choice("skin", "Skin", &worn, &skin_options),
             action("skin.open", "Open Skin File…"),
@@ -241,8 +254,13 @@ impl App {
             toggle("double", "Double size", self.zoom > 1),
             toggle("ontop", "Always on top", self.on_top),
             slider("opacity", "Opacity", self.opacity, (40, 100, 10), "%"),
-        ];
-        let playback = [
+        ]
+    }
+
+    /// Shuffle, repeat and which time a classic skin shows.
+    fn playback_rows(&self) -> Vec<Row> {
+        let player = self.player.borrow();
+        vec![
             heading("Playlist"),
             toggle("shuffle", "Shuffle", player.shuffle()),
             toggle("repeat", "Repeat", player.repeat()),
@@ -257,13 +275,18 @@ impl App {
                 },
                 &[("Time elapsed", "elapsed"), ("Time remaining", "remaining")],
             ),
-        ];
+        ]
+    }
+
+    /// What a classic skin's visualizer shows, and the Milkdrop window's presets and cost.
+    fn visualizer_rows(&self) -> Vec<Row> {
+        let style = self.vis_style();
         let mode = match self.vis_mode() {
             VisMode::Analyzer => "analyzer",
             VisMode::Scope => "scope",
             VisMode::Off => "off",
         };
-        let visualizer = [
+        vec![
             heading("In a classic skin"),
             choice(
                 "vis.mode",
@@ -337,34 +360,30 @@ impl App {
                 },
                 &[("Fine", "fine"), ("Coarse, costs less", "coarse")],
             ),
-        ];
-        let effects = [
+        ]
+    }
+
+    /// The way to the Effects window and to the listener's own plug-ins.
+    fn effects_rows(&self) -> Vec<Row> {
+        vec![
             action("effects.open", "Show Effects…"),
             text(
                 "Your plug-ins",
                 &folder(self.plugins_folder()).unwrap_or_else(|| "No folder on this system".into()),
             ),
             action("plugins.reveal", "Show Plug-ins Folder"),
-        ];
-        let about = [
+        ]
+    }
+
+    /// The app's version and where its settings are kept.
+    fn about_rows(&self) -> Vec<Row> {
+        vec![
             text("Alpaca", env!("CARGO_PKG_VERSION")),
             text(
                 "Settings",
                 &folder(self.config.clone()).unwrap_or_else(|| "Not kept on this system".into()),
             ),
             action("settings.reveal", "Show Settings Folder"),
-        ];
-        let page = |title: &str, rows: &[Row]| Page {
-            title: title.to_string(),
-            lit: false,
-            rows: rows.to_vec(),
-        };
-        vec![
-            page("Look", &look),
-            page("Playback", &playback),
-            page("Visualizer", &visualizer),
-            page("Effects", &effects),
-            page("About", &about),
         ]
     }
 
@@ -448,6 +467,11 @@ impl App {
             _ => {}
         }
     }
+}
+
+/// A folder's path as text to show, when there is one.
+fn folder(path: Option<PathBuf>) -> Option<String> {
+    path.map(|p| p.to_string_lossy().into_owned())
 }
 
 /// A row as JSON, for a shell that draws the rows itself: its `id`, `kind`, `label` and

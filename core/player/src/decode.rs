@@ -304,6 +304,9 @@ fn collect(revision: &MetadataRevision, tags: &mut BTreeMap<String, String>) {
 }
 
 /// What the file at `path` is: length, format and tags.
+///
+/// # Errors
+/// Says why the file could not be read as audio.
 pub fn probe(path: &Path) -> Result<FileInfo, String> {
     let opened = open(path)?;
     let params = &opened.params;

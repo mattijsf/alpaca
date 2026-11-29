@@ -12,6 +12,9 @@ use crate::Player;
 
 impl Player {
     /// Adds the file at `path` to the end of the playlist; its place, or what is wrong with it.
+    ///
+    /// # Errors
+    /// Says why the file could not be read as audio.
     pub fn add(&mut self, path: &Path) -> Result<usize, String> {
         self.playlist.push(Entry::read(path)?);
         Ok(self.playlist.len() - 1)
@@ -279,6 +282,9 @@ impl Player {
     }
 
     /// Adds the songs a playlist file names (`.m3u`, `.m3u8` or `.pls`); how many joined.
+    ///
+    /// # Errors
+    /// Says why the list file could not be read.
     pub fn add_list(&mut self, list: &Path) -> Result<usize, String> {
         let text = std::fs::read(list).map_err(|e| e.to_string())?;
         let text = String::from_utf8_lossy(&text);
@@ -309,6 +315,9 @@ impl Player {
     }
 
     /// Writes the playlist as an `.m3u8` file, with each song's length and title.
+    ///
+    /// # Errors
+    /// Says why the file could not be written.
     pub fn save_list(&self, list: &Path) -> Result<(), String> {
         let mut text = String::from("#EXTM3U\n");
         for entry in &self.playlist {

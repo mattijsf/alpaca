@@ -20,7 +20,7 @@ pub use self::windows::*;
 #[allow(unsafe_code)]
 mod mac;
 #[cfg(target_os = "macos")]
-pub use self::mac::*;
+pub(crate) use self::mac::*;
 
 #[cfg(not(any(windows, target_os = "macos")))]
 mod other;
@@ -30,7 +30,7 @@ pub use self::other::*;
 /// A key as a menu shows it beside its item, from how the app spells it: `ctrl+shift+k` is
 /// "Ctrl+Shift+K", `num1` "Num. 1", `return` "Enter".
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn key_label(key: &str) -> String {
+pub(crate) fn key_label(key: &str) -> String {
     let parts: Vec<String> = key
         .split('+')
         .map(|part| match part {
@@ -54,17 +54,17 @@ pub fn key_label(key: &str) -> String {
 }
 
 /// Tells the listener something went wrong.
-pub fn message(text: &str) {
+pub(crate) fn message(text: &str) {
     info(text, "");
 }
 
 /// Opens `file` with whatever the system opens it with.
-pub fn open(file: &std::path::Path) {
+pub(crate) fn open(file: &std::path::Path) {
     run(OPEN, file);
 }
 
 /// Shows `file` in its folder.
-pub fn reveal(file: &std::path::Path) {
+pub(crate) fn reveal(file: &std::path::Path) {
     run(REVEAL, file);
 }
 
@@ -81,7 +81,7 @@ fn run(how: (&str, &[&str]), file: &std::path::Path) {
 
 /// A part of a window's pixels: left, top, width, height.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Part {
+pub(crate) struct Part {
     pub x: i32,
     pub y: i32,
     pub w: i32,
@@ -91,7 +91,7 @@ pub struct Part {
 impl Part {
     /// The smallest part that holds this one and `other`.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub fn union(self, other: Part) -> Part {
+    pub(crate) fn union(self, other: Part) -> Part {
         let (x, y) = (self.x.min(other.x), self.y.min(other.y));
         let right = (self.x + self.w).max(other.x + other.w);
         let bottom = (self.y + self.h).max(other.y + other.h);
@@ -105,7 +105,7 @@ impl Part {
 
     /// The part of this one inside a picture of `w` by `h`.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub fn within(self, w: i32, h: i32) -> Part {
+    pub(crate) fn within(self, w: i32, h: i32) -> Part {
         let (x, y) = (self.x.clamp(0, w), self.y.clamp(0, h));
         let right = (self.x + self.w).clamp(x, w);
         let bottom = (self.y + self.h).clamp(y, h);
@@ -121,7 +121,7 @@ impl Part {
 /// Copies the part `part` of `src`, `w` pixels a row, into `dst`, which is `zoom` times as
 /// wide and as high, each pixel a square of `zoom` by `zoom`.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-pub fn scale(src: &[u32], w: i32, dst: &mut [u32], zoom: i32, part: Part) {
+pub(crate) fn scale(src: &[u32], w: i32, dst: &mut [u32], zoom: i32, part: Part) {
     let (w, z) = (w as usize, zoom.max(1) as usize);
     let stride = w * z;
     let (x0, x1) = (part.x.max(0) as usize, (part.x + part.w).max(0) as usize);

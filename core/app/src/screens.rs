@@ -75,7 +75,7 @@ impl Area {
 }
 
 /// The screen of `screens` that shows the most of `area`; `None` when none shows any of it.
-pub fn screen_of(area: Area, screens: &[Area]) -> Option<usize> {
+pub(crate) fn screen_of(area: Area, screens: &[Area]) -> Option<usize> {
     screens
         .iter()
         .enumerate()

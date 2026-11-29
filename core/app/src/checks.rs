@@ -11,6 +11,9 @@ impl App {
     /// first, the skin's and the app's own, and `windows.txt` with a line for the skin and
     /// its size and one for each window: its place in the order, its id, its frame on the
     /// desktop in points and its size in pixels. Gives the lines. For `--dump`.
+    ///
+    /// # Errors
+    /// Says which file or folder could not be written, and why.
     pub fn dump(&self, folder: &Path) -> Result<Vec<String>, String> {
         let wrong = |error: &dyn std::fmt::Display| format!("{}: {error}", folder.display());
         std::fs::create_dir_all(folder).map_err(|e| wrong(&e))?;

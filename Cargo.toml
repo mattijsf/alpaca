@@ -34,8 +34,13 @@ alpaca-skin = { path = "core/skin" }
 alpaca-sources = { path = "core/sources" }
 alpaca-ui = { path = "core/ui" }
 
+# rustc's lints beyond its defaults
+[workspace.lints.rust]
+# `pub` says another crate may use it; what is not reachable from outside says `pub(crate)`
+unreachable_pub = "warn"
+
 # clippy's pedantic set, as in walkit, less the ones that fight code written in i32 layout
-# pixels, bytes and samples
+# pixels, bytes and samples; clippy.toml has the thresholds
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 cast_possible_truncation = "allow"
@@ -44,10 +49,7 @@ cast_sign_loss = "allow"
 cast_precision_loss = "allow"
 cast_lossless = "allow"
 must_use_candidate = "allow"
-missing_errors_doc = "allow"
-missing_panics_doc = "allow"
 module_name_repetitions = "allow"
-too_many_lines = "allow"
 struct_excessive_bools = "allow"
 many_single_char_names = "allow"
 similar_names = "allow"
@@ -61,6 +63,14 @@ float_cmp = "allow"
 assert_is_empty = "allow"
 # the inner loops of the renderer, the equalizer and the effects are measured with it
 inline_always = "allow"
+# what is left in by mistake
+dbg_macro = "warn"
+todo = "warn"
+# a crate does not print on its own; what a check prints says so where it does
+print_stdout = "warn"
+# a function hard to follow: too deep, or with too many ways through it
+excessive_nesting = "warn"
+cognitive_complexity = "warn"
 
 [profile.release]
 opt-level = 3

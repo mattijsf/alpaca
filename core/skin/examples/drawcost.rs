@@ -4,6 +4,8 @@
 //! drawcost -- <skin>`. It prints, for every window, how many commands of each kind there are
 //! and how long the whole list takes to draw.
 
+#![expect(clippy::print_stdout, reason = "it prints what it measured")]
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;

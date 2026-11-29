@@ -132,6 +132,9 @@ impl Settings {
 
     /// Writes the file when something changed since it was read or last written. The new file
     /// takes the old one's place in one step, so a crash leaves one of the two whole.
+    ///
+    /// # Errors
+    /// Says why the file could not be written.
     pub fn save(&mut self) -> Result<(), String> {
         let Some(file) = &self.file else {
             return Ok(());

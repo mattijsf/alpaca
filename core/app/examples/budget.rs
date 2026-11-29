@@ -11,6 +11,8 @@
 //! - `effect_<file>_percent`: the share of a core each effect that comes with the app takes
 //!   while a song plays at 44.1 kHz in stereo.
 
+#![expect(clippy::print_stdout, reason = "it prints what it measured")]
+
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 

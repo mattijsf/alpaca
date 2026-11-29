@@ -14,7 +14,7 @@ use super::resample::Resampler;
 use alpaca_player::device::{Device, Fill};
 
 /// The system's default output device through `cpal`, open for one sample rate.
-pub struct Output {
+pub(crate) struct Output {
     stream: cpal::Stream,
 }
 
@@ -59,7 +59,7 @@ impl Feed {
 
 impl Output {
     /// Opens the default output, filled by `fill` with stereo at `sample_rate`.
-    pub fn open(sample_rate: u32, fill: Fill) -> Result<Output, String> {
+    pub(crate) fn open(sample_rate: u32, fill: Fill) -> Result<Output, String> {
         let device = cpal::default_host()
             .default_output_device()
             .ok_or("there is no audio output")?;

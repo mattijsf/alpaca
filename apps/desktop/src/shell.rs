@@ -45,13 +45,13 @@ struct Shown {
 
 /// What wakes the shell from outside its windows' events.
 #[derive(Debug, Clone, Copy)]
-pub enum Wake {
+pub(crate) enum Wake {
     /// An item of the menu bar was picked: the command's number.
     Command(i32),
 }
 
 /// The shell: the app, and a window for each of the skin's.
-pub struct Shell {
+pub(crate) struct Shell {
     args: Vec<String>,
     resources: PathBuf,
     /// Wakes the event loop, for the menu bar's picks.
@@ -101,7 +101,7 @@ enum Check {
 impl Shell {
     /// The shell for the command line `args`, with what comes with the app in `resources`.
     /// The app is made when the system is ready for windows.
-    pub fn new(args: Vec<String>, resources: PathBuf, proxy: EventLoopProxy<Wake>) -> Shell {
+    pub(crate) fn new(args: Vec<String>, resources: PathBuf, proxy: EventLoopProxy<Wake>) -> Shell {
         Shell {
             args,
             resources,
@@ -482,6 +482,7 @@ impl Shell {
                 Check::Dump(folder) => {
                     app.guarded(0, App::step);
                     match app.dump(folder) {
+                        #[expect(clippy::print_stdout, reason = "--dump says what it wrote")]
                         Ok(lines) => println!("{}", lines.join("\n")),
                         Err(message) => eprintln!("alpaca: {message}"),
                     }

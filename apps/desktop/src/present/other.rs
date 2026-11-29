@@ -16,34 +16,34 @@ use winit::window::Window;
 use super::{scale, Part};
 
 /// A place on the desktop as winit takes it: in pixels here.
-pub fn position(x: i32, y: i32) -> Position {
+pub(crate) fn position(x: i32, y: i32) -> Position {
     PhysicalPosition::new(x, y).into()
 }
 
 /// The pixels a point of the desktop is, on a screen that shows everything `scale` times as
 /// large: a point here is a pixel.
-pub fn density(_scale: f64) -> f64 {
+pub(crate) fn density(_scale: f64) -> f64 {
     1.0
 }
 
 /// A size on the desktop as winit takes it: in pixels here.
-pub fn size(w: i32, h: i32) -> Size {
+pub(crate) fn size(w: i32, h: i32) -> Size {
     PhysicalSize::new(w.max(1) as u32, h.max(1) as u32).into()
 }
 
 /// The menu bar: this system has none for the player, whose menus are popups.
-pub fn menu_bar(_items: &[MenuItem], _picked: Box<dyn Fn(i32)>) {}
+pub(crate) fn menu_bar(_items: &[MenuItem], _picked: Box<dyn Fn(i32)>) {}
 
 /// A window, as the calls here take it.
-pub type Handle = usize;
+pub(crate) type Handle = usize;
 
 /// A number for `window`, the same for as long as it lives.
-pub fn handle(window: &Window) -> Handle {
+pub(crate) fn handle(window: &Window) -> Handle {
     u64::from(window.id()) as usize
 }
 
 /// The pixels of one window.
-pub struct Surface {
+pub(crate) struct Surface {
     window: Rc<Window>,
     buffer: Option<softbuffer::Surface<Rc<Window>, Rc<Window>>>,
     /// The pixels as last shown, `zoom` times as large.
@@ -53,7 +53,7 @@ pub struct Surface {
 
 impl Surface {
     /// The pixels of `window`, to be shown with [`Surface::show`].
-    pub fn new(window: &Rc<Window>) -> Surface {
+    pub(crate) fn new(window: &Rc<Window>) -> Surface {
         let buffer = softbuffer::Context::new(window.clone())
             .and_then(|context| softbuffer::Surface::new(&context, window.clone()))
             .map_err(|error| eprintln!("alpaca: a window cannot show pixels: {error}"))
@@ -68,13 +68,13 @@ impl Surface {
 
     /// The window has what shadow the system gives a window without a frame.
     #[allow(clippy::unused_self)]
-    pub fn set_shadow(&mut self, _shadow: bool) {}
+    pub(crate) fn set_shadow(&mut self, _shadow: bool) {}
 
     /// Shows `pixels`, `w` by `h`, `zoom` times as large at `frame` on the desktop. Only
     /// `changed` is copied again when the size is the same as before. The opacity is not
     /// shown yet.
     #[allow(clippy::too_many_arguments)]
-    pub fn show(
+    pub(crate) fn show(
         &mut self,
         pixels: &[u32],
         w: i32,
@@ -100,7 +100,7 @@ impl Surface {
     }
 
     /// Gives the system the pixels as they are.
-    pub fn update(&mut self, _frame: Area, _opacity: i32) {
+    pub(crate) fn update(&mut self, _frame: Area, _opacity: i32) {
         let (Some(surface), Some(w), Some(h)) = (
             self.buffer.as_mut(),
             NonZeroU32::new(self.size.0 as u32),
@@ -119,17 +119,17 @@ impl Surface {
     }
 
     /// Moves the window to `frame`'s corner.
-    pub fn place(&self, frame: Area) {
+    pub(crate) fn place(&self, frame: Area) {
         self.window.set_outer_position(position(frame.x, frame.y));
     }
 }
 
 /// Puts the windows in this order, the first at the bottom: not done here yet.
-pub fn order(_bottom_to_top: &[Handle]) {}
+pub(crate) fn order(_bottom_to_top: &[Handle]) {}
 
 /// The screens, as winit knows them: the main one first. They are whole screens, with any
 /// panels on them.
-pub fn screens(event_loop: &ActiveEventLoop) -> Vec<Area> {
+pub(crate) fn screens(event_loop: &ActiveEventLoop) -> Vec<Area> {
     let main = event_loop.primary_monitor();
     let mut screens: Vec<(bool, Area)> = event_loop
         .available_monitors()
@@ -144,53 +144,53 @@ pub fn screens(event_loop: &ActiveEventLoop) -> Vec<Area> {
 }
 
 /// Where the mouse is on the desktop, when the system says; here it does not.
-pub fn cursor() -> Option<(i32, i32)> {
+pub(crate) fn cursor() -> Option<(i32, i32)> {
     None
 }
 
 /// How soon and how near a second press is to make a double click.
-pub fn double_click() -> (Duration, i32) {
+pub(crate) fn double_click() -> (Duration, i32) {
     (Duration::from_millis(500), 4)
 }
 
 /// Shows `items` as a popup menu and gives the number picked: not done here yet, so none.
-pub fn popup(_items: &[MenuItem], _at: Option<(i32, i32)>, _owner: Handle) -> i32 {
+pub(crate) fn popup(_items: &[MenuItem], _at: Option<(i32, i32)>, _owner: Handle) -> i32 {
     eprintln!("alpaca: popup menus are not shown on this system yet");
     0
 }
 
 /// Tells the listener something: `title`, and `text` under it. On the terminal for now.
-pub fn info(title: &str, text: &str) {
+pub(crate) fn info(title: &str, text: &str) {
     eprintln!("alpaca: {title}\n{text}");
 }
 
 /// Lets the listener pick what `picker` asks for: not done here yet, so nothing.
-pub fn ask(_picker: &Picker, _owner: Handle) -> Vec<String> {
+pub(crate) fn ask(_picker: &Picker, _owner: Handle) -> Vec<String> {
     eprintln!("alpaca: nothing can be picked on this system yet");
     Vec::new()
 }
 
 /// The program that opens a file with what the system opens it with, and the one that shows
 /// a file in its folder, which here opens the file too.
-pub const OPEN: (&str, &[&str]) = ("xdg-open", &[]);
+pub(crate) const OPEN: (&str, &[&str]) = ("xdg-open", &[]);
 /// See [`OPEN`].
-pub const REVEAL: (&str, &[&str]) = ("xdg-open", &[]);
+pub(crate) const REVEAL: (&str, &[&str]) = ("xdg-open", &[]);
 
 /// Takes the window `other` into the group around `main`: nothing to do here, where a window
 /// is owned by the main one from the start, or not grouped at all.
-pub fn hold(_main: Handle, _other: Handle) {}
+pub(crate) fn hold(_main: Handle, _other: Handle) {}
 
 /// Lets `other` go from the group around `main` before it moves: nothing to do here, where
 /// the system moves no window along with another.
-pub fn let_go(_main: Handle, _other: Handle) {}
+pub(crate) fn let_go(_main: Handle, _other: Handle) {}
 
 /// Takes the app's windows out of sight: the main window is minimized, and what it owns
 /// goes with it.
-pub fn hide(main: &Window) {
+pub(crate) fn hide(main: &Window) {
     main.set_minimized(true);
 }
 
 /// Shows who made the app.
-pub fn about() {
+pub(crate) fn about() {
     info("Alpaca", concat!("Version ", env!("CARGO_PKG_VERSION")));
 }

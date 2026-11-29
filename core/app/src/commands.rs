@@ -15,6 +15,10 @@ const FADE_SECONDS: f32 = 1.5;
 impl App {
     /// Does the command with number `id`: what a pick from a menu, or a key that stands for
     /// one, asks for. A command that needs a selection or a song does nothing without one.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "an arm for each command, all in one place"
+    )]
     pub fn command(&mut self, id: i32) {
         use super::command::{
             ABOUT, ADD_FILES, ADD_FOLDER, ADD_URL, CHOOSE_PRESETS, CLEAR, CROP, DOUBLE_SIZE,

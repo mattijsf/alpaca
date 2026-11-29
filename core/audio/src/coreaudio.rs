@@ -15,13 +15,13 @@ const DEVICE_BUFFER_FRAME_SIZE: u32 = 0x6673_697a;
 const BLOCK_FRAMES: u32 = 2048;
 
 /// The Mac's default output unit, open for one sample rate.
-pub struct Output {
+pub(crate) struct Output {
     unit: AudioUnit,
 }
 
 impl Output {
     /// Opens the default output for stereo float at `sample_rate`, filled by `fill`.
-    pub fn open(sample_rate: u32, mut fill: Fill) -> Result<Output, String> {
+    pub(crate) fn open(sample_rate: u32, mut fill: Fill) -> Result<Output, String> {
         let error = |e: coreaudio::Error| e.to_string();
         let mut unit = AudioUnit::new(IOType::DefaultOutput).map_err(error)?;
         unit.uninitialize().map_err(error)?;

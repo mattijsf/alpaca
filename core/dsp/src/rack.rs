@@ -191,6 +191,9 @@ impl Rack {
     /// Adds a plug-in from its source, off and at its defaults; its place in the rack. A
     /// plug-in with the id of one already there takes that one's place, and keeps its settings
     /// where the controls still exist.
+    ///
+    /// # Errors
+    /// Says why the plug-in was refused, as [`Plugin::load`] does.
     pub fn add(&mut self, source: &str) -> Result<usize, String> {
         let plugin = Plugin::load(source)?;
         let mut effect = Effect {

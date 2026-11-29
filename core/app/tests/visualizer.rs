@@ -10,6 +10,10 @@ use alpaca_app::{command, App, Ask, Menu, Request};
 
 use common::*;
 
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "one walk through the presets, start to end"
+)]
 #[test]
 fn presets_go_round_by_name() {
     assert_eq!(

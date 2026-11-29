@@ -82,6 +82,9 @@ impl Entry {
 
     /// Reads the file at `path`: what it is and what it is called. A radio stream's address is
     /// taken as it is: what the stream is shows when it plays.
+    ///
+    /// # Errors
+    /// Says why the file could not be read as audio.
     pub fn read(path: &Path) -> Result<Entry, String> {
         if decode::is_url(path) {
             return Ok(Entry {

@@ -161,6 +161,10 @@ pub struct Plugin {
 impl Plugin {
     /// Loads a plug-in from its source. It is refused, with the reason, when the script fails,
     /// leaves something out, or cannot be built for stereo at 44.1, 48 and 22.05 kHz.
+    ///
+    /// # Errors
+    /// Says why the text is not a plug-in: Lua that does not run or runs too long, no `plugin`
+    /// block, or a graph the engine refuses.
     pub fn load(source: &str) -> Result<Plugin, String> {
         if source.len() > MAX_SOURCE {
             return Err(format!("the file is larger than {} KiB", MAX_SOURCE / 1024));
@@ -185,6 +189,9 @@ impl Plugin {
     }
 
     /// The plug-in's program for audio at `sample_rate` with `channels` channels.
+    ///
+    /// # Errors
+    /// Says why the graph could not be built for this sample rate and these channels.
     pub fn build(&self, sample_rate: u32, channels: usize) -> Result<Program, String> {
         let lua = run(&self.source)?;
         let build: mlua::Function = lua
