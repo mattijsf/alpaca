@@ -358,8 +358,11 @@ they come back in this order (What to do next has it too):
     it are gone), and is Winamp's Jump to file (J: every word typed has to be in the
     song's name) and Jump to time (Ctrl+J). Seen typed into on all three systems, pasted
     into on Windows and Linux; Command with V on the Mac was not pressed.
-  - [ ] Panels still lack: keys (Tab, the arrows, Space), a list that
-    scrolls, the wheel, and what a screen reader needs. Bold text on the Mac is the regular
+  - [x] Panels by the keys: Tab and Shift+Tab go through the list of pages and the rows
+    that can be set, the arrows set a slider, a choice or a switch and show another page,
+    Space or Return presses. What has the keys shows a line around it. Until Tab is
+    pressed every key but Escape stays the player's, as before.
+  - [ ] Panels still lack what a screen reader needs. Bold text on the Mac is the regular
     letters thickened, since walkit's `Font` reads the first face of a file and no weight
     of a variable font. A screen of another sharpness than the main one gets the main
     one's scale until a window moves to it.

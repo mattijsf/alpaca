@@ -11,6 +11,9 @@
 //! page shown in groups at its right, light or dark as the system is ([`Palette`]). It is
 //! drawn with [`crate::paint`] at the screen's own pixels, however large the skin is shown.
 //!
+//! The keys work it too ([`Panel::key`]): Tab goes through the list of pages and the rows
+//! that can be set, the arrows set what has the keys, Space or Return presses it.
+//!
 //! Everything is in units from the panel's top left corner: a unit is a point on a screen of
 //! the usual sharpness, and [`Panel::draw`] takes how many pixels one is.
 
@@ -82,6 +85,9 @@ pub struct Panel {
     hover: Option<Spot>,
     /// A slider's value while it is dragged, by its row: shown in place of the row's own.
     dragged: Option<(usize, i32)>,
+    /// What the keys go to, once Tab was pressed: the list of pages, or a row. A press of
+    /// the mouse takes it away again.
+    focus: Option<Spot>,
     /// Whether the close button is the red dot at the top left, as a Mac's windows have it;
     /// else a cross at the top right.
     close_left: bool,
@@ -98,6 +104,7 @@ impl Panel {
             pressed: None,
             hover: None,
             dragged: None,
+            focus: None,
             close_left: cfg!(target_os = "macos"),
         }
     }
@@ -128,6 +135,10 @@ impl Panel {
     pub fn show_page(&mut self, page: usize) {
         if page < self.pages.len() {
             self.page = page;
+            // the keys do not stay on a row of the page that went
+            if let Some(Spot::Row(_) | Spot::Tab(_)) = self.focus {
+                self.focus = Some(Spot::Tab(page));
+            }
         }
     }
 
@@ -254,6 +265,7 @@ impl Panel {
 
     /// The mouse went down at `x`, `y`. Gives the spot it went down on.
     pub fn press(&mut self, x: i32, y: i32) -> Option<Spot> {
+        self.focus = None;
         self.pressed = self.spot(x, y);
         self.pressed
     }
@@ -322,6 +334,112 @@ impl Panel {
                 },
                 None => Outcome::Nothing,
             },
+        }
+    }
+
+    /// What the keys go to: a page's name in the list, or a row; `None` until Tab is
+    /// pressed, and after a press of the mouse.
+    pub fn focus(&self) -> Option<Spot> {
+        self.focus
+    }
+
+    /// The rows of the page shown that the keys can go to: those that can be set or
+    /// pressed.
+    fn stops(&self) -> Vec<usize> {
+        let set = |row: &Row| !matches!(row.kind, Kind::Heading | Kind::Text(_));
+        let rows = self.rows().iter().enumerate();
+        rows.filter(|(_, row)| set(row)).map(|(i, _)| i).collect()
+    }
+
+    /// Moves the keys on to the next stop, or back: the list of pages, then each row that
+    /// can be set, and round again.
+    fn tab(&mut self, back: bool) {
+        let mut ring = vec![Spot::Tab(self.page)];
+        ring.extend(self.stops().into_iter().map(Spot::Row));
+        let at = self
+            .focus
+            .and_then(|focus| ring.iter().position(|stop| *stop == focus));
+        let count = ring.len();
+        let next = match (at, back) {
+            (Some(at), false) => (at + 1) % count,
+            (Some(at), true) => (at + count - 1) % count,
+            (None, false) => 0,
+            (None, true) => count - 1,
+        };
+        self.focus = Some(ring[next]);
+    }
+
+    /// Answers a key by its name. `tab` and `shift+tab` go through the list of pages and
+    /// the rows that can be set. With the keys on the list, `up` and `down` show another
+    /// page. On a row, `up` and `down` go to the row before and after, `left` and `right`
+    /// set a slider a step lower or higher, a choice to the option before or after and a
+    /// switch off or on, and `space` or `return` flips a switch, presses an action or asks
+    /// for a choice's options. Until Tab is pressed no other key is the panel's: `None`
+    /// says the key was not, and is the caller's to give to something else.
+    pub fn key(&mut self, key: &str) -> Option<Outcome> {
+        match (key, self.focus) {
+            ("tab", _) => self.tab(false),
+            ("shift+tab", _) => self.tab(true),
+            ("up" | "down", Some(Spot::Tab(_))) => {
+                let count = self.pages.len().max(1);
+                let step = if key == "up" { count - 1 } else { 1 };
+                self.page = (self.page + step) % count;
+                self.focus = Some(Spot::Tab(self.page));
+            }
+            ("up", Some(Spot::Row(_))) => self.tab(true),
+            ("down", Some(Spot::Row(_))) => self.tab(false),
+            ("left" | "right" | "space" | "return", Some(Spot::Row(index))) => {
+                return Some(self.set_by_key(index, key));
+            }
+            ("left" | "right" | "space" | "return", Some(_)) => {}
+            _ => return None,
+        }
+        Some(Outcome::Nothing)
+    }
+
+    /// What a key does to row `index`: see [`Panel::key`].
+    fn set_by_key(&self, index: usize, key: &str) -> Outcome {
+        let Some(row) = self.rows().get(index) else {
+            return Outcome::Nothing;
+        };
+        let changed = |value: String| {
+            Outcome::Changed(Change {
+                id: row.id.clone(),
+                value,
+            })
+        };
+        let up = key == "right";
+        let press = key == "space" || key == "return";
+        match &row.kind {
+            Kind::Toggle(on) if press => changed(u8::from(!on).to_string()),
+            Kind::Toggle(on) if *on != up => changed(u8::from(up).to_string()),
+            Kind::Action if press => changed(String::new()),
+            Kind::Choice { .. } if press => Outcome::Choose(index),
+            Kind::Choice { value, options } => {
+                let now = options.iter().position(|(_, v)| v == value).unwrap_or(0);
+                let next = if up { now + 1 } else { now.wrapping_sub(1) };
+                match options.get(next) {
+                    Some((_, picked)) => changed(picked.clone()),
+                    None => Outcome::Nothing,
+                }
+            }
+            Kind::Slider {
+                value,
+                min,
+                max,
+                step,
+                ..
+            } if !press => {
+                let step = (*step).max(1);
+                let next = if up { value + step } else { value - step };
+                let next = next.clamp(*min, *max);
+                if next == *value {
+                    Outcome::Nothing
+                } else {
+                    changed(next.to_string())
+                }
+            }
+            _ => Outcome::Nothing,
         }
     }
 

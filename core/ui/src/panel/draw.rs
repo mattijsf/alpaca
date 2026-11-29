@@ -117,6 +117,18 @@ impl Panel {
         for (i, row) in rows.iter().enumerate() {
             self.draw_row(&mut out, i, row, rects[i]);
         }
+        // what the keys go to, marked while the panel has them
+        let marked = self.focus.filter(|_| active).map(|focus| match focus {
+            Spot::Tab(page) => self.tab_rect(page),
+            Spot::Row(row) => rects.get(row).copied().unwrap_or(Rect::new(0, 0, 0, 0)),
+            Spot::Title | Spot::Close => Rect::new(0, 0, 0, 0),
+        });
+        let (mark, color) = match marked {
+            Some(rect) => (rect, p.accent),
+            None => (Rect::new(0, 0, 0, 0), Color(0)),
+        };
+        let (x, y) = (mark.left as f32, mark.top as f32);
+        out.ring(x, y, mark.width as f32, mark.height as f32, 8.0, color);
         // the line around the panel, over all of it
         out.ring(0.0, 0.0, w, h, radius, p.edge);
         out.shapes

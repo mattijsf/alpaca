@@ -464,3 +464,30 @@ fn the_keys_go_through_the_windows_from_the_top_down_and_round() {
     assert_eq!(app.window_after(77, false), Some(order[0]));
     assert_eq!(app.window_after(77, true), Some(PREFERENCES_WINDOW));
 }
+
+#[test]
+fn the_keys_set_a_preference() {
+    let mut app = start("panel-keys");
+    app.command(command::PREFERENCES);
+    app.step();
+    // without Tab the arrows stay the player's: they are not the panel's
+    assert!(!app.on_top());
+    // Tab to the list of pages, then on through the rows to "Always on top"
+    let pages = app.preference_pages();
+    let row = pages[0]
+        .rows
+        .iter()
+        .filter(|row| !matches!(row.kind, Kind::Heading | Kind::Text(_)))
+        .position(|row| row.id == "ontop")
+        .expect("the row on the first page");
+    for _ in 0..=row + 1 {
+        assert!(app.key_in(PREFERENCES_WINDOW, "tab"));
+    }
+    assert!(app.key_in(PREFERENCES_WINDOW, "space"));
+    assert!(app.on_top(), "Space flipped the switch the keys were on");
+    // the panel reads its rows again at the next step
+    app.step();
+    assert!(app.key_in(PREFERENCES_WINDOW, "left"));
+    assert!(!app.on_top(), "the left arrow switched it off");
+    assert_ne!(app.step(), 0, "the panel shows it");
+}

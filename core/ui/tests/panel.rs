@@ -182,3 +182,75 @@ fn pages_named_at_the_side_are_picked_there() {
     assert_eq!(panel.spot(at.0, at.1), Some(Spot::Row(1)));
     assert_eq!(panel.size(), (w, h));
 }
+
+#[test]
+fn the_keys_work_a_panel_once_tab_was_pressed() {
+    let mut panel = panel();
+    let changed = |id: &str, value: &str| {
+        Some(Outcome::Changed(Change {
+            id: id.into(),
+            value: value.into(),
+        }))
+    };
+    // until Tab is pressed no key is the panel's
+    assert_eq!(panel.focus(), None);
+    for key in ["space", "left", "down", "return", "x"] {
+        assert_eq!(panel.key(key), None, "{key}");
+    }
+
+    // Tab: the list of pages, then each row that can be set, and round again
+    assert_eq!(panel.key("tab"), Some(Outcome::Nothing));
+    assert_eq!(panel.focus(), Some(Spot::Tab(0)));
+    let mut stops = Vec::new();
+    for _ in 0..4 {
+        panel.key("tab");
+        stops.push(panel.focus().unwrap());
+    }
+    let rows = [1, 2, 3, 4].map(Spot::Row);
+    assert_eq!(stops, rows, "past the heading");
+    panel.key("tab");
+    assert_eq!(panel.focus(), Some(Spot::Tab(0)));
+    panel.key("shift+tab");
+    assert_eq!(panel.focus(), Some(Spot::Row(4)));
+
+    // on a row: Space presses, the arrows set
+    assert_eq!(panel.key("space"), changed("go", ""));
+    panel.key("up");
+    assert_eq!(panel.focus(), Some(Spot::Row(3)));
+    assert_eq!(panel.key("right"), changed("level", "50"));
+    assert_eq!(
+        panel.key("left"),
+        Some(Outcome::Nothing),
+        "at its least already"
+    );
+    panel.key("up");
+    assert_eq!(panel.key("left"), changed("mode", "a"));
+    assert_eq!(
+        panel.key("right"),
+        Some(Outcome::Nothing),
+        "no option after the last"
+    );
+    assert_eq!(panel.key("return"), Some(Outcome::Choose(2)));
+    panel.key("up");
+    assert_eq!(panel.key("space"), changed("loud", "1"));
+    assert_eq!(panel.key("right"), changed("loud", "1"));
+    assert_eq!(panel.key("left"), Some(Outcome::Nothing), "off already");
+    assert_eq!(panel.key("q"), None, "not a key of the panel's");
+
+    // on the list of pages the arrows show another page; a press of the mouse takes the
+    // keys away again
+    panel.key("shift+tab");
+    assert_eq!(panel.focus(), Some(Spot::Tab(0)));
+    panel.key("down");
+    assert_eq!((panel.page(), panel.focus()), (1, Some(Spot::Tab(1))));
+    panel.key("tab");
+    assert_eq!(
+        panel.focus(),
+        Some(Spot::Tab(1)),
+        "a page with nothing to set"
+    );
+    panel.key("down");
+    assert_eq!(panel.page(), 0, "round to the first");
+    panel.press(300, 200);
+    assert_eq!(panel.focus(), None);
+}

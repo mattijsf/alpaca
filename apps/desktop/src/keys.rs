@@ -43,6 +43,7 @@ pub(crate) fn name(event: &KeyEvent, held: ModifiersState) -> Option<String> {
             NamedKey::End => "end".into(),
             NamedKey::Insert => "insert".into(),
             NamedKey::Escape => "escape".into(),
+            NamedKey::Tab => "tab".into(),
             NamedKey::F1 => "f1".into(),
             NamedKey::F2 => "f2".into(),
             NamedKey::F3 => "f3".into(),

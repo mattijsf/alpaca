@@ -636,15 +636,26 @@ impl App {
         which.is_some()
     }
 
-    /// A key pressed in window `window`: Escape closes a panel. True when it was a panel's.
+    /// A key pressed in window `window`. In a panel Escape closes it, and Tab, the arrows,
+    /// Space and Return work its rows ([`Panel::key`]). True when the panel took the key;
+    /// its other keys are the player's.
     pub(super) fn panel_key(&mut self, window: u32, key: &str) -> bool {
-        match Which::of(window) {
-            Some(which) if key == "escape" => {
-                self.close_panel(which);
-                true
-            }
-            _ => false,
+        let Some(which) = Which::of(window) else {
+            return false;
+        };
+        if key == "escape" {
+            self.close_panel(which);
+            return true;
         }
+        let outcome = self.panel_mut(which).and_then(|w| w.panel.key(key));
+        match outcome {
+            None => return false,
+            Some(Outcome::Changed(change)) => self.panel_changed(which, &change),
+            Some(Outcome::Choose(row)) => self.choose(which, row),
+            Some(Outcome::Close) => self.close_panel(which),
+            Some(Outcome::Nothing) => {}
+        }
+        true
     }
 
     /// Lets the listener pick one of the options of the choice at `row` of the panel `which`,
