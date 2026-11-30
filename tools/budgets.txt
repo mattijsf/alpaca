@@ -23,3 +23,8 @@ effect_virtualbass_percent    0.54    # 0.35
 effect_width_percent          0.05    # 0.015
 # a song at 44.1 kHz converted for a device at 48 kHz (Windows and Linux)
 resample_percent              0.26    # 0.14-0.17
+# the Media Library with 300,000 tracks, its index in a file
+library_scan_ms               25000   # 16500 filled from nothing and put in order twice, without reading tags
+library_page_us               5000    # 35    a page of all tracks, at the start and near the end
+library_search_ms             15      # 6.7   a key typed into the search: the count and the first page
+library_groups_us             5000    # 110   a page of artists, an artist's albums, an album's tracks

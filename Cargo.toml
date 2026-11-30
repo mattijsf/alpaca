@@ -7,6 +7,7 @@ members = [
     "core/app",
     "core/audio",
     "core/dsp",
+    "core/library",
     "core/player",
     "core/skin",
     "core/sources",
@@ -29,6 +30,7 @@ walkit = { git = "https://github.com/mattijsf/walkit", rev = "abdd91237817fd5b65
 alpaca-app = { path = "core/app" }
 alpaca-audio = { path = "core/audio" }
 alpaca-dsp = { path = "core/dsp" }
+alpaca-library = { path = "core/library" }
 alpaca-player = { path = "core/player" }
 alpaca-skin = { path = "core/skin" }
 alpaca-sources = { path = "core/sources" }

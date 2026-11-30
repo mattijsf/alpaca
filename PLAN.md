@@ -246,8 +246,16 @@ they come back in this order (What to do next has it too):
   local copy of an album before a source's. Budgets at 300,000 tracks: a first page
   under 5 ms, a search under 15 ms a key, the app under 60 MB with the library open.
   - [x] `alpaca-tags` (`core/tags`): a file's tags, length and picture.
-  - [ ] `alpaca-library`: the index, the scan, the questions a window asks, with tests
-    and budgets.
+  - [x] `alpaca-library` (`core/library`): the index, the scan, the questions a window
+    asks. Every track has its place in the library's order as a number, and its words are
+    filed under that place, so a page is a range and what a search finds needs no
+    sorting; the places are worked out again after a scan that changed something. With
+    300,000 made-up tracks, the index in a file: a page 0.04 ms wherever in the list, a
+    key typed into the search 6.5 ms at worst (count and first page), a page of artists,
+    albums and an album's tracks 0.1 ms together; filling it from nothing 16 s without
+    the reading of tags, of which putting it in order is 5 s each time; the whole budget
+    run stays at 51 MB. These are in `tools/budgets.txt`. Not in it yet: folders as a
+    view, the play log, sources, pictures.
   - [ ] `alpaca-ui`: a list with columns and a tree.
   - [ ] The Library window, files only.
   - [ ] Art in the list, folders, the play log and smart lists.
@@ -532,6 +540,10 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, `alpaca-library`: the Media Library's index, measured at 300,000 tracks.
+  A first try kept a track's place in a column beside the search index: a search then
+  cost 17 to 29 ms, for the sorting of what it found; filed under the place itself it
+  is 0.03 to 0.7 ms a page.
 - 2026-11-30, the Media Library begins, after the owner's answers (SQLite in a crate of
   the core, the app's modern look, tree and panes, art in the list, Android's whole set).
   First step: `alpaca-tags` (`core/tags`), which reads a file's tags, length and picture;

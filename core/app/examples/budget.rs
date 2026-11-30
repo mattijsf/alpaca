@@ -10,18 +10,29 @@
 //! - `panels_idle_step_us`: a step with both open and nothing changed.
 //! - `effect_<file>_percent`: the share of a core each effect that comes with the app takes
 //!   while a song plays at 44.1 kHz in stereo.
+//! - `library_scan_ms`: a Media Library of 300,000 tracks filled from nothing, without the
+//!   reading of the files' tags, and put in order.
+//! - `library_page_us`: a page of all its tracks, the first and one near the end, the slower
+//!   of the two.
+//! - `library_search_ms`: what a key typed into the search costs: how many tracks are found
+//!   and the first page of them, for the slowest of a few words typed letter by letter.
+//! - `library_groups_us`: a page of the artists, of an artist's albums and of an album's
+//!   tracks, together.
 //! - `resample_percent`: the share of a core a song at 44.1 kHz takes to convert for a device
 //!   at 48 kHz, as on Windows and Linux.
 
 #![expect(clippy::print_stdout, reason = "it prints what it measured")]
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use alpaca_app::{command, App, Options};
 use alpaca_audio::resample::Resampler;
 use alpaca_dsp::graph::Engine;
 use alpaca_dsp::lua::Plugin;
+use alpaca_library::scan::{scan, Entry, Job};
+use alpaca_library::{Index, Read, Scope, View};
 use alpaca_player::Player;
 
 const STEPS: u32 = 500;
@@ -75,6 +86,137 @@ fn main() {
 
     effects(&resources.join("plugins"));
     resample();
+    library();
+}
+
+/// The words the made-up library's names are put together from.
+const WORDS: [&str; 48] = [
+    "blue", "night", "river", "stone", "fire", "glass", "summer", "winter", "heart", "road",
+    "light", "shadow", "golden", "silver", "electric", "velvet", "paper", "moon", "sun", "rain",
+    "wild", "quiet", "broken", "little", "big", "last", "first", "love", "dream", "city", "ocean",
+    "mountain", "garden", "train", "radio", "mirror", "ghost", "angel", "devil", "dance", "song",
+    "story", "memory", "morning", "evening", "dust", "honey", "thunder",
+];
+
+/// A name of `count` words that is always the same for the same `seed`.
+fn name(seed: u64, count: u64) -> String {
+    let mut seed = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    let mut words = Vec::new();
+    for _ in 0..count {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        words.push(WORDS[(seed >> 33) as usize % WORDS.len()]);
+    }
+    words.join(" ")
+}
+
+/// The number at the end of a made-up folder's or file's name.
+fn numbered(path: &Path) -> u64 {
+    let name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
+    let digits = name
+        .as_deref()
+        .and_then(|n| n.rsplit(' ').next().map(str::to_string));
+    digits.and_then(|d| d.parse().ok()).unwrap_or(0)
+}
+
+/// A library of 2,000 artists with 10 albums of 15 tracks each, which exists nowhere: the
+/// scan is told what each folder holds and what each file's tags say.
+fn library() {
+    let entry = |name: String, folder: bool| Entry {
+        name,
+        folder,
+        stamp: (1, 1),
+    };
+    let list = |folder: &Path| {
+        let deep = folder.components().count();
+        Some(match deep {
+            // "/music", an artist's folder, an album's
+            2 => (0..2000)
+                .map(|a| entry(format!("artist {a}"), true))
+                .collect(),
+            3 => (0..10).map(|b| entry(format!("album {b}"), true)).collect(),
+            _ => (1..=15)
+                .map(|t| entry(format!("track {t}.flac"), false))
+                .collect(),
+        })
+    };
+    let read = |file: &Path| {
+        let album = file.parent()?;
+        let (artist, record, number) = (numbered(album.parent()?), numbered(album), numbered(file));
+        let disc = artist * 10 + record;
+        Some(Read {
+            title: name(disc * 100 + number, 3),
+            artist: format!("{} {artist}", name(artist + 1_000_000, 2)),
+            album: name(disc + 2_000_000, 3),
+            genre: ["Rock", "Jazz", "Pop", "Folk", "Classical"][(disc % 5) as usize].to_string(),
+            year: 1960 + (disc % 60) as i32,
+            track: number as i32,
+            length_ms: 200_000,
+            ..Read::default()
+        })
+    };
+    // in a file, as the app has it: what it keeps in memory is then the app's to count
+    let folder = std::env::temp_dir().join(format!("alpaca-budget-library-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder for the index");
+    let index = Index::open(&folder.join("Library.db")).expect("an index");
+    let job = Job {
+        folders: &[PathBuf::from("/music")],
+        list: &list,
+        read: &read,
+        stop: &AtomicBool::new(false),
+    };
+    let began = Instant::now();
+    let done = scan(&index, &job, &mut |_| {}).expect("the scan");
+    assert_eq!(done.read, 300_000);
+    println!(
+        "library_scan_ms {:.0}",
+        began.elapsed().as_secs_f64() * 1000.0
+    );
+
+    // each question a few times, the quickest counted
+    let quickest = |ask: &dyn Fn()| {
+        let times = (0..5).map(|_| {
+            let began = Instant::now();
+            ask();
+            began.elapsed().as_secs_f64()
+        });
+        times.fold(f64::MAX, f64::min)
+    };
+    let all = View::of(Scope::All);
+    let page = |from: usize| {
+        quickest(&|| {
+            assert_eq!(index.tracks(&all, from, 60).expect("a page").len(), 60);
+        })
+    };
+    println!("library_page_us {:.1}", page(0).max(page(299_000)) * 1e6);
+    let mut slowest = 0f64;
+    for typed in ["blue river stone", "thunder", "the night", "s"] {
+        for end in 1..=typed.len() {
+            let view = all.clone().searched(&typed[..end]);
+            let key = quickest(&|| {
+                let found = index.count(&view).expect("a count");
+                let shown = index.tracks(&view, 0, 60).expect("a page").len();
+                assert_eq!(shown, found.min(60));
+            });
+            if std::env::var("ALPACA_BUDGET_EACH").is_ok() {
+                eprintln!("{:>8.2} ms  {}", key * 1000.0, &typed[..end]);
+            }
+            slowest = slowest.max(key);
+        }
+    }
+    println!("library_search_ms {:.2}", slowest * 1000.0);
+    let groups = quickest(&|| {
+        let artists = index.artists("", 1000, 60).expect("the artists");
+        let albums = index
+            .albums(Some(artists[0].id), "", 0, 60)
+            .expect("the albums");
+        let view = View::of(Scope::Album(albums[0].id));
+        assert_eq!(index.tracks(&view, 0, 60).expect("the tracks").len(), 15);
+    });
+    println!("library_groups_us {:.1}", groups * 1e6);
+    drop(index);
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// Ten seconds of a song at 44.1 kHz converted for a device at 48 kHz, in the device's
