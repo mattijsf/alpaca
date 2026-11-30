@@ -663,6 +663,9 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, tests write in folders they get again at the next run (`core/scratch`).
+  Before, every test left a folder for each run in the temporary folder: 13,500 of them
+  and 2.8 GB on the owner's Mac when its disk ran full during a gate.
 - 2026-11-30, a search shows the albums and artists a source finds, not its tracks only.
 - 2026-11-30, a source with an account: sign-in and sign-out from Preferences > Sources,
   a folder for what a source keeps, a failed program's own words shown. For the owner's

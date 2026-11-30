@@ -1,0 +1,11 @@
+[package]
+name = "alpaca-scratch"
+description = "A folder for a test to write in, the same one at every run, so that tests leave nothing that grows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true

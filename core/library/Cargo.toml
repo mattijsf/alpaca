@@ -11,5 +11,8 @@ rust-version.workspace = true
 # the index is an SQLite file; SQLite is compiled in, with its full-text search
 rusqlite = { version = "0.43", features = ["bundled"] }
 
+[dev-dependencies]
+alpaca-scratch = { workspace = true }
+
 [lints]
 workspace = true

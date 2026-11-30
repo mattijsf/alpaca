@@ -15,12 +15,9 @@ fn own() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/fonts")
 }
 
-/// A folder of its own under the system's temporary folder, emptied first.
+/// A folder for the test to write in, emptied first.
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("alpaca-fonts-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    alpaca_scratch::folder(name)
 }
 
 /// The pixels of every window of the built-in classic skin after its first step.

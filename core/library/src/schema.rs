@@ -598,9 +598,7 @@ mod tests {
 
     #[test]
     fn a_file_of_the_version_before_keeps_what_it_has() {
-        let dir = std::env::temp_dir().join(format!("alpaca-library-{}-v3", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = alpaca_scratch::folder("v3");
         let file = dir.join("Library.db");
         {
             // as version 3 left it: a source has no stamp yet

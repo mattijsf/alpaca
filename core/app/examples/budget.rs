@@ -44,8 +44,7 @@ fn main() {
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources"),
         PathBuf::from,
     );
-    let config = std::env::temp_dir().join(format!("alpaca-budget-{}", std::process::id()));
-    std::fs::create_dir_all(&config).expect("a folder for the settings");
+    let config = alpaca_scratch::folder("settings");
 
     let began = Instant::now();
     let mut app = App::with(
@@ -159,8 +158,7 @@ fn library() {
         })
     };
     // in a file, as the app has it: what it keeps in memory is then the app's to count
-    let folder = std::env::temp_dir().join(format!("alpaca-budget-library-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("a folder for the index");
+    let folder = alpaca_scratch::folder("library");
     let index = Index::open(&folder.join("Library.db")).expect("an index");
     let job = Job {
         folders: &[PathBuf::from("/music")],

@@ -383,8 +383,7 @@ mod tests {
 
     #[test]
     fn a_sources_picture_is_asked_for_once_and_again_when_it_is_old() {
-        let folder = format!("alpaca-art-{}-kept", std::process::id());
-        let folder = std::env::temp_dir().join(folder);
+        let folder = alpaca_scratch::place("kept");
         let _ = std::fs::remove_dir_all(&folder);
         let store = Store::new(folder, 1 << 20);
         let shop = Arc::new(Shop::default());

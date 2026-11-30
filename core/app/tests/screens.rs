@@ -30,10 +30,7 @@ fn resources() -> PathBuf {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("alpaca-screens-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    alpaca_scratch::folder(name)
 }
 
 /// The app with its own folder at `config` on `screens`, started as a shell starts it: the

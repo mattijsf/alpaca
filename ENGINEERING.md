@@ -119,6 +119,7 @@ desktop shell ─── app ────────┼─ audio   └─ source
 | `alpaca-skin` (`core/skin`) | The skin engine's host: skin files, the fonts under every skin, the renderer, a skin's windows as pixels | none of ours |
 | `alpaca-app` (`core/app`) | The app: commands, menus, preferences, requests, screens, settings. It ties the others together | all above |
 | `alpaca-desktop` (`apps/desktop`) | The shell | `alpaca-app`, and `alpaca-player` for the status it reads |
+| `alpaca-scratch` (`core/scratch`) | For tests only: the folder a test writes in | none of ours; any crate may name it under its `dev-dependencies` |
 
 - **`player`, `skin` and `ui` do not know each other.** Only `app` knows all three: it hands
   the skin the player as the engine's `Player` (`skin_player.rs`), and the player a way to
@@ -246,7 +247,11 @@ A change is done when the gate passes and, where it shows, the app was looked at
   `Player::silent()`, which decodes and keeps time and plays nothing. So the same tests run
   on every system.
 - **A test makes its own files** in a scratch folder: songs as WAV bytes, settings, presets.
-  The skins are the ones that come with the app.
+  The skins are the ones that come with the app. The folder comes from
+  `alpaca_scratch::folder(name)`, never from the temporary folder directly: a test gets
+  the same folder at every run, emptied first, under `alpaca-tests` in the system's
+  temporary folder, so what the tests leave is a fixed number of folders and not one more
+  for each run. `tools/budget.py`'s example takes its folders there as well.
 - **What only a shell can show is checked through the app**: `--dump` for pictures,
   `--bench` for cost, `--click`, `--hover`, `--cycle`, `--key`, `--type`, `--press-pref`, `--key-window` and `--quit-after` for what
   a click, a switch of the Preferences window, the keys going to another window or a restart

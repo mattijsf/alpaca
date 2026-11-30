@@ -19,6 +19,7 @@ alpaca-ui = { workspace = true }
 alpaca-skin = { workspace = true }
 
 [dev-dependencies]
+alpaca-scratch = { workspace = true }
 proptest = "1"
 # the menus as text, kept in files that fail when a menu changes
 insta = "1"

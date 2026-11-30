@@ -7,10 +7,7 @@ use alpaca_player::{location_kind, LocationKind, Player};
 use std::path::Path;
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("alpaca-settings-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    alpaca_scratch::folder(name)
 }
 
 #[test]

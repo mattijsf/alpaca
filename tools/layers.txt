@@ -20,6 +20,8 @@ alpaca-ui:
 alpaca-skin:
 alpaca-app: alpaca-dsp alpaca-sources alpaca-library alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
 alpaca-desktop: alpaca-app alpaca-player
+# for tests only: every crate may name it under its dev-dependencies
+alpaca-scratch:
 
 [only]
 mlua: alpaca-dsp

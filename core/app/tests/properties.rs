@@ -14,9 +14,7 @@ proptest! {
     fn what_is_kept_is_read_back_as_it_was(
         kept in prop::collection::btree_map("[a-z][a-z0-9.]{0,15}", any::<String>(), 0..12),
     ) {
-        let dir = std::env::temp_dir().join(format!("alpaca-kept-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = alpaca_scratch::folder("kept");
         let mut settings = Settings::open(&dir);
         for (key, value) in &kept {
             settings.set(key, Some(value));

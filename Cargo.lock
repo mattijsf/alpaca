@@ -30,6 +30,7 @@ dependencies = [
  "alpaca-dsp",
  "alpaca-library",
  "alpaca-player",
+ "alpaca-scratch",
  "alpaca-skin",
  "alpaca-sources",
  "alpaca-tags",
@@ -88,6 +89,7 @@ dependencies = [
 name = "alpaca-library"
 version = "0.1.0"
 dependencies = [
+ "alpaca-scratch",
  "rusqlite",
 ]
 
@@ -96,6 +98,7 @@ name = "alpaca-player"
 version = "0.1.0"
 dependencies = [
  "alpaca-dsp",
+ "alpaca-scratch",
  "alpaca-sources",
  "alpaca-tags",
  "rtrb",
@@ -105,9 +108,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "alpaca-scratch"
+version = "0.1.0"
+
+[[package]]
 name = "alpaca-skin"
 version = "0.1.0"
 dependencies = [
+ "alpaca-scratch",
  "image",
  "walkit",
  "zip",
@@ -117,6 +125,7 @@ dependencies = [
 name = "alpaca-sources"
 version = "0.1.0"
 dependencies = [
+ "alpaca-scratch",
  "proptest",
 ]
 
@@ -124,6 +133,7 @@ dependencies = [
 name = "alpaca-tags"
 version = "0.1.0"
 dependencies = [
+ "alpaca-scratch",
  "symphonia",
 ]
 

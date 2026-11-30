@@ -31,7 +31,8 @@ fn tone_file(name: &str, hz: f32, seconds: f32, sample_rate: u32) -> PathBuf {
         bytes.extend(s.to_le_bytes());
         bytes.extend(s.to_le_bytes());
     }
-    let dir = std::env::temp_dir().join(format!("alpaca-test-{}", std::process::id()));
+    // not emptied: a test may make several files
+    let dir = alpaca_scratch::place("sound");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
     std::fs::write(&path, bytes).unwrap();

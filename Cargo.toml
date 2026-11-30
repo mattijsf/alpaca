@@ -9,6 +9,7 @@ members = [
     "core/dsp",
     "core/library",
     "core/player",
+    "core/scratch",
     "core/skin",
     "core/sources",
     "core/tags",
@@ -32,6 +33,7 @@ alpaca-audio = { path = "core/audio" }
 alpaca-dsp = { path = "core/dsp" }
 alpaca-library = { path = "core/library" }
 alpaca-player = { path = "core/player" }
+alpaca-scratch = { path = "core/scratch" }
 alpaca-skin = { path = "core/skin" }
 alpaca-sources = { path = "core/sources" }
 alpaca-tags = { path = "core/tags" }

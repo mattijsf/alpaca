@@ -22,5 +22,8 @@ rtrb = "0.4.1"
 rustfft = "6.4.1"
 ureq = { version = "3", optional = true }
 
+[dev-dependencies]
+alpaca-scratch = { workspace = true }
+
 [lints]
 workspace = true
