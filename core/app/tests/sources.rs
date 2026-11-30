@@ -30,6 +30,7 @@ fn track(id: &str, title: &str, ms: i32) -> Track {
         artist: "Somebody".into(),
         album: "An Album".into(),
         length_ms: ms,
+        ..Track::default()
     }
 }
 

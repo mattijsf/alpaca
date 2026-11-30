@@ -33,8 +33,8 @@ use alpaca_app::{command, App, Options};
 use alpaca_audio::resample::Resampler;
 use alpaca_dsp::graph::Engine;
 use alpaca_dsp::lua::Plugin;
-use alpaca_library::scan::{scan, Entry, Job};
-use alpaca_library::{Index, Read, Scope, View};
+use alpaca_library::scan::{no_page, scan, Entry, Job, Page};
+use alpaca_library::{Catalog, Index, Read, Scope, View, FILES};
 use alpaca_player::Player;
 
 const STEPS: u32 = 500;
@@ -167,6 +167,8 @@ fn library() {
         list: &list,
         read: &read,
         stop: &AtomicBool::new(false),
+        catalogs: &[],
+        page: &no_page,
     };
     let began = Instant::now();
     let done = scan(&index, &job, &mut |_| {}).expect("the scan");
@@ -175,27 +177,124 @@ fn library() {
         "library_scan_ms {:.0}",
         began.elapsed().as_secs_f64() * 1000.0
     );
-
-    // each question a few times, the quickest counted
-    let quickest = |ask: &dyn Fn()| {
-        let times = (0..5).map(|_| {
-            let began = Instant::now();
-            ask();
-            began.elapsed().as_secs_f64()
-        });
-        times.fold(f64::MAX, f64::min)
-    };
     let all = View::of(Scope::All);
+    println!("library_page_us {:.1}", page(&index, &all, 299_000) * 1e6);
+    println!("library_search_ms {:.2}", keys(&index, &all) * 1000.0);
+    println!("library_narrow_ms {:.2}", narrowing(&index, None) * 1000.0);
+    let groups = quickest(&|| {
+        let artists = index.artists(None, "", 1000, 60).expect("the artists");
+        let albums = index
+            .albums(None, Some(artists[0].id), "", 0, 60)
+            .expect("the albums");
+        let view = View::of(Scope::Album(albums[0].id));
+        assert_eq!(index.tracks(&view, 0, 60).expect("the tracks").len(), 15);
+    });
+    println!("library_groups_us {:.1}", groups * 1e6);
+
+    // a music source beside the files, with 100,000 tracks: half of them on albums the
+    // files have too, which then show once
+    let shop = Catalog {
+        key: "shop".into(),
+        name: "Shop".into(),
+        place: "source:shop/".into(),
+    };
+    let job = Job {
+        catalogs: std::slice::from_ref(&shop),
+        page: &|_, page| Some(listed(page)),
+        ..job
+    };
+    let began = Instant::now();
+    let done = scan(&index, &job, &mut |_| {}).expect("the scan");
+    assert_eq!((done.files, done.read), (400_000, 100_000));
+    println!(
+        "library_catalog_ms {:.0}",
+        began.elapsed().as_secs_f64() * 1000.0
+    );
+    assert_eq!(index.count(&all).expect("a count"), 350_050);
+    let row = index.catalogs().expect("the catalogs")[0].id;
+    // the slowest of all the music as one, the files alone and the source alone
+    let views = [None, Some(FILES), Some(row)];
+    let slowest = |cost: &dyn Fn(Option<i64>) -> f64| {
+        let costs = views.iter().map(|source| cost(*source));
+        costs.fold(0f64, f64::max)
+    };
+    let pages = slowest(&|source| {
+        let view = all.clone().within(source);
+        let last = index.count(&view).expect("a count") - 1000;
+        page(&index, &view, last)
+    });
+    println!("library_source_page_us {:.1}", pages * 1e6);
+    let typed = slowest(&|source| keys(&index, &all.clone().within(source)));
+    println!("library_source_search_ms {:.2}", typed * 1000.0);
+    let narrowed = slowest(&|source| narrowing(&index, source));
+    println!("library_source_narrow_ms {:.2}", narrowed * 1000.0);
+    let groups = quickest(&|| {
+        let artists = index.artists(Some(row), "", 300, 60).expect("the artists");
+        let albums = index
+            .albums(Some(row), Some(artists[0].id), "", 0, 60)
+            .expect("the albums");
+        let view = View::of(Scope::Album(albums[0].id)).within(Some(row));
+        assert_eq!(index.tracks(&view, 0, 60).expect("the tracks").len(), 15);
+    });
+    println!("library_source_groups_us {:.1}", groups * 1e6);
+    drop(index);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A page of the made-up source's tracks, 1,000 a page: 667 artists with 10 albums of 15
+/// tracks each, the first 333 of them the artists and the albums the files have.
+fn listed(page: u32) -> Page {
+    let tracks = (u64::from(page) * 1000..100_000).take(1000).map(|n| {
+        let (artist, record, number) = (n / 150, n / 15 % 10, n % 15 + 1);
+        let disc = artist * 10 + record;
+        // the albums the files have not are of other names
+        let other = if artist < 333 { 0 } else { 5_000_000 };
+        let read = Read {
+            title: name(disc * 100 + number + other, 3),
+            artist: format!("{} {artist}", name(artist + 1_000_000 + other, 2)),
+            album: name(disc + 2_000_000 + other, 3),
+            genre: "Pop".to_string(),
+            year: 1960 + (disc % 60) as i32,
+            track: number as i32,
+            length_ms: 200_000,
+            ..Read::default()
+        };
+        (format!("t{n}"), read)
+    });
+    let tracks: Vec<_> = tracks.collect();
+    let more = tracks.len() == 1000;
+    (tracks, more)
+}
+
+/// A question asked a few times: how long the quickest took, in seconds.
+fn quickest(ask: &dyn Fn()) -> f64 {
+    let times = (0..5).map(|_| {
+        let began = Instant::now();
+        ask();
+        began.elapsed().as_secs_f64()
+    });
+    times.fold(f64::MAX, f64::min)
+}
+
+/// A page of `view`: the slower of its first and the one from row `last`.
+fn page(index: &Index, view: &View, last: usize) -> f64 {
     let page = |from: usize| {
         quickest(&|| {
-            assert_eq!(index.tracks(&all, from, 60).expect("a page").len(), 60);
+            assert_eq!(index.tracks(view, from, 60).expect("a page").len(), 60);
         })
     };
-    println!("library_page_us {:.1}", page(0).max(page(299_000)) * 1e6);
+    page(0).max(page(last))
+}
+
+/// What is typed into the search, a key at a time.
+const TYPED: [&str; 4] = ["blue river stone", "thunder", "the night", "s"];
+
+/// A key typed into the search of `view`, the count and the first page: the slowest key.
+fn keys(index: &Index, view: &View) -> f64 {
     let mut slowest = 0f64;
-    for typed in ["blue river stone", "thunder", "the night", "s"] {
+    for typed in TYPED {
         for end in 1..=typed.len() {
-            let view = all.clone().searched(&typed[..end]);
+            let view = view.clone().searched(&typed[..end]);
             let key = quickest(&|| {
                 let found = index.count(&view).expect("a count");
                 let shown = index.tracks(&view, 0, 60).expect("a page").len();
@@ -207,43 +306,30 @@ fn library() {
             slowest = slowest.max(key);
         }
     }
-    println!("library_search_ms {:.2}", slowest * 1000.0);
-    // the lists of artists and albums narrowed to what a search finds, where it finds
-    // few enough: the slowest of the same words
+    slowest
+}
+
+/// The lists of artists and albums of `source` narrowed to what a search finds, where
+/// it finds few enough: the slowest key of the same words.
+fn narrowing(index: &Index, source: Option<i64>) -> f64 {
     let mut slowest = 0f64;
-    for typed in ["blue river stone", "thunder", "the night", "s"] {
+    for typed in TYPED {
         for end in 1..=typed.len() {
             let key = quickest(&|| {
-                let narrowed = index.narrow(&typed[..end], 2_000).expect("the lists");
-                let artists = index.artists("", 0, 60).expect("the artists").len();
-                assert!(narrowed || artists == 60);
+                let narrowed = index
+                    .narrow(source, &typed[..end], 2_000)
+                    .expect("the lists");
+                let artists = index.artists(source, "", 0, 60).expect("the artists");
+                assert!(narrowed || artists.len() == 60);
             });
             if std::env::var("ALPACA_BUDGET_EACH").is_ok() {
-                let found = index
-                    .count(&all.clone().searched(&typed[..end]))
-                    .unwrap_or(0);
-                eprintln!(
-                    "narrow {:>8.2} ms  {found:>7} found  {}",
-                    key * 1000.0,
-                    &typed[..end]
-                );
+                eprintln!("narrow {:>8.2} ms  {}", key * 1000.0, &typed[..end]);
             }
             slowest = slowest.max(key);
         }
     }
-    index.narrow("", 0).expect("the lists whole again");
-    println!("library_narrow_ms {:.2}", slowest * 1000.0);
-    let groups = quickest(&|| {
-        let artists = index.artists("", 1000, 60).expect("the artists");
-        let albums = index
-            .albums(Some(artists[0].id), "", 0, 60)
-            .expect("the albums");
-        let view = View::of(Scope::Album(albums[0].id));
-        assert_eq!(index.tracks(&view, 0, 60).expect("the tracks").len(), 15);
-    });
-    println!("library_groups_us {:.1}", groups * 1e6);
-    drop(index);
-    let _ = std::fs::remove_dir_all(&folder);
+    index.narrow(source, "", 0).expect("the lists whole again");
+    slowest
 }
 
 /// Ten seconds of a song at 44.1 kHz converted for a device at 48 kHz, in the device's

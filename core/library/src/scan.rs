@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Going through the listener's folders: what is new or changed is read and filed, what is
-//! gone is taken out, and what is as it was costs a look at its date and size.
+//! gone is taken out, and what is as it was costs a look at its date and size. After the
+//! folders the catalogs are asked what they have, a page at a time.
 //!
 //! A scan runs on the thread that calls [`scan`], which is the caller's to start. It is
 //! handed a function that says what a folder holds and one that reads a file's tags:
@@ -13,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::{guess, Index, Read};
+use crate::{guess, Catalog, Index, Read};
 
 /// Files read between two moments the scan lets others see what it has so far.
 const BATCH: usize = 500;
@@ -47,6 +48,22 @@ pub struct Job<'a> {
     pub read: &'a dyn Fn(&Path) -> Option<Read>,
     /// Set by another thread to end the scan early.
     pub stop: &'a AtomicBool,
+    /// The catalogs, in the order their copies of an album come after the files' copy. A
+    /// catalog the index has from an earlier scan that is not among them goes, with its
+    /// tracks.
+    pub catalogs: &'a [Catalog],
+    /// A page of a catalog's tracks, the first being 0: each track's id there with what is
+    /// known of it, and whether another page follows. `None` for a catalog that cannot
+    /// say now, which is then left as the index has it.
+    pub page: &'a dyn Fn(&Catalog, u32) -> Option<Page>,
+}
+
+/// A page of a catalog's tracks, and whether another follows.
+pub type Page = (Vec<(String, Read)>, bool);
+
+/// A scan's `page` for no catalogs at all.
+pub fn no_page(_: &Catalog, _: u32) -> Option<Page> {
+    None
 }
 
 /// What the folder `folder` on a disk holds: its folders, and the files `is_music` says
@@ -90,19 +107,21 @@ pub fn listed(folder: &Path, is_music: &dyn Fn(&Path) -> bool) -> Option<Vec<Ent
 /// What a scan did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Done {
-    /// Files it looked at.
+    /// Files it looked at, and tracks catalogs listed.
     pub files: usize,
-    /// Files that were new or had changed, and were read.
+    /// Files that were new or had changed, and were read; and catalogs' tracks that were
+    /// new or had changed.
     pub read: usize,
-    /// Tracks taken out: their files or their folders are gone.
+    /// Tracks taken out: their files, their folders or their catalogs are gone.
     pub gone: usize,
     /// Whether it was stopped before the end.
     pub stopped: bool,
 }
 
-/// Brings `index` up to date with the folders of `job`, and tells `told` how far it is
-/// now and then. A picked folder that cannot be read, as a disk that is not plugged in,
-/// is left as the index has it.
+/// Brings `index` up to date with the folders and the catalogs of `job`, and tells `told`
+/// how far it is now and then. A picked folder that cannot be read, as a disk that is not
+/// plugged in, is left as the index has it, and so is a catalog that cannot say what it
+/// has.
 ///
 /// # Errors
 /// Says why the index could not be written.
@@ -112,6 +131,7 @@ pub fn scan(index: &Index, job: &Job, told: &mut dyn FnMut(Done)) -> Result<Done
         job,
         done: Done::default(),
         waiting: 0,
+        moved: false,
         now: now(),
         settled: Instant::now(),
         settling: Duration::ZERO,
@@ -122,7 +142,7 @@ pub fn scan(index: &Index, job: &Job, told: &mut dyn FnMut(Done)) -> Result<Done
     let kept = index.run("COMMIT");
     walked?;
     kept?;
-    if run.done.read > 0 || run.done.gone > 0 || index.generation()? == 0 {
+    if run.done.read > 0 || run.done.gone > 0 || run.moved || index.generation()? == 0 {
         index.settle()?;
     }
     told(run.done);
@@ -142,6 +162,8 @@ struct Run<'a> {
     done: Done,
     /// Files read since others last saw what the scan has.
     waiting: usize,
+    /// Whether the catalogs come in another order than at the last scan.
+    moved: bool,
     now: i64,
     /// When what it has was last put in order, and how long that took.
     settled: Instant,
@@ -177,6 +199,87 @@ impl Run<'_> {
                 }
             }
         }
+        self.catalogs(told)
+    }
+
+    /// Brings what the index has of the catalogs up to date with what they list.
+    fn catalogs(&mut self, told: &mut dyn FnMut(Done)) -> Result<(), String> {
+        let catalogs = self.job.catalogs;
+        for (row, key) in self.index.catalog_rows()? {
+            if !catalogs.iter().any(|catalog| catalog.key == key) {
+                self.done.gone += self.index.forget_catalog(row)?;
+            }
+        }
+        for (rank, catalog) in catalogs.iter().enumerate() {
+            if self.stopped() {
+                break;
+            }
+            let (row, moved) = self.index.catalog(catalog, rank as i64 + 1)?;
+            self.moved |= moved;
+            // each track the index has of it, and whether the catalog listed it this time
+            let mut known: HashMap<String, (i64, bool)> = self
+                .index
+                .listed(row)?
+                .into_iter()
+                .map(|(name, id)| (name, (id, false)))
+                .collect();
+            let mut whole = false;
+            for page in 0.. {
+                if self.stopped() {
+                    break;
+                }
+                let Some((tracks, more)) = (self.job.page)(catalog, page) else {
+                    break;
+                };
+                let mut fresh = false;
+                for (name, read) in tracks {
+                    let seen = known.entry(name.clone()).or_insert((0, false));
+                    if std::mem::replace(&mut seen.1, true) {
+                        continue;
+                    }
+                    fresh = true;
+                    self.done.files += 1;
+                    if self.index.list((row, &name), &read, self.now)? {
+                        self.done.read += 1;
+                    }
+                    self.wrote(told)?;
+                }
+                // a page that lists nothing new ends it, whatever it says of more
+                if !more || !fresh {
+                    whole = true;
+                    break;
+                }
+            }
+            if whole {
+                // what the index has of it and the catalog has no more
+                let gone: Vec<i64> = known
+                    .into_values()
+                    .filter_map(|(id, seen)| (!seen).then_some(id))
+                    .collect();
+                self.done.gone += gone.len();
+                self.index.forget(&gone)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// A track was looked at: now and then others see what the scan has so far, and a
+    /// long scan puts it in order for a window to show.
+    fn wrote(&mut self, told: &mut dyn FnMut(Done)) -> Result<(), String> {
+        self.waiting += 1;
+        if self.waiting < BATCH {
+            return Ok(());
+        }
+        self.waiting = 0;
+        self.index.run("COMMIT")?;
+        if self.settled.elapsed() >= SHOWN_EVERY.max(self.settling * 10) {
+            let began = Instant::now();
+            self.index.settle()?;
+            self.settling = began.elapsed();
+            self.settled = Instant::now();
+        }
+        self.index.run("BEGIN IMMEDIATE")?;
+        told(self.done);
         Ok(())
     }
 
@@ -253,19 +356,7 @@ impl Run<'_> {
                     }
                 }
             }
-            self.waiting += 1;
-            if self.waiting >= BATCH {
-                self.waiting = 0;
-                self.index.run("COMMIT")?;
-                if self.settled.elapsed() >= SHOWN_EVERY.max(self.settling * 10) {
-                    let began = Instant::now();
-                    self.index.settle()?;
-                    self.settling = began.elapsed();
-                    self.settled = Instant::now();
-                }
-                self.index.run("BEGIN IMMEDIATE")?;
-                told(self.done);
-            }
+            self.wrote(told)?;
         }
         // what the index has of the folder and the disk has not
         let gone: Vec<i64> = known.into_values().map(|had| had.id).collect();

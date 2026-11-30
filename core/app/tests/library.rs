@@ -183,3 +183,125 @@ fn the_library_scans_its_folders_and_plays_what_is_picked_in_its_window() {
         .map(Row::value);
     assert_eq!(holds.as_deref(), Some("0 tracks"));
 }
+
+/// A music source with an album the listener's files have too, and one they have not.
+struct Shop;
+
+impl alpaca_sources::MusicSource for Shop {
+    fn id(&self) -> &'static str {
+        "shop"
+    }
+
+    fn name(&self) -> &'static str {
+        "The Shop"
+    }
+
+    fn ask(
+        &self,
+        question: &alpaca_sources::Question,
+        page: u32,
+    ) -> Result<alpaca_sources::Answer, String> {
+        let alpaca_sources::Question::Tracks(of) = question else {
+            return Err("not asked in this test".into());
+        };
+        assert!(of.is_empty(), "all it has is asked for");
+        let track =
+            |id: &str, artist: &str, album: &str, number: i32, title: &str| alpaca_sources::Track {
+                id: id.into(),
+                title: title.into(),
+                artist: artist.into(),
+                album: album.into(),
+                length_ms: 60_000,
+                number,
+                ..alpaca_sources::Track::default()
+            };
+        // a page each for the two albums
+        let tracks = match page {
+            0 => vec![
+                track("c2", "Apple", "Core", 2, "Pip"),
+                track("c1", "Apple", "Core", 1, "Seed (Shop)"),
+            ],
+            _ => vec![track("r1", "Sky", "Clouds", 1, "Rain")],
+        };
+        Ok(alpaca_sources::Answer {
+            tracks,
+            more: page == 0,
+            ..alpaca_sources::Answer::default()
+        })
+    }
+
+    fn audio(&self, _: &str, _: i32) -> Result<Box<dyn std::io::Read + Send>, String> {
+        Err("no sound in this test".into())
+    }
+}
+
+#[test]
+fn what_a_music_source_has_is_in_the_library_beside_the_files() {
+    let config = scratch("library-sources");
+    let music = config.join("Music");
+    tagged(&music, "Apple/Core/01.wav", ("Apple", "Core", 1, "Seed"));
+    std::fs::remove_file(music.join("silence.wav")).unwrap();
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.start();
+    app.step();
+    app.step();
+    app.player
+        .borrow_mut()
+        .set_sources(vec![std::sync::Arc::new(Shop)]);
+    app.add_library_folders(&[music.to_string_lossy().into_owned()]);
+    scanned(&mut app);
+    let page = app
+        .preference_pages()
+        .into_iter()
+        .find(|p| p.title == "Library")
+        .unwrap();
+    let says = |label: &str| page.rows.iter().find(|r| r.label == label).map(Row::value);
+    assert_eq!(says("The Shop").as_deref(), Some("3 tracks"));
+    // the album the files have shows once among all the music, from the files
+    assert_eq!(says("Holds").as_deref(), Some("2 tracks"));
+
+    app.command(command::LIBRARY);
+    app.step();
+    let played = |app: &App| -> Vec<(String, String)> {
+        let player = app.player.borrow();
+        let entries = player.entries().iter();
+        let said = entries.map(|e| (e.title.clone(), e.path.to_string_lossy().into_owned()));
+        said.collect()
+    };
+    // Return with no track chosen plays all that shows: the file, then what only the shop has
+    app.key_in(LIBRARY_WINDOW, "return");
+    let all = played(&app);
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0].0, "Apple - Seed");
+    assert!(all[0].1.ends_with("01.wav"));
+    assert_eq!(
+        all[1],
+        ("Sky - Rain".to_string(), "source:shop/r1".to_string())
+    );
+    // down the side the sources come last: the files, then the shop with all it has
+    for key in ["tab", "end"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    app.step();
+    app.key_in(LIBRARY_WINDOW, "return");
+    let titles: Vec<String> = played(&app).into_iter().map(|(title, _)| title).collect();
+    assert_eq!(titles, ["Apple - Seed (Shop)", "Apple - Pip", "Sky - Rain"]);
+    // the row above it is the files alone
+    app.key_in(LIBRARY_WINDOW, "up");
+    app.step();
+    app.key_in(LIBRARY_WINDOW, "return");
+    let titles: Vec<String> = played(&app).into_iter().map(|(title, _)| title).collect();
+    assert_eq!(titles, ["Apple - Seed"]);
+    // a search of the shop alone, added to the playlist
+    app.key_in(LIBRARY_WINDOW, "down");
+    app.type_text(LIBRARY_WINDOW, "pip");
+    app.step();
+    app.key_in(LIBRARY_WINDOW, "shift+return");
+    assert_eq!(played(&app)[1].1, "source:shop/c2");
+}

@@ -29,3 +29,8 @@ library_page_us               5000    # 35    a page of all tracks, at the start
 library_search_ms             15      # 6.7   a key typed into the search: the count and the first page
 library_groups_us             5000    # 110   a page of artists, an artist's albums, an album's tracks
 library_narrow_ms             8       # 4.8   artists and albums narrowed to what a search finds, 2,000 tracks at most
+library_catalog_ms            25000   # 15800 a music source of 100,000 tracks listed beside those files and all put in order twice
+library_source_page_us        5000    # 41    a page with that source in the index: of all the music, the files alone, the source alone
+library_source_search_ms      15      # 9.7   a key typed into the search of each of those three
+library_source_narrow_ms      10      # 6.2   artists and albums of each of the three narrowed to what a search finds
+library_source_groups_us      5000    # 120   a page of the source's artists, an artist's albums there, an album's tracks there

@@ -8,21 +8,32 @@ use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::{said, Read};
+use crate::{said, Catalog, Read};
 
 /// The tables' version, kept in the file. A file of another version is emptied and filled
 /// again by the next scan.
-const VERSION: i32 = 2;
+const VERSION: i32 = 3;
 
-/// The tables. A track of a file is known by its folder and its name there. `album_by`, the three ids and `pos` are worked out after a scan
-/// (`order.rs`): who the album is by, the track's artist, album and genre as rows of
-/// their tables, and its place in the library's order. `search` files a track's words
-/// under that place.
+/// The tables. A track of a file is known by its folder and its name there, a track of a
+/// catalog by the catalog's row as its `source` and its id there as its name; a file's
+/// `source` is 0. `album_by`, the three ids, `shown`, `pos` and `spot` are worked out
+/// after a scan (`order.rs`): who the album is by, the track's artist, album and genre as
+/// rows of their tables, whether it shows among all the music or an earlier source has
+/// its album, its place in the library's order and its place among the tracks of its
+/// source. `search` files the words of a track that shows under its place in the
+/// library's order, `search_source` those of every track under its place in its source.
 const TABLES: &str = "
 CREATE TABLE folder (
     id INTEGER PRIMARY KEY,
     path TEXT NOT NULL UNIQUE,
     root INTEGER NOT NULL
+);
+CREATE TABLE source (
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    place TEXT NOT NULL,
+    rank INTEGER NOT NULL
 );
 CREATE TABLE track (
     id INTEGER PRIMARY KEY,
@@ -47,10 +58,13 @@ CREATE TABLE track (
     artist_id INTEGER NOT NULL DEFAULT 0,
     album_id INTEGER NOT NULL DEFAULT 0,
     genre_id INTEGER NOT NULL DEFAULT 0,
+    shown INTEGER NOT NULL DEFAULT 1,
     pos INTEGER,
+    spot INTEGER,
     UNIQUE (source, folder, name)
 );
 CREATE INDEX track_pos ON track (pos, artist_id, album_id);
+CREATE INDEX track_spot ON track (spot, artist_id, album_id);
 CREATE INDEX track_artist ON track (artist_id, pos);
 CREATE INDEX track_album ON track (album_id, pos);
 CREATE INDEX track_genre ON track (genre_id, pos);
@@ -78,7 +92,27 @@ CREATE TABLE genre (
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
     tracks INTEGER NOT NULL
 );
+CREATE TABLE source_artist (
+    source INTEGER NOT NULL,
+    artist INTEGER NOT NULL,
+    albums INTEGER NOT NULL,
+    tracks INTEGER NOT NULL,
+    PRIMARY KEY (source, artist)
+) WITHOUT ROWID;
+CREATE TABLE source_album (
+    source INTEGER NOT NULL,
+    artist INTEGER NOT NULL,
+    album INTEGER NOT NULL,
+    tracks INTEGER NOT NULL,
+    PRIMARY KEY (source, artist, album)
+) WITHOUT ROWID;
 CREATE VIRTUAL TABLE search USING fts5 (
+    title, artist, album,
+    content = '',
+    tokenize = 'unicode61 remove_diacritics 2',
+    prefix = '1 2 3'
+);
+CREATE VIRTUAL TABLE search_source USING fts5 (
     title, artist, album,
     content = '',
     tokenize = 'unicode61 remove_diacritics 2',
@@ -94,11 +128,15 @@ INSERT INTO said VALUES ('generation', 0);
 /// What goes when a file of another version is emptied.
 const GONE: &str = "
 DROP TABLE IF EXISTS search;
+DROP TABLE IF EXISTS search_source;
 DROP TABLE IF EXISTS track;
 DROP TABLE IF EXISTS folder;
 DROP TABLE IF EXISTS artist;
 DROP TABLE IF EXISTS album;
 DROP TABLE IF EXISTS genre;
+DROP TABLE IF EXISTS source;
+DROP TABLE IF EXISTS source_artist;
+DROP TABLE IF EXISTS source_album;
 DROP TABLE IF EXISTS said;
 ";
 
@@ -188,8 +226,9 @@ impl Index {
         self.number("generation")
     }
 
-    /// The song of the file `location` was played at `at`, in seconds since 1970: it
-    /// counts one more play. False when the library has no such file.
+    /// The song at `location`, a file or a catalog's track, was played at `at`, in
+    /// seconds since 1970: it counts one more play. False when the library has no such
+    /// track.
     ///
     /// # Errors
     /// Says why it was not written: another [`Index`] of the file is writing, as a rule,
@@ -205,6 +244,20 @@ impl Index {
                  WHERE source = 0 AND name = ?2
                    AND folder = (SELECT id FROM folder WHERE path = ?1)",
                 params![folder.to_string_lossy(), name.to_string_lossy(), at],
+            )
+            .map_err(said)?;
+        if changed > 0 {
+            return Ok(true);
+        }
+        // a catalog's track: what follows the catalog's place is its id there
+        let changed = self
+            .db
+            .execute(
+                "UPDATE track SET plays = plays + 1, last_played = ?2
+                 WHERE folder = 0 AND (source, name) IN (
+                    SELECT s.id, substr(?1, length(s.place) + 1) FROM source s
+                    WHERE substr(?1, 1, length(s.place)) = s.place)",
+                params![location.to_string_lossy(), at],
             )
             .map_err(said)?;
         Ok(changed > 0)
@@ -374,5 +427,122 @@ impl Index {
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
             .map_err(said)?;
         rows.collect::<Result<_, _>>().map_err(said)
+    }
+
+    /// The catalogs the index has, each row with its key.
+    pub(crate) fn catalog_rows(&self) -> Result<Vec<(i64, String)>, String> {
+        let mut asked = self
+            .db
+            .prepare_cached("SELECT id, key FROM source")
+            .map_err(said)?;
+        let rows = asked
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(said)?;
+        rows.collect::<Result<_, _>>().map_err(said)
+    }
+
+    /// The row of `catalog`, made when there is none, as the `rank`th of them: 1 for the
+    /// first. Also whether its rank is another than it was, which changes whose copy of
+    /// an album shows.
+    pub(crate) fn catalog(&self, catalog: &Catalog, rank: i64) -> Result<(i64, bool), String> {
+        let had: Option<(i64, i64)> = self
+            .db
+            .query_row(
+                "SELECT id, rank FROM source WHERE key = ?1",
+                [&catalog.key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(said)?;
+        self.db
+            .execute(
+                "INSERT INTO source (key, name, place, rank) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (key) DO UPDATE SET name = ?2, place = ?3, rank = ?4",
+                params![catalog.key, catalog.name, catalog.place, rank],
+            )
+            .map_err(said)?;
+        match had {
+            Some((id, before)) => Ok((id, before != rank)),
+            None => Ok((self.db.last_insert_rowid(), true)),
+        }
+    }
+
+    /// The tracks the index has of the catalog with the row `catalog`: each id there with
+    /// its row.
+    pub(crate) fn listed(&self, catalog: i64) -> Result<Vec<(String, i64)>, String> {
+        let mut asked = self
+            .db
+            .prepare_cached("SELECT name, id FROM track WHERE source = ?1 AND folder = 0")
+            .map_err(said)?;
+        let rows = asked
+            .query_map([catalog], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(said)?;
+        rows.collect::<Result<_, _>>().map_err(said)
+    }
+
+    /// Files the track `name` of the catalog with the row `catalog` as `read` has it. A
+    /// track the index had keeps when it was added and how often it was played. False
+    /// when the index had it just so.
+    pub(crate) fn list(
+        &self,
+        (catalog, name): (i64, &str),
+        read: &Read,
+        now: i64,
+    ) -> Result<bool, String> {
+        let mut put = self
+            .db
+            .prepare_cached(
+                "INSERT INTO track (source, name, title, artist, album, album_artist, genre,
+                    year, track, disc, length_ms, added)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                 ON CONFLICT (source, folder, name) DO UPDATE SET
+                    title = ?3, artist = ?4, album = ?5, album_artist = ?6, genre = ?7,
+                    year = ?8, track = ?9, disc = ?10, length_ms = ?11
+                 WHERE track.title IS NOT ?3 COLLATE BINARY
+                    OR track.artist IS NOT ?4 COLLATE BINARY
+                    OR track.album IS NOT ?5 COLLATE BINARY
+                    OR track.album_artist IS NOT ?6 COLLATE BINARY
+                    OR track.genre IS NOT ?7 COLLATE BINARY
+                    OR track.year <> ?8 OR track.track <> ?9 OR track.disc <> ?10
+                    OR track.length_ms <> ?11",
+            )
+            .map_err(said)?;
+        let changed = put
+            .execute(params![
+                catalog,
+                name,
+                read.title,
+                read.artist,
+                read.album,
+                read.album_artist,
+                read.genre,
+                read.year,
+                read.track,
+                read.disc,
+                read.length_ms,
+                now
+            ])
+            .map_err(said)?;
+        Ok(changed > 0)
+    }
+
+    /// Takes the catalog with the row `catalog` out with its tracks; how many tracks went.
+    pub(crate) fn forget_catalog(&self, catalog: i64) -> Result<usize, String> {
+        let gone = self
+            .db
+            .execute("DELETE FROM track WHERE source = ?1", [catalog])
+            .map_err(said)?;
+        self.db
+            .execute("DELETE FROM source WHERE id = ?1", [catalog])
+            .map_err(said)?;
+        Ok(gone)
+    }
+
+    /// Whether the index has a catalog: only then are tracks filed by their source too.
+    pub(crate) fn has_catalogs(&self) -> Result<bool, String> {
+        self.db
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM source)")
+            .and_then(|mut asked| asked.query_row([], |row| row.get(0)))
+            .map_err(said)
     }
 }

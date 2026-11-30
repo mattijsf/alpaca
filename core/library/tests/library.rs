@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use alpaca_library::scan::{listed, scan, Done, Entry, Job};
+use alpaca_library::scan::{listed, no_page, scan, Done, Entry, Job};
 use alpaca_library::{guess, Index, Read, Scope, Sort, View, VARIOUS};
 
 fn scratch(name: &str) -> PathBuf {
@@ -75,6 +75,8 @@ impl Music {
                 self.tags.borrow().get(file).cloned()
             },
             stop: &AtomicBool::new(false),
+            catalogs: &[],
+            page: &no_page,
         };
         scan(index, &job, &mut |_| {}).unwrap()
     }
@@ -153,18 +155,18 @@ fn tracks_come_by_artist_album_disc_and_number_a_page_at_a_time() {
 #[test]
 fn artists_albums_and_genres_are_lists_of_their_own() {
     let (_music, index) = small("groups");
-    let artists = index.artists("", 0, 10).unwrap();
+    let artists = index.artists(None, "", 0, 10).unwrap();
     let named: Vec<(&str, i64, i64)> = artists
         .iter()
         .map(|a| (a.name.as_str(), a.albums, a.tracks))
         .collect();
     assert_eq!(named, [("apple", 2, 3), ("Zebra", 1, 2)]);
-    assert_eq!(index.artist_count("").unwrap(), 2);
-    assert_eq!(index.artist_count("EBR").unwrap(), 1);
-    assert_eq!(index.artists("ebr", 0, 10).unwrap()[0].name, "Zebra");
-    assert!(index.artists("100%", 0, 10).unwrap().is_empty());
+    assert_eq!(index.artist_count(None, "").unwrap(), 2);
+    assert_eq!(index.artist_count(None, "EBR").unwrap(), 1);
+    assert_eq!(index.artists(None, "ebr", 0, 10).unwrap()[0].name, "Zebra");
+    assert!(index.artists(None, "100%", 0, 10).unwrap().is_empty());
 
-    let albums = index.albums(None, "", 0, 10).unwrap();
+    let albums = index.albums(None, None, "", 0, 10).unwrap();
     let titles_of: Vec<(&str, &str, i32)> = albums
         .iter()
         .map(|b| (b.name.as_str(), b.by.as_str(), b.year))
@@ -176,9 +178,18 @@ fn artists_albums_and_genres_are_lists_of_their_own() {
     ];
     assert_eq!(titles_of, expected);
     let apple = artists[0].id;
-    assert_eq!(index.album_count(Some(apple), "").unwrap(), 2);
-    assert_eq!(index.albums(Some(apple), "side", 0, 10).unwrap().len(), 1);
-    assert_eq!(index.albums(None, "", 2, 10).unwrap()[0].name, "Stripes");
+    assert_eq!(index.album_count(None, Some(apple), "").unwrap(), 2);
+    assert_eq!(
+        index
+            .albums(None, Some(apple), "side", 0, 10)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        index.albums(None, None, "", 2, 10).unwrap()[0].name,
+        "Stripes"
+    );
 
     // those with no genre are a genre of their own, with no name, after the others
     let genres = index.genres(0, 10).unwrap();
@@ -233,7 +244,7 @@ fn a_search_finds_words_by_how_they_start_in_the_order_of_the_library() {
     assert_eq!(page[0].title, "Plain");
     assert_eq!(page[1].title, "Blue River");
     // within an artist
-    let another = index.artists("another", 0, 1).unwrap()[0].id;
+    let another = index.artists(None, "another", 0, 1).unwrap()[0].id;
     let view = View::of(Scope::Artist(another)).searched("blue");
     assert_eq!(titles(&index, &view), ["River of Blue Stone"]);
 }
@@ -242,10 +253,10 @@ fn a_search_finds_words_by_how_they_start_in_the_order_of_the_library() {
 fn a_search_narrows_the_artists_and_the_albums_to_those_it_finds() {
     let (_music, index) = small("narrowed");
     let names = |index: &Index| -> (Vec<String>, Vec<String>) {
-        let artists = index.artists("", 0, 10).unwrap();
-        let albums = index.albums(None, "", 0, 10).unwrap();
-        assert_eq!(artists.len(), index.artist_count("").unwrap());
-        assert_eq!(albums.len(), index.album_count(None, "").unwrap());
+        let artists = index.artists(None, "", 0, 10).unwrap();
+        let albums = index.albums(None, None, "", 0, 10).unwrap();
+        assert_eq!(artists.len(), index.artist_count(None, "").unwrap());
+        assert_eq!(albums.len(), index.album_count(None, None, "").unwrap());
         let name =
             |groups: Vec<alpaca_library::Group>| groups.into_iter().map(|g| g.name).collect();
         (name(artists), name(albums))
@@ -253,29 +264,29 @@ fn a_search_narrows_the_artists_and_the_albums_to_those_it_finds() {
     let whole = names(&index);
     assert_eq!(whole.0, ["apple", "Zebra"]);
     // a word of a title, of an album, of an artist
-    assert!(index.narrow("hoof", 100).unwrap());
+    assert!(index.narrow(None, "hoof", 100).unwrap());
     assert_eq!(
         names(&index),
         (vec!["Zebra".to_string()], vec!["Stripes".to_string()])
     );
-    assert!(index.narrow("sides", 100).unwrap());
+    assert!(index.narrow(None, "sides", 100).unwrap());
     assert_eq!(
         names(&index),
         (vec!["apple".to_string()], vec!["Both Sides".to_string()])
     );
-    assert!(index.narrow("apple", 100).unwrap());
+    assert!(index.narrow(None, "apple", 100).unwrap());
     assert_eq!(names(&index).1, ["Core", "Both Sides"]);
     // an artist's albums, narrowed too
-    let apple = index.artists("", 0, 1).unwrap()[0].id;
-    index.narrow("seed", 100).unwrap();
-    assert_eq!(index.album_count(Some(apple), "").unwrap(), 1);
+    let apple = index.artists(None, "", 0, 1).unwrap()[0].id;
+    index.narrow(None, "seed", 100).unwrap();
+    assert_eq!(index.album_count(None, Some(apple), "").unwrap(), 1);
     // what finds nothing leaves nothing; nothing typed leaves all
-    assert!(index.narrow("nothing-like-it", 100).unwrap());
-    assert_eq!(index.artist_count("").unwrap(), 0);
-    assert!(!index.narrow("  ", 100).unwrap());
+    assert!(index.narrow(None, "nothing-like-it", 100).unwrap());
+    assert_eq!(index.artist_count(None, "").unwrap(), 0);
+    assert!(!index.narrow(None, "  ", 100).unwrap());
     assert_eq!(names(&index), whole);
     // more found than is worth narrowing by: the lists stay whole
-    assert!(!index.narrow("apple", 2).unwrap());
+    assert!(!index.narrow(None, "apple", 2).unwrap());
     assert_eq!(names(&index), whole);
 }
 
@@ -410,8 +421,8 @@ fn a_scan_reads_what_is_new_or_changed_and_forgets_what_is_gone() {
     assert_eq!(hooves.plays, 1);
     // and what went is found no more
     assert_eq!(index.count(&all().searched("mane")).unwrap(), 0);
-    assert_eq!(index.artists("", 0, 10).unwrap().len(), 2);
-    assert_eq!(index.album_count(None, "").unwrap(), 2);
+    assert_eq!(index.artists(None, "", 0, 10).unwrap().len(), 2);
+    assert_eq!(index.album_count(None, None, "").unwrap(), 2);
 }
 
 #[test]
@@ -457,7 +468,7 @@ fn an_album_by_several_artists_is_various_artists_unless_a_tag_says_whose_it_is(
     }
     let index = Index::in_memory().unwrap();
     music.scan(&index);
-    let artists = index.artists("", 0, 10).unwrap();
+    let artists = index.artists(None, "", 0, 10).unwrap();
     let named: Vec<&str> = artists.iter().map(|a| a.name.as_str()).collect();
     assert_eq!(named, ["One", "The Host", VARIOUS]);
     let various = artists[2].id;
@@ -563,6 +574,8 @@ fn what_is_not_music_is_left_out_and_a_scan_can_be_stopped() {
         list: &on_disk,
         read: &|file| music.tags.borrow().get(file).cloned(),
         stop: &AtomicBool::new(true),
+        catalogs: &[],
+        page: &no_page,
     };
     let done = scan(&index, &job, &mut |_| {}).unwrap();
     assert!(done.stopped);

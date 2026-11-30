@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The Media Library: the folders the listener picked, the index of what is in them
-//! ([`alpaca_library`]), the scan that keeps it up to date on a thread of its own, and the
-//! window it is browsed in ([`window`]).
+//! The Media Library: the folders the listener picked, the index of what is in them and
+//! of what the music sources have ([`alpaca_library`]), the scan that keeps it up to date
+//! on a thread of its own, and the window it is browsed in ([`window`]).
 //!
 //! The index is `Library.db` beside the settings. The app asks it on the main thread; a
 //! scan opens the same file again on its thread, reads tags with [`alpaca_tags`], and the
 //! two do not wait for each other.
 
 mod art;
+mod input;
 mod window;
 
 use std::path::{Path, PathBuf};
@@ -17,9 +18,10 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use alpaca_library::scan::{listed, scan, Done, Job};
-use alpaca_library::{Index, Read};
-use alpaca_player::AUDIO_TYPES;
+use alpaca_library::scan::{listed, scan, Done, Job, Page};
+use alpaca_library::{Catalog, Index, Read, Track};
+use alpaca_player::{Entry, AUDIO_TYPES};
+use alpaca_sources::{MusicSource, Question};
 use alpaca_ui::panel::{Kind, Row};
 
 use super::{App, Ask, Request};
@@ -92,6 +94,37 @@ fn read(file: &Path) -> Option<Read> {
     })
 }
 
+/// A music source as the index files it: by its id, its tracks at their places in a
+/// playlist.
+fn catalog(source: &dyn MusicSource) -> Catalog {
+    let place = alpaca_sources::address(source.id(), "");
+    Catalog {
+        key: source.id().to_string(),
+        name: source.name().to_string(),
+        place: place.to_string_lossy().into_owned(),
+    }
+}
+
+/// A page of all that `source` has, as the index takes it; `None` when it cannot answer.
+fn page(source: &dyn MusicSource, page: u32) -> Option<Page> {
+    let answer = source.ask(&Question::Tracks(String::new()), page).ok()?;
+    let tracks = answer.tracks.into_iter().map(|track| {
+        let read = Read {
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            album_artist: track.album_artist,
+            genre: track.genre,
+            year: track.year,
+            track: track.number,
+            disc: track.disc,
+            length_ms: track.length_ms,
+        };
+        (track.id, read)
+    });
+    Some((tracks.collect(), answer.more))
+}
+
 /// Whether a file is music, by its name's ending.
 fn is_music(file: &Path) -> bool {
     let ending = file.extension().map(|e| e.to_string_lossy().to_lowercase());
@@ -161,8 +194,9 @@ impl App {
         self.library.index.as_ref()
     }
 
-    /// Starts a scan of the library's folders on a thread of its own; while one runs,
-    /// another follows it. Nothing happens in an app with no folder for its settings.
+    /// Starts a scan of the library's folders and of what the music sources have, on a
+    /// thread of its own; while one runs, another follows it. Nothing happens in an app
+    /// with no folder for its settings.
     pub fn scan_library(&mut self) {
         let Some(file) = self.library_file() else {
             return;
@@ -176,17 +210,25 @@ impl App {
             return;
         }
         let folders = self.library_folders();
+        self.find_sources();
+        let sources = self.player.borrow().sources().to_vec();
         let stop = Arc::new(AtomicBool::new(false));
         let told = Arc::new(Mutex::new(Done::default()));
         let (stopping, telling) = (stop.clone(), told.clone());
         let work = move || {
             let index = Index::open(&file)?;
             index.set_patience(PATIENCE)?;
+            let catalogs: Vec<Catalog> = sources.iter().map(|s| catalog(s.as_ref())).collect();
             let job = Job {
                 folders: &folders,
                 list: &|folder| listed(folder, &is_music),
                 read: &read,
                 stop: &stopping,
+                catalogs: &catalogs,
+                page: &|catalog, at| {
+                    let source = sources.iter().find(|s| s.id() == catalog.key)?;
+                    page(source.as_ref(), at)
+                },
             };
             scan(&index, &job, &mut |done| {
                 if let Ok(mut told) = telling.lock() {
@@ -208,6 +250,38 @@ impl App {
                 });
             }
             Err(why) => self.library.failed = format!("The scan did not start: {why}"),
+        }
+    }
+
+    /// Whether the library has something to scan: a folder the listener picked, or a
+    /// music source.
+    pub(super) fn library_has_music(&self) -> bool {
+        !self.library_folders().is_empty() || !self.player.borrow().sources().is_empty()
+    }
+
+    /// Plays `tracks` of the library in place of the playlist, or adds them to it. A
+    /// source's track joins the list as the library has it, with no question to its
+    /// source.
+    pub(super) fn play_library(&mut self, tracks: &[Track], add: bool) {
+        if !add {
+            self.change_list(|player| player.clear());
+        }
+        let added: usize = {
+            let mut player = self.player.borrow_mut();
+            let added = tracks.iter().map(|track| {
+                let at = Path::new(&track.location);
+                if alpaca_sources::parts(at).is_none() {
+                    return player.add_location(at);
+                }
+                let (title, artist) = (&track.title, &track.artist);
+                player.add_entry(Entry::of_source(at, title, artist, track.length_ms));
+                1
+            });
+            added.sum()
+        };
+        self.refresh_skin();
+        if !add && added > 0 {
+            self.player.borrow_mut().play_index(0);
         }
     }
 
@@ -322,6 +396,17 @@ impl App {
             rows.push(row(&id, "Take This Folder Off the List", Kind::Action));
         }
         rows.push(row("library.add", "Add Folder…", Kind::Action));
+        // what the music sources have is in the library too
+        let index = self.library.index.as_ref();
+        let catalogs = index.and_then(|index| index.catalogs().ok());
+        let catalogs = catalogs.unwrap_or_default();
+        if !catalogs.is_empty() {
+            rows.push(row("", "Sources", Kind::Heading));
+        }
+        for catalog in catalogs {
+            let holds = format!("{} tracks", catalog.tracks);
+            rows.push(row("", &catalog.name, Kind::Text(holds)));
+        }
         rows.push(row("", "Index", Kind::Heading));
         // the index is opened by the first scan, or by the window
         let all = alpaca_library::View::of(alpaca_library::Scope::All);

@@ -394,8 +394,9 @@ impl App {
             }
             player.select(number_of(&self.settings, "song").unwrap_or(0).max(0) as usize);
         }
-        // what changed in the library's folders since the last run is found now
-        if !self.library_folders().is_empty() {
+        // what changed in the library's folders and at the sources since the last run is
+        // found now
+        if self.library_has_music() {
             self.scan_library();
         }
     }

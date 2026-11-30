@@ -8,6 +8,11 @@
 //! and every such question is answered from an index of the file in well under a
 //! millisecond, whatever the size of the library.
 //!
+//! Beside the listener's files the index keeps what music sources have, a [`Catalog`]
+//! each. Among all the music an album shows once: the files' copy before a catalog's, and
+//! the catalogs in the order a scan is told them. A view of one catalog alone, or of the
+//! files alone ([`View::within`]), has all of it.
+//!
 //! That works because every track has its place in the library's own order (album artist,
 //! album, disc, track) as a number, 1 for the first: a page of the list is a range of
 //! places, and the words of every track are filed under its place, so what a search finds
@@ -36,7 +41,7 @@ mod order;
 pub mod scan;
 mod schema;
 
-pub use ask::{Group, Scope, Sort, Track, View};
+pub use ask::{Group, Scope, Sort, Track, View, FILES};
 pub use guess::guess;
 pub use schema::Index;
 
@@ -62,6 +67,19 @@ pub struct Read {
     pub disc: i32,
     /// Its length in milliseconds.
     pub length_ms: i32,
+}
+
+/// Music from somewhere else than the listener's folders, filed beside it: what a music
+/// source has. The index keeps a list of its tracks, so they show and are found while the
+/// catalog itself is slow or away.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Catalog {
+    /// What it is known by between scans.
+    pub key: String,
+    /// What it is called.
+    pub name: String,
+    /// What the location of each of its tracks starts with; the track's id there follows.
+    pub place: String,
 }
 
 /// Who an album with songs by several artists is by, when no tag says.

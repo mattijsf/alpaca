@@ -231,10 +231,14 @@ they come back in this order (What to do next has it too):
     as a file, gapless, with seeking; its tracks stay in the playlist between runs. The main
     menu's Play names each source and plays all it has. Played on the Mac with the example
     `core/sources/examples/tones`. Not run on Windows.
+  - [x] A track says more of itself, for the Media Library to file it by: after its
+    length its number on the album, the disc, the year, the genre and who the album is by.
+    A line may end after any part, so a source written before this is read as it was, and
+    the lines' version stays 1.
   - [ ] Open: the contract's final shape (a program per question now), the App Store's
     sandbox (ExtensionKit there, `spikes/`), a source's account and settings, the version
-    check, and a Media Library window to browse a source in: today all of a source is played
-    or none.
+    check, a source's pictures, and a way for a source to say that what it has changed:
+    today every scan of the library lists all of it again.
 - [ ] 9. The Media Library: every song the listener has, and later what the sources have,
   by artist, album, genre and folder, searched as one types, played or enqueued from
   there, for hundreds of thousands of tracks. Decided with the owner on 2026-11-30: an
@@ -291,9 +295,26 @@ they come back in this order (What to do next has it too):
     track picked before, Command (Ctrl elsewhere) with a press adds one or takes one
     out; Play and Enqueue take what is picked. Pressed with the real keys held in the
     Linux container.
+  - [x] Sources in the library, and all of them as one. A scan lists what each music
+    source has after the folders, a page at a time, and files it in the index as a catalog:
+    the tracks show and are found while the source is slow or away, and a source that
+    cannot answer keeps what the index has of it. Among all the music an album shows once,
+    by who it is by and its title without regard to capitals: the files' copy before a
+    source's, and the sources in their order; a song on no album likewise, by its artist
+    and title. The first copy shows whole and as it is, also where a later source has more
+    of the album. Down the side of the window, when there is a source, come Files and
+    each source: one alone, with all it has, the artists and albums it has, search and
+    narrowing. A Source column says where a track is from. A source's track plays and is
+    counted as a file is. With 100,000 tracks of a source beside the 300,000 files: listed
+    and put in order in 16 s, a page 0.04 ms and a key typed into the search 9.7 ms at
+    worst in each of the three views; each track's words are then filed twice, under its
+    place among all the music and under its place in its source, in two search indexes so
+    that the first costs what it did. Seen on the Mac with the example source `tones`:
+    its row, its tracks among all the music, a search, a track played and counted.
+    Not yet: genres and the lists of what was played for one source alone; a source's
+    covers; the artist picked in one source is let go after a scan that changed something.
   - [ ] A list of plays by date (today there is how often and when last). Covers beside
     the tracks, and a larger one of the album picked.
-  - [ ] Sources in the library, and all of them as one.
 
 ### The repository
 
@@ -573,6 +594,13 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, the library holds what the music sources have, and shows all the music as
+  one; the owner chose to grow the sources' lines for it (number, disc, year, genre,
+  album artist). Each track's words were filed twice in the one search index at first,
+  under its place among all the music and under its place in its source: a search of
+  several words then walks every list of the index whole, and a key cost up to 18 ms
+  with a source of 100,000 tracks. In two indexes it is 9.7 ms, and without a source
+  what it was.
 - 2026-11-30, the library: several tracks picked at once.
 - 2026-11-30, the library: Genres, and a search narrows the lists of artists and
   albums. Narrowing asked the search three times at first, 23 ms a key; asked once, with

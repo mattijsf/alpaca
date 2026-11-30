@@ -12,9 +12,10 @@ impl Index {
     /// keeps what it had is not written again.
     pub(crate) fn settle(&self) -> Result<(), String> {
         let generation = self.number("generation")? + 1;
+        let catalogs = self.has_catalogs()?;
         self.run("BEGIN IMMEDIATE")?;
         let done = self
-            .run(&settling())
+            .run(&settling(catalogs))
             .and_then(|()| self.set_number("generation", generation))
             .and_then(|()| self.run("COMMIT"));
         if done.is_err() {
@@ -24,48 +25,98 @@ impl Index {
     }
 }
 
+/// How far apart the places of two sources' tracks are: a source's tracks have its row
+/// and one more, times this, and their places among its tracks.
+pub(crate) const APART: i64 = 1 << 32;
+
 /// The statements, in order:
 ///
-/// 1. An album is by its album artist when a tag says so. With none, the songs of one
+/// 1. An album is by its album artist when one is said. With none, the files of one
 ///    album in one folder that are by more than one artist make it Various Artists'; else
 ///    it is by the song's artist.
-/// 2. The artists that albums are by, the first in the alphabet as 1, those with no name
-///    last; the albums, an artist's together and by year; the genres.
-/// 3. Each track gets the rows it belongs to, and its place: by album, disc and number.
-/// 4. The words of every track, filed under its place.
+/// 2. With catalogs: an album shows from the first source that has it, the files before
+///    the catalogs and those in their order; a track with no album likewise, by its artist
+///    and title.
+/// 3. The artists that albums are by, the first in the alphabet as 1, those with no name
+///    last; the albums, an artist's together and by year; the genres. They count the
+///    tracks that show.
+/// 4. Each track gets the rows it belongs to, and one that shows its place: by album, disc
+///    and number.
+/// 5. With catalogs: each track's place among those of its source, and how many tracks
+///    each source has of an artist and of an album.
+/// 6. The words of every track that shows, filed under its place; with catalogs, those of
+///    every track under its place in its source.
 ///
 /// Who an album is by is compared letter for letter, capitals too: the column itself is
 /// compared without them, and "the band" would never become "The Band".
-fn settling() -> String {
+fn settling(catalogs: bool) -> String {
+    let shown = "
+UPDATE track SET shown = s.shown
+    FROM (SELECT t.id, ifnull(r.rank, 0) = min(ifnull(r.rank, 0)) OVER (
+              PARTITION BY t.album_by, t.album,
+                           CASE WHEN t.album = '' THEN t.title ELSE '' END COLLATE NOCASE
+          ) AS shown
+          FROM track t LEFT JOIN source r ON r.id = t.source) s
+    WHERE s.id = track.id AND track.shown <> s.shown;
+";
+    let by_source = format!(
+        "
+UPDATE track SET spot = o.place
+    FROM (SELECT id, (source + 1) * {APART} + row_number() OVER (
+              PARTITION BY source ORDER BY album_id, disc, track, title, id
+          ) AS place
+          FROM track) o
+    WHERE o.id = track.id AND track.spot IS NOT o.place;
+
+DELETE FROM source_artist;
+INSERT INTO source_artist (source, artist, albums, tracks)
+    SELECT source, artist_id, count(DISTINCT album_id), count(*)
+    FROM track GROUP BY source, artist_id;
+
+DELETE FROM source_album;
+INSERT INTO source_album (source, artist, album, tracks)
+    SELECT source, artist_id, album_id, count(*)
+    FROM track GROUP BY source, artist_id, album_id;
+"
+    );
+    let filed = "
+INSERT INTO search_source (rowid, title, artist, album)
+    SELECT spot, title, artist, album FROM track;
+";
+    let (shown, by_source, filed) = if catalogs {
+        (shown, by_source.as_str(), filed)
+    } else {
+        ("", "", "")
+    };
     format!(
         "
 UPDATE track SET album_by = whose.album_by
     FROM (SELECT id, CASE
             WHEN album_artist <> '' THEN album_artist
-            WHEN album <> '' AND (
+            WHEN source = 0 AND album <> '' THEN CASE WHEN (
                 SELECT count(DISTINCT o.artist) FROM track o
-                WHERE o.source = t.source AND o.folder = t.folder AND o.album = t.album
-            ) > 1 THEN '{VARIOUS}'
+                WHERE o.source = 0 AND o.folder = t.folder AND o.album = t.album
+            ) > 1 THEN '{VARIOUS}' ELSE artist END
             ELSE artist END AS album_by
           FROM track t) whose
     WHERE whose.id = track.id AND whose.album_by IS NOT track.album_by COLLATE BINARY;
-
+{shown}
 DELETE FROM artist;
 INSERT INTO artist (id, name, albums, tracks)
     SELECT row_number() OVER (ORDER BY album_by = '', album_by), album_by,
            count(DISTINCT album), count(*)
-    FROM track GROUP BY album_by;
+    FROM track WHERE shown GROUP BY album_by;
 
 DELETE FROM album;
 INSERT INTO album (id, artist, title, year, tracks, length_ms)
     SELECT row_number() OVER (ORDER BY a.id, max(t.year), t.album), a.id, t.album,
            max(t.year), count(*), sum(t.length_ms)
     FROM track t JOIN artist a ON a.name = t.album_by
-    GROUP BY a.id, t.album;
+    WHERE t.shown GROUP BY a.id, t.album;
 
 DELETE FROM genre;
 INSERT INTO genre (id, name, tracks)
-    SELECT row_number() OVER (ORDER BY genre = '', genre), genre, count(*)
+    SELECT row_number() OVER (ORDER BY genre = '', genre), genre, sum(shown)
     FROM track GROUP BY genre;
 
 UPDATE track SET artist_id = a.id, album_id = b.id, genre_id = g.id
@@ -75,12 +126,16 @@ UPDATE track SET artist_id = a.id, album_id = b.id, genre_id = g.id
       AND (track.artist_id <> a.id OR track.album_id <> b.id OR track.genre_id <> g.id);
 
 UPDATE track SET pos = o.place
-    FROM (SELECT id, row_number() OVER (ORDER BY album_id, disc, track, title, id) AS place
+    FROM (SELECT id, CASE WHEN shown THEN row_number() OVER (
+              PARTITION BY shown ORDER BY album_id, disc, track, title, id
+          ) END AS place
           FROM track) o
     WHERE o.id = track.id AND track.pos IS NOT o.place;
-
+{by_source}
 INSERT INTO search (search) VALUES ('delete-all');
-INSERT INTO search (rowid, title, artist, album) SELECT pos, title, artist, album FROM track;
-"
+INSERT INTO search (rowid, title, artist, album)
+    SELECT pos, title, artist, album FROM track WHERE pos NOT NULL;
+INSERT INTO search_source (search_source) VALUES ('delete-all');
+{filed}"
     )
 }

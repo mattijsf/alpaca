@@ -8,12 +8,12 @@
 //! every drawing asks the index for the rows that show.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use alpaca_library::{Group, Index, Scope, Sort, Track, View};
+use alpaca_library::{Group, Index, Scope, Sort, Track, View, FILES};
 use alpaca_skin as skin;
-use alpaca_ui::browser::{Browser, Narrow, Outcome, Pane, Rows, Spot};
-use alpaca_ui::list::{Column, Hit, PICTURE};
+use alpaca_ui::browser::{Browser, Narrow, Outcome, Pane, Rows};
+use alpaca_ui::list::{Column, PICTURE};
 use alpaca_ui::paint::{damage, draw, Shape};
 use alpaca_ui::{Canvas, Rect};
 
@@ -23,12 +23,6 @@ use crate::App;
 /// The id of the library's window among the windows a shell shows.
 pub const LIBRARY_WINDOW: u32 = 0x8000_0005;
 
-/// How soon a second press on a track follows the first to count as a double click.
-const TWICE: Duration = Duration::from_millis(500);
-/// How many rows the wheel moves a list a notch, and the points of a trackpad that are a
-/// row.
-const ROWS_A_NOTCH: f32 = 3.0;
-const POINTS_A_ROW: f32 = 22.0;
 /// The most tracks a search may find for the artists and the albums to be narrowed to
 /// them: a search that finds more leaves those lists whole.
 const NARROWED_BY: usize = 2000;
@@ -51,6 +45,9 @@ enum Place {
     LastPlayed,
     /// The tracks that never were.
     Unplayed,
+    /// One source alone, the files or a music source by its row in the index: all it
+    /// has, with its artists and albums to narrow it by.
+    Source(i64),
 }
 
 /// The places, in the order the side list has them, each with its name.
@@ -63,34 +60,41 @@ const PLACES: [(Place, &str); 7] = [
     (Place::LastPlayed, "Recently Played"),
     (Place::Unplayed, "Never Played"),
 ];
+/// What the listener's files are called among the sources.
+const FILES_NAME: &str = "Files";
+/// The title of the column that says which source a track is of.
+const SOURCE_COLUMN: &str = "Source";
 /// The setting that keeps where the window is and how large: left, top, width, height.
 const FRAME: &str = "library.frame";
 
 /// The window as the app shows it.
 pub(crate) struct Window {
-    browser: Browser,
+    pub(super) browser: Browser,
     /// Its top left corner on the desktop, in points.
-    at: (i32, i32),
-    canvas: Canvas,
+    pub(super) at: (i32, i32),
+    pub(super) canvas: Canvas,
     shapes: Vec<Shape>,
     generation: u64,
     changed: Rect,
     /// While it is dragged by its title: where in it the mouse took hold, in points.
-    grab: Option<(i32, i32)>,
+    pub(super) grab: Option<(i32, i32)>,
     /// Whether the mouse went down in it and is still down.
-    pressed: bool,
+    pub(super) pressed: bool,
     /// Whether the keys go to it.
-    focused: bool,
+    pub(super) focused: bool,
     /// What is picked in the first list to narrow by, an artist or a folder, by its id in
     /// the index and its name; and the album picked.
     artist: Option<(i64, String)>,
     album: Option<i64>,
+    /// The sources, each by its row in the index and its name: the files first, then the
+    /// music sources in their order. Empty while the files are all the library has.
+    sources: Vec<(i64, String)>,
     /// The index's generation the lists were last counted at; less than 0 for never.
     seen: i64,
     /// The track last pressed, and when.
-    last_track: Option<(usize, Instant)>,
+    pub(super) last_track: Option<(usize, Instant)>,
     /// What is left of the wheel's turns, short of a row.
-    wheel: f32,
+    pub(super) wheel: f32,
 }
 
 /// The rows of the lists that show, as last asked of the index.
@@ -101,6 +105,17 @@ struct Pages {
     /// The ids of the albums that show, row for row; `None` for the row of all of them.
     ids: Vec<Option<i64>>,
     tracks: (usize, Vec<Vec<String>>),
+}
+
+/// What the row `row` down the side is called: a place, or after those one of `sources`.
+fn place_name(sources: &[(i64, String)], row: usize) -> &str {
+    let source = row.checked_sub(PLACES.len());
+    let source = source.and_then(|at| sources.get(at));
+    match (PLACES.get(row), source) {
+        (Some((_, name)), _) => name,
+        (None, Some((_, name))) => name,
+        (None, None) => "",
+    }
 }
 
 /// A length in milliseconds as a list shows it: `3:07`, `1:02:03`; empty for none.
@@ -149,16 +164,65 @@ impl Window {
             focused: true,
             artist: None,
             album: None,
+            sources: Vec::new(),
             seen: -1,
             last_track: None,
             wheel: 0.0,
         }
     }
 
-    /// The place picked down the side.
+    /// The place picked down the side: the sources come after the others.
     fn place(&self) -> Place {
         let row = self.browser.list(Pane::Side).chosen().unwrap_or(0);
-        PLACES.get(row).map_or(Place::Audio, |(place, _)| *place)
+        let source = row.checked_sub(PLACES.len());
+        let source = source.and_then(|at| self.sources.get(at));
+        match (PLACES.get(row), source) {
+            (Some((place, _)), _) => *place,
+            (None, Some((source, _))) => Place::Source(*source),
+            (None, None) => Place::Audio,
+        }
+    }
+
+    /// The one source the lists are of; `None` for all the music as one.
+    fn source(&self) -> Option<i64> {
+        match self.place() {
+            Place::Source(source) => Some(source),
+            _ => None,
+        }
+    }
+
+    /// Whether the place picked has artists and albums to narrow its tracks by.
+    fn by_artist(&self) -> bool {
+        matches!(self.place(), Place::Audio | Place::Source(_))
+    }
+
+    /// The sources as the index has them now: a row each down the side, and a column
+    /// that says which a track is of. With no music source there is neither.
+    fn sources(&mut self, index: &Index) {
+        let catalogs = index.catalogs().unwrap_or_default();
+        let picked = self.place();
+        self.sources.clear();
+        if !catalogs.is_empty() {
+            self.sources.push((FILES, FILES_NAME.to_string()));
+        }
+        self.sources
+            .extend(catalogs.into_iter().map(|c| (c.id, c.name)));
+        let side = self.browser.list_mut(Pane::Side);
+        side.set_count(PLACES.len() + self.sources.len());
+        // a source that is no more leaves all the music picked
+        if self.place() != picked {
+            self.browser.choose(Pane::Side, Some(0));
+            self.picked(index, Pane::Side);
+        }
+        let columns = &mut self.browser.list_mut(Pane::Tracks).columns;
+        let has = columns.last().is_some_and(|c| c.title == SOURCE_COLUMN);
+        match (has, self.sources.is_empty()) {
+            (false, false) => columns.push(Column::new(SOURCE_COLUMN, 90)),
+            (true, true) => {
+                columns.pop();
+            }
+            _ => {}
+        }
     }
 
     /// The tracks the window shows: those of the place picked down the side, of the
@@ -174,7 +238,9 @@ impl Window {
         };
         // the place says which tracks and how they come until a column's title is pressed
         let (scope, first) = match self.place() {
-            Place::Audio | Place::Folders | Place::Genres => (narrowed, (Sort::Library, false)),
+            Place::Audio | Place::Folders | Place::Genres | Place::Source(_) => {
+                (narrowed, (Sort::Library, false))
+            }
             Place::Added => (Scope::All, (Sort::Added, true)),
             Place::MostPlayed => (Scope::Played, (Sort::Plays, true)),
             Place::LastPlayed => (Scope::Played, (Sort::LastPlayed, true)),
@@ -189,7 +255,7 @@ impl Window {
             Some((_, turned)) => (Sort::Library, turned),
             None => first,
         };
-        let view = View::of(scope).sorted(sort, turned);
+        let view = View::of(scope).sorted(sort, turned).within(self.source());
         view.searched(self.browser.field.text())
     }
 
@@ -198,7 +264,9 @@ impl Window {
         let place = self.place();
         if from == Pane::Side {
             let first = match place {
-                Place::Audio => index.artist_count("").unwrap_or(0) + 1,
+                Place::Audio | Place::Source(_) => {
+                    index.artist_count(self.source(), "").unwrap_or(0) + 1
+                }
                 Place::Folders => index.folder_count("").unwrap_or(0) + 1,
                 Place::Genres => index.genre_count().unwrap_or(0) + 1,
                 _ => 0,
@@ -208,7 +276,9 @@ impl Window {
         if matches!(from, Pane::Side | Pane::Artists) {
             let artist = self.artist.as_ref().map(|(id, _)| *id);
             let albums = match place {
-                Place::Audio => index.album_count(artist, "").unwrap_or(0) + 1,
+                Place::Audio | Place::Source(_) => {
+                    index.album_count(self.source(), artist, "").unwrap_or(0) + 1
+                }
                 _ => 0,
             };
             self.browser.list_mut(Pane::Albums).reset(albums);
@@ -224,7 +294,7 @@ impl Window {
         match pane {
             Pane::Side => {
                 self.browser.panes = match place {
-                    Place::Audio => Narrow::Two,
+                    Place::Audio | Place::Source(_) => Narrow::Two,
                     Place::Folders | Place::Genres => Narrow::One,
                     _ => Narrow::None,
                 };
@@ -245,7 +315,7 @@ impl Window {
                     (0, _) => None,
                     (_, Place::Folders) => index.folders("", row - 1, 1).ok(),
                     (_, Place::Genres) => index.genres(row - 1, 1).ok(),
-                    _ => index.artists("", row - 1, 1).ok(),
+                    _ => index.artists(self.source(), "", row - 1, 1).ok(),
                 };
                 let group = found.and_then(|mut found| found.pop());
                 self.artist = group.map(|group| (group.id, group.name));
@@ -253,7 +323,8 @@ impl Window {
             }
             Pane::Albums => {
                 let artist = self.artist.as_ref().map(|(id, _)| *id);
-                let group = (row > 0).then(|| index.albums(artist, "", row - 1, 1).ok());
+                let source = self.source();
+                let group = (row > 0).then(|| index.albums(source, artist, "", row - 1, 1).ok());
                 self.album = group
                     .flatten()
                     .and_then(|mut found| found.pop())
@@ -267,18 +338,19 @@ impl Window {
     /// Narrows the artists and the albums to what the search finds, in the place that has
     /// them; anywhere else they are whole.
     fn narrow(&self, index: &Index) {
-        let typed = match self.place() {
-            Place::Audio => self.browser.field.text(),
-            _ => "",
+        let typed = if self.by_artist() {
+            self.browser.field.text()
+        } else {
+            ""
         };
-        let _ = index.narrow(typed, NARROWED_BY);
+        let _ = index.narrow(self.source(), typed, NARROWED_BY);
     }
 
-    /// What is searched for changed. Among all the music the artists and the albums are
-    /// those it finds, and none of them is picked any more; elsewhere what is picked
-    /// stays, and its tracks are searched.
+    /// What is searched for changed. Among all the music, and in one source, the artists
+    /// and the albums are those it finds, and none of them is picked any more; elsewhere
+    /// what is picked stays, and its tracks are searched.
     fn searched(&mut self, index: &Index) {
-        if self.place() == Place::Audio {
+        if self.by_artist() {
             self.narrow(index);
             (self.artist, self.album) = (None, None);
             self.count(index, Pane::Side);
@@ -288,16 +360,18 @@ impl Window {
     }
 
     /// The index was put in order again since the lists were counted: ids are other ones
-    /// now. The artist picked is found again by name; an album or a folder is not kept.
+    /// now. The artist picked among all the music is found again by name; an album or a
+    /// folder is not kept, nor an artist of one source.
     fn refresh(&mut self, index: &Index) {
         let generation = index.generation().unwrap_or(0);
         if generation == self.seen {
             return;
         }
         self.seen = generation;
+        self.sources(index);
         let picked = self.artist.take().filter(|_| self.place() == Place::Audio);
         let again = picked.and_then(|(_, name)| {
-            let found = index.artists(&name, 0, 20).ok()?;
+            let found = index.artists(None, &name, 0, 20).ok()?;
             found.into_iter().find(|group| group.name == name)
         });
         self.album = None;
@@ -315,7 +389,7 @@ impl Window {
     /// picked: a folder shows by its path from the one it lies in.
     fn pages(&self, index: &Index, roots: &[PathBuf]) -> Pages {
         let artist = self.artist.as_ref().map(|(id, _)| *id);
-        let place = self.place();
+        let (place, source) = (self.place(), self.source());
         let folders = place == Place::Folders;
         let all = |list: Pane, of: &str| {
             let count = self.browser.list(list).count().saturating_sub(1);
@@ -330,8 +404,8 @@ impl Window {
             let found = match (pane, place) {
                 (Pane::Artists, Place::Folders) => index.folders("", from, most),
                 (Pane::Artists, Place::Genres) => index.genres(from, most),
-                (Pane::Artists, _) => index.artists("", from, most),
-                _ => index.albums(artist, "", from, most),
+                (Pane::Artists, _) => index.artists(source, "", from, most),
+                _ => index.albums(source, artist, "", from, most),
             };
             let found = found.unwrap_or_default();
             let mut rows: Vec<Vec<String>> = Vec::new();
@@ -375,6 +449,7 @@ impl Window {
             .tracks(&self.view(), first, showing)
             .unwrap_or_default();
         let cells = |track: &Track| {
+            let of = self.sources.iter().find(|(row, _)| *row == track.source);
             vec![
                 some(i64::from(track.track)),
                 track.title.clone(),
@@ -383,6 +458,7 @@ impl Window {
                 length(track.length_ms),
                 some(i64::from(track.year)),
                 some(i64::from(track.plays)),
+                of.map(|(_, name)| name.clone()).unwrap_or_default(),
             ]
         };
         Pages {
@@ -393,9 +469,9 @@ impl Window {
         }
     }
 
-    /// The files of what is to play: the tracks picked, or with none picked every track
-    /// the window shows; a few thousand at most.
-    fn files(&self, index: &Index) -> Vec<String> {
+    /// What is to play: the tracks picked, or with none picked every track the window
+    /// shows; a few thousand at most.
+    fn chosen(&self, index: &Index) -> Vec<Track> {
         let view = self.view();
         let picked = self.browser.list(Pane::Tracks).picked();
         let all = [(0, MOST - 1)];
@@ -404,7 +480,7 @@ impl Window {
         for (first, last) in stretches {
             let most = (last - first + 1).min(MOST - files.len());
             let tracks = index.tracks(&view, *first, most).unwrap_or_default();
-            files.extend(tracks.into_iter().map(|track| track.location));
+            files.extend(tracks);
         }
         files
     }
@@ -500,29 +576,27 @@ impl App {
     }
 
     /// Does what the mouse or a key in the window asked for.
-    fn library_did(&mut self, outcome: Outcome) {
+    pub(super) fn library_did(&mut self, outcome: Outcome) {
         let (Some(mut window), index) = (self.library.window.take(), self.library.index.take())
         else {
             return;
         };
-        let mut files = Vec::new();
+        let mut tracks = Vec::new();
         if let Some(index) = index.as_ref() {
             match outcome {
                 Outcome::Picked(pane) => window.picked(index, pane),
                 Outcome::Typed => window.searched(index),
                 // the tracks come in another order
                 Outcome::Sorted => window.count(index, Pane::Tracks),
-                Outcome::Play | Outcome::Enqueue => files = window.files(index),
+                Outcome::Play | Outcome::Enqueue => tracks = window.chosen(index),
                 _ => {}
             }
         }
         (self.library.window, self.library.index) = (Some(window), index);
         match outcome {
             Outcome::Close => self.show_library(false),
-            Outcome::Play if !files.is_empty() => self.play(&files),
-            Outcome::Enqueue if !files.is_empty() => {
-                self.add(&files);
-            }
+            Outcome::Play if !tracks.is_empty() => self.play_library(&tracks, false),
+            Outcome::Enqueue if !tracks.is_empty() => self.play_library(&tracks, true),
             _ => {}
         }
     }
@@ -577,8 +651,9 @@ impl App {
             None => self.ui_fonts(),
         };
         let (w, h) = window.browser.pixels(scale);
+        let sources = &window.sources;
         let rows = Rows {
-            side: &|row| vec![PLACES.get(row).map_or("", |(_, name)| name).to_string()],
+            side: &|row| vec![place_name(sources, row).to_string()],
             artists: &|row| cells(&pages.artists, row),
             albums: &|row| cells(&pages.albums, row),
             tracks: &|row| cells(&pages.tracks, row),
@@ -625,7 +700,7 @@ impl App {
         if self.library.index.is_none() {
             return "The library has no place to keep its index".into();
         }
-        if self.library_folders().is_empty() {
+        if !self.library_has_music() {
             return "No folders yet: add one in Preferences, under Library".into();
         }
         let list = window.browser.list(Pane::Tracks);
@@ -662,210 +737,5 @@ impl App {
             opacity: 100,
             passive: false,
         })
-    }
-
-    // the mouse and the keys on the window; each says whether the window took it
-
-    /// The point `x`, `y` of the viewport, in layout pixels, in the window's units; `None`
-    /// when the window is not there.
-    fn library_local(&self, x: i32, y: i32) -> Option<(i32, i32)> {
-        let window = self.library.window.as_ref()?;
-        let (x, y) = self.point(x, y);
-        let look = self.panel_look;
-        let (w, h) = (look.points(window.canvas.w), look.points(window.canvas.h));
-        let inside =
-            x >= window.at.0 && x < window.at.0 + w && y >= window.at.1 && y < window.at.1 + h;
-        inside.then(|| (look.units(x - window.at.0), look.units(y - window.at.1)))
-    }
-
-    /// Whether the window is at `x`, `y` on the viewport, in layout pixels.
-    pub(crate) fn library_at(&self, x: i32, y: i32) -> bool {
-        self.library_local(x, y).is_some()
-    }
-
-    /// The units of the window the mouse is at while it is held down in it, also outside.
-    fn library_held(&self, x: i32, y: i32) -> Option<(i32, i32)> {
-        let window = self
-            .library
-            .window
-            .as_ref()
-            .filter(|window| window.pressed)?;
-        let (point, look) = (self.point(x, y), self.panel_look);
-        Some((
-            look.units(point.0 - window.at.0),
-            look.units(point.1 - window.at.1),
-        ))
-    }
-
-    pub(crate) fn library_down(&mut self, x: i32, y: i32) -> bool {
-        let Some(local) = self.library_local(x, y) else {
-            if let Some(window) = self.library.window.as_mut() {
-                window.focused = false;
-            }
-            return false;
-        };
-        let point = self.point(x, y);
-        let scale = self.panel_look.scale;
-        let mut fonts = match self.ui_fonts.take() {
-            Some(fonts) => fonts,
-            None => self.ui_fonts(),
-        };
-        let mut outcome = Outcome::Nothing;
-        if let Some(window) = self.library.window.as_mut() {
-            window.pressed = true;
-            if window.browser.spot(local.0, local.1) == Some(Spot::Title) {
-                window.grab = Some((point.0 - window.at.0, point.1 - window.at.1));
-            }
-            outcome = window.browser.press(&mut fonts, local.0, local.1, scale);
-        }
-        self.ui_fonts = Some(fonts);
-        self.focus(LIBRARY_WINDOW);
-        self.library_did(outcome);
-        true
-    }
-
-    pub(crate) fn library_move(&mut self, x: i32, y: i32) -> bool {
-        let Some(local) = self.library_held(x, y) else {
-            return false;
-        };
-        let point = self.point(x, y);
-        let (look, view) = (self.panel_look, self.view);
-        let mut fonts = match self.ui_fonts.take() {
-            Some(fonts) => fonts,
-            None => self.ui_fonts(),
-        };
-        if let Some(window) = self.library.window.as_mut() {
-            if let Some((gx, gy)) = window.grab {
-                // its top stays where a screen shows it
-                let w = look.points(window.canvas.w);
-                let at = (
-                    (point.0 - gx).clamp(view.x + 40 - w, view.x + view.w - 40),
-                    (point.1 - gy).clamp(view.y, view.y + view.h - 16),
-                );
-                self.library.moved |= at != window.at;
-                window.at = at;
-            } else {
-                window
-                    .browser
-                    .drag(&mut fonts, local.0, local.1, look.scale);
-            }
-        }
-        self.ui_fonts = Some(fonts);
-        true
-    }
-
-    pub(crate) fn library_up(&mut self, x: i32, y: i32) -> bool {
-        let Some(local) = self.library_held(x, y) else {
-            return false;
-        };
-        let Some(window) = self.library.window.as_mut() else {
-            return false;
-        };
-        window.pressed = false;
-        window.grab = None;
-        // a track pressed twice in a short while plays, as by a double click
-        let track = match window.browser.spot(local.0, local.1) {
-            Some(Spot::In(Pane::Tracks, Hit::Row(row))) => Some(row),
-            _ => None,
-        };
-        let again = match (track, window.last_track) {
-            (Some(row), Some((last, when))) => row == last && when.elapsed() <= TWICE,
-            _ => false,
-        };
-        window.last_track = track.filter(|_| !again).map(|row| (row, Instant::now()));
-        let outcome = window.browser.release(local.0, local.1, again);
-        self.keep_library_frame();
-        self.library_did(outcome);
-        true
-    }
-
-    pub(crate) fn library_hover(&mut self, x: i32, y: i32) -> bool {
-        let local = self.library_local(x, y);
-        if let Some(window) = self.library.window.as_mut() {
-            match local {
-                Some((x, y)) => window.browser.hover(x, y),
-                None => window.browser.leave(),
-            };
-        }
-        local.is_some()
-    }
-
-    pub(crate) fn library_leave(&mut self) {
-        if let Some(window) = self.library.window.as_mut() {
-            window.browser.leave();
-        }
-    }
-
-    /// The wheel turned over the window: the list under it moves. True when the window is
-    /// under `at`.
-    pub(crate) fn library_wheel(&mut self, at: (i32, i32), delta: f32, precise: bool) -> bool {
-        let Some(local) = self.library_local(at.0, at.1) else {
-            return false;
-        };
-        // up is towards a list's start
-        let rows = if precise {
-            -delta / POINTS_A_ROW
-        } else {
-            -delta * ROWS_A_NOTCH
-        };
-        if let Some(window) = self.library.window.as_mut() {
-            window.wheel += rows;
-            let whole = window.wheel.trunc();
-            window.wheel -= whole;
-            if whole != 0.0 {
-                window.browser.wheel(local.0, local.1, whole as i32);
-            }
-        }
-        true
-    }
-
-    /// The keys held with the next presses, for the tracks of the library's window.
-    pub(crate) fn library_keys_held(&mut self, add: bool, range: bool) {
-        if let Some(window) = self.library.window.as_mut() {
-            window.browser.held_keys = (add, range);
-        }
-    }
-
-    /// The keys go to window `window` now: the library shows whether that is itself.
-    pub(crate) fn library_focus(&mut self, window: u32) -> bool {
-        if let Some(library) = self.library.window.as_mut() {
-            library.focused = window == LIBRARY_WINDOW;
-        }
-        window == LIBRARY_WINDOW
-    }
-
-    /// A key pressed in window `window`. True when the window is the library, which takes
-    /// every key while it has them.
-    pub(crate) fn library_key(&mut self, window: u32, key: &str) -> bool {
-        if window != LIBRARY_WINDOW {
-            return false;
-        }
-        let pressed = self
-            .library
-            .window
-            .as_mut()
-            .map(|window| window.browser.key(key));
-        self.library_did(pressed.unwrap_or(Outcome::Nothing));
-        true
-    }
-
-    /// What is typed in the library's window, into its search. False when it is not open.
-    pub(crate) fn library_typed(&mut self, text: &str) -> bool {
-        let typed = self
-            .library
-            .window
-            .as_mut()
-            .map(|window| window.browser.typed(text));
-        typed.map(|outcome| self.library_did(outcome)).is_some()
-    }
-
-    /// The text selected in the library's search, for a shell to copy.
-    pub(crate) fn library_selected(&self) -> Option<String> {
-        let window = self
-            .library
-            .window
-            .as_ref()
-            .filter(|window| window.focused)?;
-        Some(window.browser.field.selected().to_string())
     }
 }
