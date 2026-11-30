@@ -484,6 +484,22 @@ impl Window {
         }
         files
     }
+
+    /// The list to play for the one track picked, and that track's place in it: every
+    /// track the window shows, or of a longer list the few thousand from the track on.
+    /// `None` unless one track is picked.
+    fn list_from(&self, index: &Index) -> Option<(Vec<Track>, usize)> {
+        let list = self.browser.list(Pane::Tracks);
+        let [(row, last)] = list.picked() else {
+            return None;
+        };
+        if row != last {
+            return None;
+        }
+        let first = if list.count() > MOST { *row } else { 0 };
+        let tracks = index.tracks(&self.view(), first, MOST).ok()?;
+        Some((tracks, row - first))
+    }
 }
 
 /// The folder `path` as the list of folders shows it: from the folder the listener picked
@@ -581,7 +597,7 @@ impl App {
         else {
             return;
         };
-        let mut tracks = Vec::new();
+        let (mut tracks, mut from) = (Vec::new(), 0);
         if let Some(index) = index.as_ref() {
             match outcome {
                 Outcome::Picked(pane) => window.picked(index, pane),
@@ -589,14 +605,21 @@ impl App {
                 // the tracks come in another order
                 Outcome::Sorted => window.count(index, Pane::Tracks),
                 Outcome::Play | Outcome::Enqueue => tracks = window.chosen(index),
+                // one track: the list it is in, from it on; else as the button
+                Outcome::Start => match window.list_from(index) {
+                    Some(list) => (tracks, from) = list,
+                    None => tracks = window.chosen(index),
+                },
                 _ => {}
             }
         }
         (self.library.window, self.library.index) = (Some(window), index);
         match outcome {
             Outcome::Close => self.show_library(false),
-            Outcome::Play if !tracks.is_empty() => self.play_library(&tracks, false),
-            Outcome::Enqueue if !tracks.is_empty() => self.play_library(&tracks, true),
+            Outcome::Play | Outcome::Start if !tracks.is_empty() => {
+                self.play_library(&tracks, Some(from));
+            }
+            Outcome::Enqueue if !tracks.is_empty() => self.play_library(&tracks, None),
             _ => {}
         }
     }

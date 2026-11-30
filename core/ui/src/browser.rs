@@ -105,8 +105,11 @@ pub enum Outcome {
     /// A column's title of the tracks was pressed: [`List::sorted`] of the tracks says
     /// the order asked for now.
     Sorted,
-    /// What is chosen is to play: the button, Return, or a row of the tracks pressed twice.
+    /// What is chosen is to play: the button.
     Play,
+    /// The track chosen is to play, and the list it is in to go on after it: Return, or
+    /// a row of the tracks pressed twice.
+    Start,
     /// What is chosen is to join the playlist.
     Enqueue,
     /// The window has another size.
@@ -451,7 +454,7 @@ impl Browser {
             Some(Spot::Close) => Outcome::Close,
             Some(Spot::Play) => Outcome::Play,
             Some(Spot::Enqueue) => Outcome::Enqueue,
-            Some(Spot::In(Pane::Tracks, Hit::Row(_))) if again => Outcome::Play,
+            Some(Spot::In(Pane::Tracks, Hit::Row(_))) if again => Outcome::Start,
             Some(Spot::In(Pane::Tracks, Hit::Head(column))) => {
                 // the same column again turns the order round
                 let turned = matches!(self.tracks.sorted, Some((at, false)) if at == column);
@@ -476,13 +479,14 @@ impl Browser {
 
     /// Answers a key by its name. The arrows up and down, the page keys, Home and End
     /// choose in the list the keys go to, and Tab hands the keys to the next list; Return
-    /// plays what is chosen and with Shift adds it to the playlist; Shift with a key that
+    /// plays the track chosen with its list and with Shift adds what is chosen to the
+    /// playlist; Shift with a key that
     /// chooses a track picks every track from the one picked before to it; Escape empties the
     /// field, and closes the window when the field is empty. The rest is the field's
     /// ([`Field::key`]).
     pub fn key(&mut self, key: &str) -> Outcome {
         match key {
-            "return" => return Outcome::Play,
+            "return" => return Outcome::Start,
             "shift+return" => return Outcome::Enqueue,
             "escape" if self.field.text().is_empty() => return Outcome::Close,
             "escape" => {

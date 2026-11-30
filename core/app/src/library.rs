@@ -259,29 +259,34 @@ impl App {
         !self.library_folders().is_empty() || !self.player.borrow().sources().is_empty()
     }
 
-    /// Plays `tracks` of the library in place of the playlist, or adds them to it. A
-    /// source's track joins the list as the library has it, with no question to its
-    /// source.
-    pub(super) fn play_library(&mut self, tracks: &[Track], add: bool) {
-        if !add {
+    /// Puts `tracks` of the library in place of the playlist and plays from the one at
+    /// `from` on, or with `None` adds them to the playlist. A source's track joins the
+    /// list as the library has it, with no question to its source.
+    pub(super) fn play_library(&mut self, tracks: &[Track], from: Option<usize>) {
+        if from.is_some() {
             self.change_list(|player| player.clear());
         }
-        let added: usize = {
+        // where the track to start with came to lie: a file that is gone joins nothing
+        let (mut added, mut start) = (0, 0);
+        {
             let mut player = self.player.borrow_mut();
-            let added = tracks.iter().map(|track| {
-                let at = Path::new(&track.location);
-                if alpaca_sources::parts(at).is_none() {
-                    return player.add_location(at);
+            for (at, track) in tracks.iter().enumerate() {
+                if Some(at) == from {
+                    start = added;
+                }
+                let location = Path::new(&track.location);
+                if alpaca_sources::parts(location).is_none() {
+                    added += player.add_location(location);
+                    continue;
                 }
                 let (title, artist) = (&track.title, &track.artist);
-                player.add_entry(Entry::of_source(at, title, artist, track.length_ms));
-                1
-            });
-            added.sum()
-        };
+                player.add_entry(Entry::of_source(location, title, artist, track.length_ms));
+                added += 1;
+            }
+        }
         self.refresh_skin();
-        if !add && added > 0 {
-            self.player.borrow_mut().play_index(0);
+        if from.is_some() && added > 0 {
+            self.player.borrow_mut().play_index(start.min(added - 1));
         }
     }
 

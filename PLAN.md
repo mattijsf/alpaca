@@ -313,6 +313,10 @@ they come back in this order (What to do next has it too):
     its row, its tracks among all the music, a search, a track played and counted.
     Not yet: genres and the lists of what was played for one source alone; a source's
     covers; the artist picked in one source is let go after a scan that changed something.
+  - [x] Return on a track, or a double click, plays the list the track is in from that
+    track on, as the owner chose: every track the window shows, or of a list longer than
+    5,000 the 5,000 from the track on. With several tracks picked Return plays those, and
+    the Play button plays what is picked, as before.
   - [ ] A list of plays by date (today there is how often and when last). Covers beside
     the tracks, and a larger one of the album picked.
 
@@ -594,6 +598,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, the library: a double click on a track plays its list from there (the
+  owner's choice over the track alone).
 - 2026-11-30, the library holds what the music sources have, and shows all the music as
   one; the owner chose to grow the sources' lines for it (number, disc, year, genre,
   album artist). Each track's words were filed twice in the one search index at first,

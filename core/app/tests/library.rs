@@ -134,21 +134,30 @@ fn the_library_scans_its_folders_and_plays_what_is_picked_in_its_window() {
     app.key_in(LIBRARY_WINDOW, "shift+return");
     assert_eq!(titles(&app).len(), 4);
     assert_eq!(titles(&app)[3], "Zebra - Hoof");
-    // the first track found, chosen by the arrow, plays alone
+    // the first track found, chosen by the arrow: the list it is in plays, which is it
     app.key_in(LIBRARY_WINDOW, "down");
     app.key_in(LIBRARY_WINDOW, "return");
     assert_eq!(titles(&app), ["Zebra - Hoof"]);
     // Escape empties the search, then closes the window
     app.key_in(LIBRARY_WINDOW, "escape");
     assert!(app.library_shown());
-    // with Shift the arrows pick more than one track, and all of them join the playlist
-    for key in ["home", "shift+down", "shift+return"] {
+    // Return on one track plays the whole list from that track on
+    for key in ["home", "down", "return"] {
         app.key_in(LIBRARY_WINDOW, key);
     }
     assert_eq!(
         titles(&app),
-        ["Zebra - Hoof", "Apple - Seed", "Zebra - Mane"]
+        ["Apple - Seed", "Zebra - Mane", "Zebra - Hoof"]
     );
+    assert_eq!(app.player.borrow().index(), 1);
+    // with Shift the arrows pick more than one track, and all of them join the playlist
+    for key in ["home", "shift+down", "shift+return"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    assert_eq!(titles(&app)[3..], ["Apple - Seed", "Zebra - Mane"]);
+    // Return with several picked plays those, not the list
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(titles(&app), ["Apple - Seed", "Zebra - Mane"]);
     // down the side: by folder. Tab goes to the side list, the arrow to Folders, Tab on to
     // the folders, and the second row there is the first folder
     for key in ["tab", "down", "tab", "down", "down"] {
