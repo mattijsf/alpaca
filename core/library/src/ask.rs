@@ -284,6 +284,52 @@ impl Index {
         rows.collect::<Result<_, _>>().map_err(said)
     }
 
+    /// Narrows the lists of artists and albums to those with a track that `typed` finds,
+    /// as [`View::searched`] finds tracks, until it is called again. With nothing typed
+    /// the lists are whole again; and they stay whole when more than `most` tracks are
+    /// found, where narrowing would take long and leave most of the lists anyway. True
+    /// when the lists are narrowed now.
+    ///
+    /// # Errors
+    /// Says why the file could not be read.
+    pub fn narrow(&self, typed: &str, most: usize) -> Result<bool, String> {
+        self.narrowed.set(false);
+        self.run("DELETE FROM found_artist; DELETE FROM found_album; DELETE FROM found_place;")?;
+        let words = words(typed);
+        if words.is_empty() {
+            return Ok(false);
+        }
+        // the search is asked once: the places it finds, one more than are worth it at most
+        let found = self
+            .db
+            .execute(
+                "INSERT INTO found_place SELECT rowid FROM search WHERE search MATCH ? LIMIT ?",
+                rusqlite::params![words, most as i64 + 1],
+            )
+            .map_err(said)?;
+        if found > most {
+            return Ok(false);
+        }
+        self.run(
+            "INSERT OR IGNORE INTO found_artist
+                 SELECT DISTINCT t.artist_id FROM found_place f CROSS JOIN track t ON t.pos = f.pos;
+             INSERT OR IGNORE INTO found_album
+                 SELECT DISTINCT t.album_id FROM found_place f CROSS JOIN track t ON t.pos = f.pos;",
+        )?;
+        self.narrowed.set(true);
+        Ok(true)
+    }
+
+    /// A condition that keeps the rows of `table`, artists or albums by their `id`, to
+    /// what a search found; nothing while the lists are whole.
+    fn found(&self, table: &str, id: &str) -> String {
+        if self.narrowed.get() {
+            format!("AND {id} IN (SELECT id FROM {table})")
+        } else {
+            String::new()
+        }
+    }
+
     /// How many artists there are whose name has `named` in it; all of them for an empty
     /// `named`.
     ///
@@ -299,9 +345,12 @@ impl Index {
     /// # Errors
     /// Says why the file could not be read.
     pub fn artists(&self, named: &str, from: usize, most: usize) -> Result<Vec<Group>, String> {
-        let sql = "SELECT id, name, '', 0, albums, tracks FROM artist
-                   WHERE name LIKE ? ESCAPE '\\' ORDER BY id LIMIT ? OFFSET ?";
-        self.groups(sql, None, named, from, most)
+        let sql = format!(
+            "SELECT id, name, '', 0, albums, tracks FROM artist
+             WHERE name LIKE ? ESCAPE '\\' {} ORDER BY id LIMIT ? OFFSET ?",
+            self.found("found_artist", "id")
+        );
+        self.groups(&sql, None, named, from, most)
     }
 
     /// How many albums there are, by `artist` or by anyone, whose title has `named` in
@@ -325,19 +374,18 @@ impl Index {
         from: usize,
         most: usize,
     ) -> Result<Vec<Group>, String> {
-        let sql = match artist {
-            Some(_) => {
-                "SELECT b.id, b.title, a.name, b.year, 0, b.tracks
-                 FROM album b JOIN artist a ON a.id = b.artist
-                 WHERE b.artist = ? AND b.title LIKE ? ESCAPE '\\' ORDER BY b.id LIMIT ? OFFSET ?"
-            }
-            None => {
-                "SELECT b.id, b.title, a.name, b.year, 0, b.tracks
-                 FROM album b JOIN artist a ON a.id = b.artist
-                 WHERE b.title LIKE ? ESCAPE '\\' ORDER BY b.id LIMIT ? OFFSET ?"
-            }
+        let of = if artist.is_some() {
+            "b.artist = ? AND"
+        } else {
+            ""
         };
-        self.groups(sql, artist, named, from, most)
+        let sql = format!(
+            "SELECT b.id, b.title, a.name, b.year, 0, b.tracks
+             FROM album b JOIN artist a ON a.id = b.artist
+             WHERE {of} b.title LIKE ? ESCAPE '\\' {} ORDER BY b.id LIMIT ? OFFSET ?",
+            self.found("found_album", "b.id")
+        );
+        self.groups(&sql, artist, named, from, most)
     }
 
     /// How many folders hold tracks whose path has `named` in it.
@@ -399,7 +447,13 @@ impl Index {
             "artist = ? AND"
         });
         values.push(Value::Text(having(named)));
-        let sql = format!("SELECT count(*) FROM {table} WHERE {of} {name} LIKE ? ESCAPE '\\'");
+        let found = match table {
+            "artist" => self.found("found_artist", "id"),
+            "album" => self.found("found_album", "id"),
+            _ => String::new(),
+        };
+        let sql =
+            format!("SELECT count(*) FROM {table} WHERE {of} {name} LIKE ? ESCAPE '\\' {found}");
         let mut asked = self.db.prepare_cached(&sql).map_err(said)?;
         let count: i64 = asked
             .query_row(params_from_iter(values), |row| row.get(0))

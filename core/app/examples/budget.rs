@@ -16,6 +16,8 @@
 //!   of the two.
 //! - `library_search_ms`: what a key typed into the search costs: how many tracks are found
 //!   and the first page of them, for the slowest of a few words typed letter by letter.
+//! - `library_narrow_ms`: the lists of artists and albums narrowed to what a search finds,
+//!   for the slowest of the same words.
 //! - `library_groups_us`: a page of the artists, of an artist's albums and of an album's
 //!   tracks, together.
 //! - `resample_percent`: the share of a core a song at 44.1 kHz takes to convert for a device
@@ -206,6 +208,31 @@ fn library() {
         }
     }
     println!("library_search_ms {:.2}", slowest * 1000.0);
+    // the lists of artists and albums narrowed to what a search finds, where it finds
+    // few enough: the slowest of the same words
+    let mut slowest = 0f64;
+    for typed in ["blue river stone", "thunder", "the night", "s"] {
+        for end in 1..=typed.len() {
+            let key = quickest(&|| {
+                let narrowed = index.narrow(&typed[..end], 2_000).expect("the lists");
+                let artists = index.artists("", 0, 60).expect("the artists").len();
+                assert!(narrowed || artists == 60);
+            });
+            if std::env::var("ALPACA_BUDGET_EACH").is_ok() {
+                let found = index
+                    .count(&all.clone().searched(&typed[..end]))
+                    .unwrap_or(0);
+                eprintln!(
+                    "narrow {:>8.2} ms  {found:>7} found  {}",
+                    key * 1000.0,
+                    &typed[..end]
+                );
+            }
+            slowest = slowest.max(key);
+        }
+    }
+    index.narrow("", 0).expect("the lists whole again");
+    println!("library_narrow_ms {:.2}", slowest * 1000.0);
     let groups = quickest(&|| {
         let artists = index.artists("", 1000, 60).expect("the artists");
         let albums = index

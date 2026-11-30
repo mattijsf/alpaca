@@ -2,6 +2,7 @@
 
 //! The index's file: its tables, and what a scan writes into them.
 
+use std::cell::Cell;
 use std::path::Path;
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use crate::{said, Read};
 
 /// The tables' version, kept in the file. A file of another version is emptied and filled
 /// again by the next scan.
-const VERSION: i32 = 1;
+const VERSION: i32 = 2;
 
 /// The tables. A track of a file is known by its folder and its name there. `album_by`, the three ids and `pos` are worked out after a scan
 /// (`order.rs`): who the album is by, the track's artist, album and genre as rows of
@@ -49,7 +50,7 @@ CREATE TABLE track (
     pos INTEGER,
     UNIQUE (source, folder, name)
 );
-CREATE INDEX track_pos ON track (pos);
+CREATE INDEX track_pos ON track (pos, artist_id, album_id);
 CREATE INDEX track_artist ON track (artist_id, pos);
 CREATE INDEX track_album ON track (album_id, pos);
 CREATE INDEX track_genre ON track (genre_id, pos);
@@ -104,6 +105,9 @@ DROP TABLE IF EXISTS said;
 /// The Media Library's index: one file, or for a test none.
 pub struct Index {
     pub(crate) db: Connection,
+    /// Whether the lists of artists and albums are narrowed to what a search found
+    /// ([`Index::narrow`]).
+    pub(crate) narrowed: Cell<bool>,
 }
 
 /// A file a folder of the index holds, as the last scan left it.
@@ -151,7 +155,17 @@ impl Index {
             );
             db.execute_batch(&fresh).map_err(said)?;
         }
-        Ok(Index { db })
+        // what a search found, for this index alone and gone with it
+        db.execute_batch(
+            "CREATE TEMP TABLE found_artist (id INTEGER PRIMARY KEY);
+             CREATE TEMP TABLE found_album (id INTEGER PRIMARY KEY);
+             CREATE TEMP TABLE found_place (pos INTEGER PRIMARY KEY);",
+        )
+        .map_err(said)?;
+        Ok(Index {
+            db,
+            narrowed: Cell::new(false),
+        })
     }
 
     /// How long a change waits for another [`Index`] of the file that is writing, before

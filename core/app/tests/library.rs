@@ -127,6 +127,10 @@ fn the_library_scans_its_folders_and_plays_what_is_picked_in_its_window() {
     // a search narrows it; Shift+Return adds what is found to the playlist
     assert!(app.type_text(LIBRARY_WINDOW, "hoo"));
     app.step();
+    // and the artists to those it finds: under the row for all of them only Zebra is left
+    for key in ["tab", "tab", "down", "down", "tab", "tab"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
     app.key_in(LIBRARY_WINDOW, "shift+return");
     assert_eq!(titles(&app).len(), 4);
     assert_eq!(titles(&app)[3], "Zebra - Hoof");
@@ -146,7 +150,7 @@ fn the_library_scans_its_folders_and_plays_what_is_picked_in_its_window() {
     app.key_in(LIBRARY_WINDOW, "return");
     assert_eq!(titles(&app), ["Apple - Seed"]);
     // nothing was played long enough to count: Most Played is empty, Never Played is all
-    for key in ["shift+tab", "down", "down", "return"] {
+    for key in ["shift+tab", "down", "down", "down", "return"] {
         app.key_in(LIBRARY_WINDOW, key);
     }
     assert_eq!(titles(&app), ["Apple - Seed"], "nothing there to play");

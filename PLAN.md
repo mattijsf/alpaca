@@ -270,9 +270,8 @@ they come back in this order (What to do next has it too):
     chosen, all that shows, up to 5,000), the corner sizes the window, and where it was
     is kept. Used on the Mac, in the Windows VM and in the Linux container with 424
     made-up files: scanned, narrowed, searched, played by a double click, sized.
-    Not yet: the search narrows the tracks and not the two lists over them; one track
-    is chosen at a time; after a scan that changed something the album picked is let go
-    (the artist is found again); plays are not counted; the window does not come in
+    Not yet: one track is chosen at a time; after a scan that changed something the
+    album picked is let go (the artist is found again); the window does not come in
     front of the Preferences by a press.
   - [x] Folders and what was played: down the side also Folders (the folders that hold
     music, each by its path from the folder picked, and the tracks in it), Most Played,
@@ -285,6 +284,10 @@ they come back in this order (What to do next has it too):
     into sight, made as small as they show, and the last 240 are kept in memory (5 MB at
     most on a sharp screen); nothing is stored. Seen on the Mac with made-up covers,
     also while the list is scrolled.
+  - [x] Genres down the side, and a search that narrows the artists and the albums to
+    those it finds a track of, as Winamp's does, when it finds 2,000 tracks or fewer; a
+    broader search leaves the two lists whole. 4.8 ms a key at 300,000 tracks, with its
+    own budget (`library_narrow_ms`); with the search itself a key is 11 ms.
   - [ ] A list of plays by date (today there is how often and when last). Covers beside
     the tracks, and a larger one of the album picked.
   - [ ] Sources in the library, and all of them as one.
@@ -567,6 +570,9 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, the library: Genres, and a search narrows the lists of artists and
+  albums. Narrowing asked the search three times at first, 23 ms a key; asked once, with
+  what it found kept for the two lists, it is 4.8 ms.
 - 2026-11-30, album covers in the library's list of albums.
 - 2026-11-30, the library counts plays and shows folders, Most Played, Recently Played
   and Never Played.

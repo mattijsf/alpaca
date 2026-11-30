@@ -239,6 +239,47 @@ fn a_search_finds_words_by_how_they_start_in_the_order_of_the_library() {
 }
 
 #[test]
+fn a_search_narrows_the_artists_and_the_albums_to_those_it_finds() {
+    let (_music, index) = small("narrowed");
+    let names = |index: &Index| -> (Vec<String>, Vec<String>) {
+        let artists = index.artists("", 0, 10).unwrap();
+        let albums = index.albums(None, "", 0, 10).unwrap();
+        assert_eq!(artists.len(), index.artist_count("").unwrap());
+        assert_eq!(albums.len(), index.album_count(None, "").unwrap());
+        let name =
+            |groups: Vec<alpaca_library::Group>| groups.into_iter().map(|g| g.name).collect();
+        (name(artists), name(albums))
+    };
+    let whole = names(&index);
+    assert_eq!(whole.0, ["apple", "Zebra"]);
+    // a word of a title, of an album, of an artist
+    assert!(index.narrow("hoof", 100).unwrap());
+    assert_eq!(
+        names(&index),
+        (vec!["Zebra".to_string()], vec!["Stripes".to_string()])
+    );
+    assert!(index.narrow("sides", 100).unwrap());
+    assert_eq!(
+        names(&index),
+        (vec!["apple".to_string()], vec!["Both Sides".to_string()])
+    );
+    assert!(index.narrow("apple", 100).unwrap());
+    assert_eq!(names(&index).1, ["Core", "Both Sides"]);
+    // an artist's albums, narrowed too
+    let apple = index.artists("", 0, 1).unwrap()[0].id;
+    index.narrow("seed", 100).unwrap();
+    assert_eq!(index.album_count(Some(apple), "").unwrap(), 1);
+    // what finds nothing leaves nothing; nothing typed leaves all
+    assert!(index.narrow("nothing-like-it", 100).unwrap());
+    assert_eq!(index.artist_count("").unwrap(), 0);
+    assert!(!index.narrow("  ", 100).unwrap());
+    assert_eq!(names(&index), whole);
+    // more found than is worth narrowing by: the lists stay whole
+    assert!(!index.narrow("apple", 2).unwrap());
+    assert_eq!(names(&index), whole);
+}
+
+#[test]
 fn a_view_is_sorted_as_asked_and_plays_are_counted() {
     let (music, index) = small("sorted");
     let by = |sort, turned| titles(&index, &all().sorted(sort, turned));

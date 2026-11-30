@@ -29,6 +29,9 @@ const TWICE: Duration = Duration::from_millis(500);
 /// row.
 const ROWS_A_NOTCH: f32 = 3.0;
 const POINTS_A_ROW: f32 = 22.0;
+/// The most tracks a search may find for the artists and the albums to be narrowed to
+/// them: a search that finds more leaves those lists whole.
+const NARROWED_BY: usize = 2000;
 /// The most tracks that play or join the playlist in one go.
 const MOST: usize = 5000;
 /// A place down the side: a way to look at the library.
@@ -38,6 +41,8 @@ enum Place {
     Audio,
     /// The music by the folders it lies in.
     Folders,
+    /// The music by genre.
+    Genres,
     /// The tracks by when they joined the library, the newest first.
     Added,
     /// The tracks that were played, the most played first.
@@ -49,9 +54,10 @@ enum Place {
 }
 
 /// The places, in the order the side list has them, each with its name.
-const PLACES: [(Place, &str); 6] = [
+const PLACES: [(Place, &str); 7] = [
     (Place::Audio, "Audio"),
     (Place::Folders, "Folders"),
+    (Place::Genres, "Genres"),
     (Place::Added, "Recently Added"),
     (Place::MostPlayed, "Most Played"),
     (Place::LastPlayed, "Recently Played"),
@@ -162,12 +168,13 @@ impl Window {
         let narrowed = match (self.album, &self.artist) {
             (Some(album), _) => Scope::Album(album),
             (None, Some((folder, _))) if self.place() == Place::Folders => Scope::Folder(*folder),
+            (None, Some((genre, _))) if self.place() == Place::Genres => Scope::Genre(*genre),
             (None, Some((artist, _))) => Scope::Artist(*artist),
             (None, None) => Scope::All,
         };
         // the place says which tracks and how they come until a column's title is pressed
         let (scope, first) = match self.place() {
-            Place::Audio | Place::Folders => (narrowed, (Sort::Library, false)),
+            Place::Audio | Place::Folders | Place::Genres => (narrowed, (Sort::Library, false)),
             Place::Added => (Scope::All, (Sort::Added, true)),
             Place::MostPlayed => (Scope::Played, (Sort::Plays, true)),
             Place::LastPlayed => (Scope::Played, (Sort::LastPlayed, true)),
@@ -193,6 +200,7 @@ impl Window {
             let first = match place {
                 Place::Audio => index.artist_count("").unwrap_or(0) + 1,
                 Place::Folders => index.folder_count("").unwrap_or(0) + 1,
+                Place::Genres => index.genre_count().unwrap_or(0) + 1,
                 _ => 0,
             };
             self.browser.list_mut(Pane::Artists).reset(first);
@@ -217,23 +225,26 @@ impl Window {
             Pane::Side => {
                 self.browser.panes = match place {
                     Place::Audio => Narrow::Two,
-                    Place::Folders => Narrow::One,
+                    Place::Folders | Place::Genres => Narrow::One,
                     _ => Narrow::None,
                 };
                 let first = &mut self.browser.list_mut(Pane::Artists).columns;
                 let (name, count) = match place {
                     Place::Folders => ("Folder", ""),
+                    Place::Genres => ("Genre", ""),
                     _ => ("Artist", "Albums"),
                 };
                 first[0].title = name.to_string();
                 first[1].title = count.to_string();
                 (self.artist, self.album) = (None, None);
                 self.browser.list_mut(Pane::Tracks).sorted = None;
+                self.narrow(index);
             }
             Pane::Artists => {
                 let found = match (row, place) {
                     (0, _) => None,
                     (_, Place::Folders) => index.folders("", row - 1, 1).ok(),
+                    (_, Place::Genres) => index.genres(row - 1, 1).ok(),
                     _ => index.artists("", row - 1, 1).ok(),
                 };
                 let group = found.and_then(|mut found| found.pop());
@@ -253,6 +264,29 @@ impl Window {
         self.count(index, pane);
     }
 
+    /// Narrows the artists and the albums to what the search finds, in the place that has
+    /// them; anywhere else they are whole.
+    fn narrow(&self, index: &Index) {
+        let typed = match self.place() {
+            Place::Audio => self.browser.field.text(),
+            _ => "",
+        };
+        let _ = index.narrow(typed, NARROWED_BY);
+    }
+
+    /// What is searched for changed. Among all the music the artists and the albums are
+    /// those it finds, and none of them is picked any more; elsewhere what is picked
+    /// stays, and its tracks are searched.
+    fn searched(&mut self, index: &Index) {
+        if self.place() == Place::Audio {
+            self.narrow(index);
+            (self.artist, self.album) = (None, None);
+            self.count(index, Pane::Side);
+        } else {
+            self.count(index, Pane::Tracks);
+        }
+    }
+
     /// The index was put in order again since the lists were counted: ids are other ones
     /// now. The artist picked is found again by name; an album or a folder is not kept.
     fn refresh(&mut self, index: &Index) {
@@ -267,6 +301,7 @@ impl Window {
             found.into_iter().find(|group| group.name == name)
         });
         self.album = None;
+        self.narrow(index);
         self.count(index, Pane::Side);
         if let Some(group) = again {
             // artists are numbered in the list's order, after the row for all of them
@@ -280,7 +315,8 @@ impl Window {
     /// picked: a folder shows by its path from the one it lies in.
     fn pages(&self, index: &Index, roots: &[PathBuf]) -> Pages {
         let artist = self.artist.as_ref().map(|(id, _)| *id);
-        let folders = self.place() == Place::Folders;
+        let place = self.place();
+        let folders = place == Place::Folders;
         let all = |list: Pane, of: &str| {
             let count = self.browser.list(list).count().saturating_sub(1);
             vec![format!("All ({count} {of})"), String::new(), String::new()]
@@ -291,9 +327,10 @@ impl Window {
             // the first row stands for all of them; the index's rows start after it
             let from = first.saturating_sub(1);
             let most = showing.saturating_sub(usize::from(first == 0));
-            let found = match (pane, folders) {
-                (Pane::Artists, true) => index.folders("", from, most),
-                (Pane::Artists, false) => index.artists("", from, most),
+            let found = match (pane, place) {
+                (Pane::Artists, Place::Folders) => index.folders("", from, most),
+                (Pane::Artists, Place::Genres) => index.genres(from, most),
+                (Pane::Artists, _) => index.artists("", from, most),
                 _ => index.albums(artist, "", from, most),
             };
             let found = found.unwrap_or_default();
@@ -317,6 +354,11 @@ impl Window {
                     String::new(),
                     some(group.tracks),
                 ]
+            })
+        } else if place == Place::Genres {
+            groups(Pane::Artists, "genres", &|group| {
+                let name = named(&group.name, "(no genre)");
+                vec![name, String::new(), some(group.tracks)]
             })
         } else {
             groups(Pane::Artists, "artists", &|group| {
@@ -462,8 +504,9 @@ impl App {
         if let Some(index) = index.as_ref() {
             match outcome {
                 Outcome::Picked(pane) => window.picked(index, pane),
-                // the tracks are other ones, or in another order
-                Outcome::Typed | Outcome::Sorted => window.count(index, Pane::Tracks),
+                Outcome::Typed => window.searched(index),
+                // the tracks come in another order
+                Outcome::Sorted => window.count(index, Pane::Tracks),
                 Outcome::Play | Outcome::Enqueue => files = window.files(index),
                 _ => {}
             }
