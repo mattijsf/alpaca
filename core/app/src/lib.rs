@@ -578,6 +578,7 @@ impl App {
     /// Keeps what the next run starts from, and writes the settings file.
     pub fn save(&mut self) {
         self.keep_library_frame();
+        self.tell_plays_at_the_end();
         let worn = self
             .worn
             .as_ref()

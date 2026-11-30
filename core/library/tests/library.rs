@@ -235,6 +235,13 @@ fn a_search_finds_words_by_how_they_start_in_the_order_of_the_library() {
     assert_eq!(found("\"blue* (riv"), ["River of Blue Stone", "Blue River"]);
     assert_eq!(found("blue OR plain"), [] as [&str; 0]);
     assert_eq!(found("  "), found(""));
+    // what is typed with marks in it is words that follow each other
+    music.song("z/1.mp3", "R.E.M.", "Green", 1, "Don't Stand");
+    music.song("z/2.mp3", "Remedy", "Eel Machine", 2, "Tea");
+    music.scan(&index);
+    assert_eq!(found("r.e.m."), ["Don't Stand"]);
+    assert_eq!(found("don't st"), ["Don't Stand"]);
+    assert_eq!(found("r.e"), ["Don't Stand"]);
     // a page of what is found
     let view = all().searched("songs");
     assert_eq!(index.count(&view).unwrap(), 4);
@@ -599,4 +606,181 @@ fn two_indexes_of_one_file_see_the_same_library() {
     drop((asked, scanning));
     let again = Index::open(&file).unwrap();
     assert_eq!(titles(&again, &all()), ["One"]);
+}
+
+#[test]
+fn a_file_moved_or_named_anew_keeps_its_plays() {
+    let (music, index) = small("moved");
+    let seed = music.root.join("a/apple/Core/01 Seed.mp3");
+    index.played(&seed, 1000).unwrap();
+    index.played(&seed, 2000).unwrap();
+    // the album's folder gets another name, and the file in it too
+    let (core, pips) = (
+        music.root.join("a/apple/Core"),
+        music.root.join("a/apple/Pips"),
+    );
+    std::fs::rename(&core, &pips).unwrap();
+    let named = pips.join("1 - Seed.mp3");
+    std::fs::rename(pips.join("01 Seed.mp3"), &named).unwrap();
+    let tags = music.tags.borrow().get(&seed).cloned().unwrap();
+    music.tags.borrow_mut().insert(named.clone(), tags);
+    let done = music.scan(&index);
+    assert_eq!((done.read, done.gone), (1, 1));
+    let found = index.tracks(&all().searched("seed"), 0, 5).unwrap();
+    assert_eq!(found.len(), 1, "the file is in the library once");
+    assert_eq!(found[0].location, named.to_string_lossy());
+    assert_eq!(found[0].plays, 2);
+    // the folder it was in is no folder of the library any more
+    let folders = index.folders("", 0, 10).unwrap();
+    assert!(folders.iter().all(|folder| !folder.name.ends_with("Core")));
+    assert!(folders.iter().any(|folder| folder.name.ends_with("Pips")));
+}
+
+#[test]
+fn a_folder_picked_in_place_of_one_inside_it_keeps_what_was_played() {
+    let music = Music::new("overlap");
+    music.song("Rock/1.mp3", "Granite", "A", 1, "Stone");
+    music.song("Jazz/1.mp3", "Azure", "B", 1, "Blue");
+    let rock = music.root.join("Rock");
+    let index = Index::in_memory().unwrap();
+    music.scan_of(&index, std::slice::from_ref(&rock));
+    index.played(&rock.join("1.mp3"), 1000).unwrap();
+    music.read();
+    let stone = |index: &Index| index.tracks(&all().searched("stone"), 0, 1).unwrap()[0].plays;
+
+    // the folder around it is picked in its place: only what is new there is read
+    let done = music.scan(&index);
+    assert_eq!((done.read, done.gone), (1, 0));
+    assert_eq!(music.read(), ["1.mp3"]);
+    assert_eq!(titles(&index, &all()), ["Blue", "Stone"]);
+    assert_eq!(stone(&index), 1);
+
+    // and the folder inside in place of the one around it: the rest goes
+    let done = music.scan_of(&index, std::slice::from_ref(&rock));
+    assert_eq!((done.read, done.gone), (0, 1));
+    assert_eq!(titles(&index, &all()), ["Stone"]);
+    assert_eq!(stone(&index), 1);
+    assert_eq!(index.folder_count("").unwrap(), 1);
+}
+
+#[test]
+fn what_cannot_be_read_just_now_stays_as_the_index_has_it() {
+    let (music, index) = small("unread");
+    let hoof = music.root.join("b/Zebra/Stripes/02 Hoof.mp3");
+    index.played(&hoof, 1000).unwrap();
+    // a file that changed and cannot be read: it is being written, say
+    std::fs::write(&hoof, "half of a longer file").unwrap();
+    let tags = music.tags.borrow_mut().remove(&hoof).unwrap();
+    let done = music.scan(&index);
+    assert_eq!((done.read, done.gone), (0, 0));
+    let kept = &index.tracks(&all().searched("hoof"), 0, 1).unwrap()[0];
+    assert_eq!((kept.title.as_str(), kept.plays), ("Hoof", 1));
+    // the next scan reads it
+    music.tags.borrow_mut().insert(hoof, tags);
+    assert_eq!(music.scan(&index).read, 1);
+
+    // a folder inside that cannot be listed: the tracks in it and under it stay
+    let apple = music.root.join("a/apple");
+    let job = Job {
+        folders: std::slice::from_ref(&music.root),
+        list: &|folder| (folder != apple).then(|| on_disk(folder)).flatten(),
+        read: &|file| music.tags.borrow().get(file).cloned(),
+        stop: &AtomicBool::new(false),
+        catalogs: &[],
+        page: &no_page,
+        artists: &no_artists,
+    };
+    let done = scan(&index, &job, &mut |_| {}).unwrap();
+    assert_eq!((done.files, done.gone), (2, 0));
+    assert_eq!(index.count(&all()).unwrap(), 5);
+
+    // a picked folder that holds nothing where it held music is a disk that is away
+    std::fs::remove_dir_all(music.root.join("a")).unwrap();
+    std::fs::remove_dir_all(music.root.join("b")).unwrap();
+    let done = music.scan(&index);
+    assert_eq!(done.gone, 0);
+    assert_eq!(index.count(&all()).unwrap(), 5);
+}
+
+#[test]
+fn a_scan_that_finds_all_as_it_was_keeps_nobody_from_writing() {
+    let music = Music::new("free");
+    let song = music.song("a/1.mp3", "A", "A", 1, "One");
+    let file = music.root.join("Library.db");
+    let scanning = Index::open(&file).unwrap();
+    music.scan(&scanning);
+    // while the next scan goes through the folders, a play is counted by another index
+    // of the file, as the app's own
+    let asked = Index::open(&file).unwrap();
+    let job = Job {
+        folders: std::slice::from_ref(&music.root),
+        list: &|folder| {
+            assert!(asked.played(&song, 1000).unwrap());
+            on_disk(folder)
+        },
+        read: &|file| music.tags.borrow().get(file).cloned(),
+        stop: &AtomicBool::new(false),
+        catalogs: &[],
+        page: &no_page,
+        artists: &no_artists,
+    };
+    let done = scan(&scanning, &job, &mut |_| {}).unwrap();
+    assert_eq!((done.files, done.read), (1, 0));
+    assert_eq!(asked.tracks(&all(), 0, 1).unwrap()[0].plays, 2);
+
+    // a scan that wrote something does not keep the index to itself while it goes on
+    // through files that are as they were, however long that takes
+    music.song("b/1.mp3", "B", "B", 1, "Two");
+    music.song("c/1.mp3", "C", "C", 1, "Three");
+    music.scan(&scanning);
+    std::fs::write(&song, "the file is another one now").unwrap();
+    let (slow, last) = (music.root.join("b"), music.root.join("c"));
+    let job = Job {
+        folders: std::slice::from_ref(&music.root),
+        list: &|folder| {
+            if folder == slow {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+            if folder == last {
+                assert!(asked.played(&song, 2000).unwrap());
+            }
+            on_disk(folder)
+        },
+        read: &|file| music.tags.borrow().get(file).cloned(),
+        stop: &AtomicBool::new(false),
+        catalogs: &[],
+        page: &no_page,
+        artists: &no_artists,
+    };
+    let done = scan(&scanning, &job, &mut |_| {}).unwrap();
+    assert_eq!((done.files, done.read), (3, 1));
+}
+
+#[test]
+fn a_view_in_another_order_is_a_list_that_pages_and_follows_the_library() {
+    let (music, index) = small("kept-list");
+    let by_title = all().sorted(Sort::Title, false);
+    assert_eq!(
+        titles(&index, &by_title),
+        ["Early", "Hoof", "Late", "Mane", "Seed"]
+    );
+    let page = |from, most| -> Vec<String> {
+        let tracks = index.tracks(&by_title, from, most).unwrap();
+        tracks.into_iter().map(|track| track.title).collect()
+    };
+    assert_eq!(page(1, 2), ["Hoof", "Late"]);
+    assert_eq!(page(4, 10), ["Seed"]);
+    assert!(page(5, 10).is_empty());
+    // another view in between does not mix the two up
+    assert_eq!(index.count(&View::of(Scope::Unplayed)).unwrap(), 5);
+    assert_eq!(page(0, 1), ["Early"]);
+    // a play is seen by the list of what was never played
+    index
+        .played(&music.root.join("a/apple/Core/01 Seed.mp3"), 1000)
+        .unwrap();
+    assert_eq!(index.count(&View::of(Scope::Unplayed)).unwrap(), 4);
+    // and a scan that changes the library by the list in its order
+    music.song("a/apple/Core/02 Flesh.mp3", "apple", "Core", 2, "Flesh");
+    music.scan(&index);
+    assert_eq!(page(0, 3), ["Early", "Flesh", "Hoof"]);
 }

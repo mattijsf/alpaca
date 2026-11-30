@@ -73,7 +73,13 @@ impl App {
         let view = self.view;
         let at = if let [x, y, w, h] = kept[..] {
             browser.set_size(w, h);
-            (x, y)
+            // where a screen shows its top: the screen it was left on may be gone
+            let w = browser.size().0;
+            let (left, top) = (view.x + 40 - w, view.y);
+            (
+                x.clamp(left, (view.x + view.w - 40).max(left)),
+                y.clamp(top, (view.y + view.h - 16).max(top)),
+            )
         } else {
             let (w, h) = browser.size();
             (
@@ -102,10 +108,11 @@ impl App {
 
     /// Does what the mouse or a key in the window asked for.
     pub(super) fn library_did(&mut self, outcome: Outcome) {
-        let (Some(mut window), index) = (self.library.window.take(), self.library.index.take())
-        else {
+        // the window first: with none there is nothing to do, and the index stays
+        let Some(mut window) = self.library.window.take() else {
             return;
         };
+        let index = self.library.index.take();
         let (mut tracks, mut from) = (Vec::new(), 0);
         // what waits for a source to play is let go by anything else that is asked for
         let idle = matches!(
@@ -195,6 +202,7 @@ impl App {
     pub(crate) fn step_library(&mut self) -> u32 {
         self.follow_scan();
         self.count_play();
+        self.tell_plays();
         let mut flags = 0;
         if std::mem::take(&mut self.library.moved) {
             flags |= skin::MOVED;
@@ -206,10 +214,10 @@ impl App {
         self.follow_library();
         self.play_shown();
         let says = self.library_says();
-        let (Some(mut window), index) = (self.library.window.take(), self.library.index.take())
-        else {
+        let Some(mut window) = self.library.window.take() else {
             return flags;
         };
+        let index = self.library.index.take();
         window.browser.palette = self.palette();
         window.browser.status = says;
         // folders are added where the files are looked at, and while there is nothing
@@ -314,7 +322,11 @@ impl App {
             return String::new();
         };
         if self.library.index.is_none() {
-            return "The library has no place to keep its index".into();
+            // why it could not be opened, when it was tried
+            return match self.library.failed.as_str() {
+                "" => "The library has no place to keep its index".into(),
+                why => why.to_string(),
+            };
         }
         if !self.library_has_music() {
             return "No music yet".into();
@@ -335,9 +347,10 @@ impl App {
         if window.place() == Place::Playlists && window.list.is_none() {
             return format!("{} playlists{asking}{out}", window.lists.len());
         }
-        let tracks = match list.picked_count() {
-            0 | 1 => list.count().to_string(),
-            picked => format!("{picked} picked of {}", list.count()),
+        let tracks = match (list.picked_count(), list.count()) {
+            (0 | 1, 1) => "1 track".to_string(),
+            (0 | 1, count) => format!("{count} tracks"),
+            (picked, count) => format!("{picked} picked of {count} tracks"),
         };
         // what a search found at the sources, under what the library holds of it
         let found = match (window.found.picked(), window.beyond.len()) {
@@ -372,8 +385,9 @@ impl App {
         };
         // a song that could not be played just now, and why
         let trouble = self.player.borrow().trouble(crate::TROUBLE_SHOWS);
-        let trouble = trouble.map_or(String::new(), |trouble| format!("  ·  {trouble}"));
-        format!("{tracks} tracks{found}{asking}{scan}{out}{trouble}")
+        let trouble = trouble.map_or(String::new(), |trouble| format!("{trouble}  ·  "));
+        // the trouble first: the end of the line is what goes when there is no room
+        format!("{trouble}{tracks}{found}{asking}{scan}{out}")
     }
 
     /// The window for the shell: its id, its frame, its pixels.

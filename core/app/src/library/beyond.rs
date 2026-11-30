@@ -173,7 +173,7 @@ impl Window {
         let mut look = Look::default();
         let mut asked = (asks, sources);
         match place {
-            Place::Playlists => self.look_at_list(&mut asked, &typed, &mut look),
+            Place::Playlists => self.look_at_list(&mut asked, (&typed, settled), &mut look),
             Place::Audio | Place::Source(_) => {
                 if typed.chars().count() >= SHORTEST {
                     self.look_for(index, &mut asked, (&typed, rested), &mut look);
@@ -184,6 +184,14 @@ impl Window {
         }
         self.asking = look.asking;
         self.followed = Some(stamp);
+        // the tracks of an artist or an album of the library are those and no others
+        if place != Place::Playlists && (self.artist.is_some() || self.album.is_some()) {
+            let lent = self.found.picked().is_some();
+            let keeps = typed.is_empty() || lent;
+            if !keeps {
+                look.beyond.clear();
+            }
+        }
         self.lend(look.artists, look.albums);
         if look.beyond != self.beyond {
             self.beyond = look.beyond;
@@ -194,7 +202,12 @@ impl Window {
 
     /// The tracks of the playlist picked, searched for `typed`, numbered as the playlist
     /// has them.
-    fn look_at_list(&mut self, (asks, sources): &mut Asked, typed: &str, look: &mut Look) {
+    fn look_at_list(
+        &mut self,
+        (asks, sources): &mut Asked,
+        (typed, settled): (&str, bool),
+        look: &mut Look,
+    ) {
         look.asking = self.listed(asks, sources);
         let picked = self.list.and_then(|at| self.lists.get(at));
         let shelf = picked.and_then(|(at, _)| self.sources.get(*at));
@@ -202,7 +215,15 @@ impl Window {
             return;
         };
         let question = Question::Tracks(list.id.clone());
-        match of(sources, shelf).map(|source| asks.get(source, &question, MOST)) {
+        // a playlist stepped over on the way to another is not asked for
+        let ask = |source: &Arc<dyn MusicSource>| {
+            if settled {
+                asks.get(source, &question, MOST)
+            } else {
+                asks.known(source, &question)
+            }
+        };
+        match of(sources, shelf).map(ask) {
             Some(Some(answer)) => {
                 let tracks = answer.tracks.iter().filter(|t| has(t, typed));
                 look.beyond
@@ -412,7 +433,8 @@ impl Window {
                 None => asking = true,
             }
         }
-        if lists != self.lists {
+        // while a source is asked again, the lists it gave before stay
+        if lists != self.lists && (!asking || self.lists.is_empty()) {
             let picked = self.list.and_then(|at| self.lists.get(at)).cloned();
             self.lists = lists;
             self.list = picked.and_then(|picked| self.lists.iter().position(|l| *l == picked));

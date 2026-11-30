@@ -36,7 +36,9 @@
 #![forbid(unsafe_code)]
 
 mod ask;
+mod gone;
 mod guess;
+mod named;
 mod order;
 pub mod scan;
 mod schema;

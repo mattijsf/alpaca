@@ -42,6 +42,11 @@ const FOLDERS: &str = "library.folders";
 const HEARD_MS: i32 = 4 * 60 * 1000;
 /// How long a scan waits for the app's own writing of the index before it gives up.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// How long the app's own index waits for a scan that writes: it is on the thread that
+/// draws.
+const ASKED_PATIENCE: Duration = Duration::from_millis(100);
+/// How long after the index did not take a play it is told again.
+const AGAIN: Duration = Duration::from_secs(1);
 
 /// The library as the app holds it.
 #[derive(Default)]
@@ -65,6 +70,11 @@ pub(super) struct Library {
     asks: asks::Asks,
     /// The file that plays, and whether its play was counted yet.
     heard: Option<(PathBuf, bool)>,
+    /// Plays counted that the index did not take yet, each with when it was: a scan was
+    /// writing. They are said again once a second.
+    owed: Vec<(PathBuf, i64)>,
+    /// When the index was last told of a play.
+    told: Option<std::time::Instant>,
     /// Set when the window came, went or moved: the next step says so.
     moved: bool,
 }
@@ -459,15 +469,52 @@ impl App {
         }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         let now = now.map_or(0, |since| since.as_secs() as i64);
-        // the index is another one's while a scan writes: then it is tried again
-        let written = self
-            .library
-            .index
-            .as_ref()
-            .map(|index| index.played(&file, now));
-        if !matches!(written, Some(Err(_))) {
-            self.library.heard = Some((file, true));
+        self.library.heard = Some((file.clone(), true));
+        // with no index open there is no library to count it in
+        if self.library.index.is_some() {
+            self.library.owed.push((file, now));
+            self.library.told = None;
         }
+    }
+
+    /// Tells the index of the plays counted. While a scan writes, the index is the
+    /// scan's: the app does not wait for it, and says them again a second later.
+    pub(super) fn tell_plays(&mut self) {
+        let library = &mut self.library;
+        let waited = library.told.is_none_or(|at| at.elapsed() >= AGAIN);
+        let (false, true, Some(index)) = (library.owed.is_empty(), waited, &library.index) else {
+            return;
+        };
+        library.told = Some(std::time::Instant::now());
+        let _ = index.set_patience(Duration::ZERO);
+        let before = library.owed.len();
+        library
+            .owed
+            .retain(|(file, at)| index.played(file, *at).is_err());
+        let _ = index.set_patience(ASKED_PATIENCE);
+        if library.owed.len() < before {
+            if let Some(window) = library.window.as_mut() {
+                window.played(index);
+            }
+        }
+    }
+
+    /// The app ends: the plays the index did not take yet are said once more, and waited
+    /// for a moment.
+    pub(super) fn tell_plays_at_the_end(&mut self) {
+        let library = &mut self.library;
+        if let (false, Some(index)) = (library.owed.is_empty(), &library.index) {
+            let _ = index.set_patience(Duration::from_millis(500));
+            library
+                .owed
+                .retain(|(file, at)| index.played(file, *at).is_err());
+            let _ = index.set_patience(ASKED_PATIENCE);
+        }
+    }
+
+    /// Whether a play waits to be written, so that the app looks again soon.
+    pub(super) fn plays_owed(&self) -> bool {
+        !self.library.owed.is_empty()
     }
 
     /// Milliseconds until the library is looked at again: a few times a second while a scan
@@ -483,7 +530,13 @@ impl App {
             return Some(50);
         }
         let shown = self.library.window.is_some() || !self.panels.is_empty();
-        (self.library.scan.is_some() && shown).then_some(250)
+        if self.library.scan.is_some() && shown {
+            return Some(250);
+        }
+        // a play the index did not take yet is said again, and a source that could not
+        // answer is asked again
+        let again = self.plays_owed() || self.library.asks.failed();
+        again.then_some(1000)
     }
 
     /// The Preferences' page for the library: its folders, each with a way to take it off

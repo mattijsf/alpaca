@@ -2,7 +2,7 @@
 
 //! The index's file: its tables, and what a scan writes into them.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::time::Duration;
 
@@ -174,6 +174,8 @@ pub struct Index {
     /// Whether the lists of artists and albums are narrowed to what a search found
     /// ([`Index::narrow`]).
     pub(crate) narrowed: Cell<bool>,
+    /// The view whose tracks the table `listed` holds row for row (`ask.rs`).
+    pub(crate) kept: RefCell<Option<crate::ask::Kept>>,
 }
 
 /// A file a folder of the index holds, as the last scan left it.
@@ -215,6 +217,10 @@ impl Index {
         let version: i32 = db
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(said)?;
+        if version > VERSION {
+            // emptying it would cost what was played, and the newer app its library
+            return Err("it was made by a newer Alpaca than this one".into());
+        }
         if version != VERSION {
             let change = match version {
                 3 => format!("{FROM_3} {FROM_4} {LENT}"),
@@ -229,12 +235,16 @@ impl Index {
         db.execute_batch(
             "CREATE TEMP TABLE found_artist (id INTEGER PRIMARY KEY);
              CREATE TEMP TABLE found_album (id INTEGER PRIMARY KEY);
-             CREATE TEMP TABLE found_place (pos INTEGER PRIMARY KEY);",
+             CREATE TEMP TABLE found_place (pos INTEGER PRIMARY KEY);
+             CREATE TEMP TABLE listed (row INTEGER PRIMARY KEY, id INTEGER NOT NULL);
+             CREATE TEMP TABLE gone (id INTEGER PRIMARY KEY);
+             CREATE TEMP TABLE gone_folder (id INTEGER PRIMARY KEY);",
         )
         .map_err(said)?;
         Ok(Index {
             db,
             narrowed: Cell::new(false),
+            kept: RefCell::new(None),
         })
     }
 
@@ -279,6 +289,7 @@ impl Index {
             )
             .map_err(said)?;
         if changed > 0 {
+            self.unkeep_plays();
             return Ok(true);
         }
         // a catalog's track: what follows the catalog's place is its id there
@@ -292,6 +303,9 @@ impl Index {
                 params![location.to_string_lossy(), at],
             )
             .map_err(said)?;
+        if changed > 0 {
+            self.unkeep_plays();
+        }
         Ok(changed > 0)
     }
 
@@ -311,17 +325,18 @@ impl Index {
     }
 
     pub(crate) fn number(&self, name: &str) -> Result<i64, String> {
+        // a number never said is 0
         self.db
-            .query_row("SELECT value FROM said WHERE name = ?1", [name], |row| {
-                row.get(0)
-            })
+            .prepare_cached("SELECT ifnull(max(value), 0) FROM said WHERE name = ?1")
+            .and_then(|mut asked| asked.query_row([name], |row| row.get(0)))
             .map_err(said)
     }
 
     pub(crate) fn set_number(&self, name: &str, value: i64) -> Result<(), String> {
         self.db
             .execute(
-                "UPDATE said SET value = ?2 WHERE name = ?1",
+                "INSERT INTO said (name, value) VALUES (?1, ?2)
+                 ON CONFLICT (name) DO UPDATE SET value = ?2",
                 params![name, value],
             )
             .map(|_| ())
@@ -449,21 +464,6 @@ impl Index {
         rows.collect::<Result<_, _>>().map_err(said)
     }
 
-    /// Takes the folder `folder` out with the tracks in it; how many tracks went.
-    pub(crate) fn forget_folder(&self, folder: i64) -> Result<usize, String> {
-        let gone = self
-            .db
-            .execute(
-                "DELETE FROM track WHERE source = 0 AND folder = ?1",
-                [folder],
-            )
-            .map_err(said)?;
-        self.db
-            .execute("DELETE FROM folder WHERE id = ?1", [folder])
-            .map_err(said)?;
-        Ok(gone)
-    }
-
     /// The folders the listener picked that the index has, by their paths.
     pub(crate) fn roots(&self) -> Result<Vec<(i64, String)>, String> {
         let mut asked = self
@@ -488,19 +488,23 @@ impl Index {
         rows.collect::<Result<_, _>>().map_err(said)
     }
 
+    /// The row of `catalog` when the index has it just so, as the `rank`th of them;
+    /// `None` when it is new, or has another name, place or rank.
+    pub(crate) fn catalog_as(&self, catalog: &Catalog, rank: i64) -> Result<Option<i64>, String> {
+        let sql = "SELECT id FROM source WHERE key = ?1 AND name = ?2 AND place = ?3
+                   AND rank = ?4";
+        self.db
+            .prepare_cached(sql)
+            .and_then(|mut asked| {
+                let with = params![catalog.key, catalog.name, catalog.place, rank];
+                asked.query_row(with, |row| row.get(0)).optional()
+            })
+            .map_err(said)
+    }
+
     /// The row of `catalog`, made when there is none, as the `rank`th of them: 1 for the
-    /// first. Also whether its rank is another than it was, which changes whose copy of
-    /// an album shows.
-    pub(crate) fn catalog(&self, catalog: &Catalog, rank: i64) -> Result<(i64, bool), String> {
-        let had: Option<(i64, i64)> = self
-            .db
-            .query_row(
-                "SELECT id, rank FROM source WHERE key = ?1",
-                [&catalog.key],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(said)?;
+    /// first.
+    pub(crate) fn catalog(&self, catalog: &Catalog, rank: i64) -> Result<i64, String> {
         self.db
             .execute(
                 "INSERT INTO source (key, name, place, rank) VALUES (?1, ?2, ?3, ?4)
@@ -508,10 +512,13 @@ impl Index {
                 params![catalog.key, catalog.name, catalog.place, rank],
             )
             .map_err(said)?;
-        match had {
-            Some((id, before)) => Ok((id, before != rank)),
-            None => Ok((self.db.last_insert_rowid(), true)),
-        }
+        self.db
+            .query_row(
+                "SELECT id FROM source WHERE key = ?1",
+                [&catalog.key],
+                |row| row.get(0),
+            )
+            .map_err(said)
     }
 
     /// The stamp the catalog with the row `catalog` had when it was last listed whole;

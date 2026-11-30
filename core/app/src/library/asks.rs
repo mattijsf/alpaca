@@ -8,11 +8,14 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use alpaca_sources::{Answer, MusicSource, Question};
 
-/// How many answers are kept: those last asked for.
+/// How many answers are kept: those last looked at.
 const KEPT: usize = 48;
+/// How long a source that could not answer is left alone before it is asked again.
+const AGAIN: Duration = Duration::from_secs(10);
 
 /// A question as it is kept by: the source's id, the kind of question and what it is
 /// about.
@@ -22,16 +25,19 @@ type Key = (String, &'static str, String);
 enum Known {
     /// It is being asked.
     Waiting,
-    /// The answer; an empty one from a source that could not say.
+    /// The answer.
     Answer(Arc<Answer>),
+    /// The source could not say, at this moment: it is asked again after a while, and
+    /// until then has nothing.
+    Failed(Instant),
 }
 
 /// The questions asked and their answers.
 pub(super) struct Asks {
-    answering: Sender<(Key, Answer)>,
-    answers: Receiver<(Key, Answer)>,
+    answering: Sender<(Key, Option<Answer>)>,
+    answers: Receiver<(Key, Option<Answer>)>,
     known: HashMap<Key, Known>,
-    /// The questions of `known`, the one asked longest ago first.
+    /// The questions of `known`, the one looked at longest ago first.
     order: VecDeque<Key>,
     /// How many answers came so far: what was drawn before another came is out of date.
     came: u64,
@@ -66,8 +72,23 @@ impl Asks {
     ) -> Option<Arc<Answer>> {
         let key = key(source.as_ref(), question);
         match self.known.get(&key) {
-            Some(Known::Answer(answer)) => return Some(answer.clone()),
+            Some(Known::Answer(answer)) => {
+                let answer = answer.clone();
+                // looked at again: it is kept longer than those that are not
+                if let Some(at) = self.order.iter().position(|kept| *kept == key) {
+                    self.order.remove(at);
+                    self.order.push_back(key);
+                }
+                return Some(answer);
+            }
             Some(Known::Waiting) => return None,
+            Some(Known::Failed(at)) if at.elapsed() < AGAIN => {
+                return Some(Arc::new(Answer::default()));
+            }
+            Some(Known::Failed(_)) => {
+                self.known.remove(&key);
+                self.order.retain(|kept| *kept != key);
+            }
             None => {}
         }
         let (source, question) = (source.clone(), question.clone());
@@ -101,9 +122,20 @@ impl Asks {
         while let Ok((key, answer)) = self.answers.try_recv() {
             // an answer to a question that was let go meanwhile is of no use
             if let Some(known) = self.known.get_mut(&key) {
-                *known = Known::Answer(Arc::new(answer));
+                *known = match answer {
+                    Some(answer) => Known::Answer(Arc::new(answer)),
+                    None => Known::Failed(Instant::now()),
+                };
                 (self.came, any) = (self.came + 1, true);
             }
+        }
+        // a source that could not say is asked again by the next look, which this brings
+        let before = self.known.len();
+        self.known
+            .retain(|_, known| !matches!(known, Known::Failed(at) if at.elapsed() >= AGAIN));
+        if self.known.len() != before {
+            self.order.retain(|key| self.known.contains_key(key));
+            (self.came, any) = (self.came + 1, true);
         }
         // the oldest answers go; a question still being asked stays
         while self.order.len() > KEPT {
@@ -126,6 +158,13 @@ impl Asks {
             .any(|known| matches!(known, Known::Waiting))
     }
 
+    /// Whether a source could not answer and is to be asked again.
+    pub(super) fn failed(&self) -> bool {
+        self.known
+            .values()
+            .any(|known| matches!(known, Known::Failed(_)))
+    }
+
     /// How many answers came so far.
     pub(super) fn came(&self) -> u64 {
         self.came
@@ -140,11 +179,15 @@ impl Asks {
 }
 
 /// All pages of the answer of `source` to `question`, until it holds `most` tracks or
-/// groups. A source that cannot say gives what it said until then.
-fn whole(source: &dyn MusicSource, question: &Question, most: usize) -> Answer {
+/// groups. A source that cannot say more gives what it said until then; one that cannot
+/// say anything gives `None`.
+fn whole(source: &dyn MusicSource, question: &Question, most: usize) -> Option<Answer> {
     let mut all = Answer::default();
     for page in 0.. {
         let Ok(answer) = source.ask(question, page) else {
+            if page == 0 {
+                return None;
+            }
             break;
         };
         let none = answer.tracks.is_empty() && answer.groups.is_empty();
@@ -156,5 +199,5 @@ fn whole(source: &dyn MusicSource, question: &Question, most: usize) -> Answer {
     }
     all.tracks.truncate(most);
     all.groups.truncate(most);
-    all
+    Some(all)
 }

@@ -17,6 +17,7 @@ impl Index {
         let done = self
             .run(&settling(catalogs))
             .and_then(|()| self.set_number("generation", generation))
+            .and_then(|()| self.set_number(crate::scan::UNSETTLED, 0))
             .and_then(|()| self.run("COMMIT"));
         if done.is_err() {
             let _ = self.run("ROLLBACK");
@@ -65,7 +66,7 @@ UPDATE track SET shown = s.shown
         "
 UPDATE track SET spot = o.place
     FROM (SELECT id, (source + 1) * {APART} + row_number() OVER (
-              PARTITION BY source ORDER BY album_id, disc, track, title, id
+              PARTITION BY source ORDER BY album_id, max(disc, 1), track, title, id
           ) AS place
           FROM track) o
     WHERE o.id = track.id AND track.spot IS NOT o.place;
@@ -136,7 +137,7 @@ UPDATE track SET artist_id = a.id, album_id = b.id, genre_id = g.id
 
 UPDATE track SET pos = o.place
     FROM (SELECT id, CASE WHEN shown THEN row_number() OVER (
-              PARTITION BY shown ORDER BY album_id, disc, track, title, id
+              PARTITION BY shown ORDER BY album_id, max(disc, 1), track, title, id
           ) END AS place
           FROM track) o
     WHERE o.id = track.id AND track.pos IS NOT o.place;

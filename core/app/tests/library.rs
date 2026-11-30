@@ -255,7 +255,7 @@ fn a_row_pressed_twice_plays_what_it_names_and_the_track_that_plays_stands_out()
     // a search that leaves the track that plays out of sight marks nothing
     app.type_text(LIBRARY_WINDOW, "hoof");
     app.step();
-    assert_eq!(app.library_says(), "1 tracks");
+    assert_eq!(app.library_says(), "1 track");
     assert!(app.library_playing().is_empty());
     app.key_in(LIBRARY_WINDOW, "escape");
     app.step();
@@ -264,4 +264,72 @@ fn a_row_pressed_twice_plays_what_it_names_and_the_track_that_plays_stands_out()
     app.player.borrow_mut().stop();
     app.step();
     assert!(app.library_playing().is_empty());
+}
+
+#[test]
+fn what_is_picked_stays_when_the_library_is_put_in_order_again() {
+    let config = scratch("library-kept-picks");
+    let music = config.join("Music");
+    for (path, tags) in [
+        ("Zebra/Stripes/02.wav", ("Zebra", "Stripes", 2, "Hoof")),
+        ("Zebra/Stripes/01.wav", ("Zebra", "Stripes", 1, "Mane")),
+        ("Zebra/Dust/01.wav", ("Zebra", "Dust", 1, "Plain")),
+        ("Apple/Core/01.wav", ("Apple", "Core", 1, "Seed")),
+    ] {
+        tagged(&music, path, tags);
+    }
+    std::fs::remove_file(music.join("silence.wav")).unwrap();
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.start();
+    app.add_library_folders(&[music.to_string_lossy().into_owned()]);
+    scanned(&mut app);
+    app.command(command::LIBRARY);
+    app.step();
+    // Zebra among the artists, after the row for all and Apple; then its album Stripes,
+    // after the row for all and Dust
+    for key in [
+        "tab", "tab", "down", "down", "down", "tab", "down", "down", "down",
+    ] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    app.step();
+    assert_eq!(app.library_says(), "2 tracks");
+    // an artist earlier in the alphabet joins the library: every row after it is another
+    tagged(
+        &music,
+        "Aardvark/Ants/01.wav",
+        ("Aardvark", "Ants", 1, "Hill"),
+    );
+    std::fs::remove_file(music.join("silence.wav")).unwrap();
+    app.scan_library();
+    scanned(&mut app);
+    app.step();
+    assert_eq!(app.library_says(), "2 tracks");
+    app.key_in(LIBRARY_WINDOW, "tab");
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(titles(&app), ["Zebra - Mane", "Zebra - Hoof"]);
+
+    // a row picked with the key that picks one more, twice in a row, is not a double
+    // click: nothing plays
+    app.player.borrow_mut().clear();
+    app.set_modifiers(true, false);
+    let first = library_row(Pane::Tracks, Narrow::Two, 0);
+    library_click(&mut app, first, true);
+    app.set_modifiers(false, false);
+    assert!(titles(&app).is_empty());
+
+    // a key meant for the window when it is closed costs the library nothing
+    app.key_in(LIBRARY_WINDOW, "escape");
+    app.step();
+    assert!(!app.library_shown());
+    app.key_in(LIBRARY_WINDOW, "down");
+    app.command(command::LIBRARY);
+    app.step();
+    assert_eq!(app.library_says(), "5 tracks");
 }

@@ -91,8 +91,9 @@ impl App {
                 // its top stays where a screen shows it
                 let w = look.points(window.canvas.w);
                 let at = (
-                    (point.0 - gx).clamp(view.x + 40 - w, view.x + view.w - 40),
-                    (point.1 - gy).clamp(view.y, view.y + view.h - 16),
+                    (point.0 - gx)
+                        .clamp(view.x + 40 - w, (view.x + view.w - 40).max(view.x + 40 - w)),
+                    (point.1 - gy).clamp(view.y, (view.y + view.h - 16).max(view.y)),
                 );
                 self.library.moved |= at != window.at;
                 window.at = at;
@@ -120,8 +121,10 @@ impl App {
             Some(Spot::In(pane, Hit::Row(row))) => Some((pane, row)),
             _ => None,
         };
+        // not with a key held that picks more rows: that is picking, twice
+        let picking = window.browser.held_keys != (false, false);
         let again = match (row, window.last_row) {
-            (Some(row), Some((last, when))) => row == last && when.elapsed() <= TWICE,
+            (Some(row), Some((last, when))) => !picking && row == last && when.elapsed() <= TWICE,
             _ => false,
         };
         window.last_row = row.filter(|_| !again).map(|row| (row, Instant::now()));

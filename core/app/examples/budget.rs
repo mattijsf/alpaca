@@ -20,6 +20,11 @@
 //!   for the slowest of the same words.
 //! - `library_groups_us`: a page of the artists, of an artist's albums and of an album's
 //!   tracks, together.
+//! - `library_sorted_ms`: all its tracks put in another order than the library's, or the
+//!   ones never played found: how many there are and the first page, for the slowest of
+//!   the orders a window offers.
+//! - `library_sorted_page_us`: a page of such a list once it is made, the first and one
+//!   near the end.
 //! - `resample_percent`: the share of a core a song at 44.1 kHz takes to convert for a device
 //!   at 48 kHz, as on Windows and Linux.
 
@@ -34,7 +39,7 @@ use alpaca_audio::resample::Resampler;
 use alpaca_dsp::graph::Engine;
 use alpaca_dsp::lua::Plugin;
 use alpaca_library::scan::{no_artists, no_page, scan, Entry, Job, Page};
-use alpaca_library::{Catalog, Index, Read, Scope, View, FILES};
+use alpaca_library::{Catalog, Index, Read, Scope, Sort, View, FILES};
 use alpaca_player::Player;
 
 const STEPS: u32 = 500;
@@ -189,6 +194,9 @@ fn library() {
         assert_eq!(index.tracks(&view, 0, 60).expect("the tracks").len(), 15);
     });
     println!("library_groups_us {:.1}", groups * 1e6);
+    let (made, paged) = sorted(&index);
+    println!("library_sorted_ms {:.1}", made * 1000.0);
+    println!("library_sorted_page_us {:.1}", paged * 1e6);
 
     // a music source beside the files, with 100,000 tracks: half of them on albums the
     // files have too, which then show once
@@ -285,6 +293,37 @@ fn page(index: &Index, view: &View, last: usize) -> f64 {
         })
     };
     page(0).max(page(last))
+}
+
+/// The views of all the tracks that are not in the library's order: what the slowest of
+/// them costs to make, with its count and first page, and a page of one that is made.
+fn sorted(index: &Index) -> (f64, f64) {
+    let all = View::of(Scope::All);
+    let views = [
+        all.clone().sorted(Sort::Title, false),
+        all.clone().sorted(Sort::Year, true),
+        all.clone().sorted(Sort::Length, false),
+        all.clone().sorted(Sort::Added, true),
+        all.clone().sorted(Sort::Title, false).searched("s"),
+        View::of(Scope::Unplayed),
+    ];
+    let (mut made, mut paged) = (0f64, 0f64);
+    for view in &views {
+        // another view in between, so that each time the list is made anew
+        let other = View::of(Scope::Played);
+        let began = Instant::now();
+        let found = index.count(view).expect("a count");
+        let shown = index.tracks(view, 0, 60).expect("a page").len();
+        assert_eq!(shown, found.min(60));
+        let took = began.elapsed().as_secs_f64();
+        if std::env::var("ALPACA_BUDGET_EACH").is_ok() {
+            eprintln!("sorted {:>8.2} ms  {view:?}", took * 1000.0);
+        }
+        made = made.max(took);
+        paged = paged.max(page(index, view, found - 1000));
+        index.count(&other).expect("a count");
+    }
+    (made, paged)
 }
 
 /// What is typed into the search, a key at a time.

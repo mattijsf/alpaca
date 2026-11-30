@@ -16,8 +16,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::{guess, Catalog, Index, Read};
 
-/// Files read between two moments the scan lets others see what it has so far.
+/// Files looked at between two moments the scan lets others see what it has so far.
 const BATCH: usize = 500;
+/// How long the scan holds the index for itself at most, once it wrote something: looking
+/// at files that are as they were can take long on a slow disk.
+const HELD: Duration = Duration::from_millis(250);
 /// The least time between two moments a long scan puts what it has so far in order, so
 /// that a window shows it: no less than this, and no less than ten times what putting in
 /// order took the last time.
@@ -145,23 +148,37 @@ pub fn scan(index: &Index, job: &Job, told: &mut dyn FnMut(Done)) -> Result<Done
         job,
         done: Done::default(),
         waiting: 0,
-        moved: false,
+        open: None,
+        marked: false,
+        away: Vec::new(),
         now: now(),
         settled: Instant::now(),
         settling: Duration::ZERO,
     };
-    index.run("BEGIN IMMEDIATE")?;
-    let walked = run.all(told);
+    index.run(GONE)?;
+    let walked = run.all(told).and_then(|()| run.let_go());
     // what was done stays, also when it ended early or badly
-    let kept = index.run("COMMIT");
+    let kept = run.rest();
     walked?;
     kept?;
-    if run.done.read > 0 || run.done.gone > 0 || run.moved || index.generation()? == 0 {
+    // also what a scan before this one changed and did not get to put in order
+    if index.number(UNSETTLED)? != 0 || index.generation()? == 0 {
         index.settle()?;
     }
     told(run.done);
     Ok(run.done)
 }
+
+/// The name of the number that says the tracks changed since the library was last put in
+/// order.
+pub(crate) const UNSETTLED: &str = "unsettled";
+
+/// The name of the number that says when the last scan began that went through everything.
+const WHOLE: &str = "scanned";
+
+/// The lists of what a scan found gone, emptied: the tracks and the folders that go at
+/// its end.
+const GONE: &str = "DELETE FROM gone; DELETE FROM gone_folder;";
 
 /// Seconds since 1970.
 fn now() -> i64 {
@@ -176,9 +193,15 @@ struct Run<'a> {
     done: Done,
     /// Files read since others last saw what the scan has.
     waiting: usize,
-    /// Whether the catalogs come in another order than at the last scan, or list other
-    /// artists: the library's order is worked out again.
-    moved: bool,
+    /// Since when the scan is writing: it holds the index for itself only from its first
+    /// change until others next see what it has, so that a scan which finds all as it
+    /// was keeps nobody waiting.
+    open: Option<Instant>,
+    /// Whether the index was told that its tracks changed since it was put in order.
+    marked: bool,
+    /// The folders inside the picked ones that could not be read: what the index has of
+    /// them stays.
+    away: Vec<PathBuf>,
     now: i64,
     /// When what it has was last put in order, and how long that took.
     settled: Instant,
@@ -186,35 +209,117 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    fn all(&mut self, told: &mut dyn FnMut(Done)) -> Result<(), String> {
-        let picked: Vec<String> = self.job.folders.iter().map(|f| text(f)).collect();
-        // a folder the listener no longer has in the list goes
-        for (root, path) in self.index.roots()? {
-            if !picked.contains(&path) {
-                for (folder, _) in self.index.folders_of(root)? {
-                    self.done.gone += self.index.forget_folder(folder)?;
-                }
-            }
+    /// The index to change: the scan holds it for itself from here until others next see
+    /// what it has ([`Run::rest`]).
+    fn noting(&mut self) -> Result<&Index, String> {
+        if self.open.is_none() {
+            self.index.run("BEGIN IMMEDIATE")?;
+            self.open = Some(Instant::now());
         }
+        Ok(self.index)
+    }
+
+    /// The index to change what the library's order comes from. The index is told so
+    /// first: a scan that ends before it put the library in order leaves that to the
+    /// next one.
+    fn writing(&mut self) -> Result<&Index, String> {
+        self.noting()?;
+        if !self.marked {
+            self.index.set_number(UNSETTLED, 1)?;
+            self.marked = true;
+        }
+        Ok(self.index)
+    }
+
+    /// Lets others see what the scan has so far, and change the index themselves.
+    fn rest(&mut self) -> Result<(), String> {
+        if self.open.take().is_some() {
+            self.index.run("COMMIT")?;
+        }
+        Ok(())
+    }
+
+    fn all(&mut self, told: &mut dyn FnMut(Done)) -> Result<(), String> {
+        self.unpicked()?;
         for folder in self.job.folders {
             // not there, as a disk that is not plugged in: what the index has of it stays
             let Some(entries) = (self.job.list)(folder) else {
                 continue;
             };
-            let root = self.index.folder(&text(folder), 0)?;
+            let known = self.index.folder_id(&text(folder))?;
+            // nor is it there when it holds nothing where it held music: a disk that is
+            // not plugged in can leave its empty folder behind
+            if entries.is_empty() && self.index.has_music(known.unwrap_or(0))? {
+                continue;
+            }
+            let root = match known {
+                Some(root) => root,
+                None => self.writing()?.folder(&text(folder), 0)?,
+            };
             let mut visited = HashSet::new();
             self.folder((folder, root), folder, entries, &mut visited, told)?;
             if self.stopped() {
                 break;
             }
             // folders the index has that are no longer on the disk
-            for (id, _) in self.index.folders_of(root)? {
-                if !visited.contains(&id) {
-                    self.done.gone += self.index.forget_folder(id)?;
+            for (id, path) in self.index.folders_of(root)? {
+                let away = self
+                    .away
+                    .iter()
+                    .any(|away| Path::new(&path).starts_with(away));
+                if !visited.contains(&id) && !away {
+                    self.writing()?.going_folder(id)?;
                 }
             }
         }
         self.catalogs(told)
+    }
+
+    /// A folder the listener no longer has in the list goes, with the folders in it. One
+    /// of them that lies in a folder still picked stays, as that folder's: its tracks
+    /// keep when they were added and how often they were played.
+    fn unpicked(&mut self) -> Result<(), String> {
+        let picked: Vec<String> = self.job.folders.iter().map(|f| text(f)).collect();
+        for (root, path) in self.index.roots()? {
+            if picked.contains(&path) {
+                continue;
+            }
+            for (folder, at) in self.index.folders_of(root)? {
+                let inside = self.job.folders.iter();
+                let inside = inside.filter(|picked| Path::new(&at).starts_with(picked));
+                let home = inside.max_by_key(|picked| picked.as_os_str().len());
+                match home {
+                    Some(home) => {
+                        let index = self.writing()?;
+                        let home = index.folder(&text(home), 0)?;
+                        index.set_root(folder, home)?;
+                    }
+                    None => self.writing()?.going_folder(folder)?,
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The end of a scan that went through everything: what it found gone is taken out.
+    /// A file that is new with the size and the date of one that is gone is that file,
+    /// moved or named anew, and keeps its plays. A scan that was stopped takes nothing
+    /// out: where a file went may be what it did not get to.
+    fn let_go(&mut self) -> Result<(), String> {
+        if self.stopped() {
+            return Ok(());
+        }
+        // a file is new since the last scan that got this far: one before this may
+        // have filed it and ended before it took the old one out
+        let since = match self.index.number(WHOLE)? {
+            0 => self.now,
+            since => since.min(self.now),
+        };
+        if self.index.any_gone()? {
+            self.done.gone += self.writing()?.let_go(since)?;
+        }
+        let now = self.now;
+        self.noting()?.set_number(WHOLE, now)
     }
 
     /// Brings what the index has of the catalogs up to date with what they list.
@@ -222,17 +327,19 @@ impl Run<'_> {
         let catalogs = self.job.catalogs;
         for (row, key) in self.index.catalog_rows()? {
             if !catalogs.iter().any(|catalog| catalog.key == key) {
-                self.done.gone += self.index.forget_catalog(row)?;
                 // the artists it listed go too
-                self.moved = true;
+                self.done.gone += self.writing()?.forget_catalog(row)?;
             }
         }
         for (rank, catalog) in catalogs.iter().enumerate() {
             if self.stopped() {
                 break;
             }
-            let (row, moved) = self.index.catalog(catalog, rank as i64 + 1)?;
-            self.moved |= moved;
+            let row = match self.index.catalog_as(catalog, rank as i64 + 1)? {
+                Some(row) => row,
+                // new, or at another rank, which changes whose copy of an album shows
+                None => self.writing()?.catalog(catalog, rank as i64 + 1)?,
+            };
             // one that says it is as it was when it was last listed is not listed again
             let stamped = !catalog.stamp.is_empty();
             if !(stamped && self.index.stamp(row)? == catalog.stamp) {
@@ -243,9 +350,13 @@ impl Run<'_> {
             if self.stopped() || (stamped && self.index.lent_stamp(row)? == catalog.stamp) {
                 continue;
             }
+            // nobody waits for the scan while the catalog is asked
+            self.rest()?;
             if let Some(artists) = (self.job.artists)(catalog) {
-                self.moved |= self.index.lend(row, &artists)?;
-                self.index.set_lent_stamp(row, &catalog.stamp)?;
+                if self.noting()?.lend(row, &artists)? {
+                    self.writing()?;
+                }
+                self.noting()?.set_lent_stamp(row, &catalog.stamp)?;
             }
         }
         Ok(())
@@ -271,6 +382,8 @@ impl Run<'_> {
             if self.stopped() {
                 break;
             }
+            // nobody waits for the scan while the catalog is asked
+            self.rest()?;
             let Some((tracks, more)) = (self.job.page)(catalog, page) else {
                 break;
             };
@@ -282,14 +395,20 @@ impl Run<'_> {
                 }
                 fresh = true;
                 self.done.files += 1;
-                if self.index.list((row, &name), &read, self.now)? {
+                let now = self.now;
+                if self.noting()?.list((row, &name), &read, now)? {
+                    self.writing()?;
                     self.done.read += 1;
                 }
                 self.wrote(told)?;
             }
-            // a page that lists nothing new ends it, whatever it says of more
-            if !more || !fresh {
+            if !more {
                 whole = true;
+                break;
+            }
+            // a page that lists nothing new while more is said to follow: the catalog
+            // goes round. It ends here, and nothing is taken out on its word
+            if !fresh {
                 break;
             }
         }
@@ -299,30 +418,36 @@ impl Run<'_> {
                 .into_values()
                 .filter_map(|(id, seen)| (!seen).then_some(id))
                 .collect();
-            self.done.gone += gone.len();
-            self.index.forget(&gone)?;
+            if !gone.is_empty() {
+                self.done.gone += gone.len();
+                self.writing()?.forget(&gone)?;
+            }
         }
         // a listing that broke off is done again the next time, whatever the stamp
         let stamp = if whole { catalog.stamp.as_str() } else { "" };
-        self.index.set_stamp(row, stamp)
+        if self.index.stamp(row)? != stamp {
+            self.noting()?.set_stamp(row, stamp)?;
+        }
+        Ok(())
     }
 
     /// A track was looked at: now and then others see what the scan has so far, and a
     /// long scan puts it in order for a window to show.
     fn wrote(&mut self, told: &mut dyn FnMut(Done)) -> Result<(), String> {
         self.waiting += 1;
-        if self.waiting < BATCH {
+        let held = self.open.is_some_and(|since| since.elapsed() >= HELD);
+        if self.waiting < BATCH && !held {
             return Ok(());
         }
         self.waiting = 0;
-        self.index.run("COMMIT")?;
-        if self.settled.elapsed() >= SHOWN_EVERY.max(self.settling * 10) {
+        self.rest()?;
+        if self.marked && self.settled.elapsed() >= SHOWN_EVERY.max(self.settling * 10) {
             let began = Instant::now();
             self.index.settle()?;
+            self.marked = false;
             self.settling = began.elapsed();
             self.settled = Instant::now();
         }
-        self.index.run("BEGIN IMMEDIATE")?;
         told(self.done);
         Ok(())
     }
@@ -345,7 +470,10 @@ impl Run<'_> {
         let (inside, files): (Vec<Entry>, Vec<Entry>) =
             entries.into_iter().partition(|entry| entry.folder);
         if !files.is_empty() || folder == top {
-            let id = self.index.folder(&text(folder), root)?;
+            let id = match self.index.folder_id(&text(folder))? {
+                Some(id) => id,
+                None => self.writing()?.folder(&text(folder), root)?,
+            };
             visited.insert(id);
             self.files(top, (folder, id), files, told)?;
         }
@@ -355,8 +483,10 @@ impl Run<'_> {
             if self.stopped() {
                 break;
             }
-            if let Some(entries) = (self.job.list)(&folder) {
-                self.folder((top, root), &folder, entries, visited, told)?;
+            match (self.job.list)(&folder) {
+                Some(entries) => self.folder((top, root), &folder, entries, visited, told)?,
+                // it cannot be read now: what the index has of it stays
+                None => self.away.push(folder),
             }
         }
         Ok(())
@@ -383,29 +513,26 @@ impl Run<'_> {
                 .as_ref()
                 .is_some_and(|had| (had.time, had.size) == stamp)
             {
+                self.wrote(told)?;
                 continue;
             }
             let path = folder.join(&name);
-            match (self.job.read)(&path) {
-                Some(read) => {
-                    let read = filled(read, top, &path);
-                    self.index.put((id, &name), stamp, &read, self.now)?;
-                    self.done.read += 1;
-                }
-                // it was music and is no more
-                None => {
-                    if let Some(had) = had {
-                        self.index.forget(&[had.id])?;
-                        self.done.gone += 1;
-                    }
-                }
+            // a file the index has that cannot be read now, as one that is being
+            // written, stays as it is and is read at the next scan
+            if let Some(read) = (self.job.read)(&path) {
+                let read = filled(read, top, &path);
+                let now = self.now;
+                self.writing()?.put((id, &name), stamp, &read, now)?;
+                self.done.read += 1;
             }
             self.wrote(told)?;
         }
         // what the index has of the folder and the disk has not
         let gone: Vec<i64> = known.into_values().map(|had| had.id).collect();
-        self.done.gone += gone.len();
-        self.index.forget(&gone)
+        if !gone.is_empty() {
+            self.writing()?.going(&gone)?;
+        }
+        Ok(())
     }
 }
 
@@ -436,4 +563,54 @@ fn filled(mut read: Read, top: &Path, file: &Path) -> Read {
 /// A path as the index keeps it.
 fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Scope, View};
+
+    #[test]
+    fn what_a_scan_changed_and_did_not_put_in_order_is_put_in_order_by_the_next() {
+        let index = Index::in_memory().unwrap();
+        let folders = [PathBuf::from("/music")];
+        let late = Entry {
+            name: "late.mp3".into(),
+            folder: false,
+            stamp: (1, 1),
+        };
+        let job = |files: Vec<Entry>| {
+            let list = move |_: &Path| Some(files.clone());
+            let done = scan(
+                &index,
+                &Job {
+                    folders: &folders,
+                    list: &list,
+                    read: &|_| None,
+                    stop: &AtomicBool::new(false),
+                    catalogs: &[],
+                    page: &no_page,
+                    artists: &no_artists,
+                },
+                &mut |_| {},
+            );
+            done.unwrap()
+        };
+        job(Vec::new());
+        // as a scan leaves the index that ended after it filed a track and before it put
+        // the library in order: the app was quit
+        let folder = index.folder("/music", 0).unwrap();
+        let read = Read {
+            title: "Late".into(),
+            ..Read::default()
+        };
+        index.put((folder, "late.mp3"), (1, 1), &read, 1).unwrap();
+        index.set_number(UNSETTLED, 1).unwrap();
+        assert_eq!(index.count(&View::of(Scope::All)).unwrap(), 0);
+        // the next scan finds the file as the index has it, and reads nothing
+        let done = job(vec![late]);
+        assert_eq!((done.files, done.read), (1, 0));
+        assert_eq!(index.count(&View::of(Scope::All)).unwrap(), 1);
+        assert_eq!(index.number(UNSETTLED).unwrap(), 0);
+    }
 }

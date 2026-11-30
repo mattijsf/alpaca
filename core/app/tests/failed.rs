@@ -85,7 +85,7 @@ fn the_windows_say_why_a_song_could_not_be_played_and_that_the_player_stopped() 
     // and the library's bottom line says which song and why, for a moment
     let says = app.library_says();
     assert!(
-        says.ends_with("  ·  Could not play Song c: Away: the shop is closed"),
+        says.starts_with("Could not play Song c: Away: the shop is closed  ·  "),
         "{says}"
     );
     assert!(app.next_due_ms() >= 0);

@@ -155,7 +155,9 @@ impl MusicSource for Shop {
                     group("gales", "Gales and Storms", "", Kind::Unsaid),
                 ];
                 return Ok(Answer {
-                    tracks: tracks.filter(|track| has(&track.title)).collect(),
+                    tracks: tracks
+                        .filter(|track| has(&track.title) || has(&track.artist))
+                        .collect(),
                     groups: groups.into_iter().filter(|g| has(&g.name)).collect(),
                     ..Answer::default()
                 });
@@ -375,9 +377,9 @@ fn a_playlist_pressed_twice_plays_when_its_source_has_said_what_is_in_it() {
     }
     app.type_text(LIBRARY_WINDOW, "storm");
     answered(&mut app);
-    // the line may go on to say that the shop's track could not be played
+    // the line may start by saying that the shop's track could not be played
     let says = app.library_says();
-    assert!(says.starts_with("0 tracks"), "{says}");
+    assert!(says.ends_with("0 tracks"), "{says}");
     assert!(!says.contains("found at the sources"), "{says}");
     library_click(&mut app, library_row(Pane::Albums, Narrow::Two, 1), true);
     answered(&mut app);
@@ -425,6 +427,27 @@ fn a_search_also_finds_what_the_source_has_and_the_library_does_not() {
     answered(&mut app);
     app.key_in(LIBRARY_WINDOW, "shift+return");
     assert_eq!(played(&app).len(), 2, "the files have no hail");
+    // among all the music again, an artist's name: the library's track of it and the one
+    // the shop has besides. With the artist picked, the tracks are the library's of it
+    app.key_in(LIBRARY_WINDOW, "escape");
+    app.key_in(LIBRARY_WINDOW, "home");
+    app.type_text(LIBRARY_WINDOW, "sky");
+    answered(&mut app);
+    // the line may start by saying that the shop's track could not be played
+    let says = app.library_says();
+    assert!(
+        says.ends_with("2 tracks, 1 of them found at the sources"),
+        "{says}"
+    );
+    for key in ["tab", "down", "down"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    let says = app.library_says();
+    assert!(
+        says == "1 track" || says.ends_with("  ·  1 track"),
+        "{says}"
+    );
 }
 
 #[test]
@@ -529,7 +552,7 @@ fn an_artist_a_source_lists_shows_with_what_the_source_has_of_it() {
         app.key_in(LIBRARY_WINDOW, key);
     }
     answered(&mut app);
-    assert_eq!(app.library_says(), "1 tracks at The Shop");
+    assert_eq!(app.library_says(), "1 track at The Shop");
     app.key_in(LIBRARY_WINDOW, "return");
     let gust = ("Gale - Gust".to_string(), "source:shop/g1".to_string());
     assert_eq!(played(&app), std::slice::from_ref(&gust));
@@ -547,10 +570,7 @@ fn an_artist_a_source_lists_shows_with_what_the_source_has_of_it() {
     }
     answered(&mut app);
     let says = app.library_says();
-    assert!(
-        says.starts_with("2 tracks, 1 of them at The Shop"),
-        "{says}"
-    );
+    assert!(says.ends_with("2 tracks, 1 of them at The Shop"), "{says}");
     app.key_in(LIBRARY_WINDOW, "return");
     assert_eq!(titles(&app), ["Sky - Rain", "Sky - Hail"]);
     // its albums: the library's, then the shop's other one, not the library's again

@@ -434,6 +434,38 @@ they come back in this order (What to do next has it too):
     holds 256 MB at most; past that the pictures kept longest ago go. Files' covers are
     not kept: reading them is quick. Not yet: a way to empty the folder from the
     Preferences; a source that has no picture of a track is asked again every run.
+  - [x] Found by two readings of the code and by measuring, and mended (2026-12-01).
+    Speed: a list in another order than the library's (a column's title pressed,
+    Recently Added, the played lists) cost 110 to 590 ms a page with 300,000 tracks,
+    asked again with every step; the index now keeps such a view as a list of rows
+    once (60 to 270 ms) and a page of it costs 0.06 ms (`library_sorted_ms`,
+    `library_sorted_page_us`). The scan: it held the index for itself from start to
+    end, so a play counted meanwhile made the app wait a tenth of a second a step and
+    could be lost; now it holds it only while it writes, lets go before it asks a
+    source, and the app says a play again a second later until it is taken. What a
+    scan changed and did not get to put in order (the app was quit) is put in order by
+    the next. A file moved or named anew keeps its plays and when it was added (by
+    size and date); so does a folder picked in place of one inside it, or the other way
+    round. A file or a folder that cannot be read at this moment stays as the index has
+    it, and a picked folder that is empty where it held music counts as away. A source
+    that goes round in its pages takes nothing out. An index made by a newer build is
+    left alone and said so, not emptied. A disc with no number sorts with disc 1. A
+    search for "r.e.m." or "don't" is words that follow each other.
+    The window: putting the library in order again no longer lets go of everything:
+    the artist, folder, genre and album picked are found again by name, the lists stay
+    where they were scrolled to, and the tracks picked stay while there are as many. A
+    search's finds at a source no longer follow the tracks of an artist or album of
+    the library. A key for the window while it is closed no longer cost the app its
+    index. A row picked twice with Command or Shift held is not a double click. The
+    lists of what was played follow a play. An answer of a source is kept by when it
+    was last looked at; a source that could not answer is asked again after ten
+    seconds; a playlist stepped over is not asked for; the playlists stay while a
+    source is asked again. The bottom line starts with what went wrong, says why the
+    index could not be opened, and says "1 track". A window left on a screen that is
+    gone opens where a screen shows it.
+    Left: names compare without their accents only for ASCII letters (an accented
+    capital sorts after Z; "BJÖRK" and "Björk" are two artists); forward Delete in the
+    search acts as Backspace; a song on repeat counts once.
   - [ ] A list of plays by date (today there is how often and when last). Covers beside
     the tracks, and a larger one of the album picked.
 
@@ -715,6 +747,9 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-01, the library: sorted lists stay quick at 300,000 tracks, a scan keeps
+  nobody waiting, plays survive a move of files or folders, and what is picked stays
+  through a scan; from two reviews of its code.
 - 2026-11-30, a source's settings show under it in Preferences > Sources and are set
   there.
 - 2026-11-30, the artists a source lists show among the library's artists with the

@@ -181,6 +181,17 @@ impl List {
         &self.marked
     }
 
+    /// The first row in sight, as the list was left: [`List::shown`] says the one that
+    /// shows in a list of a height.
+    pub fn first(&self) -> usize {
+        self.first
+    }
+
+    /// Has the list show from `first` on, as far as it reaches.
+    pub fn set_first(&mut self, first: usize) {
+        self.first = first.min(self.count.saturating_sub(1));
+    }
+
     /// The row chosen: the one picked last.
     pub fn chosen(&self) -> Option<usize> {
         self.chosen

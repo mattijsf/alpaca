@@ -154,6 +154,36 @@ const TRACK: &str = "SELECT t.id, f.path, t.name, t.title, t.artist, t.album, t.
     t.track, t.length_ms, t.plays, t.source, s.place FROM track t
     LEFT JOIN folder f ON f.id = t.folder LEFT JOIN source s ON s.id = t.source";
 
+/// The same of the tracks of the list kept ([`Index::keep`]), from its rows.
+const KEPT_TRACK: &str = "SELECT t.id, f.path, t.name, t.title, t.artist, t.album, t.genre,
+    t.year, t.track, t.length_ms, t.plays, t.source, s.place
+    FROM listed k CROSS JOIN track t ON t.id = k.id
+    LEFT JOIN folder f ON f.id = t.folder LEFT JOIN source s ON s.id = t.source";
+
+/// The view whose tracks are kept as a list, row for row, and what it was made at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Kept {
+    view: View,
+    generation: i64,
+    count: usize,
+}
+
+/// Whether the tracks of `view` are found by their places as they are: all the music in
+/// the library's order, searched or not, and what an artist, an album, a genre or a
+/// folder has in that order. Any other view costs a look at every track it has, and is
+/// kept as a list once ([`Index::keep`]).
+fn by_place(view: &View) -> bool {
+    let plain = view.sort == Sort::Library && !view.turned;
+    plain
+        && match view.scope {
+            Scope::All => true,
+            Scope::Artist(_) | Scope::Album(_) | Scope::Genre(_) | Scope::Folder(_) => {
+                words(&view.search).is_empty()
+            }
+            Scope::Played | Scope::Unplayed => false,
+        }
+}
+
 fn track(row: &Row) -> rusqlite::Result<Track> {
     let folder: Option<String> = row.get(1)?;
     let name: String = row.get(2)?;
@@ -184,10 +214,17 @@ fn track(row: &Row) -> rusqlite::Result<Track> {
 /// What is typed as a question of the search index: every word has to start a word of the
 /// track. Empty for nothing to search for.
 fn words(typed: &str) -> String {
+    // a letter's accent typed apart from it belongs to the word
+    let apart = |c: char| !c.is_alphanumeric() && !('\u{300}'..='\u{36f}').contains(&c);
+    // what is typed with no room in it, as "r.e.m." or "don't", is words that follow each
+    // other, the last of them a start
+    let chunk = |chunk: &str| {
+        let parts: Vec<&str> = chunk.split(apart).filter(|w| !w.is_empty()).collect();
+        (!parts.is_empty()).then(|| format!("\"{}\"*", parts.join(" ")))
+    };
     typed
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(|word| format!("\"{word}\"*"))
+        .split_whitespace()
+        .filter_map(chunk)
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -251,8 +288,10 @@ fn conditions(view: &View, part: Part) -> (Vec<String>, Vec<Value>) {
         Scope::Album(id) => Some(("t.album_id = ?", Some(id))),
         Scope::Genre(id) => Some(("t.genre_id = ?", Some(id))),
         Scope::Folder(id) => Some(("t.source = 0 AND t.folder = ?", Some(id))),
-        Scope::Played => Some(("t.plays > 0", None)),
-        Scope::Unplayed => Some(("t.plays = 0", None)),
+        // every track is looked at for these: the index of the plays would be the
+        // longer way round
+        Scope::Played => Some(("+t.plays > 0", None)),
+        Scope::Unplayed => Some(("+t.plays = 0", None)),
     };
     if let Some((condition, id)) = scope {
         conditions.push(condition.to_string());
@@ -274,14 +313,16 @@ fn conditions(view: &View, part: Part) -> (Vec<String>, Vec<Value>) {
 }
 
 fn order(view: &View, place: &str) -> String {
+    // sorted from the tracks themselves, not by way of an index of the column: that
+    // reads the tracks one here, one there, and takes twice as long
     let by = match view.sort {
         Sort::Library => place,
-        Sort::Title => "t.title",
-        Sort::Year => "t.year",
-        Sort::Length => "t.length_ms",
-        Sort::Added => "t.added",
-        Sort::Plays => "t.plays",
-        Sort::LastPlayed => "t.last_played",
+        Sort::Title => "+t.title",
+        Sort::Year => "+t.year",
+        Sort::Length => "+t.length_ms",
+        Sort::Added => "+t.added",
+        Sort::Plays => "+t.plays",
+        Sort::LastPlayed => "+t.last_played",
     };
     let way = if view.turned { "DESC" } else { "ASC" };
     // tracks that are the same in what is sorted by keep the library's order
@@ -304,6 +345,9 @@ impl Index {
     /// # Errors
     /// Says why the file could not be read.
     pub fn count(&self, view: &View) -> Result<usize, String> {
+        if !by_place(view) {
+            return self.keep(view);
+        }
         let part = self.part(view.source)?;
         let words = words(&view.search);
         let (sql, values) = match (view.scope, words.is_empty(), part.source) {
@@ -338,11 +382,21 @@ impl Index {
     /// # Errors
     /// Says why the file could not be read.
     pub fn tracks(&self, view: &View, from: usize, most: usize) -> Result<Vec<Track>, String> {
+        let (from, most) = (from as i64, most as i64);
+        if !by_place(view) {
+            let (rows, due) = self.kept_page(view, from, most)?;
+            if rows.len() as i64 == due {
+                return Ok(rows);
+            }
+            // a track of the list is gone from the index, taken out by a scan that has
+            // yet to put the library in order: the list is made again without it
+            self.unkeep();
+            return Ok(self.kept_page(view, from, most)?.0);
+        }
         let part = self.part(view.source)?;
         let place = part.place;
-        let (from, most) = (from as i64, most as i64);
         let words = words(&view.search);
-        let plain = view.sort == Sort::Library && !view.turned && view.scope == Scope::All;
+        let plain = view.scope == Scope::All;
         let (sql, values) = if plain && words.is_empty() {
             // the rows are the places themselves
             let sql = format!("{TRACK} WHERE {place} > ? AND {place} <= ? ORDER BY {place}");
@@ -375,6 +429,66 @@ impl Index {
             .query_map(params_from_iter(values), track)
             .map_err(said)?;
         rows.collect::<Result<_, _>>().map_err(said)
+    }
+
+    /// Keeps the tracks of `view` as a list, each under its row, and says how many there
+    /// are: a view in another order than the library's, or of tracks no index finds, is
+    /// worked out once, and a page of it then costs what a page of all the music does.
+    /// The list is made again when the view is another, when the library was put in
+    /// order again and when a play was counted.
+    fn keep(&self, view: &View) -> Result<usize, String> {
+        let generation = self.generation()?;
+        if let Some(kept) = self.kept.borrow().as_ref() {
+            if kept.view == *view && kept.generation == generation {
+                return Ok(kept.count);
+            }
+        }
+        *self.kept.borrow_mut() = None;
+        let part = self.part(view.source)?;
+        let (conditions, values) = conditions(view, part);
+        // an emptied table numbers its rows from 1 again, in the order they come
+        let sql = format!(
+            "INSERT INTO listed (id) SELECT t.id FROM track t WHERE {} {}",
+            conditions.join(" AND "),
+            order(view, part.place)
+        );
+        self.run("DELETE FROM listed")?;
+        let mut asked = self.db.prepare_cached(&sql).map_err(said)?;
+        let count = asked.execute(params_from_iter(values)).map_err(said)?;
+        *self.kept.borrow_mut() = Some(Kept {
+            view: view.clone(),
+            generation,
+            count,
+        });
+        Ok(count)
+    }
+
+    /// Lets the list kept go: what it was made from has changed.
+    fn unkeep(&self) {
+        *self.kept.borrow_mut() = None;
+    }
+
+    /// A play was counted: a list kept that goes by what was played is another one now.
+    pub(crate) fn unkeep_plays(&self) {
+        let by_plays = |kept: &Kept| {
+            matches!(kept.view.scope, Scope::Played | Scope::Unplayed)
+                || matches!(kept.view.sort, Sort::Plays | Sort::LastPlayed)
+        };
+        if self.kept.borrow().as_ref().is_some_and(by_plays) {
+            self.unkeep();
+        }
+    }
+
+    /// A page of the list kept of `view`, which is made when it is not there.
+    fn kept_page(&self, view: &View, from: i64, most: i64) -> Result<(Vec<Track>, i64), String> {
+        let count = self.keep(view)? as i64;
+        let sql = format!("{KEPT_TRACK} WHERE k.row > ?1 AND k.row <= ?2 ORDER BY k.row");
+        let mut asked = self.db.prepare_cached(&sql).map_err(said)?;
+        let rows = asked
+            .query_map([from, from.saturating_add(most)], track)
+            .map_err(said)?;
+        let rows: Vec<Track> = rows.collect::<Result<_, _>>().map_err(said)?;
+        Ok((rows, (count - from).clamp(0, most)))
     }
 
     /// Narrows the lists of artists and albums to those with a track that `typed` finds
@@ -430,7 +544,11 @@ impl Index {
     /// The artists of `source` whose name has `named` in it, as what follows `SELECT …
     /// FROM` with what it is asked with: all the music's, or those one source has a track
     /// of.
-    fn artists_of(&self, source: Option<i64>, named: &str) -> Result<(String, Vec<Value>), String> {
+    pub(crate) fn artists_of(
+        &self,
+        source: Option<i64>,
+        named: &str,
+    ) -> Result<(String, Vec<Value>), String> {
         let found = self.found("found_artist", "a.id");
         let like = "a.name LIKE ? ESCAPE '\\'";
         Ok(match self.part(source)?.source {
@@ -484,7 +602,7 @@ impl Index {
 
     /// The albums of `source`, by `artist` or by anyone, whose title has `named` in it,
     /// as [`Index::artists_of`] says the artists.
-    fn albums_of(
+    pub(crate) fn albums_of(
         &self,
         (source, artist): (Option<i64>, Option<i64>),
         named: &str,
@@ -640,7 +758,7 @@ impl Index {
         self.groups(sql, vec![], 0, usize::MAX >> 1)
     }
 
-    fn counted(&self, sql: &str, values: Vec<Value>) -> Result<usize, String> {
+    pub(crate) fn counted(&self, sql: &str, values: Vec<Value>) -> Result<usize, String> {
         let mut asked = self.db.prepare_cached(sql).map_err(said)?;
         let count: i64 = asked
             .query_row(params_from_iter(values), |row| row.get(0))
@@ -649,7 +767,7 @@ impl Index {
     }
 
     /// The groups `sql` finds, asked with `values` and then how many and from where.
-    fn groups(
+    pub(crate) fn groups(
         &self,
         sql: &str,
         mut values: Vec<Value>,
