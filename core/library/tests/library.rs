@@ -278,6 +278,59 @@ fn a_view_is_sorted_as_asked_and_plays_are_counted() {
 }
 
 #[test]
+fn folders_and_what_was_played_are_views_too() {
+    let (music, index) = small("views");
+    let folders = index.folders("", 0, 10).unwrap();
+    let named: Vec<(String, i64)> = folders
+        .iter()
+        .map(|f| (f.name.replace('\\', "/"), f.tracks))
+        .collect();
+    let under = |folder: &str| music.root.join(folder).to_string_lossy().replace('\\', "/");
+    // only folders that hold music themselves, by their paths
+    assert_eq!(
+        named,
+        [
+            (under("a/apple/Both Sides"), 2),
+            (under("a/apple/Core"), 1),
+            (under("b/Zebra/Stripes"), 2)
+        ]
+    );
+    assert_eq!(index.folder_count("").unwrap(), 3);
+    assert_eq!(index.folder_count("zebra").unwrap(), 1);
+    assert_eq!(
+        titles(&index, &View::of(Scope::Folder(folders[2].id))),
+        ["Mane", "Hoof"]
+    );
+    assert_eq!(index.folders("", 1, 1).unwrap()[0].tracks, 1);
+
+    assert!(titles(&index, &View::of(Scope::Played)).is_empty());
+    assert_eq!(index.count(&View::of(Scope::Unplayed)).unwrap(), 5);
+    index
+        .played(&music.root.join("b/Zebra/Stripes/01 Mane.mp3"), 10)
+        .unwrap();
+    index
+        .played(&music.root.join("a/apple/Core/01 Seed.mp3"), 20)
+        .unwrap();
+    index
+        .played(&music.root.join("a/apple/Core/01 Seed.mp3"), 30)
+        .unwrap();
+    assert_eq!(titles(&index, &View::of(Scope::Played)), ["Seed", "Mane"]);
+    let most = View::of(Scope::Played).sorted(Sort::Plays, true);
+    assert_eq!(titles(&index, &most), ["Seed", "Mane"]);
+    let last = View::of(Scope::Played).sorted(Sort::LastPlayed, false);
+    assert_eq!(titles(&index, &last), ["Mane", "Seed"]);
+    assert_eq!(
+        titles(&index, &View::of(Scope::Unplayed)),
+        ["Early", "Late", "Hoof"]
+    );
+    // and searched
+    assert_eq!(
+        titles(&index, &View::of(Scope::Unplayed).searched("hoo")),
+        ["Hoof"]
+    );
+}
+
+#[test]
 fn a_scan_reads_what_is_new_or_changed_and_forgets_what_is_gone() {
     let (music, index) = small("rescan");
     assert_eq!(music.read().len(), 5);

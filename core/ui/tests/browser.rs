@@ -3,7 +3,7 @@
 //! A list of any length, and the browser window made of four of them: what the mouse and
 //! the keys do. Nothing is drawn here; `golden.rs` has the pictures.
 
-use alpaca_ui::browser::{Browser, Outcome, Pane, Spot};
+use alpaca_ui::browser::{Browser, Narrow, Outcome, Pane, Spot};
 use alpaca_ui::list::{Column, Hit, List, HEAD_H, ROW_H};
 use alpaca_ui::panel::Palette;
 use alpaca_ui::text::UiFonts;
@@ -281,7 +281,7 @@ fn the_buttons_the_wheel_and_the_corner_do_their_work() {
 
     // without the two lists to narrow by the tracks have their room
     let with = browser.rect(Pane::Tracks);
-    browser.panes = false;
+    browser.panes = Narrow::None;
     let without = browser.rect(Pane::Tracks);
     assert!(without.height > with.height && without.top < with.top);
     let artists = row_at(&browser, Pane::Tracks, 0);
@@ -295,4 +295,20 @@ fn the_buttons_the_wheel_and_the_corner_do_their_work() {
         Pane::Side,
         "the keys go round the lists that show"
     );
+
+    // with one of them it has the width of both, and the keys pass the other by
+    browser.panes = Narrow::One;
+    assert_eq!(browser.rect(Pane::Tracks), with);
+    assert_eq!(browser.rect(Pane::Artists).width, with.width);
+    let albums = browser.rect(Pane::Albums);
+    assert_eq!((albums.width, albums.height), (0, 0));
+    let one = row_at(&browser, Pane::Artists, 1);
+    let far = (one.0 + 300, one.1);
+    assert_eq!(
+        browser.spot(far.0, far.1),
+        Some(Spot::In(Pane::Artists, Hit::Row(1)))
+    );
+    browser.key("tab");
+    browser.key("tab");
+    assert_eq!(browser.focus(), Pane::Tracks);
 }

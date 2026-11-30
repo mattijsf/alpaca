@@ -82,7 +82,7 @@ impl Browser {
             (Pane::Tracks, rows.tracks),
         ];
         for (pane, row) in lists {
-            if !self.panes && matches!(pane, Pane::Artists | Pane::Albums) {
+            if !self.panes().contains(&pane) {
                 continue;
             }
             let over = match self.hover {

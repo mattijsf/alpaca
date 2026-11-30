@@ -274,7 +274,13 @@ they come back in this order (What to do next has it too):
     is chosen at a time; after a scan that changed something the album picked is let go
     (the artist is found again); plays are not counted; the window does not come in
     front of the Preferences by a press.
-  - [ ] Art in the list, folders, the play log and smart lists.
+  - [x] Folders and what was played: down the side also Folders (the folders that hold
+    music, each by its path from the folder picked, and the tracks in it), Most Played,
+    Recently Played and Never Played, with a Plays column. A play counts once half of a
+    song was heard, or four minutes of it. Seen on the Mac: a six-second song counted
+    after three, and showed under Most Played.
+  - [ ] Art in the list. A list of plays by date (today there is how often and when
+    last).
   - [ ] Sources in the library, and all of them as one.
 
 ### The repository
@@ -555,6 +561,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, the library counts plays and shows folders, Most Played, Recently Played
+  and Never Played.
 - 2026-11-30, the Media Library has a window: folders in the Preferences, a scan on a
   thread of the app's, artists, albums and tracks, search, Play and Enqueue. On all three
   systems.

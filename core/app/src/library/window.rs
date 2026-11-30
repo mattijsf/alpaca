@@ -7,11 +7,12 @@
 //! The lists hold nothing: the window keeps which artist and which album are picked, and
 //! every drawing asks the index for the rows that show.
 
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use alpaca_library::{Group, Index, Scope, Sort, Track, View};
 use alpaca_skin as skin;
-use alpaca_ui::browser::{Browser, Outcome, Pane, Rows, Spot};
+use alpaca_ui::browser::{Browser, Narrow, Outcome, Pane, Rows, Spot};
 use alpaca_ui::list::{Column, Hit};
 use alpaca_ui::paint::{damage, draw, Shape};
 use alpaca_ui::{Canvas, Rect};
@@ -30,9 +31,32 @@ const ROWS_A_NOTCH: f32 = 3.0;
 const POINTS_A_ROW: f32 = 22.0;
 /// The most tracks that play or join the playlist in one go.
 const MOST: usize = 5000;
-/// The places down the side: all the music with artists and albums to narrow it by, and
-/// the tracks by when they joined the library, the newest first.
-const PLACES: [&str; 2] = ["Audio", "Recently Added"];
+/// A place down the side: a way to look at the library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// All the music, with artists and albums to narrow it by.
+    Audio,
+    /// The music by the folders it lies in.
+    Folders,
+    /// The tracks by when they joined the library, the newest first.
+    Added,
+    /// The tracks that were played, the most played first.
+    MostPlayed,
+    /// The tracks that were played, the last played first.
+    LastPlayed,
+    /// The tracks that never were.
+    Unplayed,
+}
+
+/// The places, in the order the side list has them, each with its name.
+const PLACES: [(Place, &str); 6] = [
+    (Place::Audio, "Audio"),
+    (Place::Folders, "Folders"),
+    (Place::Added, "Recently Added"),
+    (Place::MostPlayed, "Most Played"),
+    (Place::LastPlayed, "Recently Played"),
+    (Place::Unplayed, "Never Played"),
+];
 /// The setting that keeps where the window is and how large: left, top, width, height.
 const FRAME: &str = "library.frame";
 
@@ -51,7 +75,8 @@ pub(crate) struct Window {
     pressed: bool,
     /// Whether the keys go to it.
     focused: bool,
-    /// The artist and the album picked, each by its id in the index and its name.
+    /// What is picked in the first list to narrow by, an artist or a folder, by its id in
+    /// the index and its name; and the album picked.
     artist: Option<(i64, String)>,
     album: Option<i64>,
     /// The index's generation the lists were last counted at; less than 0 for never.
@@ -122,30 +147,38 @@ impl Window {
         }
     }
 
-    /// Whether the place picked down the side has the artists and the albums.
-    fn narrowed(&self) -> bool {
-        self.browser.list(Pane::Side).chosen().unwrap_or(0) == 0
+    /// The place picked down the side.
+    fn place(&self) -> Place {
+        let row = self.browser.list(Pane::Side).chosen().unwrap_or(0);
+        PLACES.get(row).map_or(Place::Audio, |(place, _)| *place)
     }
 
-    /// The tracks the window shows: of the album or the artist picked, or all, searched
-    /// for what the field holds, in the order a column's title asked for.
+    /// The tracks the window shows: those of the place picked down the side, of the
+    /// album, artist or folder picked in it, searched for what the field holds, in the
+    /// order a column's title asked for.
     fn view(&self) -> View {
-        if !self.narrowed() {
-            let view = View::of(Scope::All).sorted(Sort::Added, true);
-            return view.searched(self.browser.field.text());
-        }
-        let scope = match (self.album, &self.artist) {
+        let narrowed = match (self.album, &self.artist) {
             (Some(album), _) => Scope::Album(album),
+            (None, Some((folder, _))) if self.place() == Place::Folders => Scope::Folder(*folder),
             (None, Some((artist, _))) => Scope::Artist(*artist),
             (None, None) => Scope::All,
+        };
+        // the place says which tracks and how they come until a column's title is pressed
+        let (scope, first) = match self.place() {
+            Place::Audio | Place::Folders => (narrowed, (Sort::Library, false)),
+            Place::Added => (Scope::All, (Sort::Added, true)),
+            Place::MostPlayed => (Scope::Played, (Sort::Plays, true)),
+            Place::LastPlayed => (Scope::Played, (Sort::LastPlayed, true)),
+            Place::Unplayed => (Scope::Unplayed, (Sort::Library, false)),
         };
         // the number, the artist and the album are the library's own order
         let (sort, turned) = match self.browser.list(Pane::Tracks).sorted {
             Some((1, turned)) => (Sort::Title, turned),
             Some((4, turned)) => (Sort::Length, turned),
             Some((5, turned)) => (Sort::Year, turned),
+            Some((6, turned)) => (Sort::Plays, !turned),
             Some((_, turned)) => (Sort::Library, turned),
-            None => (Sort::Library, false),
+            None => first,
         };
         let view = View::of(scope).sorted(sort, turned);
         view.searched(self.browser.field.text())
@@ -153,14 +186,22 @@ impl Window {
 
     /// Counts the lists again from `from` on: a pick in one list changes those after it.
     fn count(&mut self, index: &Index, from: Pane) {
-        let artist = self.artist.as_ref().map(|(id, _)| *id);
+        let place = self.place();
         if from == Pane::Side {
-            let artists = index.artist_count("").unwrap_or(0);
-            self.browser.list_mut(Pane::Artists).reset(artists + 1);
+            let first = match place {
+                Place::Audio => index.artist_count("").unwrap_or(0) + 1,
+                Place::Folders => index.folder_count("").unwrap_or(0) + 1,
+                _ => 0,
+            };
+            self.browser.list_mut(Pane::Artists).reset(first);
         }
         if matches!(from, Pane::Side | Pane::Artists) {
-            let albums = index.album_count(artist, "").unwrap_or(0);
-            self.browser.list_mut(Pane::Albums).reset(albums + 1);
+            let artist = self.artist.as_ref().map(|(id, _)| *id);
+            let albums = match place {
+                Place::Audio => index.album_count(artist, "").unwrap_or(0) + 1,
+                _ => 0,
+            };
+            self.browser.list_mut(Pane::Albums).reset(albums);
         }
         let tracks = index.count(&self.view()).unwrap_or(0);
         self.browser.list_mut(Pane::Tracks).reset(tracks);
@@ -169,17 +210,31 @@ impl Window {
     /// A row of a list was picked: the lists after it are of what it names.
     fn picked(&mut self, index: &Index, pane: Pane) {
         let row = self.browser.list(pane).chosen().unwrap_or(0);
+        let place = self.place();
         match pane {
             Pane::Side => {
-                self.browser.panes = self.narrowed();
+                self.browser.panes = match place {
+                    Place::Audio => Narrow::Two,
+                    Place::Folders => Narrow::One,
+                    _ => Narrow::None,
+                };
+                let first = &mut self.browser.list_mut(Pane::Artists).columns;
+                let (name, count) = match place {
+                    Place::Folders => ("Folder", ""),
+                    _ => ("Artist", "Albums"),
+                };
+                first[0].title = name.to_string();
+                first[1].title = count.to_string();
                 (self.artist, self.album) = (None, None);
                 self.browser.list_mut(Pane::Tracks).sorted = None;
             }
             Pane::Artists => {
-                let group = (row > 0)
-                    .then(|| index.artists("", row - 1, 1).ok())
-                    .flatten();
-                let group = group.and_then(|mut found| found.pop());
+                let found = match (row, place) {
+                    (0, _) => None,
+                    (_, Place::Folders) => index.folders("", row - 1, 1).ok(),
+                    _ => index.artists("", row - 1, 1).ok(),
+                };
+                let group = found.and_then(|mut found| found.pop());
                 self.artist = group.map(|group| (group.id, group.name));
                 self.album = None;
             }
@@ -197,14 +252,15 @@ impl Window {
     }
 
     /// The index was put in order again since the lists were counted: ids are other ones
-    /// now. The artist picked is found again by name; the album is not kept.
+    /// now. The artist picked is found again by name; an album or a folder is not kept.
     fn refresh(&mut self, index: &Index) {
         let generation = index.generation().unwrap_or(0);
         if generation == self.seen {
             return;
         }
         self.seen = generation;
-        let again = self.artist.take().and_then(|(_, name)| {
+        let picked = self.artist.take().filter(|_| self.place() == Place::Audio);
+        let again = picked.and_then(|(_, name)| {
             let found = index.artists(&name, 0, 20).ok()?;
             found.into_iter().find(|group| group.name == name)
         });
@@ -218,9 +274,11 @@ impl Window {
         }
     }
 
-    /// The rows that show, asked of the index.
-    fn pages(&self, index: &Index) -> Pages {
+    /// The rows that show, asked of the index. `roots` are the folders the listener
+    /// picked: a folder shows by its path from the one it lies in.
+    fn pages(&self, index: &Index, roots: &[PathBuf]) -> Pages {
         let artist = self.artist.as_ref().map(|(id, _)| *id);
+        let folders = self.place() == Place::Folders;
         let all = |list: Pane, of: &str| {
             let count = self.browser.list(list).count().saturating_sub(1);
             vec![format!("All ({count} {of})"), String::new(), String::new()]
@@ -230,8 +288,9 @@ impl Window {
             // the first row stands for all of them; the index's rows start after it
             let from = first.saturating_sub(1);
             let most = showing.saturating_sub(usize::from(first == 0));
-            let found = match pane {
-                Pane::Artists => index.artists("", from, most),
+            let found = match (pane, folders) {
+                (Pane::Artists, true) => index.folders("", from, most),
+                (Pane::Artists, false) => index.artists("", from, most),
                 _ => index.albums(artist, "", from, most),
             };
             let mut rows: Vec<Vec<String>> = Vec::new();
@@ -241,10 +300,20 @@ impl Window {
             rows.extend(found.unwrap_or_default().iter().map(cells));
             (first, rows)
         };
-        let artists = groups(Pane::Artists, "artists", &|group| {
-            let name = named(&group.name, "(no artist)");
-            vec![name, some(group.albums), some(group.tracks)]
-        });
+        let artists = if folders {
+            groups(Pane::Artists, "folders", &|group| {
+                vec![
+                    inside(&group.name, roots),
+                    String::new(),
+                    some(group.tracks),
+                ]
+            })
+        } else {
+            groups(Pane::Artists, "artists", &|group| {
+                let name = named(&group.name, "(no artist)");
+                vec![name, some(group.albums), some(group.tracks)]
+            })
+        };
         let albums = groups(Pane::Albums, "albums", &|group| {
             let name = named(&group.name, "(no album)");
             vec![name, some(i64::from(group.year)), some(group.tracks)]
@@ -261,6 +330,7 @@ impl Window {
                 track.album.clone(),
                 length(track.length_ms),
                 some(i64::from(track.year)),
+                some(i64::from(track.plays)),
             ]
         };
         Pages {
@@ -280,6 +350,17 @@ impl Window {
         let tracks = index.tracks(&self.view(), from, most).unwrap_or_default();
         tracks.into_iter().map(|track| track.location).collect()
     }
+}
+
+/// The folder `path` as the list of folders shows it: from the folder the listener picked
+/// that it lies in, that folder's own name first.
+fn inside(path: &str, roots: &[PathBuf]) -> String {
+    let path = Path::new(path);
+    let within = roots.iter().find_map(|root| {
+        let rest = path.strip_prefix(root.parent()?).ok()?;
+        Some(rest.to_string_lossy().into_owned())
+    });
+    within.unwrap_or_else(|| path.to_string_lossy().into_owned())
 }
 
 /// A page's row at `row` of its list; empty cells for a row the page does not hold.
@@ -315,6 +396,7 @@ impl App {
             Column::new("Album", 0),
             Column::new("Length", 62).right(),
             Column::new("Year", 54).right(),
+            Column::new("Plays", 54).right(),
         ];
         let mut browser = Browser::new("Library", columns, self.palette());
         browser.placeholder = "Search".into();
@@ -389,6 +471,7 @@ impl App {
     /// as [`Skin::step`](alpaca_skin::Skin::step) does.
     pub(crate) fn step_library(&mut self) -> u32 {
         self.follow_scan();
+        self.count_play();
         let mut flags = 0;
         if std::mem::take(&mut self.library.moved) {
             flags |= skin::MOVED;
@@ -404,10 +487,11 @@ impl App {
         };
         window.browser.palette = self.palette();
         window.browser.status = says;
+        let roots = self.library_folders();
         let pages = match index.as_ref() {
             Some(index) => {
                 window.refresh(index);
-                window.pages(index)
+                window.pages(index, &roots)
             }
             None => Pages::default(),
         };
@@ -419,7 +503,7 @@ impl App {
         };
         let (w, h) = window.browser.pixels(scale);
         let rows = Rows {
-            side: &|row| vec![PLACES.get(row).copied().unwrap_or_default().to_string()],
+            side: &|row| vec![PLACES.get(row).map_or("", |(_, name)| name).to_string()],
             artists: &|row| cells(&pages.artists, row),
             albums: &|row| cells(&pages.albums, row),
             tracks: &|row| cells(&pages.tracks, row),

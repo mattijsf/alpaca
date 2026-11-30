@@ -137,6 +137,23 @@ fn the_library_scans_its_folders_and_plays_what_is_picked_in_its_window() {
     // Escape empties the search, then closes the window
     app.key_in(LIBRARY_WINDOW, "escape");
     assert!(app.library_shown());
+    // down the side: by folder. Tab goes to the side list, the arrow to Folders, Tab on to
+    // the folders, and the second row there is the first folder
+    for key in ["tab", "down", "tab", "down", "down"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    app.step();
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(titles(&app), ["Apple - Seed"]);
+    // nothing was played long enough to count: Most Played is empty, Never Played is all
+    for key in ["shift+tab", "down", "down", "return"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    assert_eq!(titles(&app), ["Apple - Seed"], "nothing there to play");
+    for key in ["down", "down", "return"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    assert_eq!(titles(&app).len(), 3);
     app.key_in(LIBRARY_WINDOW, "escape");
     app.step();
     assert!(!app.library_shown());

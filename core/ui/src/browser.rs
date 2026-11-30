@@ -58,6 +58,17 @@ pub enum Pane {
     Tracks,
 }
 
+/// How many of the two lists to narrow by show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Narrow {
+    /// Neither: the tracks have their room.
+    None,
+    /// The first, across the window: for what is narrowed one way, as by folder.
+    One,
+    /// Both, side by side.
+    Two,
+}
+
 /// A part of the window that answers the mouse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Spot {
@@ -125,8 +136,8 @@ pub struct Browser {
     pub field: Field,
     /// The colors it draws in.
     pub palette: Palette,
-    /// Whether the two lists to narrow by show. Without them the tracks have their room.
-    pub panes: bool,
+    /// Which of the two lists to narrow by show.
+    pub panes: Narrow,
     side: List,
     artists: List,
     albums: List,
@@ -156,7 +167,7 @@ impl Browser {
             status: String::new(),
             field: Field::default(),
             palette,
-            panes: true,
+            panes: Narrow::Two,
             side: List::new(vec![Column::new("", 0)], false),
             artists: List::new(artists, true),
             albums: List::new(albums, true),
@@ -238,29 +249,31 @@ impl Browser {
         let left = PAD + SIDE_W + GAP;
         let wide = w - left - PAD;
         let high = h - TOP - BOTTOM;
-        let panes = if self.panes {
-            ((high as f32 * PANES_PART) as i32).max(PANES_LEAST)
-        } else {
-            0
+        let panes = match self.panes {
+            Narrow::None => 0,
+            _ => ((high as f32 * PANES_PART) as i32).max(PANES_LEAST),
         };
-        let half = (wide - GAP) / 2;
+        // one list has the width of both
+        let half = match self.panes {
+            Narrow::One => wide,
+            _ => (wide - GAP) / 2,
+        };
         match pane {
             Pane::Side => Rect::new(PAD, TOP, SIDE_W, h - TOP - PAD),
             Pane::Artists => Rect::new(left, TOP, half, panes),
+            Pane::Albums if self.panes == Narrow::One => Rect::new(left, TOP, 0, 0),
             Pane::Albums => Rect::new(left + half + GAP, TOP, wide - half - GAP, panes),
-            Pane::Tracks if self.panes => {
-                Rect::new(left, TOP + panes + GAP, wide, high - panes - GAP)
-            }
-            Pane::Tracks => Rect::new(left, TOP, wide, high),
+            Pane::Tracks if self.panes == Narrow::None => Rect::new(left, TOP, wide, high),
+            Pane::Tracks => Rect::new(left, TOP + panes + GAP, wide, high - panes - GAP),
         }
     }
 
     /// The lists that show, the one the mouse reaches first first.
     fn panes(&self) -> &'static [Pane] {
-        if self.panes {
-            &[Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks]
-        } else {
-            &[Pane::Side, Pane::Tracks]
+        match self.panes {
+            Narrow::Two => &[Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks],
+            Narrow::One => &[Pane::Side, Pane::Artists, Pane::Tracks],
+            Narrow::None => &[Pane::Side, Pane::Tracks],
         }
     }
 

@@ -20,6 +20,12 @@ pub enum Scope {
     Album(i64),
     /// The tracks of a genre, by its id.
     Genre(i64),
+    /// The tracks in a folder, by the folder's id.
+    Folder(i64),
+    /// The tracks that were played at least once.
+    Played,
+    /// The tracks that were never played.
+    Unplayed,
 }
 
 /// The order a view's tracks come in.
@@ -169,13 +175,16 @@ fn conditions(view: &View) -> (Vec<String>, Vec<Value>) {
     let (mut conditions, mut values) = (Vec::new(), Vec::new());
     let scope = match view.scope {
         Scope::All => None,
-        Scope::Artist(id) => Some(("t.artist_id = ?", id)),
-        Scope::Album(id) => Some(("t.album_id = ?", id)),
-        Scope::Genre(id) => Some(("t.genre_id = ?", id)),
+        Scope::Artist(id) => Some(("t.artist_id = ?", Some(id))),
+        Scope::Album(id) => Some(("t.album_id = ?", Some(id))),
+        Scope::Genre(id) => Some(("t.genre_id = ?", Some(id))),
+        Scope::Folder(id) => Some(("t.source = 0 AND t.folder = ?", Some(id))),
+        Scope::Played => Some(("t.plays > 0", None)),
+        Scope::Unplayed => Some(("t.plays = 0", None)),
     };
     if let Some((condition, id)) = scope {
         conditions.push(condition.to_string());
-        values.push(Value::Integer(id));
+        values.extend(id.map(Value::Integer));
     }
     let words = words(&view.search);
     if !words.is_empty() {
@@ -329,6 +338,34 @@ impl Index {
             }
         };
         self.groups(sql, artist, named, from, most)
+    }
+
+    /// How many folders hold tracks whose path has `named` in it.
+    ///
+    /// # Errors
+    /// Says why the file could not be read.
+    pub fn folder_count(&self, named: &str) -> Result<usize, String> {
+        let sql = "SELECT count(*) FROM folder f WHERE f.path LIKE ? ESCAPE '\\'
+                   AND EXISTS (SELECT 1 FROM track t WHERE t.source = 0 AND t.folder = f.id)";
+        let mut asked = self.db.prepare_cached(sql).map_err(said)?;
+        let count: i64 = asked
+            .query_row([having(named)], |row| row.get(0))
+            .map_err(said)?;
+        Ok(count.max(0) as usize)
+    }
+
+    /// The folders that hold tracks, by their paths in the alphabet, from row `from`: each
+    /// with its path as its name and how many tracks are in it.
+    ///
+    /// # Errors
+    /// Says why the file could not be read.
+    pub fn folders(&self, named: &str, from: usize, most: usize) -> Result<Vec<Group>, String> {
+        let sql = "SELECT f.id, f.path, '', 0, 0,
+                          (SELECT count(*) FROM track t WHERE t.source = 0 AND t.folder = f.id)
+                   FROM folder f WHERE f.path LIKE ? ESCAPE '\\'
+                   AND EXISTS (SELECT 1 FROM track t WHERE t.source = 0 AND t.folder = f.id)
+                   ORDER BY f.path LIMIT ? OFFSET ?";
+        self.groups(sql, None, named, from, most)
     }
 
     /// The genres, in the alphabet, from row `from`.

@@ -29,6 +29,8 @@ pub use window::LIBRARY_WINDOW;
 const FILE: &str = "Library.db";
 /// The setting that keeps the folders: their paths, a line each.
 const FOLDERS: &str = "library.folders";
+/// How much of a long song has to be heard for its play to count: four minutes.
+const HEARD_MS: i32 = 4 * 60 * 1000;
 /// How long a scan waits for the app's own writing of the index before it gives up.
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -48,6 +50,8 @@ pub(super) struct Library {
     /// Why the last scan ended badly; empty when it did not.
     failed: String,
     window: Option<window::Window>,
+    /// The file that plays, and whether its play was counted yet.
+    heard: Option<(PathBuf, bool)>,
     /// Set when the window came, went or moved: the next step says so.
     moved: bool,
 }
@@ -233,6 +237,52 @@ impl App {
             }
         }
         changed
+    }
+
+    /// Counts a play of the song that plays, once enough of it was heard: half of it, or
+    /// four minutes. A song stopped and started again is counted again.
+    pub(super) fn count_play(&mut self) {
+        let (file, position, length) = {
+            let player = self.player.borrow();
+            let playing = player.status() != alpaca_player::Status::Stopped;
+            let file = player
+                .entry()
+                .filter(|_| playing)
+                .map(|entry| entry.path.clone());
+            (file, player.position_ms(), player.length_ms())
+        };
+        let Some(file) = file else {
+            self.library.heard = None;
+            return;
+        };
+        if self
+            .library
+            .heard
+            .as_ref()
+            .is_none_or(|(heard, _)| *heard != file)
+        {
+            self.library.heard = Some((file.clone(), false));
+        }
+        let enough = (length / 2).min(HEARD_MS);
+        let counted = self
+            .library
+            .heard
+            .as_ref()
+            .is_some_and(|(_, counted)| *counted);
+        if counted || length <= 0 || position < enough {
+            return;
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        let now = now.map_or(0, |since| since.as_secs() as i64);
+        // the index is another one's while a scan writes: then it is tried again
+        let written = self
+            .library
+            .index
+            .as_ref()
+            .map(|index| index.played(&file, now));
+        if !matches!(written, Some(Err(_))) {
+            self.library.heard = Some((file, true));
+        }
     }
 
     /// Milliseconds until the scan is looked at again: a few times a second while one runs
