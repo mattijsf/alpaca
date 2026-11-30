@@ -224,3 +224,45 @@ fn page_json(page: &Page) -> String {
         rows.join(",")
     )
 }
+
+/// A music file `path` under `root`, with its artist, album, track number and title as an
+/// ID3 tag before a second of silence.
+pub(crate) fn tagged(root: &Path, path: &str, tags: (&str, &str, u32, &str)) -> PathBuf {
+    let frame = |id: &str, value: &str| {
+        let mut bytes = id.as_bytes().to_vec();
+        bytes.extend((value.len() as u32 + 1).to_be_bytes());
+        bytes.extend([0, 0, 0]);
+        bytes.extend(value.as_bytes());
+        bytes
+    };
+    let (artist, album, number, title) = tags;
+    let frames = [
+        frame("TPE1", artist),
+        frame("TALB", album),
+        frame("TRCK", &number.to_string()),
+        frame("TIT2", title),
+    ]
+    .concat();
+    let size = frames.len() as u32;
+    let mut bytes = b"ID3\x03\x00\x00".to_vec();
+    bytes.extend([21, 14, 7, 0].map(|shift| ((size >> shift) & 0x7f) as u8));
+    bytes.extend(frames);
+    std::fs::create_dir_all(root).unwrap();
+    let silence = std::fs::read(song(root, "silence.wav")).unwrap();
+    bytes.extend(silence);
+    let file = root.join(path);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, bytes).unwrap();
+    file
+}
+
+/// Steps the app until the scan of its library is over.
+pub(crate) fn scanned(app: &mut App) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while app.library_scanning() {
+        assert!(std::time::Instant::now() < until, "the scan does not end");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        app.step();
+    }
+    app.step();
+}

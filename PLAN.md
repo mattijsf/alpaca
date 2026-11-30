@@ -320,6 +320,21 @@ they come back in this order (What to do next has it too):
   - [x] Add Folder… in the window, where the files are looked at: under Folders, under
     Files, and anywhere while the library has no music at all. Not among all the music:
     files may be the lesser part of a library, as the owner said. Seen on the Mac.
+  - [x] The sources' playlists: with a source there is a Playlists place down the side.
+    Its list has every source's playlists, and the one picked shows its tracks in the
+    order the source has them, searched by what is typed. They are asked of the source
+    when the place is looked at, on a thread each, and kept while the window is open:
+    nothing of them is in the index, so a scan does not list every playlist's tracks.
+  - [x] A search also asks the sources: among all the music, and in a source's place,
+    what a source finds among all it could play comes under what the library holds,
+    once the typing rests 0.3 s and from two letters on; the first 100 a source finds,
+    less what the index has. The line at the bottom says how many came from there and
+    while a source is asked. Such a track plays and joins the playlist as any other; it
+    is not filed, and its plays are not counted. Seen on the Mac with `tones`, which is
+    laid out as a service now: three tones are the listener's, six more are found by a
+    search or through its two playlists.
+    Not yet: albums and artists a source finds (tracks only); playlists of the
+    listener's files; a way to add what was found to the library at the source.
   - [ ] A list of plays by date (today there is how often and when last). Covers beside
     the tracks, and a larger one of the album picked.
 
@@ -601,6 +616,9 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, the library asks the sources while its window shows: their playlists, and
+  what a search finds beyond what the library holds. For a library that is mostly a
+  service, as the owner said his may be.
 - 2026-11-30, the library: Add Folder… in the window under Folders and Files only.
 - 2026-11-30, the library: a double click on a track plays its list from there (the
   owner's choice over the track alone).

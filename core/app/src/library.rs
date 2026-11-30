@@ -9,7 +9,10 @@
 //! two do not wait for each other.
 
 mod art;
+mod asks;
+mod beyond;
 mod input;
+mod shown;
 mod window;
 
 use std::path::{Path, PathBuf};
@@ -55,6 +58,8 @@ pub(super) struct Library {
     window: Option<window::Window>,
     /// The covers of the albums the window shows.
     covers: art::Covers,
+    /// What the window asked the music sources, and their answers.
+    asks: asks::Asks,
     /// The file that plays, and whether its play was counted yet.
     heard: Option<(PathBuf, bool)>,
     /// Set when the window came, went or moved: the next step says so.
@@ -374,6 +379,10 @@ impl App {
         // covers that are being read show as soon as they are there
         if self.library.window.is_some() && self.library.covers.reading() {
             return Some(40);
+        }
+        // and so does what a source answers
+        if self.library_asking() {
+            return Some(50);
         }
         let shown = self.library.window.is_some() || !self.panels.is_empty();
         (self.library.scan.is_some() && shown).then_some(250)

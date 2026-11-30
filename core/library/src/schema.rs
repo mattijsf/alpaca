@@ -263,6 +263,21 @@ impl Index {
         Ok(changed > 0)
     }
 
+    /// Whether the index holds the catalog's track at `location`.
+    ///
+    /// # Errors
+    /// Says why the file could not be read.
+    pub fn holds(&self, location: &str) -> Result<bool, String> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM track
+                   WHERE folder = 0 AND (source, name) IN (
+                      SELECT s.id, substr(?1, length(s.place) + 1) FROM source s
+                      WHERE substr(?1, 1, length(s.place)) = s.place))";
+        self.db
+            .prepare_cached(sql)
+            .and_then(|mut asked| asked.query_row([location], |row| row.get(0)))
+            .map_err(said)
+    }
+
     pub(crate) fn number(&self, name: &str) -> Result<i64, String> {
         self.db
             .query_row("SELECT value FROM said WHERE name = ?1", [name], |row| {

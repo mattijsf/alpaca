@@ -262,6 +262,10 @@ fn a_catalog_is_listed_again_and_only_what_changed_is_written() {
     assert_eq!((done.files, done.read, done.gone), (8, 0, 0));
     assert_eq!(index.generation().unwrap(), first);
 
+    // the index says whether it holds a catalog's track
+    assert!(index.holds("source:shop/s1").unwrap());
+    assert!(!index.holds("source:shop/none").unwrap());
+    assert!(!index.holds("/music/Apple/Core/01 Seed.mp3").unwrap());
     // a play of a catalog's track counts, and stays when the track is listed otherwise
     assert!(index.played(Path::new("source:shop/s1"), 500).unwrap());
     assert!(!index.played(Path::new("source:shop/none"), 500).unwrap());

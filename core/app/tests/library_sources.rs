@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Music sources in the Media Library's window: what a source has beside the files, its
+//! playlists, and what a search finds at the source that the library does not hold.
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use alpaca_app::{command, App, Options, LIBRARY_WINDOW};
+use alpaca_player::Player;
+use alpaca_sources::{Answer, Group, MusicSource, Question, Track};
+use alpaca_ui::panel::Row;
+
+use common::*;
+
+/// A music source as a service is: the listener has an album the files have too and one
+/// only the shop has; a playlist and a search reach a track beyond those.
+struct Shop;
+
+fn track(id: &str, artist: &str, album: &str, number: i32, title: &str) -> Track {
+    Track {
+        id: id.into(),
+        title: title.into(),
+        artist: artist.into(),
+        album: album.into(),
+        length_ms: 60_000,
+        number,
+        ..Track::default()
+    }
+}
+
+impl MusicSource for Shop {
+    fn id(&self) -> &'static str {
+        "shop"
+    }
+
+    fn name(&self) -> &'static str {
+        "The Shop"
+    }
+
+    fn ask(&self, question: &Question, page: u32) -> Result<Answer, String> {
+        let rain = || track("r1", "Sky", "Clouds", 1, "Rain");
+        let hail = || track("x1", "Sky", "Storms", 4, "Hail");
+        let tracks = match (question, page) {
+            // all the listener has there, a page each for the two albums
+            (Question::Tracks(of), 0) if of.is_empty() => vec![
+                track("c2", "Apple", "Core", 2, "Pip"),
+                track("c1", "Apple", "Core", 1, "Seed (Shop)"),
+            ],
+            (Question::Tracks(of), _) if of.is_empty() => vec![rain()],
+            (Question::Tracks(of), 0) if of == "mix" => vec![hail(), rain()],
+            (Question::Playlists, 0) => {
+                let mix = Group {
+                    id: "mix".into(),
+                    name: "A Mix".into(),
+                    detail: "2 tracks".into(),
+                };
+                return Ok(Answer {
+                    groups: vec![mix],
+                    ..Answer::default()
+                });
+            }
+            (Question::Search(words), 0) => {
+                let found = [rain(), hail()].into_iter();
+                let words = words.to_lowercase();
+                found
+                    .filter(|track| track.title.to_lowercase().contains(&words))
+                    .collect()
+            }
+            _ => return Err("not asked in this test".into()),
+        };
+        Ok(Answer {
+            tracks,
+            more: *question == Question::Tracks(String::new()) && page == 0,
+            ..Answer::default()
+        })
+    }
+
+    fn audio(&self, _: &str, _: i32) -> Result<Box<dyn std::io::Read + Send>, String> {
+        Err("no sound in this test".into())
+    }
+}
+
+/// An app with one file of an album, the shop as its music source, and both scanned.
+fn with_shop(name: &str) -> App {
+    let config = scratch(name);
+    let music = config.join("Music");
+    tagged(&music, "Apple/Core/01.wav", ("Apple", "Core", 1, "Seed"));
+    std::fs::remove_file(music.join("silence.wav")).unwrap();
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.start();
+    app.step();
+    app.step();
+    app.player
+        .borrow_mut()
+        .set_sources(vec![std::sync::Arc::new(Shop)]);
+    app.add_library_folders(&[music.to_string_lossy().into_owned()]);
+    scanned(&mut app);
+    app
+}
+
+/// Steps the app until the sources have answered what the window asked.
+fn answered(app: &mut App) {
+    let until = Instant::now() + Duration::from_secs(10);
+    app.step();
+    while app.library_asking() {
+        assert!(Instant::now() < until, "the source does not answer");
+        std::thread::sleep(Duration::from_millis(10));
+        app.step();
+    }
+    app.step();
+}
+
+/// The playlist: each entry's title and where it plays from.
+fn played(app: &App) -> Vec<(String, String)> {
+    let player = app.player.borrow();
+    let entries = player.entries().iter();
+    let said = entries.map(|e| (e.title.clone(), e.path.to_string_lossy().into_owned()));
+    said.collect()
+}
+
+#[test]
+fn what_a_music_source_has_is_in_the_library_beside_the_files() {
+    let mut app = with_shop("library-sources");
+    let page = app
+        .preference_pages()
+        .into_iter()
+        .find(|p| p.title == "Library")
+        .unwrap();
+    let says = |label: &str| page.rows.iter().find(|r| r.label == label).map(Row::value);
+    assert_eq!(says("The Shop").as_deref(), Some("3 tracks"));
+    // the album the files have shows once among all the music, from the files
+    assert_eq!(says("Holds").as_deref(), Some("2 tracks"));
+
+    app.command(command::LIBRARY);
+    app.step();
+    // Return with no track chosen plays all that shows: the file, then what only the shop has
+    app.key_in(LIBRARY_WINDOW, "return");
+    let all = played(&app);
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0].0, "Apple - Seed");
+    assert!(all[0].1.ends_with("01.wav"));
+    assert_eq!(
+        all[1],
+        ("Sky - Rain".to_string(), "source:shop/r1".to_string())
+    );
+    // down the side the sources come last: the files, then the shop with all it has
+    for key in ["tab", "end"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    app.step();
+    app.key_in(LIBRARY_WINDOW, "return");
+    let titles: Vec<String> = played(&app).into_iter().map(|(title, _)| title).collect();
+    assert_eq!(titles, ["Apple - Seed (Shop)", "Apple - Pip", "Sky - Rain"]);
+    // the row above it is the files alone
+    app.key_in(LIBRARY_WINDOW, "up");
+    app.step();
+    app.key_in(LIBRARY_WINDOW, "return");
+    let titles: Vec<String> = played(&app).into_iter().map(|(title, _)| title).collect();
+    assert_eq!(titles, ["Apple - Seed"]);
+    // a search of the shop alone, added to the playlist
+    app.key_in(LIBRARY_WINDOW, "down");
+    app.type_text(LIBRARY_WINDOW, "pip");
+    app.step();
+    app.key_in(LIBRARY_WINDOW, "shift+return");
+    assert_eq!(played(&app)[1].1, "source:shop/c2");
+}
+
+#[test]
+fn a_sources_playlists_show_and_play_in_its_order() {
+    let mut app = with_shop("library-playlists");
+    app.command(command::LIBRARY);
+    app.step();
+    // Playlists is down the side after the seven places every library has
+    app.key_in(LIBRARY_WINDOW, "tab");
+    for _ in 0..7 {
+        app.key_in(LIBRARY_WINDOW, "down");
+    }
+    answered(&mut app);
+    // the shop's one playlist, picked: its tracks are asked for and come as it has them,
+    // the one the library holds and the one it does not
+    for key in ["tab", "down"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    let hail = ("Sky - Hail".to_string(), "source:shop/x1".to_string());
+    let rain = ("Sky - Rain".to_string(), "source:shop/r1".to_string());
+    assert_eq!(played(&app), [hail.clone(), rain.clone()]);
+    // Return on its second track plays the playlist from there
+    for key in ["tab", "down", "down", "return"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    assert_eq!(played(&app).len(), 2);
+    assert_eq!(app.player.borrow().index(), 1);
+    // what is typed searches the playlist
+    app.type_text(LIBRARY_WINDOW, "rai");
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "home");
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(played(&app), [rain]);
+}
+
+#[test]
+fn a_search_also_finds_what_the_source_has_and_the_library_does_not() {
+    let mut app = with_shop("library-found");
+    app.command(command::LIBRARY);
+    app.step();
+    // among all the music: the library holds no hail, the shop finds one
+    app.type_text(LIBRARY_WINDOW, "hail");
+    app.step();
+    assert!(
+        app.library_asking(),
+        "the shop is asked once the typing rests"
+    );
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(played(&app), [], "nothing is found before it answers");
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    let hail = ("Sky - Hail".to_string(), "source:shop/x1".to_string());
+    assert_eq!(played(&app), std::slice::from_ref(&hail));
+    // what the library holds shows once, though the shop finds it too
+    for _ in 0..4 {
+        app.key_in(LIBRARY_WINDOW, "delete");
+    }
+    app.type_text(LIBRARY_WINDOW, "rain");
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(played(&app).len(), 1);
+    assert_eq!(played(&app)[0].1, "source:shop/r1");
+    // in the shop alone, the last place down the side, the same; in the files, nothing
+    app.key_in(LIBRARY_WINDOW, "escape");
+    for key in ["tab", "end"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    app.type_text(LIBRARY_WINDOW, "hail");
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "shift+return");
+    assert_eq!(played(&app)[1], hail);
+    app.key_in(LIBRARY_WINDOW, "up");
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "shift+return");
+    assert_eq!(played(&app).len(), 2, "the files have no hail");
+}
+
+#[test]
+fn a_place_down_the_side_is_picked_with_the_mouse() {
+    let mut app = with_shop("library-mouse");
+    app.command(command::LIBRARY);
+    app.step();
+    // the eighth row down the side, the playlists
+    let frame = {
+        let windows = app.windows();
+        windows
+            .iter()
+            .find(|v| v.id == LIBRARY_WINDOW)
+            .unwrap()
+            .frame
+    };
+    let zoom = app.zoom();
+    let point = (frame.x + 48, frame.y + 211);
+    app.set_pointer_point(point.0, point.1);
+    app.pointer_down(point.0 / zoom, point.1 / zoom, 1);
+    app.set_pointer_point(point.0, point.1);
+    app.pointer_up(point.0 / zoom, point.1 / zoom);
+    answered(&mut app);
+    // its first list has the shop's playlist: picked, its tracks play
+    for key in ["tab", "down"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(played(&app).len(), 2);
+    assert_eq!(played(&app)[0].1, "source:shop/x1");
+}
