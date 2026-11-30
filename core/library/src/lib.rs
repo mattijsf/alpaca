@@ -38,6 +38,7 @@
 mod ask;
 mod gone;
 mod guess;
+mod kept;
 mod named;
 mod order;
 pub mod scan;

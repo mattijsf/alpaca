@@ -210,6 +210,8 @@ fn a_row_that_is_marked_stands_out_by_what_names_it() {
             albums: &none,
             tracks: &cells,
             covers: &|_| None,
+            thumbs: &|_| None,
+            cover: None,
         };
         let shapes = browser.draw(&mut fonts, true, 1.0, &rows);
         let (count, title) = (shapes.len(), format!("track {row}"));
@@ -493,4 +495,96 @@ fn only_the_tracks_of_a_browser_are_picked_several_at_a_time() {
     browser.held_keys = (false, false);
     assert_eq!(browser.key("shift+down"), Outcome::Picked(Pane::Tracks));
     assert_eq!(browser.list(Pane::Tracks).picked(), [(1, 5)]);
+}
+
+#[test]
+fn a_heading_in_a_list_is_passed_over_by_the_keys_and_the_mouse() {
+    let mut list = List::new(vec![Column::new("", 0)], false);
+    list.reset(7);
+    // two headings, each over the rows after it
+    list.set_marks(vec![0, 4], vec![None; 7]);
+    let at = Rect::new(0, 0, 200, 7 * list.row_height());
+    let h = at.height;
+    list.choose(Some(0), h);
+    assert_eq!(
+        list.chosen(),
+        Some(1),
+        "a heading stands for the row after it"
+    );
+    for (key, row) in [
+        ("down", 2),
+        ("down", 3),
+        ("down", 5),
+        ("up", 3),
+        ("home", 1),
+        ("up", 1),
+        ("end", 6),
+    ] {
+        assert!(list.key(key, h));
+        assert_eq!(list.chosen(), Some(row), "after {key}");
+    }
+    let high = list.row_height();
+    let row = |row: i32| (10, row * high + 5);
+    let (x, y) = row(4);
+    assert_eq!(list.hit(at, x, y), None, "a heading is not pressed");
+    list.press(at, x, y);
+    assert_eq!(list.chosen(), Some(6));
+    let (x, y) = row(5);
+    assert_eq!(list.hit(at, x, y), Some(Hit::Row(5)));
+}
+
+#[test]
+fn a_narrow_list_does_without_the_columns_it_can_spare() {
+    let columns = vec![
+        Column::new("Title", 0).wide(3),
+        Column::new("Artist", 0).wide(2),
+        Column::new("Length", 54).right(),
+        Column::new("Year", 46).right().spare(2),
+        Column::new("Plays", 46).right().spare(1),
+    ];
+    let mut list = List::new(columns, true);
+    list.reset(3);
+    // the title of the column at `x`, in a list as wide as `wide`
+    let head = |list: &List, wide: i32, x: i32| {
+        let at = Rect::new(0, 0, wide, 200);
+        match list.hit(at, x, 5) {
+            Some(Hit::Head(column)) => list.columns[column].title.clone(),
+            _ => String::new(),
+        }
+    };
+    // wide: all five, the title three parts of five of what the others leave
+    assert_eq!(head(&list, 700, 690 - 12 - 20), "Plays");
+    assert_eq!(head(&list, 700, 320), "Title");
+    assert_eq!(head(&list, 700, 330), "Artist");
+    // narrower: the year goes first, then the plays
+    assert_eq!(head(&list, 400, 400 - 12 - 60), "Year");
+    assert_eq!(head(&list, 300, 300 - 12 - 20), "Plays");
+    assert_eq!(head(&list, 300, 300 - 12 - 60), "Length");
+    assert_eq!(head(&list, 250, 250 - 12 - 20), "Length");
+    // and however narrow, no column reaches past the list
+    for wide in [40, 80, 120, 200] {
+        assert_eq!(head(&list, wide, wide + 5), "");
+        assert_eq!(
+            head(&list, wide, wide - 5),
+            "",
+            "the strip it is scrolled by"
+        );
+    }
+}
+
+#[test]
+fn a_third_press_on_a_columns_title_gives_the_list_its_own_order_back() {
+    let columns = vec![Column::new("Title", 0), Column::new("Length", 60).right()];
+    let mut browser = Browser::new("Library", columns, Palette::default());
+    browser.list_mut(Pane::Tracks).reset(10);
+    let at = browser.rect(Pane::Tracks);
+    let mut fonts = UiFonts::new(None, None);
+    let mut press = |browser: &mut Browser| {
+        browser.press(&mut fonts, at.left + 20, at.top + 5, 1.0);
+        browser.release(at.left + 20, at.top + 5, false)
+    };
+    for sorted in [Some((0, false)), Some((0, true)), None, Some((0, false))] {
+        assert_eq!(press(&mut browser), Outcome::Sorted);
+        assert_eq!(browser.list(Pane::Tracks).sorted, sorted);
+    }
 }

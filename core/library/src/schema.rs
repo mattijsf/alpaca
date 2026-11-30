@@ -175,7 +175,7 @@ pub struct Index {
     /// ([`Index::narrow`]).
     pub(crate) narrowed: Cell<bool>,
     /// The view whose tracks the table `listed` holds row for row (`ask.rs`).
-    pub(crate) kept: RefCell<Option<crate::ask::Kept>>,
+    pub(crate) kept: RefCell<Option<crate::kept::Kept>>,
 }
 
 /// A file a folder of the index holds, as the last scan left it.

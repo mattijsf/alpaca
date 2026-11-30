@@ -13,6 +13,7 @@ mod asks;
 mod beyond;
 mod input;
 mod kept;
+mod laid;
 mod shown;
 mod window;
 
@@ -64,8 +65,9 @@ pub(super) struct Library {
     /// Why the last scan ended badly; empty when it did not.
     failed: String,
     window: Option<window::Window>,
-    /// The covers of the albums the window shows.
+    /// The covers of the albums the window shows, and the large one of the album picked.
     covers: art::Covers,
+    cover: art::Covers,
     /// What the window asked the music sources, and their answers.
     asks: asks::Asks,
     /// The file that plays, and whether its play was counted yet.
@@ -522,7 +524,8 @@ impl App {
     /// `None` with nothing to look at.
     pub(super) fn scan_due_ms(&self) -> Option<i64> {
         // covers that are being read show as soon as they are there
-        if self.library.window.is_some() && self.library.covers.reading() {
+        let reading = self.library.covers.reading() || self.library.cover.reading();
+        if self.library.window.is_some() && reading {
             return Some(40);
         }
         // and so does what a source answers

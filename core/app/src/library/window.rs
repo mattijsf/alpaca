@@ -11,11 +11,11 @@ use std::time::Instant;
 
 use alpaca_library::{Group, Index, Scope, Sort, Track, View, FILES};
 use alpaca_ui::browser::{Browser, Narrow, Pane};
-use alpaca_ui::list::Column;
 use alpaca_ui::paint::Shape;
 use alpaca_ui::{Canvas, Rect};
 
 use super::beyond::Found;
+pub(super) use super::laid::{Col, SideRow};
 
 /// The id of the library's window among the windows a shell shows.
 pub const LIBRARY_WINDOW: u32 = 0x8000_0005;
@@ -60,24 +60,14 @@ pub(super) struct Shelf {
     pub(super) name: String,
 }
 
-/// The places, in the order the side list has them, each with its name.
-pub(super) const PLACES: [(Place, &str); 7] = [
-    (Place::Audio, "Audio"),
-    (Place::Folders, "Folders"),
-    (Place::Genres, "Genres"),
-    (Place::Added, "Recently Added"),
-    (Place::MostPlayed, "Most Played"),
-    (Place::LastPlayed, "Recently Played"),
-    (Place::Unplayed, "Never Played"),
-];
 /// What the button says that adds a folder to those of the library.
 pub(super) const ADD_FOLDER: &str = "Add Folder…";
 /// What the place of the sources' playlists is called.
-const PLAYLISTS_NAME: &str = "Playlists";
+pub(super) const PLAYLISTS_NAME: &str = "Playlists";
 /// What the listener's files are called among the sources.
 const FILES_NAME: &str = "Files";
 /// The title of the column that says which source a track is of.
-const SOURCE_COLUMN: &str = "Source";
+pub(super) const SOURCE_COLUMN: &str = "Source";
 /// The setting that keeps where the window is and how large: left, top, width, height.
 pub(super) const FRAME: &str = "library.frame";
 
@@ -100,9 +90,15 @@ pub(crate) struct Window {
     /// the index and its name; and the album picked.
     pub(super) artist: Option<(i64, String)>,
     pub(super) album: Option<i64>,
-    /// The album picked by its title and who it is by, to find it again when the index
-    /// was put in order anew.
-    pub(super) album_named: Option<(String, String)>,
+    /// The album picked as the index gave it: its title and who it is by find it again
+    /// when the index was put in order anew, and the card over the tracks says them.
+    pub(super) album_of: Option<Group>,
+    /// The rows of the list down the side.
+    pub(super) side: Vec<SideRow>,
+    /// The columns the tracks have now, and the one a press on its title sorts them by,
+    /// with whether the order is turned round.
+    pub(super) cols: Vec<Col>,
+    pub(super) sort: Option<(Col, bool)>,
     /// While the lists are counted again after the index was put in order anew: the
     /// tracks stay where they are, and are counted once, when all is picked again.
     keeping: bool,
@@ -152,23 +148,9 @@ pub(super) struct Pages {
     pub(super) tracks: (usize, Vec<Vec<String>>),
     /// The rows of the tracks that show the track that plays.
     pub(super) playing: Vec<usize>,
-}
-
-/// The place at the row `row` down the side, and what it is called. After the places
-/// every library has come, when there is a music source, the playlists and each of
-/// `sources`.
-pub(super) fn place_at(sources: &[Shelf], row: usize) -> Option<(Place, &str)> {
-    if let Some((place, name)) = PLACES.get(row) {
-        return Some((*place, name));
-    }
-    match row - PLACES.len() {
-        _ if sources.is_empty() => None,
-        0 => Some((Place::Playlists, PLAYLISTS_NAME)),
-        at => {
-            let shelf = sources.get(at - 1)?;
-            Some((Place::Source(shelf.row), shelf.name.as_str()))
-        }
-    }
+    /// The album each track that shows is on, by its id, and where the track plays
+    /// from: what its small picture is read by. 0 for a track the index does not hold.
+    pub(super) of: Vec<(i64, String)>,
 }
 
 /// A length in milliseconds as a list shows it: `3:07`, `1:02:03`; empty for none.
@@ -186,7 +168,7 @@ fn length(ms: i32) -> String {
 }
 
 /// A number as a cell shows it: nothing for 0.
-fn some(number: i64) -> String {
+pub(super) fn some(number: i64) -> String {
     if number == 0 {
         String::new()
     } else {
@@ -195,7 +177,7 @@ fn some(number: i64) -> String {
 }
 
 /// A name as a list shows it: a word for those the tags do not name.
-fn named(name: &str, none: &str) -> String {
+pub(super) fn named(name: &str, none: &str) -> String {
     if name.is_empty() {
         none.to_string()
     } else {
@@ -205,6 +187,12 @@ fn named(name: &str, none: &str) -> String {
 
 impl Window {
     pub(super) fn new(browser: Browser, at: (i32, i32)) -> Window {
+        let mut window = Window::bare(browser, at);
+        window.lay_side();
+        window
+    }
+
+    fn bare(browser: Browser, at: (i32, i32)) -> Window {
         Window {
             browser,
             at,
@@ -217,7 +205,10 @@ impl Window {
             focused: true,
             artist: None,
             album: None,
-            album_named: None,
+            album_of: None,
+            side: Vec::new(),
+            cols: Vec::new(),
+            sort: None,
             keeping: false,
             putting_off: false,
             sources: Vec::new(),
@@ -239,8 +230,11 @@ impl Window {
 
     /// The place picked down the side.
     pub(super) fn place(&self) -> Place {
-        let row = self.browser.list(Pane::Side).chosen().unwrap_or(0);
-        place_at(&self.sources, row).map_or(Place::Audio, |(place, _)| place)
+        let row = self.browser.list(Pane::Side).chosen();
+        match row.and_then(|row| self.side.get(row)) {
+            Some(SideRow::At(place, ..)) => *place,
+            _ => Place::Audio,
+        }
     }
 
     /// The one source the lists are of; `None` for all the music as one.
@@ -260,7 +254,6 @@ impl Window {
     /// that says which a track is of. With no music source there is neither.
     pub(super) fn sources(&mut self, index: &Index) {
         let catalogs = index.catalogs().unwrap_or_default();
-        let picked = self.place();
         self.sources.clear();
         if !catalogs.is_empty() {
             self.sources.push(Shelf {
@@ -274,26 +267,9 @@ impl Window {
             key: c.by,
             name: c.name,
         }));
-        // with a source: the playlists, then a row for each
-        let more = match self.sources.len() {
-            0 => 0,
-            sources => sources + 1,
-        };
-        let side = self.browser.list_mut(Pane::Side);
-        side.set_count(PLACES.len() + more);
         // a source that is no more leaves all the music picked
-        if self.place() != picked {
-            self.browser.choose(Pane::Side, Some(0));
+        if !self.lay_side() {
             self.picked(index, Pane::Side);
-        }
-        let columns = &mut self.browser.list_mut(Pane::Tracks).columns;
-        let has = columns.last().is_some_and(|c| c.title == SOURCE_COLUMN);
-        match (has, self.sources.is_empty()) {
-            (false, false) => columns.push(Column::new(SOURCE_COLUMN, 90)),
-            (true, true) => {
-                columns.pop();
-            }
-            _ => {}
         }
     }
 
@@ -321,11 +297,12 @@ impl Window {
             Place::Unplayed => (Scope::Unplayed, (Sort::Library, false)),
         };
         // the number, the artist and the album are the library's own order
-        let (sort, turned) = match self.browser.list(Pane::Tracks).sorted {
-            Some((1, turned)) => (Sort::Title, turned),
-            Some((4, turned)) => (Sort::Length, turned),
-            Some((5, turned)) => (Sort::Year, turned),
-            Some((6, turned)) => (Sort::Plays, !turned),
+        let (sort, turned) = match self.sort {
+            Some((Col::Title, turned)) => (Sort::Title, turned),
+            Some((Col::Length, turned)) => (Sort::Length, turned),
+            Some((Col::Year, turned)) => (Sort::Year, turned),
+            // the most played first
+            Some((Col::Plays, turned)) => (Sort::Plays, !turned),
             Some((_, turned)) => (Sort::Library, turned),
             None => first,
         };
@@ -370,6 +347,7 @@ impl Window {
         if self.putting_off {
             return;
         }
+        self.sort_by_what_shows();
         // a playlist's tracks are the source's to say, and come with the next look at it;
         // so do those of an artist or an album found at a source
         self.indexed = match place {
@@ -385,13 +363,14 @@ impl Window {
         } else {
             tracks.reset(self.indexed);
         }
+        self.lay_tracks(index);
     }
 
     /// A play was counted: a list that goes by what was played has other tracks now, or
     /// has them in another order.
     pub(super) fn played(&mut self, index: &Index) {
         let place = self.place();
-        let by_plays = matches!(self.browser.list(Pane::Tracks).sorted, Some((6, _)));
+        let by_plays = matches!(self.sort, Some((Col::Plays, _)));
         let played = matches!(
             place,
             Place::MostPlayed | Place::LastPlayed | Place::Unplayed
@@ -443,7 +422,7 @@ impl Window {
                     column.title = title.to_string();
                 }
                 (self.artist, self.album) = (None, None);
-                self.browser.list_mut(Pane::Tracks).sorted = None;
+                self.sort = None;
                 self.narrow(index);
             }
             Pane::Artists if place == Place::Playlists => {
@@ -481,7 +460,7 @@ impl Window {
                 let group = (row > 0).then(|| index.albums(source, artist, "", row - 1, 1).ok());
                 let group = group.flatten().and_then(|mut found| found.pop());
                 self.album = group.as_ref().map(|group| group.id);
-                self.album_named = group.map(|group| (group.name, group.by));
+                self.album_of = group;
             }
             Pane::Tracks => return,
         }
@@ -534,7 +513,7 @@ impl Window {
         let firsts = lists.map(|pane| self.browser.list(pane).first());
         let tracks = self.indexed;
         let artist = self.artist.take().map(|(_, name)| name);
-        let album = self.album.take().and(self.album_named.take());
+        let album = self.album.take().and(self.album_of.take());
         let lent = (self.found.artist.take(), self.found.album.take());
         (self.keeping, self.putting_off) = (true, true);
         self.narrow(index);
@@ -558,14 +537,14 @@ impl Window {
             self.count(index, Pane::Artists);
         }
         let artist = self.artist.as_ref().map(|(id, _)| *id);
-        let again = album.filter(|_| self.by_artist()).and_then(|(title, by)| {
-            let found = index.album_named(self.source(), artist, (&title, &by));
+        let again = album.filter(|_| self.by_artist()).and_then(|album| {
+            let found = index.album_named(self.source(), artist, (&album.name, &album.by));
             found.ok().flatten()
         });
         if let Some((row, group)) = again {
             self.browser.choose(Pane::Albums, Some(row + 1));
             self.album = Some(group.id);
-            self.album_named = Some((group.name, group.by));
+            self.album_of = Some(group);
             self.count(index, Pane::Albums);
         } else if lent.1.is_some() {
             self.found.album = lent.1;
@@ -592,6 +571,12 @@ impl Window {
         let folders = place == Place::Folders;
         let all = |list: Pane, of: &str| {
             let count = self.browser.list(list).count().saturating_sub(1);
+            // one of them is "1 artist", not "1 artists"
+            let of = if count == 1 {
+                of.strip_suffix('s').unwrap_or(of)
+            } else {
+                of
+            };
             vec![format!("All ({count} {of})"), String::new(), String::new()]
         };
         let ids = std::cell::RefCell::new(Vec::new());
@@ -663,18 +648,21 @@ impl Window {
         });
         let (first, showing) = self.browser.shown(Pane::Tracks);
         let found = self.tracks(index, first, showing);
-        let cells = |track: &Track| {
-            let of = self.sources.iter().find(|shelf| shelf.row == track.source);
-            vec![
-                some(i64::from(track.track)),
-                track.title.clone(),
-                track.artist.clone(),
-                track.album.clone(),
-                length(track.length_ms),
-                some(i64::from(track.year)),
-                some(i64::from(track.plays)),
-                of.map(|shelf| shelf.name.clone()).unwrap_or_default(),
-            ]
+        let cell = |track: &Track, col: &Col| match col {
+            Col::Number => some(i64::from(track.track)),
+            Col::Title => track.title.clone(),
+            Col::Artist => track.artist.clone(),
+            Col::Album => track.album.clone(),
+            Col::Length => length(track.length_ms),
+            Col::Year => some(i64::from(track.year)),
+            Col::Plays => some(i64::from(track.plays)),
+            Col::Source => {
+                let of = self.sources.iter().find(|shelf| shelf.row == track.source);
+                of.map(|shelf| shelf.name.clone()).unwrap_or_default()
+            }
+        };
+        let cells = |track: &Track| -> Vec<String> {
+            self.cols.iter().map(|col| cell(track, col)).collect()
         };
         let plays = |track: &&Track| playing == Some(Path::new(&track.location));
         let rows = found.iter().zip(first..);
@@ -685,6 +673,10 @@ impl Window {
             ids: ids.into_inner(),
             tracks: (first, found.iter().map(cells).collect()),
             playing: playing.collect(),
+            of: found
+                .iter()
+                .map(|track| (track.album_id, track.location.clone()))
+                .collect(),
         }
     }
 

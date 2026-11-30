@@ -50,6 +50,7 @@
 pub mod browser;
 pub mod dialog;
 pub mod field;
+pub mod icon;
 pub mod list;
 pub mod menu;
 pub mod paint;

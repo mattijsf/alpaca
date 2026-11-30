@@ -3,7 +3,9 @@
 //! A browser as shapes: its frame and title, the field, the four lists, the line at the
 //! bottom with the buttons, and the corner it is sized by.
 
-use super::{Browser, Pane, Rows, Spot, BOTTOM, GAP, GRIP, PAD, SIDE_W, TOP};
+use super::{
+    Browser, Pane, Rows, Spot, BOTTOM, GAP, GRIP, HEAD_PAD, HEAD_PICTURE, PAD, SIDE_W, TOP,
+};
 use crate::paint::{Color, Shape};
 use crate::parts;
 use crate::pen::{Cut, Pen};
@@ -15,6 +17,7 @@ const SMALL_RADIUS: f32 = 6.0;
 /// The sizes of the text.
 const TEXT: f32 = 13.0;
 const TITLE: f32 = 14.0;
+const HEAD_TITLE: f32 = 17.0;
 
 /// What gives a row's picture.
 type Cover<'a> = &'a dyn Fn(usize) -> Option<std::sync::Arc<crate::paint::Picture>>;
@@ -94,18 +97,68 @@ impl Browser {
             };
             let lit = active && self.focus == pane;
             let none: Cover = &|_| None;
-            let pictures = if pane == Pane::Albums {
-                rows.covers
-            } else {
-                none
+            let pictures = match pane {
+                Pane::Albums => rows.covers,
+                Pane::Tracks => rows.thumbs,
+                _ => none,
             };
+            let at = self.rect(pane);
             self.list(pane)
-                .draw(&mut out, self.rect(pane), &p, (lit, over), row, pictures);
+                .draw(&mut out, at, &p, (lit, over), row, pictures);
+            // the list the keys go to has a line around it, also with no row chosen
+            let ring = if lit { p.accent.alpha(150) } else { Color(0) };
+            let (x, y) = (at.left as f32, at.top as f32);
+            out.ring(x, y, at.width as f32, at.height as f32, 6.0, ring);
         }
+        self.draw_head(&mut out, rows.cover.clone());
         self.draw_bottom(&mut out);
         // the line around the window, over all of it
         out.ring(0.0, 0.0, w, h, RADIUS, p.edge);
         out.shapes
+    }
+
+    /// The card over the tracks that says what they are of. Nothing without one.
+    fn draw_head(&self, out: &mut Pen, cover: Option<std::sync::Arc<crate::paint::Picture>>) {
+        let Some(head) = self.head.as_ref() else {
+            return;
+        };
+        let (p, r) = (self.palette, self.head_rect());
+        let (x, y) = (r.left as f32, r.top as f32);
+        let (w, h) = (r.width as f32, r.height as f32);
+        out.fill(x, y, w, h, SMALL_RADIUS, p.card);
+        let pad = HEAD_PAD as f32;
+        let side = if head.pictured {
+            HEAD_PICTURE as f32
+        } else {
+            0.0
+        };
+        out.image(x + pad, y + pad, side, side, 5.0, cover, p.control);
+        let from = x + pad + if head.pictured { side + 12.0 } else { 6.0 };
+        let room = (x + w - pad - from).max(0.0);
+        let middle = y + h / 2.0;
+        // the title alone stands in the middle
+        let lone = head.detail.is_empty();
+        let cy = if lone { middle } else { middle - 10.0 };
+        out.text(
+            &head.title,
+            from,
+            cy,
+            HEAD_TITLE,
+            true,
+            p.text,
+            room,
+            Cut::End,
+        );
+        out.text(
+            &head.detail,
+            from,
+            middle + 11.0,
+            TEXT,
+            false,
+            p.dim,
+            room,
+            Cut::End,
+        );
     }
 
     /// The line at the bottom, the buttons and the corner the window is sized by.

@@ -273,14 +273,15 @@ pub(crate) fn library_row(
     row: i32,
 ) -> (i32, i32) {
     use alpaca_ui::browser::{Browser, Pane};
-    use alpaca_ui::list::{HEAD_H, PICTURED_H, ROW_H};
+    use alpaca_ui::list::{HEAD_H, ICON_H, PICTURED_H, THUMB_H};
     let mut browser = Browser::new("", Vec::new(), alpaca_ui::panel::Palette::default());
     browser.panes = panes;
     let at = browser.rect(pane);
     let (head, high) = match pane {
-        Pane::Side => (0, ROW_H),
+        Pane::Side => (0, ICON_H),
         Pane::Albums => (HEAD_H, PICTURED_H),
-        _ => (HEAD_H, ROW_H),
+        Pane::Tracks => (HEAD_H, THUMB_H),
+        Pane::Artists => (HEAD_H, alpaca_ui::list::ROW_H),
     };
     (at.left + 20, at.top + head + row * high + high / 2)
 }

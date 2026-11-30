@@ -248,7 +248,7 @@ fn a_row_pressed_twice_plays_what_it_names_and_the_track_that_plays_stands_out()
     app.player.borrow_mut().pause();
     app.step();
     assert_eq!(app.library_playing(), [0]);
-    // a place down the side pressed twice plays all it has: the third is the genres
+    // a place down the side pressed twice plays all it has: the third row is the folders
     library_click(&mut app, library_row(Pane::Side, Narrow::Two, 2), true);
     assert_eq!(titles(&app).len(), 3);
     app.player.borrow_mut().pause();
@@ -300,6 +300,10 @@ fn what_is_picked_stays_when_the_library_is_put_in_order_again() {
     }
     app.step();
     assert_eq!(app.library_says(), "2 tracks");
+    // the album picked is said in the card over its tracks
+    let (title, detail) = app.library_head().expect("a card over the tracks");
+    assert_eq!(title, "Stripes");
+    assert!(detail.starts_with("Zebra  ·  2 tracks"), "{detail}");
     // an artist earlier in the alphabet joins the library: every row after it is another
     tagged(
         &music,
@@ -314,6 +318,21 @@ fn what_is_picked_stays_when_the_library_is_put_in_order_again() {
     app.key_in(LIBRARY_WINDOW, "tab");
     app.key_in(LIBRARY_WINDOW, "return");
     assert_eq!(titles(&app), ["Zebra - Mane", "Zebra - Hoof"]);
+    assert_eq!(
+        app.library_head().map(|head| head.0).as_deref(),
+        Some("Stripes")
+    );
+    // with no album picked there is no card: the row for all the albums
+    for key in ["shift+tab", "home"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    app.step();
+    assert_eq!(app.library_head(), None);
+    assert_eq!(app.library_says(), "3 tracks");
+    for key in ["end", "tab"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    app.step();
 
     // a row picked with the key that picks one more, twice in a row, is not a double
     // click: nothing plays

@@ -617,7 +617,7 @@ fn a_place_down_the_side_is_picked_with_the_mouse() {
     let mut app = with_shop("library-mouse");
     app.command(command::LIBRARY);
     app.step();
-    // the eighth row down the side, the playlists
+    // the playlists down the side: the tenth row, with the two headings before it
     let frame = {
         let windows = app.windows();
         windows
@@ -627,7 +627,8 @@ fn a_place_down_the_side_is_picked_with_the_mouse() {
             .frame
     };
     let zoom = app.zoom();
-    let point = (frame.x + 48, frame.y + 211);
+    let row = library_row(Pane::Side, Narrow::Two, 9);
+    let point = (frame.x + row.0, frame.y + row.1);
     app.set_pointer_point(point.0, point.1);
     app.pointer_down(point.0 / zoom, point.1 / zoom, 1);
     app.set_pointer_point(point.0, point.1);
@@ -646,10 +647,12 @@ fn a_place_down_the_side_is_picked_with_the_mouse() {
 #[test]
 fn an_album_of_a_source_shows_the_cover_the_source_gives() {
     let mut app = with_shop("library-source-cover");
-    // the cover is asked for once its row shows, and is drawn when it came: one cover,
-    // the square a row's picture is, less its rounded corners
+    // the cover is asked for once its row shows, and is drawn when it came: the square
+    // a row's picture is among the albums, and the small one at the start of the
+    // album's track, each less its rounded corners
     let covered = covered(&mut app);
-    assert!((1100..=36 * 36).contains(&covered), "{covered} pixels");
+    let most = 36 * 36 + 16 * 16;
+    assert!((1300..=most).contains(&covered), "{covered} pixels");
 }
 
 #[test]

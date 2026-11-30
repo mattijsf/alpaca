@@ -6,17 +6,18 @@
 
 use std::path::PathBuf;
 
-use alpaca_library::{Scope, View, FILES};
+use std::sync::Arc;
+
+use alpaca_library::{Index, Scope, View, FILES};
 use alpaca_skin as skin;
-use alpaca_ui::browser::{Browser, Outcome, Pane, Rows};
-use alpaca_ui::list::{Column, PICTURE};
-use alpaca_ui::paint::{damage, draw};
+use alpaca_sources::MusicSource;
+use alpaca_ui::browser::{Browser, Outcome, Pane, Rows, HEAD_PICTURE};
+use alpaca_ui::list::{PICTURE, THUMB};
+use alpaca_ui::paint::{damage, draw, Picture};
 use alpaca_ui::{Canvas, Rect};
 
-use super::art::From;
-use super::window::{
-    place_at, Pages, Place, Window, ADD_FOLDER, FRAME, LIBRARY_WINDOW, MOST, PLACES,
-};
+use super::art::{Covers, From};
+use super::window::{Pages, Place, SideRow, Window, ADD_FOLDER, FRAME, LIBRARY_WINDOW, MOST};
 use crate::screens::Area;
 use crate::{App, Ask, Request};
 
@@ -24,6 +25,81 @@ use crate::{App, Ask, Request};
 fn cells(page: &(usize, Vec<Vec<String>>), row: usize) -> Vec<String> {
     let at = row.checked_sub(page.0).and_then(|at| page.1.get(at));
     at.cloned().unwrap_or_default()
+}
+
+/// The pictures the window shows beside the covers in its list of albums.
+#[derive(Default)]
+struct Art {
+    /// The small picture of each track that shows, row for row; none for a list whose
+    /// tracks have no pictures.
+    thumbs: Vec<Option<Arc<Picture>>>,
+    /// The cover of the album picked, for the card over its tracks.
+    cover: Option<Arc<Picture>>,
+}
+
+/// Asks for the covers the `window` shows on `pages` where they are not known yet, of
+/// `covers` for its lists and of `large` for the card over the tracks, and gives those
+/// that are there. A cover is read from a track of its album: a file, or a track of one
+/// of `sources`. `scale` is how many pixels a unit is.
+fn pictures(
+    (window, index, pages): (&Window, &Index, &Pages),
+    (covers, large): (&mut Covers, &mut Covers),
+    sources: &[Arc<dyn MusicSource>],
+    scale: f32,
+) -> Art {
+    let from = |location: &str| {
+        let file = PathBuf::from(location);
+        match alpaca_sources::parts(&file) {
+            None => Some(From::File(file)),
+            Some((source, track)) => {
+                let source = sources.iter().find(|s| s.id() == source);
+                source.map(|source| From::Source(source.clone(), track))
+            }
+        }
+    };
+    // a track of an album, for its cover to be read from
+    let first = |album: i64| {
+        let first = index.tracks(&View::of(Scope::Album(album)), 0, 1);
+        let track = first.ok().and_then(|mut found| found.pop())?;
+        from(&track.location)
+    };
+    let px = |units: i32| (units as f32 * scale).round() as i32;
+    let generation = index.generation().unwrap_or(0);
+    covers.fresh(generation, px(PICTURE));
+    covers.take();
+    large.fresh(generation, px(HEAD_PICTURE));
+    large.take();
+    // the albums in sight
+    for album in pages.ids.iter().flatten() {
+        if !covers.asked(*album) {
+            if let Some(from) = first(*album) {
+                covers.ask(*album, from);
+            }
+        }
+    }
+    // the albums the tracks in sight are on, small at each track's start
+    let mut art = Art::default();
+    if window.browser.list(Pane::Tracks).pictured() {
+        for (album, location) in &pages.of {
+            if *album != 0 && !covers.asked(*album) {
+                if let Some(from) = from(location) {
+                    covers.ask(*album, from);
+                }
+            }
+            art.thumbs.push(covers.small(*album, px(THUMB)));
+        }
+    }
+    // the album picked, large in the card over its tracks
+    if let Some(album) = window.album.filter(|_| window.browser.head.is_some()) {
+        if !large.asked(album) {
+            if let Some(from) = first(album) {
+                large.ask(album, from);
+            }
+        }
+        // until it is read, the small one the list of albums has
+        art.cover = large.of(album).or_else(|| covers.of(album));
+    }
+    art
 }
 
 impl App {
@@ -46,20 +122,9 @@ impl App {
             self.library.window = None;
             return;
         }
-        let columns = vec![
-            Column::new("#", 40).right(),
-            Column::new("Title", 0),
-            Column::new("Artist", 0),
-            Column::new("Album", 0),
-            Column::new("Length", 62).right(),
-            Column::new("Year", 54).right(),
-            Column::new("Plays", 54).right(),
-        ];
-        let mut browser = Browser::new("Library", columns, self.palette());
+        let mut browser = Browser::new("Library", Vec::new(), self.palette());
         browser.placeholder = "Search".into();
-        browser.list_mut(Pane::Side).reset(PLACES.len());
         browser.list_mut(Pane::Albums).set_pictured(true);
-        browser.choose(Pane::Side, Some(0));
         // where it was left, or in the middle of the screen the main window is on
         let kept: Vec<i32> = self
             .settings
@@ -88,6 +153,8 @@ impl App {
             )
         };
         self.library.window = Some(Window::new(browser, at));
+        // a cover as large as the card over the tracks has it: one shows at a time
+        self.library.cover = Covers::few(4);
         // what the sources said the last time the window was open may be old
         self.library.asks.forget();
         self.focus(LIBRARY_WINDOW);
@@ -124,12 +191,8 @@ impl App {
             match outcome {
                 Outcome::Picked(pane) => window.picked(index, pane),
                 Outcome::Typed => window.searched(index),
-                // a playlist keeps the order its source gave it
-                Outcome::Sorted if window.place() == Place::Playlists => {
-                    window.browser.list_mut(Pane::Tracks).sorted = None;
-                }
                 // the tracks come in another order
-                Outcome::Sorted => window.count(index, Pane::Tracks),
+                Outcome::Sorted => window.sorted(index),
                 Outcome::Play | Outcome::Enqueue => tracks = window.chosen(index),
                 // one track: the list it is in, from it on; else as the button
                 Outcome::Start => match window.list_from(index) {
@@ -190,6 +253,13 @@ impl App {
         })
     }
 
+    /// What the card over the window's tracks says: the album picked, and more of it in
+    /// a line. `None` with no album picked.
+    pub fn library_head(&self) -> Option<(String, String)> {
+        let head = self.library.window.as_ref()?.browser.head.as_ref()?;
+        Some((head.title.clone(), head.detail.clone()))
+    }
+
     /// Whether the window waits for a music source to answer, or for the typing to rest
     /// before it asks one.
     pub fn library_asking(&self) -> bool {
@@ -236,38 +306,22 @@ impl App {
             let entry = player.entry().filter(|_| !stopped);
             entry.map(|entry| entry.path.clone())
         };
-        let pages = match index.as_ref() {
+        let mut large = std::mem::take(&mut self.library.cover);
+        large.keep_in(self.config.as_deref());
+        let (pages, art) = match index.as_ref() {
             Some(index) => {
                 let pages = window.pages(index, &roots, playing.as_deref());
-                // the covers of the albums in sight, asked for where they are not known yet
-                let side = (PICTURE as f32 * scale).round() as i32;
-                covers.fresh(index.generation().unwrap_or(0), side);
-                covers.take();
-                for album in pages.ids.iter().flatten() {
-                    if covers.asked(*album) {
-                        continue;
-                    }
-                    let first = index.tracks(&View::of(Scope::Album(*album)), 0, 1);
-                    let Some(track) = first.ok().and_then(|mut found| found.pop()) else {
-                        continue;
-                    };
-                    // a source's track: the source is asked for the picture
-                    let file = PathBuf::from(track.location);
-                    let from = match alpaca_sources::parts(&file) {
-                        None => Some(From::File(file)),
-                        Some((source, track)) => {
-                            let source = sources.iter().find(|s| s.id() == source);
-                            source.map(|source| From::Source(source.clone(), track))
-                        }
-                    };
-                    if let Some(from) = from {
-                        covers.ask(*album, from);
-                    }
-                }
-                pages
+                let art = pictures(
+                    (&window, index, &pages),
+                    (&mut covers, &mut large),
+                    &sources,
+                    scale,
+                );
+                (pages, art)
             }
-            None => Pages::default(),
+            None => (Pages::default(), Art::default()),
         };
+        let Art { thumbs, cover } = art;
         window.browser.list_mut(Pane::Tracks).mark(&pages.playing);
         let active = self.active && window.focused;
         let mut fonts = match self.ui_fonts.take() {
@@ -275,9 +329,15 @@ impl App {
             None => self.ui_fonts(),
         };
         let (w, h) = window.browser.pixels(scale);
-        let sources = &window.sources;
+        let side = &window.side;
         let rows = Rows {
-            side: &|row| vec![place_at(sources, row).map_or("", |at| at.1).to_string()],
+            side: &|row| {
+                vec![match side.get(row) {
+                    Some(SideRow::Head(name)) => (*name).to_string(),
+                    Some(SideRow::At(_, name, _)) => name.clone(),
+                    None => String::new(),
+                }]
+            },
             artists: &|row| cells(&pages.artists, row),
             albums: &|row| cells(&pages.albums, row),
             tracks: &|row| cells(&pages.tracks, row),
@@ -285,6 +345,11 @@ impl App {
                 let at = row.checked_sub(pages.albums.0)?;
                 covers.of((*pages.ids.get(at)?)?)
             },
+            thumbs: &|row| {
+                let at = row.checked_sub(pages.tracks.0)?;
+                thumbs.get(at).cloned().flatten()
+            },
+            cover,
         };
         let shapes = window.browser.draw(&mut fonts, active, scale, &rows);
         let whole = window.canvas.w != w || window.canvas.h != h || window.generation == 0;
@@ -313,6 +378,7 @@ impl App {
         self.ui_fonts = Some(fonts);
         (self.library.window, self.library.index) = (Some(window), index);
         self.library.covers = covers;
+        self.library.cover = large;
         flags
     }
 

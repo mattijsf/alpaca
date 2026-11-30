@@ -466,8 +466,19 @@ they come back in this order (What to do next has it too):
     Left: names compare without their accents only for ASCII letters (an accented
     capital sorts after Z; "BJÖRK" and "Björk" are two artists); forward Delete in the
     search acts as Backspace; a song on repeat counts once.
-  - [ ] A list of plays by date (today there is how often and when last). Covers beside
-    the tracks, and a larger one of the album picked.
+  - [x] The window's look (2026-12-01). Down the side the places stand under three
+    headings, Library, Lists and Sources, each with an icon drawn from lines
+    (`alpaca-ui`'s `icon.rs`); all the music is called Music. An album picked shows in
+    a card over its tracks: its cover large, its title, who it is by, the year, how
+    many tracks and how long. Its tracks then have their numbers, and no column for the
+    album. Any other list is of many albums: each track starts with its album's cover,
+    small, made from the one the list of albums shows. The title has the most room of a
+    track's columns, and a window too narrow for all of them does without the year, the
+    plays and the source, in that order, never drawing past its edge. A third press on
+    a column's title gives the list back the order it has by itself. The list the keys
+    go to has a line around it. The search says what it searches. The window opens a
+    little larger. Seen on the Mac with the owner's library of a music source.
+  - [ ] A list of plays by date (today there is how often and when last).
 
 ### The repository
 
@@ -747,6 +758,9 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-01, the library's window: places under headings with icons, an album's
+  cover large over its tracks and small beside each track of a mixed list, columns
+  that fit the window.
 - 2026-12-01, the library: sorted lists stay quick at 300,000 tracks, a scan keeps
   nobody waiting, plays survive a move of files or folders, and what is picked stays
   through a scan; from two reviews of its code.

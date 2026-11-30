@@ -15,6 +15,7 @@ mod draw;
 use std::sync::Arc;
 
 use crate::field::Field;
+use crate::icon::Icon;
 use crate::list::{Column, Hit, List};
 use crate::paint::Picture;
 use crate::panel::Palette;
@@ -23,7 +24,7 @@ use crate::text::UiFonts;
 use crate::Rect;
 
 /// The size a browser starts with, and the least it can be dragged to.
-const FIRST: (i32, i32) = (880, 580);
+const FIRST: (i32, i32) = (940, 620);
 const LEAST: (i32, i32) = (640, 400);
 /// The strip along the top, which the window is dragged by and the field stands in.
 const TOP: i32 = 46;
@@ -33,7 +34,13 @@ const BOTTOM: i32 = 46;
 const PAD: i32 = 14;
 const GAP: i32 = 10;
 /// The list down the side.
-const SIDE_W: i32 = 170;
+const SIDE_W: i32 = 180;
+/// The card over the tracks that says what they are of ([`Browser::head`]): how high it
+/// is, the room inside it and the side of its picture.
+const HEAD: i32 = 72;
+const HEAD_PAD: i32 = 8;
+/// The side of the picture in that card.
+pub const HEAD_PICTURE: i32 = HEAD - 2 * HEAD_PAD;
 /// The field.
 const FIELD_W: i32 = 240;
 const FIELD_H: i32 = 28;
@@ -126,6 +133,18 @@ pub enum Outcome {
     Close,
 }
 
+/// What the tracks are of, said in a card over them: an album with its cover, an artist,
+/// a playlist.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Head {
+    /// What it is called.
+    pub title: String,
+    /// More of it in a line under that: who it is by, how much it holds.
+    pub detail: String,
+    /// Whether it has a place for a picture, which [`Rows::cover`] gives.
+    pub pictured: bool,
+}
+
 /// The rows of the lists, each asked for by its place and given as its cells.
 pub struct Rows<'a> {
     /// A place down the side.
@@ -139,6 +158,11 @@ pub struct Rows<'a> {
     /// An album's picture, asked for when the albums have pictures
     /// ([`List::set_pictured`]); `None` for an album with none, or none yet.
     pub covers: &'a dyn Fn(usize) -> Option<Arc<Picture>>,
+    /// A track's small picture, asked for when the tracks have pictures
+    /// ([`List::set_thumbs`]).
+    pub thumbs: &'a dyn Fn(usize) -> Option<Arc<Picture>>,
+    /// The picture of what the tracks are of, for the card over them ([`Head`]).
+    pub cover: Option<Arc<Picture>>,
 }
 
 /// A window to browse in.
@@ -162,6 +186,8 @@ pub struct Browser {
     /// A third button before the two, and what it says: something only the place picked
     /// offers. `None` for no such button.
     pub extra: Option<String>,
+    /// What the tracks are of, in a card over them; `None` for no card.
+    pub head: Option<Head>,
     side: List,
     artists: List,
     albums: List,
@@ -182,7 +208,7 @@ pub struct Browser {
 impl Browser {
     /// A browser titled `title` whose tracks have the columns `columns`.
     pub fn new(title: &str, columns: Vec<Column>, palette: Palette) -> Browser {
-        let count = |title: &str| Column::new(title, 68).right();
+        let count = |title: &str| Column::new(title, 58).right();
         let artists = vec![Column::new("Artist", 0), count("Albums"), count("Tracks")];
         let albums = vec![Column::new("Album", 0), count("Year"), count("Tracks")];
         Browser {
@@ -194,6 +220,7 @@ impl Browser {
             panes: Narrow::Two,
             held_keys: (false, false),
             extra: None,
+            head: None,
             side: List::new(vec![Column::new("", 0)], false),
             artists: List::new(artists, true),
             albums: List::new(albums, true),
@@ -210,6 +237,21 @@ impl Browser {
             held: (0, 0),
             close_left: cfg!(target_os = "macos"),
         }
+    }
+
+    /// The list down the side has the icons `icons`, row for row, and its rows `heads`
+    /// are headings over the places after them.
+    pub fn set_places(&mut self, heads: Vec<usize>, icons: Vec<Option<Icon>>) {
+        self.side.set_marks(heads, icons);
+    }
+
+    /// Where the card over the tracks is; nowhere without one.
+    pub(crate) fn head_rect(&self) -> Rect {
+        let tracks = self.rect(Pane::Tracks);
+        if self.head.is_none() {
+            return Rect::new(tracks.left, tracks.top, 0, 0);
+        }
+        Rect::new(tracks.left, tracks.top - GAP - HEAD, tracks.width, HEAD)
     }
 
     /// Puts the close button at the top left, as a Mac's windows have it, or at the top
@@ -288,13 +330,20 @@ impl Browser {
             Narrow::One => wide,
             _ => (wide - GAP) / 2,
         };
+        // the card over the tracks takes its room from them
+        let head = if self.head.is_some() { HEAD + GAP } else { 0 };
         match pane {
             Pane::Side => Rect::new(PAD, TOP, SIDE_W, h - TOP - PAD),
             Pane::Artists => Rect::new(left, TOP, half, panes),
             Pane::Albums if self.panes == Narrow::One => Rect::new(left, TOP, 0, 0),
             Pane::Albums => Rect::new(left + half + GAP, TOP, wide - half - GAP, panes),
-            Pane::Tracks if self.panes == Narrow::None => Rect::new(left, TOP, wide, high),
-            Pane::Tracks => Rect::new(left, TOP + panes + GAP, wide, high - panes - GAP),
+            Pane::Tracks if self.panes == Narrow::None => {
+                Rect::new(left, TOP + head, wide, high - head)
+            }
+            Pane::Tracks => {
+                let top = TOP + panes + GAP + head;
+                Rect::new(left, top, wide, h - BOTTOM - top)
+            }
         }
     }
 
@@ -481,9 +530,13 @@ impl Browser {
             Some(Spot::In(Pane::Tracks, Hit::Row(_))) if again => Outcome::Start,
             Some(Spot::In(_, Hit::Row(_))) if again => Outcome::PlayAll,
             Some(Spot::In(Pane::Tracks, Hit::Head(column))) => {
-                // the same column again turns the order round
-                let turned = matches!(self.tracks.sorted, Some((at, false)) if at == column);
-                self.tracks.sorted = Some((column, turned));
+                // the same column again turns the order round, and once more gives the
+                // list the order it has when no column is asked for
+                self.tracks.sorted = match self.tracks.sorted {
+                    Some((at, false)) if at == column => Some((column, true)),
+                    Some((at, true)) if at == column => None,
+                    _ => Some((column, false)),
+                };
                 Outcome::Sorted
             }
             Some(_) => Outcome::Changed,

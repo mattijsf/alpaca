@@ -10,6 +10,7 @@
 
 use std::sync::Arc;
 
+use crate::icon::{self, Icon};
 use crate::paint::{Color, Picture};
 use crate::panel::Palette;
 use crate::pen::{Cut, Pen};
@@ -21,6 +22,12 @@ pub const ROW_H: i32 = 22;
 pub const PICTURED_H: i32 = 44;
 /// The side of a row's picture.
 pub const PICTURE: i32 = 36;
+/// How high a row with a small picture is.
+pub const THUMB_H: i32 = 24;
+/// The side of a row's small picture.
+pub const THUMB: i32 = 16;
+/// How high a row that starts with an icon is.
+pub const ICON_H: i32 = 26;
 /// How high the line of column titles is.
 pub const HEAD_H: i32 = 24;
 /// The room left and right of a cell's text.
@@ -43,6 +50,12 @@ pub struct Column {
     pub width: i32,
     /// Whether what it holds stands at its right edge, as numbers do.
     pub right: bool,
+    /// How much of what the others leave a sharing column takes, against the other
+    /// sharing columns: one of 3 is three times as wide as one of 1.
+    pub weight: i32,
+    /// 0 for a column that always shows. Any other is left out when the list is too
+    /// narrow for all of them, the highest first.
+    pub spare: u8,
 }
 
 impl Column {
@@ -52,7 +65,24 @@ impl Column {
             title: title.to_string(),
             width,
             right: false,
+            weight: 1,
+            spare: 0,
         }
+    }
+
+    /// The same column taking `weight` parts of what is shared.
+    #[must_use]
+    pub fn wide(mut self, weight: i32) -> Column {
+        self.weight = weight.max(1);
+        self
+    }
+
+    /// The same column as one the list does without when it is narrow: the higher
+    /// `spare`, the sooner.
+    #[must_use]
+    pub fn spare(mut self, spare: u8) -> Column {
+        self.spare = spare;
+        self
     }
 
     /// The same column with what it holds at its right edge.
@@ -84,8 +114,15 @@ pub struct List {
     pub sorted: Option<(usize, bool)>,
     /// Whether a line of column titles shows over the rows.
     header: bool,
-    /// Whether a row starts with a picture, and is as high as one.
-    pictured: bool,
+    /// The side of the picture a row starts with; 0 for none.
+    picture: i32,
+    /// How high a row is.
+    row_h: i32,
+    /// The rows that are headings over the rows after them: they cannot be chosen.
+    heads: Vec<usize>,
+    /// What each row starts with, for a list whose rows start with an icon; empty for a
+    /// list with none.
+    icons: Vec<Option<Icon>>,
     count: usize,
     first: usize,
     chosen: Option<usize>,
@@ -110,7 +147,10 @@ impl List {
             columns,
             sorted: None,
             header,
-            pictured: false,
+            picture: 0,
+            row_h: ROW_H,
+            heads: Vec::new(),
+            icons: Vec::new(),
             count: 0,
             first: 0,
             chosen: None,
@@ -124,20 +164,47 @@ impl List {
 
     /// Gives every row a picture at its start, or none: rows with one are higher.
     pub fn set_pictured(&mut self, pictured: bool) {
-        self.pictured = pictured;
+        (self.picture, self.row_h) = if pictured {
+            (PICTURE, PICTURED_H)
+        } else {
+            (0, ROW_H)
+        };
+    }
+
+    /// Gives every row a small picture at its start, or none. The rows are as high
+    /// either way, so that a list which loses its pictures does not jump.
+    pub fn set_thumbs(&mut self, thumbs: bool) {
+        (self.picture, self.row_h) = (if thumbs { THUMB } else { 0 }, THUMB_H);
     }
 
     /// Whether rows have a picture.
     pub fn pictured(&self) -> bool {
-        self.pictured
+        self.picture > 0
+    }
+
+    /// Has the rows start with icons, `icons` row for row, and the rows `heads` be
+    /// headings over the rows after them, which cannot be chosen. For a short list that
+    /// is known whole, as a list of places is.
+    pub fn set_marks(&mut self, heads: Vec<usize>, icons: Vec<Option<Icon>>) {
+        (self.heads, self.icons, self.row_h) = (heads, icons, ICON_H);
+    }
+
+    /// Whether `row` is a heading.
+    pub fn is_head(&self, row: usize) -> bool {
+        self.heads.contains(&row)
     }
 
     /// How high a row is.
     pub fn row_height(&self) -> i32 {
-        if self.pictured {
-            PICTURED_H
-        } else {
-            ROW_H
+        self.row_h
+    }
+
+    /// How much of a row's start its picture or icon takes, with the room after it.
+    fn lead(&self) -> i32 {
+        match (self.picture, self.icons.is_empty()) {
+            (0, true) => 0,
+            (0, false) => icon::SIDE as i32 + INSET,
+            (side, _) => side + INSET,
         }
     }
 
@@ -225,6 +292,9 @@ impl List {
     /// Picks `row` as the keys held say: alone; with `add`, as one more or one fewer; with
     /// `reach`, with every row between it and the one picked before.
     fn pick(&mut self, row: usize, (add, reach): (bool, bool)) {
+        if self.is_head(row) {
+            return;
+        }
         let from = self.anchor.filter(|_| reach && self.many);
         if let Some(from) = from {
             self.picked = vec![(from.min(row), from.max(row))];
@@ -258,7 +328,9 @@ impl List {
     pub fn choose(&mut self, row: Option<usize>, height: i32) {
         let row = row
             .filter(|_| self.count > 0)
-            .map(|row| row.min(self.count - 1));
+            .map(|row| row.min(self.count - 1))
+            // a heading stands for the row after it
+            .and_then(|row| self.near(row, true));
         if let Some(row) = row {
             self.pick(row, (false, false));
         } else {
@@ -268,13 +340,29 @@ impl List {
         self.show(height);
     }
 
+    /// The row at `row` that can be chosen, or the nearest one after it, or before it:
+    /// `down` says which way is tried first. `None` for a list of headings alone.
+    fn near(&self, row: usize, down: bool) -> Option<usize> {
+        let after = (row..self.count).find(|at| !self.is_head(*at));
+        let before = (0..=row.min(self.count.saturating_sub(1)))
+            .rev()
+            .find(|at| !self.is_head(*at));
+        if down {
+            after.or(before)
+        } else {
+            before.or(after)
+        }
+    }
+
     /// Brings the row chosen into view.
     fn show(&mut self, height: i32) {
         let (Some(row), fit) = (self.chosen, self.fit(height)) else {
             return;
         };
         if row < self.first {
-            self.first = row;
+            // with the heading it stands under, when that is the row before it
+            let head = row > 0 && self.is_head(row - 1);
+            self.first = row - usize::from(head);
         } else if row >= self.first + fit {
             self.first = row + 1 - fit;
         }
@@ -304,18 +392,38 @@ impl List {
     }
 
     /// The left edge and the width of every column in a list `width` wide.
+    /// A column that is left out, for a list too narrow for all of them, has no width.
     fn spans(&self, width: i32) -> Vec<(i32, i32)> {
         let room = width - BAR_W;
-        let fixed: i32 = self.columns.iter().map(|column| column.width).sum();
-        let sharing = self.columns.iter().filter(|c| c.width == 0).count() as i32;
-        let share = ((room - fixed) / sharing.max(1)).max(SHARE_LEAST);
+        // how many of the columns that can be spared are left out, the highest first
+        let mut spared: Vec<u8> = self.columns.iter().map(|c| c.spare).collect();
+        spared.retain(|spare| *spare > 0);
+        spared.sort_unstable_by(|a, b| b.cmp(a));
+        spared.dedup();
+        let mut out = 0;
+        let part = loop {
+            let shows = |column: &&Column| !spared[..out].contains(&column.spare);
+            let fixed: i32 = self.columns.iter().filter(shows).map(|c| c.width).sum();
+            let sharing = self.columns.iter().filter(shows).filter(|c| c.width == 0);
+            let (parts, least) = sharing.fold((0, i32::MAX), |(parts, least), c| {
+                (parts + c.weight, least.min(c.weight))
+            });
+            let part = (room - fixed).max(0) / parts.max(1);
+            // the narrowest sharing column has its least, or nothing more can go
+            if part.saturating_mul(least) >= SHARE_LEAST || out == spared.len() {
+                break part;
+            }
+            out += 1;
+        };
         let mut left = 0;
         let spans = self.columns.iter().map(|column| {
-            let wide = if column.width == 0 {
-                share
-            } else {
-                column.width
+            let wide = match (column.width, spared[..out].contains(&column.spare)) {
+                (_, true) => 0,
+                (0, false) => part * column.weight,
+                (wide, false) => wide,
             };
+            // never past the list's own edge
+            let wide = wide.min((room - left).max(0));
             left += wide;
             (left - wide, wide)
         });
@@ -347,7 +455,7 @@ impl List {
             let spans = self.spans(at.width);
             let column = spans
                 .iter()
-                .position(|(left, wide)| x - at.left < left + wide);
+                .position(|(left, wide)| *wide > 0 && x - at.left < left + wide);
             return column.map(Hit::Head);
         }
         if x >= at.right() - BAR_W && self.handle(at).is_some() {
@@ -355,7 +463,7 @@ impl List {
         }
         let (first, _) = self.shown(at.height);
         let row = first + ((y - rows.top) / self.row_height()) as usize;
-        (row < self.count).then_some(Hit::Row(row))
+        (row < self.count && !self.is_head(row)).then_some(Hit::Row(row))
     }
 
     /// The mouse went down at `x`, `y` in the list's box `at`: a row is chosen, and the
@@ -440,7 +548,11 @@ impl List {
             _ => return false,
         };
         if last >= 0 {
-            self.pick(to.clamp(0, last) as usize, (false, reach));
+            // past a heading, on in the way the key goes
+            let down = to >= from_top.min(from_end);
+            if let Some(row) = self.near(to.clamp(0, last) as usize, down) {
+                self.pick(row, (false, reach));
+            }
             self.show(height);
         }
         true
@@ -476,6 +588,7 @@ impl List {
             let (index, there) = (first + n, n < showing);
             let cells = if there { row(index) } else { Vec::new() };
             let top = (rows.top + n as i32 * high) as f32;
+            let head = there && self.is_head(index);
             let chosen = there && self.is_picked(index);
             let under = there && over == Some(Hit::Row(index));
             let back = match (chosen, lit, under) {
@@ -492,42 +605,55 @@ impl List {
                 4.0,
                 back,
             );
+            let bright = chosen && lit;
             // the picture, or the place of one
-            let shown = (self.pictured && there).then(|| picture(index));
+            let shown = (self.pictured() && there).then(|| picture(index));
             let blank = if shown.is_some() { p.control } else { Color(0) };
-            let side = if self.pictured { PICTURE as f32 } else { 0.0 };
+            let side = self.picture as f32;
             let edge = (high as f32 - side) / 2.0;
+            let round = if self.picture > THUMB { 4.0 } else { 3.0 };
             out.image(
                 x + INSET as f32,
                 top + edge,
                 side,
                 side,
-                4.0,
+                round,
                 shown.flatten(),
                 blank,
             );
-            let bright = chosen && lit;
+            // or the icon
+            if !self.icons.is_empty() {
+                let ink = if bright { p.knob } else { p.dim };
+                let edge = (high as f32 - icon::SIDE) / 2.0;
+                match self.icons.get(index).copied().flatten().filter(|_| there) {
+                    Some(icon) => icon.draw(out, x + INSET as f32 + 2.0, top + edge, ink),
+                    None => Icon::blank(out),
+                }
+            }
             let marked = there && self.marked.contains(&index);
             for (place, (column, (left, wide))) in self.columns.iter().zip(&spans).enumerate() {
                 let said = cells.get(place).map_or("", String::as_str);
                 // one column says what the row is; the others say more of it
                 let names = place == main;
                 let ink = match (bright, names) {
+                    _ if head => p.dim,
                     (true, _) => p.knob,
                     (false, true) if marked => p.accent,
                     (false, true) => p.text,
                     (false, false) => p.dim,
                 };
                 let cy = top + high as f32 / 2.0;
-                // the first column starts after the picture
-                let taken = if self.pictured && place == 0 {
-                    PICTURE + INSET
-                } else {
-                    0
-                };
-                let room = (*wide - 2 * INSET - taken) as f32;
+                // the first column starts after the picture or the icon; a heading
+                // has neither
+                let taken = if place == 0 && !head { self.lead() } else { 0 };
+                let room = (*wide - 2 * INSET - taken).max(0) as f32;
                 let from = x + (*left + INSET + taken) as f32;
-                if column.right {
+                // a column that is left out says nothing
+                let said = if *wide > 0 { said } else { "" };
+                if head {
+                    // lower in its row, over the rows it names
+                    out.text(said, from + 2.0, cy + 3.0, SMALL, true, ink, room, Cut::End);
+                } else if column.right {
                     out.text_right(said, from + room, cy, TEXT, ink, room);
                 } else {
                     let bold = marked && names;
@@ -565,7 +691,8 @@ impl List {
             };
             // the mark takes room only in the column that has it
             let marked = matches!(self.sorted, Some((sorted, _)) if sorted == place);
-            let whole = (*wide - 2 * INSET) as f32;
+            let marked = marked && *wide > 0;
+            let whole = (*wide - 2 * INSET).max(0) as f32;
             let room = whole - if marked { 10.0 } else { 0.0 };
             let from = x + (*left + INSET) as f32;
             let said = out.width(&column.title, SMALL, true).min(room);
@@ -576,10 +703,7 @@ impl List {
             };
             out.text(&column.title, start, cy, SMALL, true, ink, room, Cut::End);
             // the mark: a small arrow head, up for the usual order
-            let mark = match self.sorted {
-                Some((sorted, _)) if sorted == place => p.dim,
-                _ => Color(0),
-            };
+            let mark = if marked { p.dim } else { Color(0) };
             let turned = self.sorted.is_some_and(|(_, turned)| turned);
             let tip = if turned { 2.0 } else { -2.0 };
             let mx = if column.right {

@@ -98,6 +98,13 @@ pub(crate) struct Covers {
     order: VecDeque<i64>,
     /// The albums asked for and not answered yet.
     waiting: Vec<i64>,
+    /// Covers made smaller than they were read, by album: for a row that shows them
+    /// small.
+    small: HashMap<i64, Arc<Picture>>,
+    /// How many covers are kept, when fewer than [`KEPT`] are wanted; 0 for that many.
+    most: usize,
+    /// The album last asked for: its cover is the one that shows, and stays.
+    last: Option<i64>,
 }
 
 impl Covers {
@@ -109,7 +116,32 @@ impl Covers {
             self.have.clear();
             self.order.clear();
             self.waiting.clear();
+            self.small.clear();
         }
+    }
+
+    /// Covers of which only `most` are kept: for large ones, of which few show.
+    pub(crate) fn few(most: usize) -> Covers {
+        Covers {
+            most,
+            ..Covers::default()
+        }
+    }
+
+    /// The cover of `album` as a square of `side` pixels, made from the one that was
+    /// read; `None` when that was not read yet, or there is none.
+    pub(crate) fn small(&mut self, album: i64, side: i32) -> Option<Arc<Picture>> {
+        let cover = self.have.get(&album).cloned().flatten()?;
+        if let Some(small) = self.small.get(&album).filter(|small| small.w == side) {
+            return Some(small.clone());
+        }
+        // those of covers that are let go meanwhile go in one sweep
+        if self.small.len() > 2 * KEPT {
+            self.small.clear();
+        }
+        let small = Arc::new(cover.square(side)?);
+        self.small.insert(album, small.clone());
+        Some(small)
     }
 
     /// The cover of `album`, when it was read and there is one.
@@ -145,6 +177,7 @@ impl Covers {
             side: self.side,
             kept,
         };
+        self.last = Some(album);
         if self.send(thread, ask) {
             self.waiting.push(album);
         }
@@ -195,10 +228,14 @@ impl Covers {
             came |= cover.is_some();
             self.have.insert(answer.album, cover);
             self.order.push_back(answer.album);
-            while self.order.len() > KEPT {
-                if let Some(old) = self.order.pop_front() {
-                    self.have.remove(&old);
-                }
+            let most = if self.most == 0 { KEPT } else { self.most };
+            while self.order.len() > most {
+                // the oldest goes, but not the one that was asked for last
+                let old = self.order.iter().position(|old| Some(*old) != self.last);
+                let Some(old) = old.and_then(|at| self.order.remove(at)) else {
+                    break;
+                };
+                self.have.remove(&old);
             }
         }
         for (album, from) in not_kept {
