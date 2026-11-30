@@ -257,6 +257,10 @@ they come back in this order (What to do next has it too):
     Not yet: a track that fails while it plays is only in the log (a file's too); a
     program that never answers is waited for without end, as it was before; what a
     source's program starts itself is not ended with it.
+  - [x] A group may say its kind, `album`, `artist` or `playlist`, as a fifth part of its
+    line, so that a search can answer albums and artists beside tracks. An album's detail
+    is who it is by. The tracks of such a group are asked for by its id. A group of no
+    kind in a search's answer is passed over, so older sources are read as before.
   - [ ] Open: a source that stays running (a program per question means a new session
     with a service for every question and every track), a source's settings, Add
     Source… that unpacks a downloaded source into the folder, the App Store's sandbox
@@ -355,8 +359,15 @@ they come back in this order (What to do next has it too):
     is not filed, and its plays are not counted. Seen on the Mac with `tones`, which is
     laid out as a service now: three tones are the listener's, six more are found by a
     search or through its two playlists.
-    Not yet: albums and artists a source finds (tracks only); playlists of the
-    listener's files; a way to add what was found to the library at the source.
+    Not yet: playlists of the listener's files; a way to add what was found to the
+    library at the source.
+  - [x] The albums and the artists a source's search finds come last in the lists of
+    albums and of artists, the first 50 of each a source finds, less those the library
+    holds by that name (an album also by who it is by). An album shows with who it is by.
+    One picked shows the tracks the source says it has, in the source's order, in place
+    of what the search found; they play as any other. With an artist picked the list of
+    albums is that artist's alone, so a found artist has none there. Seen on the Mac
+    with `tones`. Not yet: a found artist's albums; a found album's cover.
   - [x] A source that says a stamp is listed again only when the stamp is another: a
     scan then asks it one question. A listing that broke off is done again whatever the
     stamp. The index is at version 4 for it, and a file of version 3 is taken along as
@@ -652,6 +663,7 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, a search shows the albums and artists a source finds, not its tracks only.
 - 2026-11-30, a source with an account: sign-in and sign-out from Preferences > Sources,
   a folder for what a source keeps, a failed program's own words shown. For the owner's
   streaming service on the desktop, whose source is a program outside this repository.

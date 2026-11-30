@@ -12,13 +12,14 @@ use std::time::{Duration, Instant};
 
 use alpaca_app::{command, App, Options, LIBRARY_WINDOW};
 use alpaca_player::Player;
-use alpaca_sources::{Answer, Group, MusicSource, Question, Track};
+use alpaca_sources::{Answer, Group, Kind, MusicSource, Question, Track};
 use alpaca_ui::panel::Row;
 
 use common::*;
 
 /// A music source as a service is: the listener has an album the files have too and one
-/// only the shop has; a playlist and a search reach a track beyond those.
+/// only the shop has; a playlist and a search reach a track beyond those, and a search
+/// an album and an artist beyond them as well.
 #[derive(Default)]
 struct Shop {
     /// The stamp it gives; none when empty.
@@ -79,11 +80,20 @@ impl MusicSource for Shop {
             }
             (Question::Tracks(of), _) if of.is_empty() => vec![rain()],
             (Question::Tracks(of), 0) if of == "mix" => vec![hail(), rain()],
+            // an album and an artist a search finds, and one the library holds already
+            (Question::Tracks(of), 0) if of == "storms" => {
+                vec![hail(), track("x2", "Sky", "Storms", 5, "Sleet")]
+            }
+            (Question::Tracks(of), 0) if of == "gale" => {
+                vec![track("g1", "Gale", "Winds", 1, "Gust")]
+            }
+            (Question::Tracks(of), 0) if of == "clouds" => vec![rain(), hail()],
             (Question::Playlists, 0) => {
                 let mix = Group {
                     id: "mix".into(),
                     name: "A Mix".into(),
                     detail: "2 tracks".into(),
+                    kind: Kind::Playlist,
                 };
                 return Ok(Answer {
                     groups: vec![mix],
@@ -91,11 +101,28 @@ impl MusicSource for Shop {
                 });
             }
             (Question::Search(words), 0) => {
-                let found = [rain(), hail()].into_iter();
                 let words = words.to_lowercase();
-                found
-                    .filter(|track| track.title.to_lowercase().contains(&words))
-                    .collect()
+                let has = |name: &str| name.to_lowercase().contains(&words);
+                let tracks = [rain(), hail()].into_iter();
+                let group = |id: &str, name: &str, detail: &str, kind| Group {
+                    id: id.into(),
+                    name: name.into(),
+                    detail: detail.into(),
+                    kind,
+                };
+                let groups = [
+                    group("clouds", "Clouds", "Sky", Kind::Album),
+                    group("storms", "Storms", "Sky", Kind::Album),
+                    group("sky", "Sky", "", Kind::Artist),
+                    group("gale", "Gale", "", Kind::Artist),
+                    // of no kind this player knows: passed over
+                    group("gales", "Gales and Storms", "", Kind::Unsaid),
+                ];
+                return Ok(Answer {
+                    tracks: tracks.filter(|track| has(&track.title)).collect(),
+                    groups: groups.into_iter().filter(|g| has(&g.name)).collect(),
+                    ..Answer::default()
+                });
             }
             _ => return Err("not asked in this test".into()),
         };
@@ -322,6 +349,63 @@ fn a_search_also_finds_what_the_source_has_and_the_library_does_not() {
     answered(&mut app);
     app.key_in(LIBRARY_WINDOW, "shift+return");
     assert_eq!(played(&app).len(), 2, "the files have no hail");
+}
+
+#[test]
+fn a_search_shows_the_albums_and_artists_a_source_finds_beyond_the_library() {
+    let mut app = with_shop("library-found-groups");
+    app.command(command::LIBRARY);
+    app.step();
+    let clear = |app: &mut App| {
+        app.key_in(LIBRARY_WINDOW, "escape");
+        app.step();
+    };
+    // no track is called a storm; the shop has an album of that name, which comes last
+    // in the list of albums. Picked, it shows what the shop says is on it
+    app.type_text(LIBRARY_WINDOW, "storm");
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(played(&app), []);
+    for key in ["tab", "tab", "tab", "end"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    let hail = ("Sky - Hail".to_string(), "source:shop/x1".to_string());
+    let sleet = ("Sky - Sleet".to_string(), "source:shop/x2".to_string());
+    assert_eq!(played(&app), [hail, sleet]);
+    // the row for all the albums has what the search finds again: no tracks here
+    app.key_in(LIBRARY_WINDOW, "home");
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "shift+return");
+    assert_eq!(played(&app).len(), 2);
+    // an album the library holds shows once: the last album is the library's, with its
+    // one track, not the shop's with two
+    clear(&mut app);
+    app.type_text(LIBRARY_WINDOW, "clouds");
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "end");
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(played(&app).len(), 1);
+    assert_eq!(played(&app)[0].1, "source:shop/r1");
+    // an artist the library has nothing of: last among the artists, with the shop's tracks
+    clear(&mut app);
+    app.type_text(LIBRARY_WINDOW, "gale");
+    answered(&mut app);
+    // the keys are with the albums still: one list back are the artists
+    for key in ["shift+tab", "end"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    let gust = ("Gale - Gust".to_string(), "source:shop/g1".to_string());
+    assert_eq!(played(&app), [gust]);
+    // typing on lets go of it
+    app.type_text(LIBRARY_WINDOW, "s");
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(played(&app).len(), 1, "nothing is called gales");
 }
 
 #[test]

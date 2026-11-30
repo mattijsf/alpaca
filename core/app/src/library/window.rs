@@ -15,6 +15,8 @@ use alpaca_ui::list::Column;
 use alpaca_ui::paint::Shape;
 use alpaca_ui::{Canvas, Rect};
 
+use super::beyond::Found;
+
 /// The id of the library's window among the windows a shell shows.
 pub const LIBRARY_WINDOW: u32 = 0x8000_0005;
 
@@ -96,7 +98,7 @@ pub(crate) struct Window {
     pub(super) focused: bool,
     /// What is picked in the first list to narrow by, an artist or a folder, by its id in
     /// the index and its name; and the album picked.
-    artist: Option<(i64, String)>,
+    pub(super) artist: Option<(i64, String)>,
     album: Option<i64>,
     /// The sources: the files first, then the music sources in their order. Empty while
     /// the files are all the library has.
@@ -110,6 +112,9 @@ pub(crate) struct Window {
     /// `sources`, and the one picked.
     pub(super) lists: Vec<(usize, alpaca_sources::Group)>,
     pub(super) list: Option<usize>,
+    /// The artists and albums a search found at the sources, after the index's in their
+    /// lists, and the ones picked.
+    pub(super) found: Found,
     /// When the search was last typed into.
     pub(super) typed: Option<Instant>,
     /// What `beyond` was last worked out for; `None` to work it out again.
@@ -202,6 +207,7 @@ impl Window {
             beyond: Vec::new(),
             lists: Vec::new(),
             list: None,
+            found: Found::default(),
             typed: None,
             followed: None,
             asking: false,
@@ -322,6 +328,9 @@ impl Window {
             };
             self.browser.list_mut(Pane::Artists).reset(first);
             self.list = None;
+            // what the sources found comes again with the next look at them
+            self.found = Found::default();
+            self.found.held.0 = first;
         }
         if matches!(from, Pane::Side | Pane::Artists) {
             let artist = self.artist.as_ref().map(|(id, _)| *id);
@@ -332,10 +341,14 @@ impl Window {
                 _ => 0,
             };
             self.browser.list_mut(Pane::Albums).reset(albums);
+            self.found.albums.clear();
+            (self.found.album, self.found.held.1) = (None, albums);
         }
-        // a playlist's tracks are the source's to say, and come with the next look at it
+        // a playlist's tracks are the source's to say, and come with the next look at it;
+        // so do those of an artist or an album found at a source
         self.indexed = match place {
             Place::Playlists => 0,
+            _ if self.found.picked().is_some() => 0,
             _ => index.count(&self.view()).unwrap_or(0),
         };
         self.beyond.clear();
@@ -390,7 +403,16 @@ impl Window {
                 self.browser.list_mut(Pane::Tracks).reset(0);
                 return;
             }
+            Pane::Artists if self.found.at(pane, row).is_some() => {
+                self.found.artist = self.found.at(pane, row);
+                (self.artist, self.album) = (None, None);
+            }
+            Pane::Albums if self.found.at(pane, row).is_some() => {
+                self.found.album = self.found.at(pane, row);
+                self.album = None;
+            }
             Pane::Artists => {
+                self.found.artist = None;
                 let found = match (row, place) {
                     (0, _) => None,
                     (_, Place::Folders) => index.folders("", row - 1, 1).ok(),
@@ -402,6 +424,7 @@ impl Window {
                 self.album = None;
             }
             Pane::Albums => {
+                self.found.album = None;
                 let artist = self.artist.as_ref().map(|(id, _)| *id);
                 let source = self.source();
                 let group = (row > 0).then(|| index.albums(source, artist, "", row - 1, 1).ok());
@@ -496,11 +519,18 @@ impl Window {
                 rows.push(all(pane, of));
             }
             rows.extend(found.iter().map(cells));
+            // after the index's rows, what a search found at the sources
+            let (lent, held) = self.found.of(pane);
+            let after = (from + found.len() + 1).saturating_sub(held);
+            let lent = lent.iter().skip(after).take(most - found.len());
+            let lent: Vec<Vec<String>> = lent.map(|(_, group)| Found::cells(pane, group)).collect();
             if pane == Pane::Albums {
                 let mut ids = ids.borrow_mut();
                 ids.extend(all_shows.then_some(None));
                 ids.extend(found.iter().map(|group| Some(group.id)));
+                ids.extend(lent.iter().map(|_| None));
             }
+            rows.extend(lent);
             (first, rows)
         };
         let artists = if place == Place::Playlists {

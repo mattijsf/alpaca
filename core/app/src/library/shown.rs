@@ -296,8 +296,14 @@ impl App {
             picked => format!("{picked} picked of {}", list.count()),
         };
         // what a search found at the sources, under what the library holds of it
-        let found = match window.beyond.len() {
-            more if more > 0 && window.place() != Place::Playlists => {
+        let found = match (window.found.picked(), window.beyond.len()) {
+            // an album or an artist a source found: all of them are that source's
+            (Some((at, _)), _) => {
+                let of = window.sources.get(*at);
+                of.map(|shelf| format!(" at {}", shelf.name))
+                    .unwrap_or_default()
+            }
+            (None, more) if more > 0 && window.place() != Place::Playlists => {
                 format!(", {more} of them found at the sources")
             }
             _ => String::new(),
