@@ -168,8 +168,12 @@ they come back in this order (What to do next has it too):
   the six plug-ins Alpaca ships; the rack after the equalizer, each effect fading when
   switched; the Effects window (View > Effects…) with switches, presets, controls and
   Add Plug-in….
-  - [ ] The `ui` block is read but not laid out: controls show in the order declared.
-    `enabledBy` is not checked against the graph.
+  - [x] A plug-in's `ui` block is laid out in the Effects window: its controls in its
+    order and under its names, a title over each group, a group's switch (`enabledBy`) as
+    the group's first row with the rest dim until it is on. A widget given the wrong kind
+    of parameter, an option a widget does not have and a group whose switch the graph
+    never reads are refused with the reason, as in the Android app
+    (`core/dsp/src/lua/ui.rs`). A control's `help` is kept and not shown yet.
   - [x] The Android app's built-in Karaoke, Pitch Modulation and Reverb come with the app
     as plug-ins (`core/resources/plugins`): `karaoke.lua`, `reverb.lua`, and the modulation
     as three, `chorus.lua`, `flanger.lua` and `phaser.lua`, since a plug-in has no control
@@ -509,6 +513,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, effect plug-ins: the `ui` block decides the Effects window's rows (groups,
+  labels, a group's switch).
 - 2026-11-30, files dropped on the playlist join it, and several dropped together stay
   together (`App::drop_at`).
 - 2026-11-30, Windows: Milkdrop in the skin fades with View > Opacity, and its window

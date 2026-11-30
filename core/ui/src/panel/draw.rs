@@ -3,8 +3,8 @@
 //! A panel as shapes: its frame, the list of pages, the rows and their controls.
 
 use super::{
-    layout, Kind, Panel, Row, Spot, CLOSE, CONTENT_W, INSET, KNOB, PAD, RADIUS, SIDE_W, SMALL,
-    SWITCH_H, SWITCH_W, TEXT, TITLE, TOP, TRACK_X, VALUE_W,
+    layout, Kind, Panel, Row, Spot, CLOSE, CONTENT_W, INSET, KNOB, OFF_WASH, PAD, RADIUS, SIDE_W,
+    SMALL, SWITCH_H, SWITCH_W, TEXT, TITLE, TOP, TRACK_X, VALUE_W,
 };
 use crate::paint::{Color, Shape};
 use crate::pen::{Cut, Pen};
@@ -116,6 +116,12 @@ impl Panel {
         }
         for (i, row) in rows.iter().enumerate() {
             self.draw_row(&mut out, i, row, rects[i]);
+            if row.off {
+                // a row switched off shows through its box's color
+                let (x, y) = (rects[i].left as f32 + 1.0, rects[i].top as f32 + 1.0);
+                let (w, h) = (rects[i].width as f32 - 2.0, rects[i].height as f32 - 2.0);
+                out.fill(x, y, w, h, 8.0, p.card.alpha(OFF_WASH));
+            }
         }
         // what the keys go to, marked while the panel has them
         let marked = self.focus.filter(|_| active).map(|focus| match focus {

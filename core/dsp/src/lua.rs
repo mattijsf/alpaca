@@ -45,6 +45,10 @@ use mlua::{HookTriggers, Lua, LuaOptions, StdLib, Table, Value, VmState};
 
 use crate::graph::{compile, Arg, Edge, Graph, Node, ParamRate, Prim, Program};
 
+mod ui;
+
+pub use ui::Widget;
+
 /// What the script sees, written in Lua.
 const PRELUDE: &str = include_str!("prelude.lua");
 /// The most a plug-in's source may be, in bytes.
@@ -187,6 +191,8 @@ pub struct Plugin {
     pub params: Vec<Param>,
     /// The named settings it comes with.
     pub presets: Vec<Preset>,
+    /// The layout it asks for; empty for the controls in the order declared.
+    pub ui: Vec<Widget>,
     source: String,
 }
 
@@ -206,16 +212,35 @@ impl Plugin {
         let info = info(&described)?;
         let params = params(&described)?;
         let presets = presets(&described, &params)?;
+        let ui = ui::widgets(&described, &params)?;
         let plugin = Plugin {
             info,
             params,
             presets,
+            ui,
             source: source.to_string(),
         };
         for rate in CHECKED_RATES {
-            plugin
-                .build(rate, 2)
-                .map_err(|e| format!("at {rate} Hz: {e}"))?;
+            let graph = plugin.graph(rate, 2)?;
+            // a group's switch grays its controls: the graph has to read it, or the switch
+            // changes nothing that can be heard
+            for (group, by) in ui::switched(&plugin.ui) {
+                let reads = |node: &Node| {
+                    node.prim == Prim::Param
+                        && node
+                            .consts
+                            .iter()
+                            .any(|(key, arg)| key == "index" && *arg == Arg::Num(by as f32))
+                };
+                if !graph.nodes.iter().any(reads) {
+                    return Err(format!(
+                        "the group '{group}' is switched by '{}', which its graph never reads: \
+                         the switch would gray its controls and change nothing that can be heard",
+                        plugin.params[by].id
+                    ));
+                }
+            }
+            compile(&graph).map_err(|errors| format!("at {rate} Hz: {}", errors.join("; ")))?;
         }
         Ok(plugin)
     }
@@ -225,6 +250,12 @@ impl Plugin {
     /// # Errors
     /// Says why the graph could not be built for this sample rate and these channels.
     pub fn build(&self, sample_rate: u32, channels: usize) -> Result<Program, String> {
+        let graph = self.graph(sample_rate, channels)?;
+        compile(&graph).map_err(|errors| errors.join("; "))
+    }
+
+    /// The graph the script's `build` describes for this audio format.
+    fn graph(&self, sample_rate: u32, channels: usize) -> Result<Graph, String> {
         let lua = run(&self.source)?;
         let build: mlua::Function = lua
             .globals()
@@ -234,7 +265,7 @@ impl Plugin {
             .call::<()>((sample_rate, channels))
             .map_err(|e| message(&e))?;
         let described = table(&lua)?;
-        let graph = Graph {
+        Ok(Graph {
             nodes: nodes(&described)?,
             params: self
                 .params
@@ -247,8 +278,7 @@ impl Plugin {
             outputs: outputs(&described)?,
             channels,
             sample_rate,
-        };
-        compile(&graph).map_err(|errors| errors.join("; "))
+        })
     }
 }
 
@@ -324,12 +354,6 @@ fn info(described: &Table) -> Result<Info, String> {
         Ok(Value::Integer(API)) => {}
         Ok(Value::Number(n)) if n == API as f64 => {}
         _ => return Err(format!("the plug-in asks for another api than {API}")),
-    }
-    if !matches!(
-        described.get::<Value>("ui"),
-        Ok(Value::Nil | Value::Table(_))
-    ) {
-        return Err("ui takes a table of widgets".into());
     }
     Ok(Info {
         id: required("id")?,

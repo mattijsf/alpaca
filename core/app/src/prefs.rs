@@ -21,6 +21,7 @@ fn row(id: &str, label: &str, kind: Kind) -> Row {
         id: id.to_string(),
         label: label.to_string(),
         kind,
+        off: false,
     }
 }
 

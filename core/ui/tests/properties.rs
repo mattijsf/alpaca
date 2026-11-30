@@ -37,6 +37,7 @@ fn pages() -> impl Strategy<Value = Vec<Page>> {
                 id: format!("row{n}"),
                 label: format!("Row {n}"),
                 kind,
+                off: false,
             })
             .collect::<Vec<Row>>()
     });

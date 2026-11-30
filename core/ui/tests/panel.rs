@@ -9,6 +9,7 @@ fn row(id: &str, label: &str, kind: Kind) -> Row {
         id: id.into(),
         label: label.into(),
         kind,
+        off: false,
     }
 }
 
@@ -253,4 +254,30 @@ fn the_keys_work_a_panel_once_tab_was_pressed() {
     assert_eq!(panel.page(), 0, "round to the first");
     panel.press(300, 200);
     assert_eq!(panel.focus(), None);
+}
+
+#[test]
+fn a_row_that_is_off_takes_no_press_and_no_key() {
+    let mut rows = vec![
+        row("on", "On", Kind::Toggle(false)),
+        row("deep", "Deep", Kind::Toggle(false)),
+        row("go", "Go", Kind::Action),
+    ];
+    rows[1].off = true;
+    let page = Page {
+        title: "One".into(),
+        lit: false,
+        rows,
+    };
+    let mut panel = Panel::new("Things", vec![page], Palette::default());
+    let (_, control) = places_in(&panel, 1);
+    assert_eq!(panel.spot(control.0, control.1), None);
+    assert_eq!(click(&mut panel, control), Outcome::Nothing);
+    // Tab goes from the row before it to the row after it
+    for _ in 0..2 {
+        panel.key("tab");
+    }
+    assert_eq!(panel.focus(), Some(Spot::Row(0)));
+    panel.key("tab");
+    assert_eq!(panel.focus(), Some(Spot::Row(2)));
 }

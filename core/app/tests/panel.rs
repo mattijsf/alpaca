@@ -491,3 +491,53 @@ fn the_keys_set_a_preference() {
     assert!(!app.on_top(), "the left arrow switched it off");
     assert_ne!(app.step(), 0, "the panel shows it");
 }
+
+#[test]
+fn a_plug_ins_layout_decides_its_rows() {
+    let config = scratch("effects-layout");
+    std::fs::create_dir_all(config.join("Plugins")).unwrap();
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config),
+        Player::silent(),
+    );
+    app.start();
+    app.step();
+    app.step();
+    app.command(command::EFFECTS);
+    let added = app.effect_pages().len();
+    // a plug-in with a layout shows as it asks: a title over each group, the switch of a
+    // group first in it, and what it switches dim until it is on
+    let shaped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dsp/tests/plugins/shaped.lua");
+    app.picked(Ask::Plugin, &[shaped.to_string_lossy().into_owned()]);
+    let seen = |app: &App| -> Vec<(String, String, bool)> {
+        let rows = &app.effect_pages()[added].rows;
+        let seen = rows.iter().map(|r| (r.id.clone(), r.label.clone(), r.off));
+        seen.collect()
+    };
+    let line = |id: &str, label: &str, off: bool| (id.to_string(), label.to_string(), off);
+    let rows = seen(&app);
+    assert_eq!(
+        rows[1..10],
+        [
+            line("", "Tone", false),
+            line("p.0", "Tilt", false),
+            line("p.1", "Ring", false),
+            line("", "Resonance", false),
+            line("p.2", "Resonance", false),
+            line("p.3", "Where", true),
+            line("p.4", "How much", true),
+            line(
+                "",
+                "It sits on top of the tone, so a lot of both is a lot.",
+                true
+            ),
+            line("", "", false),
+        ],
+        "{rows:?}"
+    );
+    app.set_effect_row(added, "p.2", "1");
+    assert!(seen(&app)[6..9].iter().all(|(_, _, off)| !off));
+}

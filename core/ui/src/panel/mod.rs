@@ -51,6 +51,8 @@ const ROW_H: i32 = 38;
 /// A heading's height: the first of a page stands closer to the top.
 const HEAD_H: i32 = 42;
 const HEAD_FIRST_H: i32 = 28;
+/// The room between two groups of rows when the second has no title.
+const HEAD_GAP: i32 = 18;
 /// The room between a group's edge and what its rows show.
 const INSET: i32 = 14;
 /// A choice's button.
@@ -62,6 +64,8 @@ const SWITCH_H: i32 = 20;
 const KNOB: i32 = 16;
 /// Where a slider's track starts in its row, and how wide its value is shown.
 const TRACK_X: i32 = 160;
+/// How much of its box's color lies over a row that is switched off, of 255.
+const OFF_WASH: u8 = 150;
 const VALUE_W: i32 = 56;
 /// The close button where it is a button with a cross, and where it is the red dot of a Mac.
 const CLOSE: i32 = 28;
@@ -236,7 +240,9 @@ impl Panel {
         let rects = layout(self.rows());
         let index = rects.iter().position(|rect| inside(*rect, x, y))?;
         let rect = rects[index];
-        let hit = match &self.rows()[index].kind {
+        let row = &self.rows()[index];
+        let hit = match &row.kind {
+            _ if row.off => false,
             Kind::Heading | Kind::Text(_) => false,
             Kind::Toggle(_) | Kind::Action => true,
             Kind::Choice { .. } => inside(Panel::choice_rect(rect), x, y),
@@ -346,7 +352,7 @@ impl Panel {
     /// The rows of the page shown that the keys can go to: those that can be set or
     /// pressed.
     fn stops(&self) -> Vec<usize> {
-        let set = |row: &Row| !matches!(row.kind, Kind::Heading | Kind::Text(_));
+        let set = |row: &Row| !row.off && !matches!(row.kind, Kind::Heading | Kind::Text(_));
         let rows = self.rows().iter().enumerate();
         rows.filter(|(_, row)| set(row)).map(|(i, _)| i).collect()
     }
@@ -465,6 +471,8 @@ fn layout(rows: &[Row]) -> Vec<Rect> {
         .map(|(i, row)| {
             let h = match row.kind {
                 Kind::Heading if i == 0 => HEAD_FIRST_H,
+                // with no title it only parts the rows after it from those before
+                Kind::Heading if row.label.is_empty() => HEAD_GAP,
                 Kind::Heading => HEAD_H,
                 _ => ROW_H,
             };

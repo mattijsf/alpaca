@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{App, Ask, Request};
+use alpaca_dsp::lua::{Param, Widget};
 use alpaca_ui::panel::{Kind, Page, Row};
 
 impl App {
@@ -130,11 +131,6 @@ impl App {
     /// controls, who made it, and the plug-ins added or taken out. With no effect there is
     /// one page to add the first from.
     pub fn effect_pages(&self) -> Vec<Page> {
-        let row = |id: &str, label: &str, kind: Kind| Row {
-            id: id.to_string(),
-            label: label.to_string(),
-            kind,
-        };
         let add = || row("add", "Add Plug-in…", Kind::Action);
         let player = self.player.borrow();
         let effects = player.rack.effects();
@@ -169,43 +165,14 @@ impl App {
                     let value = now.map_or("Custom".to_string(), |i| i.to_string());
                     rows.push(row("preset", "Preset", Kind::Choice { value, options }));
                 }
-                for (i, (param, value)) in
-                    effect.plugin.params.iter().zip(&effect.values).enumerate()
-                {
-                    let id = format!("p.{i}");
-                    let kind = match &param.kind {
-                        alpaca_dsp::lua::Kind::Toggle => Kind::Toggle(*value >= 0.5),
-                        alpaca_dsp::lua::Kind::Choice(options) => {
-                            // the option nearest to where the control stands
-                            let nearest = options
-                                .iter()
-                                .min_by(|a, b| (a.1 - value).abs().total_cmp(&(b.1 - value).abs()));
-                            Kind::Choice {
-                                value: nearest.map_or(String::new(), |(_, v)| v.to_string()),
-                                options: options
-                                    .iter()
-                                    .map(|(name, v)| (name.clone(), v.to_string()))
-                                    .collect(),
-                            }
-                        }
-                        alpaca_dsp::lua::Kind::Number => {
-                            let span = param.max - param.min;
-                            let part = if span > 0.0 {
-                                (value - param.min) / span
-                            } else {
-                                0.0
-                            };
-                            Kind::Slider {
-                                value: (part * SLIDER_STEPS as f32).round() as i32,
-                                min: 0,
-                                max: SLIDER_STEPS,
-                                step: 1,
-                                unit: String::new(),
-                                text: param.readout(*value),
-                            }
-                        }
-                    };
-                    rows.push(row(&id, &param.name, kind));
+                let (params, values) = (&effect.plugin.params, &effect.values);
+                if effect.plugin.ui.is_empty() {
+                    let controls = params.iter().zip(values).enumerate();
+                    rows.extend(controls.map(|(i, (param, value))| control(i, param, *value)));
+                } else {
+                    lay_out(&effect.plugin.ui, params, values, false, &mut rows);
+                    // what follows is no part of the last group
+                    rows.push(row("", "", Kind::Heading));
                 }
                 if !effect.error.is_empty() {
                     rows.push(row("", "Failed", Kind::Text(effect.error.clone())));
@@ -300,4 +267,100 @@ fn add_folder(
             (name, added)
         })
         .collect()
+}
+
+fn row(id: &str, label: &str, kind: Kind) -> Row {
+    Row {
+        id: id.to_string(),
+        label: label.to_string(),
+        kind,
+        off: false,
+    }
+}
+
+/// The row of the control `param`, the plug-in's `index`th, where it stands at `value`.
+fn control(index: usize, param: &Param, value: f32) -> Row {
+    let kind = match &param.kind {
+        alpaca_dsp::lua::Kind::Toggle => Kind::Toggle(value >= 0.5),
+        alpaca_dsp::lua::Kind::Choice(options) => {
+            // the option nearest to where the control stands
+            let nearest = options
+                .iter()
+                .min_by(|a, b| (a.1 - value).abs().total_cmp(&(b.1 - value).abs()));
+            Kind::Choice {
+                value: nearest.map_or(String::new(), |(_, v)| v.to_string()),
+                options: options
+                    .iter()
+                    .map(|(name, v)| (name.clone(), v.to_string()))
+                    .collect(),
+            }
+        }
+        alpaca_dsp::lua::Kind::Number => {
+            let span = param.max - param.min;
+            let part = if span > 0.0 {
+                (value - param.min) / span
+            } else {
+                0.0
+            };
+            Kind::Slider {
+                value: (part * SLIDER_STEPS as f32).round() as i32,
+                min: 0,
+                max: SLIDER_STEPS,
+                step: 1,
+                unit: String::new(),
+                text: param.readout(value),
+            }
+        }
+    };
+    row(&format!("p.{index}"), &param.name, kind)
+}
+
+/// The rows of a plug-in's own layout: its controls as it orders and names them, a title
+/// over each group, and the switch of a group that has one as the group's first row. What
+/// is in a group whose switch is off, or in one inside it, is `off`.
+fn lay_out(widgets: &[Widget], params: &[Param], values: &[f32], off: bool, rows: &mut Vec<Row>) {
+    let at = |index: usize| Some((params.get(index)?, *values.get(index)?));
+    for (place, widget) in widgets.iter().enumerate() {
+        match widget {
+            Widget::Control { param, label, .. } => {
+                if let Some((spec, value)) = at(*param) {
+                    let mut made = control(*param, spec, value);
+                    if let Some(label) = label {
+                        made.label.clone_from(label);
+                    }
+                    made.off = off;
+                    rows.push(made);
+                }
+            }
+            Widget::Label(said) => {
+                let mut made = row("", said, Kind::Text(String::new()));
+                made.off = off;
+                rows.push(made);
+            }
+            Widget::Group {
+                name,
+                items,
+                enabled_by,
+                ..
+            } => {
+                rows.push(row("", name.as_deref().unwrap_or(""), Kind::Heading));
+                let switch = enabled_by.and_then(|by| Some((by, at(by)?)));
+                let mut inner_off = off;
+                if let Some((by, (spec, value))) = switch {
+                    let mut made = control(by, spec, value);
+                    made.off = off;
+                    rows.push(made);
+                    inner_off = off || value < 0.5;
+                }
+                lay_out(items, params, values, inner_off, rows);
+                // a control after the group, in what holds them both, is not the group's
+                if matches!(
+                    widgets.get(place + 1),
+                    Some(Widget::Control { .. } | Widget::Label(_))
+                ) {
+                    rows.push(row("", "", Kind::Heading));
+                }
+            }
+        }
+    }
 }

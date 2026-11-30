@@ -22,6 +22,8 @@ pub struct Row {
     pub label: String,
     /// What kind of row it is, with its value.
     pub kind: Kind,
+    /// Whether what the row sets is switched off for now: it shows dim and cannot be set.
+    pub off: bool,
 }
 
 /// What a row is.

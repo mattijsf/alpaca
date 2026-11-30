@@ -23,6 +23,7 @@ fn row(id: &str, label: &str, kind: Kind) -> Row {
         id: id.into(),
         label: label.into(),
         kind,
+        off: false,
     }
 }
 
