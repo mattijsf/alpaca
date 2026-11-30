@@ -254,9 +254,15 @@ they come back in this order (What to do next has it too):
     After Sign Out its tracks go from the library. All of it is optional and the lines'
     version stays 1. The example `tones` has a pretend sign-in on a page it serves.
     Seen on the Mac in the dev app. Not run on Windows or Linux.
-    Not yet: a track that fails while it plays is only in the log (a file's too); a
-    program that never answers is waited for without end, as it was before; what a
-    source's program starts itself is not ended with it.
+    Not yet: a program that never answers is waited for without end, as it was before;
+    what a source's program starts itself is not ended with it.
+  - [x] A song that cannot be played says why: a track a source cannot give (in the
+    source's own words), a file that cannot be read, a station that cannot be reached. The
+    player goes on to the next song; the skin shows "Could not play …" with the reason
+    where it shows the title, and the library's window in its bottom line, for eight
+    seconds. After three such songs in a row the player stops and the listener is told,
+    so a playlist of songs that cannot be played is not run through, nor one on repeat
+    for ever. The reason is still written to the log.
   - [x] A group may say its kind, `album`, `artist` or `playlist`, as a fifth part of its
     line, so that a search can answer albums and artists beside tracks. An album's detail
     is who it is by. The tracks of such a group are asked for by its id. A group of no
@@ -674,6 +680,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, a song that cannot be played says why in the skin and the library, and
+  three in a row stop the player.
 - 2026-11-30, the library's window: a double click on an artist, an album, a folder, a
   genre, a playlist or a place plays it, and the track that plays stands out in the list
   of tracks. Both asked for by the owner while listening.

@@ -38,6 +38,7 @@ mod transport;
 
 pub use entry::{location_kind, Entry, LocationKind, AUDIO_TYPES, LIST_TYPES, SKIN_TYPES};
 pub use heard::{spectrum, EQ_PRESETS, SPECTRUM_BANDS, WAVE_SAMPLES};
+pub use transport::{Failure, GIVES_UP_AFTER};
 
 use std::sync::Arc;
 
@@ -98,6 +99,12 @@ pub struct Player {
     playing: Option<Playing>,
     /// The song after it, once the current one is decoded to its end.
     next: Option<Next>,
+    /// The last song that could not be played, and why.
+    failure: Option<Failure>,
+    /// How many songs in a row could not be played.
+    failures: u32,
+    /// Set when the player stopped because of them, until it is asked.
+    gave_up: bool,
     /// Where the song stands while nothing is loaded for it: after a stop, or a seek while stopped.
     resume_ms: i32,
     volume: i32,
@@ -147,6 +154,9 @@ impl Player {
             status: Status::Stopped,
             playing: None,
             next: None,
+            failure: None,
+            failures: 0,
+            gave_up: false,
             resume_ms: 0,
             volume: FIRST_VOLUME,
             pan: 0,

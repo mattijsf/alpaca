@@ -357,7 +357,10 @@ impl App {
         } else {
             String::new()
         };
-        format!("{tracks} tracks{found}{asking}{scan}{out}")
+        // a song that could not be played just now, and why
+        let trouble = self.player.borrow().trouble(crate::TROUBLE_SHOWS);
+        let trouble = trouble.map_or(String::new(), |trouble| format!("  ·  {trouble}"));
+        format!("{tracks} tracks{found}{asking}{scan}{out}{trouble}")
     }
 
     /// The window for the shell: its id, its frame, its pixels.

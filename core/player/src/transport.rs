@@ -4,6 +4,7 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use crate::decode::{self, Stream};
 use crate::output::{Output, Source};
@@ -11,6 +12,28 @@ use alpaca_sources::{self as sources, MusicSource};
 
 use crate::entry::Entry;
 use crate::{Next, Player, Playing, Status};
+
+/// How many songs in a row may fail before the player stops: a playlist of songs that
+/// cannot be played is not run through to its end.
+pub const GIVES_UP_AFTER: u32 = 3;
+
+/// A song that could not be played.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    /// The song's title, as the playlist has it.
+    pub title: String,
+    /// Why: the words of what read it, a source's own among them.
+    pub why: String,
+    /// When it broke off.
+    pub at: Instant,
+}
+
+impl Failure {
+    /// The failure in a line for the listener.
+    pub fn says(&self) -> String {
+        format!("Could not play {}: {}", self.title, self.why)
+    }
+}
 
 impl Player {
     /// Whether it plays, is paused or is stopped.
@@ -407,6 +430,7 @@ impl Player {
             .as_ref()
             .is_some_and(|p| p.waiting.is_some() && p.stream.decoded_all.load(Ordering::Acquire));
         if failed {
+            self.note_end();
             self.stop();
         }
         // with no output the player takes what the decoder made, and the song is over when
@@ -439,6 +463,14 @@ impl Player {
             self.decode_ahead();
             return;
         }
+        // songs that cannot be played are passed over, but not a whole playlist of them:
+        // after a few in a row the player stops and says so
+        if self.note_end() && self.failures >= GIVES_UP_AFTER {
+            self.failures = 0;
+            self.gave_up = true;
+            self.stop();
+            return;
+        }
         // asked to stop after this song: it is the next one that waits, not playing
         if std::mem::take(&mut self.stop_after) {
             let next = self.following();
@@ -460,6 +492,44 @@ impl Player {
             self.stop();
             self.index = 0;
         }
+    }
+
+    /// Looks whether the song that played broke off, and keeps why. True when it did.
+    fn note_end(&mut self) -> bool {
+        let stream = self.playing.as_ref().map(|playing| &playing.stream);
+        let news = stream.and_then(|stream| stream.news.lock().ok());
+        let why = news.and_then(|mut news| news.failed.take());
+        let Some(why) = why else {
+            self.failures = 0;
+            return false;
+        };
+        let title = self.entry().map(|entry| entry.title.clone());
+        self.failures += 1;
+        self.failure = Some(Failure {
+            title: title.unwrap_or_default(),
+            why,
+            at: Instant::now(),
+        });
+        true
+    }
+
+    /// The last song that could not be played, and why: a file that could not be read, a
+    /// track a source could not give, a station that could not be reached.
+    pub fn failure(&self) -> Option<&Failure> {
+        self.failure.as_ref()
+    }
+
+    /// What there is to tell the listener of a song that could not be played less than
+    /// `within` ago; `None` when none was.
+    pub fn trouble(&self, within: Duration) -> Option<String> {
+        let failure = self.failure.as_ref()?;
+        (failure.at.elapsed() < within).then(|| failure.says())
+    }
+
+    /// Whether the player stopped because [`GIVES_UP_AFTER`] songs in a row could not be
+    /// played, since this was last asked.
+    pub fn take_gave_up(&mut self) -> bool {
+        std::mem::take(&mut self.gave_up)
     }
 
     /// Takes over what a radio stream said of itself: its format, the station and the song.

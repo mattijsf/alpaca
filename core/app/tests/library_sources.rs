@@ -340,7 +340,10 @@ fn a_playlist_pressed_twice_plays_when_its_source_has_said_what_is_in_it() {
     }
     app.type_text(LIBRARY_WINDOW, "storm");
     answered(&mut app);
-    assert_eq!(app.library_says(), "0 tracks");
+    // the line may go on to say that the shop's track could not be played
+    let says = app.library_says();
+    assert!(says.starts_with("0 tracks"), "{says}");
+    assert!(!says.contains("found at the sources"), "{says}");
     library_click(&mut app, library_row(Pane::Albums, Narrow::Two, 1), true);
     answered(&mut app);
     let sleet = ("Sky - Sleet".to_string(), "source:shop/x2".to_string());

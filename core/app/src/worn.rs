@@ -8,7 +8,7 @@ use std::path::Path;
 use super::screens::{self, Area};
 use super::skin_player::SkinPlayer;
 use super::{command, number_of, pixel, App, Ask, Menu, MenuHandler, Request, DEFAULT_SKIN};
-use alpaca_player::REQUEST_OPEN_FILES;
+use alpaca_player::{GIVES_UP_AFTER, REQUEST_OPEN_FILES};
 use alpaca_skin::host::HostAction;
 use alpaca_skin::{self as skin, Skin};
 
@@ -526,6 +526,16 @@ impl App {
             self.playlist_due = 1;
         }
         self.follow_the_song();
+        // a few songs in a row could not be played: the player stopped, and the listener
+        // is told why
+        if self.player.borrow_mut().take_gave_up() {
+            let why = self.player.borrow().failure().map(|failure| failure.says());
+            let told = format!(
+                "Stopped: {GIVES_UP_AFTER} songs in a row could not be played.\n\n{}",
+                why.unwrap_or_default()
+            );
+            self.request(Request::Error(told));
+        }
         if self.player.borrow_mut().take_requests() & REQUEST_OPEN_FILES != 0 {
             self.request(Request::Ask(Ask::OpenSongs));
         }
@@ -560,6 +570,11 @@ impl App {
             self.rest_due_ms(),
             self.scan_due_ms(),
             self.accounts_due_ms(),
+            // what is said of a song that could not be played goes again by itself
+            self.player
+                .borrow()
+                .trouble(crate::TROUBLE_SHOWS)
+                .map(|_| 500),
         ]
         .into_iter()
         .flatten()

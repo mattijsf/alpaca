@@ -52,7 +52,22 @@ pub struct Stream {
     /// Samples a second; 0 for a radio stream until its first bytes say.
     pub sample_rate: AtomicU32,
     /// What a radio stream told since it was last asked: what it is, and the song it plays.
+    /// And for any stream, why it broke off, when it did.
     pub news: Mutex<News>,
+}
+
+impl Stream {
+    /// Notes why the stream broke off, and writes it to the log. One that was told to stop
+    /// did not break off.
+    fn failed(&self, what: &str, why: String) {
+        if self.cancel.load(Ordering::Acquire) {
+            return;
+        }
+        eprintln!("alpaca: {what}: {why}");
+        if let Ok(mut news) = self.news.lock() {
+            news.failed = Some(why);
+        }
+    }
 }
 
 /// What a radio stream says of itself as it plays.
@@ -64,6 +79,9 @@ pub struct News {
     pub station: Option<String>,
     /// The song playing, from the stream's own titles.
     pub title: Option<String>,
+    /// Why the stream broke off: the file could not be read, the source or the station
+    /// could not give it. `None` for one that ended as it should.
+    pub failed: Option<String>,
 }
 
 /// Whether `location` is a stream on the internet and not a file.
@@ -329,7 +347,7 @@ pub fn spawn(
         .name("alpaca-decode".into())
         .spawn(move || {
             if let Err(message) = decode(&location, start_ms, producer, &state) {
-                eprintln!("alpaca: {}: {message}", location.display());
+                state.failed(&location.display().to_string(), message);
             }
             state.decoded_all.store(true, Ordering::Release);
         });
@@ -366,7 +384,7 @@ pub fn spawn_plain(
         .spawn(move || {
             let read = open().and_then(|mut sound| plain(&mut sound, &mut ring, &state));
             if let Err(message) = read {
-                eprintln!("alpaca: {what}: {message}");
+                state.failed(&what, message);
             }
             state.decoded_all.store(true, Ordering::Release);
         });

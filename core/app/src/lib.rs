@@ -65,6 +65,9 @@ pub use tips::TOOLTIP_WINDOW;
 pub use visualizer::MILKDROP_SMALLEST;
 pub use worn::panic_text;
 
+/// How long the windows say that a song could not be played, and why.
+pub(crate) const TROUBLE_SHOWS: std::time::Duration = std::time::Duration::from_secs(8);
+
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

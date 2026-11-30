@@ -39,12 +39,13 @@ impl walkit::player::Player for SkinPlayer {
     fn length_ms(&self) -> i32 {
         self.0.borrow().length_ms()
     }
+    /// The song's title; for a moment after a song could not be played, that and why.
     fn title(&self) -> String {
-        self.0
-            .borrow()
-            .entry()
-            .map(|e| e.title.clone())
-            .unwrap_or_default()
+        let player = self.0.borrow();
+        if let Some(trouble) = player.trouble(crate::TROUBLE_SHOWS) {
+            return trouble;
+        }
+        player.entry().map(|e| e.title.clone()).unwrap_or_default()
     }
     fn bitrate_kbps(&self) -> i32 {
         self.0.borrow().entry().map_or(0, |e| e.info.bitrate_kbps)

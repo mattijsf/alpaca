@@ -125,6 +125,55 @@ fn a_sources_track_plays_as_a_file_does() {
     assert_eq!(alone.status(), Status::Stopped);
 }
 
+#[test]
+fn a_track_that_cannot_be_played_is_passed_over_and_said_and_three_in_a_row_stop() {
+    let with = |ids: &[&str]| {
+        let mut player = Player::silent();
+        player.set_sources(vec![Arc::new(Fake)]);
+        for id in ids {
+            let title = if *id == "gone" { "Missing" } else { "There" };
+            player.add_track("fake", &track(id, title, 500));
+        }
+        player.play_index(0);
+        player
+    };
+    // one that cannot be played: the player goes on to the next, and keeps why
+    let mut player = with(&["one", "gone", "two"]);
+    until(&mut player, |p| p.index() == 2);
+    assert_eq!((player.index(), player.status()), (2, Status::Playing));
+    let failure = player.failure().expect("the failure is kept");
+    assert_eq!(
+        (failure.title.as_str(), failure.why.as_str()),
+        ("Somebody - Missing", "no such track")
+    );
+    let said = "Could not play Somebody - Missing: no such track";
+    assert_eq!(
+        player.trouble(Duration::from_secs(60)).as_deref(),
+        Some(said)
+    );
+    // it is said for a while only
+    assert_eq!(player.trouble(Duration::ZERO), None);
+    assert!(!player.take_gave_up());
+    // two in a row and then one that plays: the player goes on
+    let mut player = with(&["gone", "gone", "one", "gone", "gone", "two"]);
+    until(&mut player, |p| p.index() == 5);
+    assert_eq!((player.index(), player.status()), (5, Status::Playing));
+    assert!(!player.take_gave_up());
+    // three in a row: it stops there and says so, once
+    let mut player = with(&["one", "gone", "gone", "gone", "two"]);
+    until(&mut player, |p| p.status() == Status::Stopped);
+    assert_eq!((player.index(), player.status()), (3, Status::Stopped));
+    assert!(player.take_gave_up());
+    assert!(!player.take_gave_up());
+    // so a list of nothing but such songs, on repeat, does not go round for ever
+    let mut player = with(&["gone"]);
+    player.set_repeat(true);
+    player.play_index(0);
+    until(&mut player, |p| p.status() == Status::Stopped);
+    assert_eq!(player.status(), Status::Stopped);
+    assert!(player.take_gave_up());
+}
+
 /// A source as a program: a shell script that answers from files beside it.
 #[cfg(unix)]
 fn program(folder: &Path) -> PathBuf {
