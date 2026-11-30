@@ -382,7 +382,7 @@ impl App {
     /// Sets the preference `id` to `value` as a row's [`Row::value`] spells values out, or does
     /// the action `id`. What it does not know it leaves alone.
     pub fn set_preference(&mut self, id: &str, value: &str) {
-        if self.set_library_row(id) || self.set_source_row(id) {
+        if self.set_library_row(id) || self.set_source_row(id, value) {
             return;
         }
         let on = value == "1";

@@ -270,10 +270,23 @@ they come back in this order (What to do next has it too):
   - [x] A source lists the artists the listener keeps there (`ask artists`) and says an
     artist's albums by the artist's id (`ask albums <id>`), as it says an artist's
     tracks. Both are a source's to leave out, and the lines' version stays 1.
+  - [x] A source may have settings: what the listener can set of it, as the quality it
+    plays in. It says them (`settings`: a line each, a switch, one of a list of options,
+    or text that is only read) and is told what the listener picked (`set <id> <value>`);
+    the source keeps it. Preferences > Sources shows them under the source, after its
+    account, also with nobody signed in. A row shows what was picked at once; what the
+    source says it has after it was told takes its place, with the source's reason where
+    it did not take the value. A source hears what was set one at a time, in the order
+    it was set; a slow source keeps no other waiting. A source is asked what it has to
+    set each time the Preferences or the library's window comes up and after a sign-in
+    or sign-out; one that cannot say just now keeps the rows it had. Optional, and the lines' version stays 1. The example `tones` has a wave
+    to pick and a switch to play softly. Seen on the Mac in the shell with `tones`. Not
+    yet: a number in a range, text the listener types; a setting that changes what a
+    source lists shows in the library after the next scan, not at once.
   - [ ] Open: a source that stays running (a program per question means a new session
-    with a service for every question and every track), a source's settings, Add
-    Source… that unpacks a downloaded source into the folder, the App Store's sandbox
-    (ExtensionKit there, `spikes/`), and the version check.
+    with a service for every question and every track), Add Source… that unpacks a
+    downloaded source into the folder, the App Store's sandbox (ExtensionKit there,
+    `spikes/`), and the version check.
 - [ ] 9. The Media Library: every song the listener has, and later what the sources have,
   by artist, album, genre and folder, searched as one types, played or enqueued from
   there, for hundreds of thousands of tracks. Decided with the owner on 2026-11-30: an
@@ -702,6 +715,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, a source's settings show under it in Preferences > Sources and are set
+  there.
 - 2026-11-30, the artists a source lists show among the library's artists with the
   albums and tracks the source has of them, and a found artist has its albums. Asked
   for by the owner, with the rule that the library names what works for any kind of

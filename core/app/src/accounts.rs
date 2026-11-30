@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The music sources' accounts in the app: who is signed in at each, the sign-in the
-//! listener started, and the Preferences' page for the sources.
+//! The music sources' accounts and settings in the app: who is signed in at each, the
+//! sign-in the listener started, what each source has to set, and the Preferences' page
+//! for the sources.
 //!
 //! A source may take its time and a sign-in takes as long as the listener does, so a
 //! source is asked on a separate thread and the page shows what is known so far. The
 //! app opens the pages a source names for a sign-in and shows what it says; what the
-//! source keeps of a sign-in never comes here.
+//! source keeps of a sign-in never comes here. A setting is the source's to keep too:
+//! the page shows what the source says it has, and tells it what the listener picked.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -16,7 +18,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use alpaca_sources::{is_web, Account, MusicSource, Step};
+use alpaca_sources::{is_web, Account, MusicSource, Setting, Step, Value};
 use alpaca_ui::panel::{Kind, Row};
 
 use super::{App, Request};
@@ -24,18 +26,41 @@ use super::{App, Request};
 /// What is said of a source, with the source's id.
 pub(super) type Told = (String, News);
 
+/// What a source says it has to set; `None` when it could not say just now.
+pub(super) type Said = Option<Vec<Setting>>;
+
+/// Something the listener set that its source was not told yet.
+struct Pick {
+    source: String,
+    setting: String,
+    value: String,
+    /// The value the setting had before.
+    was: Value,
+}
+
 /// What a thread says of a source.
 pub(super) enum News {
     /// How the listener stands with it, as a scan of the library found.
     Seen(Account),
-    /// The same, as asked for the Preferences.
-    Asked(Account),
+    /// The same, as asked for the Preferences, with what it has to set.
+    Asked(Account, Said),
+    /// A setting was set, or could not be.
+    Set {
+        /// How it ended.
+        done: Result<(), String>,
+        /// What the source has to set now.
+        now: Said,
+        /// The setting, and the value it had before the listener picked another.
+        setting: String,
+        was: Value,
+    },
     /// What it says while the listener signs in.
     Step(Step),
-    /// A sign-in is over: how it ended, and how the listener stands with it now.
-    In(Result<(), String>, Account),
+    /// A sign-in is over: how it ended, how the listener stands with it now, and what it
+    /// has to set now.
+    In(Result<(), String>, Account, Said),
     /// A sign-out is over, likewise.
-    Out(Result<(), String>, Account),
+    Out(Result<(), String>, Account, Said),
     /// The source broke while it was asked: nothing is known of how it ended.
     Broke,
 }
@@ -48,6 +73,15 @@ pub(super) struct Accounts {
     known: HashMap<String, Account>,
     /// What each source said last: on the way through a sign-in, or why one failed.
     said: HashMap<String, String>,
+    /// What each source has to set, by its id, as it last said.
+    settings: HashMap<String, Vec<Setting>>,
+    /// What the listener set that its source was not told yet. A source is told one
+    /// at a time, in the order they were set.
+    to_set: VecDeque<Pick>,
+    /// The sources that are being told a setting.
+    being_set: HashSet<String>,
+    /// Why each source did not take the setting it was last told.
+    refused: HashMap<String, String>,
     /// The sign-in that runs: the source's id, what stops it, and its thread.
     signing: Option<(String, Arc<AtomicBool>, JoinHandle<()>)>,
     /// The sources the listener signed out of since the last scan: their tracks go from
@@ -55,8 +89,9 @@ pub(super) struct Accounts {
     left: Vec<String>,
     /// How many threads are asking a source something.
     busy: usize,
-    /// Whether every source was asked how the listener stands with it.
-    asked: bool,
+    /// Whether the Preferences or the library's window showed at the last look: the
+    /// sources are asked each time one of them comes up.
+    shown: bool,
 }
 
 impl Default for Accounts {
@@ -67,10 +102,14 @@ impl Default for Accounts {
             news,
             known: HashMap::new(),
             said: HashMap::new(),
+            settings: HashMap::new(),
+            to_set: VecDeque::new(),
+            being_set: HashSet::new(),
+            refused: HashMap::new(),
             signing: None,
             left: Vec::new(),
             busy: 0,
-            asked: false,
+            shown: false,
         }
     }
 }
@@ -131,6 +170,27 @@ impl Accounts {
     }
 }
 
+/// What the id of a row that sets a source's setting starts with: the source's id, a
+/// stroke and the setting's id follow.
+const SETS: &str = "source.set.";
+
+/// The row for the setting `setting` of the source `id`.
+fn setting_row(id: &str, setting: &Setting) -> Row {
+    let sets = format!("{SETS}{id}/{}", setting.id);
+    match &setting.value {
+        Value::Toggle(on) => row(&sets, &setting.label, Kind::Toggle(*on)),
+        Value::Choice { value, options } => {
+            // a row has an option's name before its value
+            let options = options
+                .iter()
+                .map(|(value, name)| (name.clone(), value.clone()));
+            let (value, options) = (value.clone(), options.collect());
+            row(&sets, &setting.label, Kind::Choice { value, options })
+        }
+        Value::Text(text) => row("", &setting.label, Kind::Text(text.clone())),
+    }
+}
+
 fn row(id: &str, label: &str, kind: Kind) -> Row {
     Row {
         id: id.to_string(),
@@ -147,14 +207,104 @@ impl App {
         player.sources().iter().find(|s| s.id() == id).cloned()
     }
 
-    /// Asks every source how the listener stands with it, each on a separate thread.
+    /// Asks every source how the listener stands with it and what it has to set, each
+    /// on a separate thread.
     fn ask_accounts(&mut self) {
-        self.accounts.asked = true;
         let sources = self.player.borrow().sources().to_vec();
         for source in sources {
             let id = source.id().to_string();
-            self.accounts
-                .start(&id, move || News::Asked(source.account()));
+            self.accounts.start(&id, move || {
+                News::Asked(source.account(), source.settings().ok())
+            });
+        }
+    }
+
+    /// Sets the setting `setting` of the source `id` to `value`, spelled as a row's value
+    /// is. The page shows it set at once; what the source says it has after it was told
+    /// takes its place, and why when it could not be set.
+    pub fn set_source_setting(&mut self, id: &str, setting: &str, value: &str) {
+        let known = self.accounts.settings.get_mut(id);
+        let known = known.and_then(|all| all.iter_mut().find(|known| known.id == setting));
+        let Some(known) = known else {
+            return;
+        };
+        let Some(set) = known.value.set(value) else {
+            return;
+        };
+        let was = std::mem::replace(&mut known.value, set);
+        self.accounts.refused.remove(id);
+        self.accounts.to_set.push_back(Pick {
+            source: id.to_string(),
+            setting: setting.to_string(),
+            value: value.to_string(),
+            was,
+        });
+        self.panels_stale = true;
+        self.tell_settings();
+    }
+
+    /// Tells each source that is not being told one the setting of it that waits
+    /// longest: the next follows when that one is done, so a source hears them in the
+    /// order they were set, and a slow source keeps no other waiting.
+    fn tell_settings(&mut self) {
+        let mut at = 0;
+        while let Some(pick) = self.accounts.to_set.get(at) {
+            if self.accounts.being_set.contains(&pick.source) {
+                at += 1;
+                continue;
+            }
+            let Some(pick) = self.accounts.to_set.remove(at) else {
+                break;
+            };
+            let started = self.source(&pick.source).and_then(|source| {
+                let (setting, value, was) = (pick.setting.clone(), pick.value, pick.was.clone());
+                let name = source.name().to_string();
+                self.accounts.start(&pick.source, move || {
+                    // a source that breaks here still frees the way for the next
+                    let told = catch_unwind(AssertUnwindSafe(|| {
+                        let done = source.set(&setting, &value);
+                        (done, source.settings().ok())
+                    }));
+                    let broke = |_| (Err(format!("{name} broke off")), None);
+                    let (done, now) = told.unwrap_or_else(broke);
+                    News::Set {
+                        done,
+                        now,
+                        setting,
+                        was,
+                    }
+                })
+            });
+            if started.is_some() {
+                self.accounts.being_set.insert(pick.source);
+            } else {
+                // not told: the row says what it said before
+                self.put_back_setting(&pick.source, &pick.setting, pick.was);
+            }
+        }
+    }
+
+    /// Gives the setting `setting` of the source `id` the value `was` again.
+    fn put_back_setting(&mut self, id: &str, setting: &str, was: Value) {
+        let known = self.accounts.settings.get_mut(id);
+        let known = known.and_then(|all| all.iter_mut().find(|known| known.id == setting));
+        if let Some(known) = known {
+            known.value = was;
+        }
+    }
+
+    /// Whether the listener set something of the source `id` that it has not taken in
+    /// yet: what it says it has is older than what the page shows.
+    fn setting_waits(&self, id: &str) -> bool {
+        let queued = self.accounts.to_set.iter().any(|pick| pick.source == id);
+        queued || self.accounts.being_set.contains(id)
+    }
+
+    /// What the source `id` says it has to set takes the place of what was known of it,
+    /// unless it could not say, or the listener set something it has not taken in yet.
+    fn take_settings(&mut self, id: &str, said: Said) {
+        if let Some(settings) = said.filter(|_| !self.setting_waits(id)) {
+            self.accounts.settings.insert(id.to_string(), settings);
         }
     }
 
@@ -171,7 +321,7 @@ impl App {
             let done = source.sign_in(&stopping, &mut |step| {
                 let _ = telling.send((key.clone(), News::Step(step)));
             });
-            News::In(done, source.account())
+            News::In(done, source.account(), source.settings().ok())
         });
         if let Some(thread) = started {
             self.accounts.said.remove(id);
@@ -195,7 +345,7 @@ impl App {
         };
         self.accounts.start(id, move || {
             let done = source.sign_out();
-            News::Out(done, source.account())
+            News::Out(done, source.account(), source.settings().ok())
         });
     }
 
@@ -209,9 +359,10 @@ impl App {
     /// a sign-in names, and scans the library after a sign-in or a sign-out.
     pub(super) fn follow_accounts(&mut self) {
         let shown = !self.panels.is_empty() || self.library_shown();
-        if shown && !self.accounts.asked {
+        if shown && !self.accounts.shown {
             self.ask_accounts();
         }
+        self.accounts.shown = shown;
         while let Ok((id, news)) = self.accounts.news.try_recv() {
             self.panels_stale = true;
             match news {
@@ -219,8 +370,30 @@ impl App {
                     self.accounts.known.insert(id, account);
                     continue;
                 }
-                News::Asked(account) => {
-                    self.accounts.known.insert(id, account);
+                News::Asked(account, settings) => {
+                    self.accounts.known.insert(id.clone(), account);
+                    self.take_settings(&id, settings);
+                }
+                News::Set {
+                    done,
+                    now,
+                    setting,
+                    was,
+                } => {
+                    self.accounts.being_set.remove(&id);
+                    // a source that refused and cannot say what it has is as it was
+                    if done.is_err() && now.is_none() && !self.setting_waits(&id) {
+                        self.put_back_setting(&id, &setting, was);
+                    }
+                    self.take_settings(&id, now);
+                    match done {
+                        // what the library's window asked may be another answer now
+                        Ok(()) => self.library_forget_asks(),
+                        Err(why) => {
+                            self.accounts.refused.insert(id, why);
+                        }
+                    }
+                    self.tell_settings();
                 }
                 News::Step(Step::Open(page)) => {
                     // a source opens pages on the web and nothing else
@@ -235,11 +408,12 @@ impl App {
                     self.accounts.said.insert(id, text);
                     continue;
                 }
-                News::In(done, account) => {
+                News::In(done, account, settings) => {
                     let signing = self.accounts.signing.take();
                     let stopped = signing.is_some_and(|(_, stop, _)| stop.load(Ordering::Relaxed));
                     self.accounts.said.remove(&id);
                     self.accounts.known.insert(id.clone(), account);
+                    self.take_settings(&id, settings);
                     match done {
                         Ok(()) => self.signed(None),
                         // what the listener gave up needs no word
@@ -257,8 +431,9 @@ impl App {
                     let broke = format!("{} broke off", name.as_deref().unwrap_or(&id));
                     self.accounts.said.insert(id, broke);
                 }
-                News::Out(done, account) => {
+                News::Out(done, account, settings) => {
                     self.accounts.known.insert(id.clone(), account);
+                    self.take_settings(&id, settings);
                     match done {
                         Ok(()) => self.signed(Some(id)),
                         Err(why) => {
@@ -305,8 +480,9 @@ impl App {
     }
 
     /// The Preferences' page for the music sources: under each one's name how much the
-    /// library holds of it, who is signed in, a way to sign in or out, and what it said
-    /// last of a sign-in. Then where the sources are kept.
+    /// library holds of it, who is signed in, a way to sign in or out, what it said
+    /// last of a sign-in or of a setting, and what it has to set. Then where the sources
+    /// are kept.
     pub(super) fn sources_rows(&self) -> Vec<Row> {
         let text = |label: &str, value: &str| row("", label, Kind::Text(value.to_string()));
         let holds = self.library_holds();
@@ -342,6 +518,12 @@ impl App {
                 let id = format!("source.out.{id}");
                 rows.push(row(&id, "Sign Out", Kind::Action));
             }
+            let settings = self.accounts.settings.get(id).into_iter().flatten();
+            rows.extend(settings.map(|setting| setting_row(id, setting)));
+            // why the last thing set did not stay
+            if let Some(why) = self.accounts.refused.get(id) {
+                rows.push(text(why, ""));
+            }
         }
         if sources.is_empty() {
             rows.push(text("None yet", ""));
@@ -355,9 +537,9 @@ impl App {
         rows
     }
 
-    /// Does what a row of the Preferences' page for the sources asks. False for a row
-    /// that is not one of them.
-    pub(super) fn set_source_row(&mut self, id: &str) -> bool {
+    /// Does what a row of the Preferences' page for the sources asks, a source's setting
+    /// set to `value`. False for a row that is not one of them.
+    pub(super) fn set_source_row(&mut self, id: &str, value: &str) -> bool {
         if id == "sources.reveal" {
             if let Some(folder) = self.sources_folder() {
                 // the folder is the listener's to fill: it is there from the first look
@@ -370,6 +552,11 @@ impl App {
             self.sign_out(source);
         } else if id.starts_with("source.cancel.") {
             self.cancel_sign_in();
+        } else if let Some(of) = id.strip_prefix(SETS) {
+            // a source's id is a folder's name: the first stroke ends it
+            if let Some((source, setting)) = of.split_once('/') {
+                self.set_source_setting(source, setting, value);
+            }
         } else {
             return false;
         }

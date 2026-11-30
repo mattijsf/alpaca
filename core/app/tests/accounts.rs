@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use alpaca_app::{command, App, Options, Request, LIBRARY_WINDOW};
 use alpaca_player::Player;
-use alpaca_sources::{Account, Answer, MusicSource, Question, Step, Track};
-use alpaca_ui::panel::Row;
+use alpaca_sources::{Account, Answer, MusicSource, Question, Setting, Step, Track};
+use alpaca_ui::panel::{Kind, Row};
 
 use common::*;
 
@@ -25,6 +25,13 @@ struct Desk {
     answer: Option<bool>,
     /// Whether a sign-in breaks the club.
     breaks: bool,
+    /// What was set there: the quality, and whether it plays softly.
+    quality: Option<String>,
+    soft: bool,
+    /// What the club was told to set, in order.
+    told: Vec<(String, String)>,
+    /// Whether the club cannot say what it has to set just now.
+    silent: bool,
 }
 
 /// A music source with an account: two tracks for whoever is signed in.
@@ -96,6 +103,41 @@ impl MusicSource for Club {
     fn sign_out(&self) -> Result<(), String> {
         self.0.lock().unwrap().who = None;
         Ok(())
+    }
+
+    fn settings(&self) -> Result<Vec<Setting>, String> {
+        let desk = self.0.lock().unwrap();
+        if desk.silent {
+            return Err("The Club: nobody at the desk".into());
+        }
+        let quality = desk.quality.as_deref().unwrap_or("low");
+        Ok(Setting::read(&format!(
+            "setting\tquality\tQuality\tchoice\t{quality}\tlow=Low\thigh=High\n\
+             setting\tsoft\tPlay softly\ttoggle\t{}\n\
+             setting\tplan\tPlan\ttext\tMember\n",
+            u8::from(desk.soft)
+        )))
+    }
+
+    /// The club takes the quality and whether to play softly, but never softly in high
+    /// quality.
+    fn set(&self, id: &str, value: &str) -> Result<(), String> {
+        let mut desk = self.0.lock().unwrap();
+        desk.told.push((id.to_string(), value.to_string()));
+        match id {
+            "soft" if value == "1" && desk.quality.as_deref() == Some("high") => {
+                Err("The Club: not softly in high quality".into())
+            }
+            "soft" => {
+                desk.soft = value == "1";
+                Ok(())
+            }
+            "quality" => {
+                desk.quality = Some(value.to_string());
+                Ok(())
+            }
+            _ => Err("The Club: there is no such setting".into()),
+        }
     }
 }
 
@@ -278,6 +320,9 @@ fn a_sign_in_that_fails_says_why_and_one_given_up_says_nothing() {
             "In the library",
             "Account",
             "Sign In…",
+            "Quality",
+            "Play softly",
+            "Plan",
             "Folder",
             "Sources are kept in",
             "Show Sources Folder",
@@ -296,4 +341,118 @@ fn a_sign_in_that_fails_says_why_and_one_given_up_says_nothing() {
     // Sign In for a source that is not there reaches nothing
     app.set_preference("source.in.nobody", "");
     assert_eq!(app.signing_in(), None);
+}
+
+#[test]
+fn what_a_source_has_to_set_shows_in_the_preferences_and_is_set_there() {
+    let (mut app, desk) = with_club("accounts-settings");
+    // the page shows, and the club is asked what it has to set: a choice, a switch and a
+    // line to read, under its account, also with nobody signed in
+    app.command(command::PREFERENCES);
+    until(&mut app, "the club's settings", |app| {
+        says(app, "Quality").is_some()
+    });
+    let rows = rows(&app);
+    let at = |label: &str| rows.iter().position(|row| row.label == label).unwrap();
+    assert!(at("Account") < at("Quality") && at("Quality") < at("Folder"));
+    let quality = &rows[at("Quality")];
+    assert_eq!(quality.id, "source.set.club/quality");
+    let options = vec![
+        ("Low".to_string(), "low".to_string()),
+        ("High".to_string(), "high".to_string()),
+    ];
+    let value = "low".to_string();
+    assert_eq!(quality.kind, Kind::Choice { value, options });
+    assert_eq!(rows[at("Play softly")].kind, Kind::Toggle(false));
+    assert_eq!(rows[at("Play softly")].id, "source.set.club/soft");
+    // what is only read has no id: it cannot be set
+    assert_eq!(rows[at("Plan")].kind, Kind::Text("Member".into()));
+    assert_eq!(rows[at("Plan")].id, "");
+
+    // set: the page shows it at once, the club is told, and what it says then stays
+    let told = |desk: &Arc<Mutex<Desk>>| desk.lock().unwrap().told.clone();
+    app.set_preference("source.set.club/quality", "high");
+    assert_eq!(says(&app, "Quality").as_deref(), Some("high"));
+    until(&mut app, "the club told", |_| !told(&desk).is_empty());
+    assert_eq!(told(&desk), [("quality".to_string(), "high".to_string())]);
+    until(&mut app, "the club's word on it", |app| {
+        says(app, "Quality").as_deref() == Some("high")
+    });
+    // what the club does not take is as it was again, with the club's reason
+    app.set_preference("source.set.club/soft", "1");
+    assert_eq!(says(&app, "Play softly").as_deref(), Some("1"));
+    until(&mut app, "why not", |app| {
+        says(app, "The Club: not softly in high quality").is_some()
+    });
+    assert_eq!(says(&app, "Play softly").as_deref(), Some("0"));
+    // the reason goes with the next thing set
+    app.set_preference("source.set.club/quality", "low");
+    assert!(says(&app, "The Club: not softly in high quality").is_none());
+    until(&mut app, "the club told again", |_| told(&desk).len() == 3);
+    // set twice in a row, the club hears both in that order and the last one stays
+    app.set_preference("source.set.club/quality", "high");
+    app.set_preference("source.set.club/quality", "low");
+    until(&mut app, "the club told both", |_| told(&desk).len() == 5);
+    let last: Vec<String> = told(&desk)[3..].iter().map(|t| t.1.clone()).collect();
+    assert_eq!(last, ["high", "low"]);
+    assert_eq!(says(&app, "Quality").as_deref(), Some("low"));
+    // a club that cannot say what it has just now keeps its rows; one that refuses as
+    // well is as it was before the pick
+    desk.lock().unwrap().silent = true;
+    app.set_preference("source.set.club/quality", "high");
+    until(&mut app, "the club told a sixth time", |_| {
+        told(&desk).len() == 6
+    });
+    app.set_preference("source.set.club/soft", "1");
+    until(&mut app, "why not, again", |app| {
+        says(app, "The Club: not softly in high quality").is_some()
+    });
+    assert_eq!(says(&app, "Quality").as_deref(), Some("high"));
+    assert_eq!(says(&app, "Play softly").as_deref(), Some("0"));
+    assert_eq!(says(&app, "Plan").as_deref(), Some("Member"));
+    desk.lock().unwrap().silent = false;
+    app.set_preference("source.set.club/quality", "low");
+    until(&mut app, "the club told an eighth time", |_| {
+        told(&desk).len() == 8
+    });
+    // a value the setting does not take, a setting the club never named, a row that
+    // is only read and a source there is not: the club is not told
+    app.set_preference("source.set.club/quality", "loud");
+    app.set_preference("source.set.club/speed", "2");
+    app.set_preference("source.set.club/plan", "Owner");
+    app.set_preference("source.set.pub/quality", "high");
+    for _ in 0..20 {
+        app.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(told(&desk).len(), 8);
+    assert_eq!(says(&app, "Quality").as_deref(), Some("low"));
+}
+
+#[test]
+fn a_sign_in_keeps_what_it_says_while_a_setting_is_set_and_brings_the_settings_again() {
+    let (mut app, desk) = with_club("accounts-settings-in");
+    app.command(command::PREFERENCES);
+    until(&mut app, "the club's settings", |app| {
+        says(app, "Quality").is_some()
+    });
+    // a sign-in waits for the listener, with what the club said to do
+    app.set_preference("source.in.club", "");
+    until(&mut app, "what the club says", |app| {
+        says(app, "Type 1234 on that page").is_some()
+    });
+    // a setting set meanwhile, and one the club refuses: the club's words stay
+    app.set_preference("source.set.club/quality", "high");
+    app.set_preference("source.set.club/soft", "1");
+    until(&mut app, "why not", |app| {
+        says(app, "The Club: not softly in high quality").is_some()
+    });
+    assert!(says(&app, "Type 1234 on that page").is_some());
+    // what was set at the club behind the app's back shows after the sign-in
+    desk.lock().unwrap().quality = Some("low".into());
+    desk.lock().unwrap().answer = Some(true);
+    until(&mut app, "the sign-in's end", |app| {
+        app.signing_in().is_none()
+    });
+    assert_eq!(says(&app, "Quality").as_deref(), Some("low"));
 }
