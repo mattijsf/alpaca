@@ -279,8 +279,14 @@ they come back in this order (What to do next has it too):
     Recently Played and Never Played, with a Plays column. A play counts once half of a
     song was heard, or four minutes of it. Seen on the Mac: a six-second song counted
     after three, and showed under Most Played.
-  - [ ] Art in the list. A list of plays by date (today there is how often and when
-    last).
+  - [x] Art in the list: every album in the list of albums has its cover, the picture
+    one of its files carries or a `cover`, `folder`, `front`, `album` or `albumart`
+    picture beside it. Covers are read on a thread of their own when their rows come
+    into sight, made as small as they show, and the last 240 are kept in memory (5 MB at
+    most on a sharp screen); nothing is stored. Seen on the Mac with made-up covers,
+    also while the list is scrolled.
+  - [ ] A list of plays by date (today there is how often and when last). Covers beside
+    the tracks, and a larger one of the album picked.
   - [ ] Sources in the library, and all of them as one.
 
 ### The repository
@@ -561,6 +567,7 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, album covers in the library's list of albums.
 - 2026-11-30, the library counts plays and shows folders, Most Played, Recently Played
   and Never Played.
 - 2026-11-30, the Media Library has a window: folders in the Preferences, a scan on a

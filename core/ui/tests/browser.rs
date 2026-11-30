@@ -4,7 +4,7 @@
 //! the keys do. Nothing is drawn here; `golden.rs` has the pictures.
 
 use alpaca_ui::browser::{Browser, Narrow, Outcome, Pane, Spot};
-use alpaca_ui::list::{Column, Hit, List, HEAD_H, ROW_H};
+use alpaca_ui::list::{Column, Hit, List, HEAD_H, PICTURED_H, ROW_H};
 use alpaca_ui::panel::Palette;
 use alpaca_ui::text::UiFonts;
 use alpaca_ui::Rect;
@@ -311,4 +311,61 @@ fn the_buttons_the_wheel_and_the_corner_do_their_work() {
     browser.key("tab");
     browser.key("tab");
     assert_eq!(browser.focus(), Pane::Tracks);
+}
+
+#[test]
+fn rows_with_a_picture_are_higher() {
+    let (mut list, at) = list(100);
+    assert_eq!((list.row_height(), list.fit(at.height)), (ROW_H, 10));
+    list.set_pictured(true);
+    assert!(list.pictured());
+    assert_eq!((list.row_height(), list.fit(at.height)), (PICTURED_H, 5));
+    let third = at.top + HEAD_H + 2 * PICTURED_H + 5;
+    assert_eq!(list.hit(at, 110, third), Some(Hit::Row(2)));
+    list.key("end", at.height);
+    assert_eq!(list.shown(at.height), (95, 5));
+}
+
+#[test]
+fn a_picture_is_made_a_square_and_drawn_into_a_box() {
+    use alpaca_ui::paint::{draw, Bounds, Picture, Shape};
+    use alpaca_ui::Canvas;
+    // four wide and two high: red at the left, blue at the right, a green column each side
+    let (red, green, blue) = (0xffff_0000u32, 0xff00_ff00, 0xff00_00ff);
+    let wide = Picture {
+        w: 4,
+        h: 2,
+        pixels: vec![green, red, blue, green, green, red, blue, green],
+    };
+    // the middle square, as it is
+    let middle = wide.square(2).unwrap();
+    assert_eq!(middle.pixels, [red, blue, red, blue]);
+    // made one pixel: the mean of the four
+    assert_eq!(middle.square(1).unwrap().pixels, [0xff7f_007f]);
+    // made larger: every pixel as often as it takes
+    let large = middle.square(4).unwrap();
+    assert_eq!(large.pixels[..4], [red, red, blue, blue]);
+    let none = Picture {
+        w: 0,
+        h: 3,
+        pixels: Vec::new(),
+    };
+    assert!(none.square(2).is_none());
+
+    // drawn into a box of eight by eight at 2, 2: its pixels there, nothing outside
+    let mut canvas = Canvas::new(12, 12);
+    let mut fonts = UiFonts::new(None, None);
+    let shape = Shape::Image {
+        at: Bounds::new(2.0, 2.0, 8.0, 8.0),
+        radius: 0.0,
+        picture: std::sync::Arc::new(middle),
+    };
+    draw(&mut canvas, &mut fonts, std::slice::from_ref(&shape), None);
+    let at = |x: i32, y: i32| canvas.pixels[(y * 12 + x) as usize];
+    assert_eq!((at(3, 5), at(8, 5)), (red, blue));
+    assert_eq!((at(1, 5), at(10, 5), at(5, 1), at(5, 10)), (0, 0, 0, 0));
+    assert_eq!(
+        shape.bounds().cut_to(&Rect::new(0, 0, 12, 12)),
+        Rect::new(1, 1, 10, 10)
+    );
 }

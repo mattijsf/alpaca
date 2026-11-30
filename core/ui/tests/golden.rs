@@ -7,12 +7,13 @@
 //! now; look at the pictures before committing them.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use alpaca_ui::browser::{Browser, Pane, Rows};
 use alpaca_ui::dialog::{Dialog, Entry};
-use alpaca_ui::list::Column;
+use alpaca_ui::list::{Column, PICTURE};
 use alpaca_ui::menu::{self, Sheet};
-use alpaca_ui::paint::draw;
+use alpaca_ui::paint::{draw, Picture};
 use alpaca_ui::panel::{Kind, Page, Palette, Panel, Row};
 use alpaca_ui::text::UiFonts;
 use alpaca_ui::Canvas;
@@ -191,6 +192,22 @@ fn check_browser(name: &str, palette: Palette, scale: f32) {
     browser.choose(Pane::Tracks, Some(7));
     browser.list_mut(Pane::Tracks).sorted = Some((1, false));
     browser.wheel(500, 400, 3);
+    // the albums have pictures: one has a cover, a square of two colors, the other none
+    browser.list_mut(Pane::Albums).set_pictured(true);
+    let side_px = (PICTURE as f32 * scale).round() as i32;
+    let pixels = (0..side_px * side_px).map(|at| {
+        let (x, y) = (at % side_px, at / side_px);
+        if x + y < side_px {
+            0xffd0_6a2c
+        } else {
+            0xff2c_6ad0
+        }
+    });
+    let cover = Arc::new(Picture {
+        w: side_px,
+        h: side_px,
+        pixels: pixels.collect(),
+    });
     let side = ["Audio", "Recently Added", "Most Played", "Recently Played"];
     let rows = Rows {
         side: &|row| vec![side[row].to_string()],
@@ -210,6 +227,7 @@ fn check_browser(name: &str, palette: Palette, scale: f32) {
                 "11".into(),
             ],
         },
+        covers: &|row| (row == 1).then(|| cover.clone()),
         tracks: &|row| {
             vec![
                 format!("{}", row % 12 + 1),

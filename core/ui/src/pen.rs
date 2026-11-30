@@ -3,7 +3,9 @@
 //! What the app's own windows are drawn with: boxes, lines and text given in units, turned
 //! into shapes in pixels.
 
-use crate::paint::{Bounds, Color, Shape};
+use std::sync::Arc;
+
+use crate::paint::{Bounds, Color, Picture, Shape};
 use crate::text::UiFonts;
 use crate::Rect;
 
@@ -65,6 +67,35 @@ impl Pen<'_> {
             at,
             radius: 0.0,
             color,
+        });
+    }
+
+    /// `picture` in a box with corners round by `radius`; with no picture, `none` fills
+    /// the box.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn image(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radius: f32,
+        picture: Option<Arc<Picture>>,
+        none: Color,
+    ) {
+        let at = self.bounds(x, y, w, h);
+        let radius = radius * self.scale;
+        self.shapes.push(match picture {
+            Some(picture) => Shape::Image {
+                at,
+                radius,
+                picture,
+            },
+            None => Shape::Box {
+                at,
+                radius,
+                color: none,
+            },
         });
     }
 

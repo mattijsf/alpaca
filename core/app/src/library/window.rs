@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use alpaca_library::{Group, Index, Scope, Sort, Track, View};
 use alpaca_skin as skin;
 use alpaca_ui::browser::{Browser, Narrow, Outcome, Pane, Rows, Spot};
-use alpaca_ui::list::{Column, Hit};
+use alpaca_ui::list::{Column, Hit, PICTURE};
 use alpaca_ui::paint::{damage, draw, Shape};
 use alpaca_ui::{Canvas, Rect};
 
@@ -92,6 +92,8 @@ pub(crate) struct Window {
 struct Pages {
     artists: (usize, Vec<Vec<String>>),
     albums: (usize, Vec<Vec<String>>),
+    /// The ids of the albums that show, row for row; `None` for the row of all of them.
+    ids: Vec<Option<i64>>,
     tracks: (usize, Vec<Vec<String>>),
 }
 
@@ -283,6 +285,7 @@ impl Window {
             let count = self.browser.list(list).count().saturating_sub(1);
             vec![format!("All ({count} {of})"), String::new(), String::new()]
         };
+        let ids = std::cell::RefCell::new(Vec::new());
         let groups = |pane: Pane, of: &str, cells: &dyn Fn(&Group) -> Vec<String>| {
             let (first, showing) = self.browser.shown(pane);
             // the first row stands for all of them; the index's rows start after it
@@ -293,11 +296,18 @@ impl Window {
                 (Pane::Artists, false) => index.artists("", from, most),
                 _ => index.albums(artist, "", from, most),
             };
+            let found = found.unwrap_or_default();
             let mut rows: Vec<Vec<String>> = Vec::new();
-            if first == 0 && showing > 0 {
+            let all_shows = first == 0 && showing > 0;
+            if all_shows {
                 rows.push(all(pane, of));
             }
-            rows.extend(found.unwrap_or_default().iter().map(cells));
+            rows.extend(found.iter().map(cells));
+            if pane == Pane::Albums {
+                let mut ids = ids.borrow_mut();
+                ids.extend(all_shows.then_some(None));
+                ids.extend(found.iter().map(|group| Some(group.id)));
+            }
             (first, rows)
         };
         let artists = if folders {
@@ -336,6 +346,7 @@ impl Window {
         Pages {
             artists,
             albums,
+            ids: ids.into_inner(),
             tracks: (first, found.iter().map(cells).collect()),
         }
     }
@@ -401,6 +412,7 @@ impl App {
         let mut browser = Browser::new("Library", columns, self.palette());
         browser.placeholder = "Search".into();
         browser.list_mut(Pane::Side).reset(PLACES.len());
+        browser.list_mut(Pane::Albums).set_pictured(true);
         browser.choose(Pane::Side, Some(0));
         // where it was left, or in the middle of the screen the main window is on
         let kept: Vec<i32> = self
@@ -488,14 +500,29 @@ impl App {
         window.browser.palette = self.palette();
         window.browser.status = says;
         let roots = self.library_folders();
+        let scale = self.panel_look.scale;
+        let mut covers = std::mem::take(&mut self.library.covers);
         let pages = match index.as_ref() {
             Some(index) => {
                 window.refresh(index);
-                window.pages(index, &roots)
+                let pages = window.pages(index, &roots);
+                // the covers of the albums in sight, asked for where they are not known yet
+                let side = (PICTURE as f32 * scale).round() as i32;
+                covers.fresh(index.generation().unwrap_or(0), side);
+                covers.take();
+                for album in pages.ids.iter().flatten() {
+                    if covers.asked(*album) {
+                        continue;
+                    }
+                    let first = index.tracks(&View::of(Scope::Album(*album)), 0, 1);
+                    if let Some(track) = first.ok().and_then(|mut found| found.pop()) {
+                        covers.ask(*album, PathBuf::from(track.location));
+                    }
+                }
+                pages
             }
             None => Pages::default(),
         };
-        let scale = self.panel_look.scale;
         let active = self.active && window.focused;
         let mut fonts = match self.ui_fonts.take() {
             Some(fonts) => fonts,
@@ -507,6 +534,10 @@ impl App {
             artists: &|row| cells(&pages.artists, row),
             albums: &|row| cells(&pages.albums, row),
             tracks: &|row| cells(&pages.tracks, row),
+            covers: &|row| {
+                let at = row.checked_sub(pages.albums.0)?;
+                covers.of((*pages.ids.get(at)?)?)
+            },
         };
         let shapes = window.browser.draw(&mut fonts, active, scale, &rows);
         let whole = window.canvas.w != w || window.canvas.h != h || window.generation == 0;
@@ -534,6 +565,7 @@ impl App {
         }
         self.ui_fonts = Some(fonts);
         (self.library.window, self.library.index) = (Some(window), index);
+        self.library.covers = covers;
         flags
     }
 

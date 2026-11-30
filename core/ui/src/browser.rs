@@ -12,8 +12,11 @@
 
 mod draw;
 
+use std::sync::Arc;
+
 use crate::field::Field;
 use crate::list::{Column, Hit, List};
+use crate::paint::Picture;
 use crate::panel::Palette;
 use crate::parts::{self, CLOSE_DOT};
 use crate::text::UiFonts;
@@ -42,7 +45,7 @@ const GRIP: i32 = 16;
 /// The close button where it is not a Mac's dot.
 const CLOSE: i32 = 28;
 /// The part of the height the two lists to narrow by take, and the least they are high.
-const PANES_PART: f32 = 0.36;
+const PANES_PART: f32 = 0.42;
 const PANES_LEAST: i32 = 112;
 
 /// One of the window's four lists.
@@ -122,6 +125,9 @@ pub struct Rows<'a> {
     pub albums: &'a dyn Fn(usize) -> Vec<String>,
     /// A track.
     pub tracks: &'a dyn Fn(usize) -> Vec<String>,
+    /// An album's picture, asked for when the albums have pictures
+    /// ([`List::set_pictured`]); `None` for an album with none, or none yet.
+    pub covers: &'a dyn Fn(usize) -> Option<Arc<Picture>>,
 }
 
 /// A window to browse in.

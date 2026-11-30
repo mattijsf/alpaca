@@ -8,6 +8,7 @@
 //! scan opens the same file again on its thread, reads tags with [`alpaca_tags`], and the
 //! two do not wait for each other.
 
+mod art;
 mod window;
 
 use std::path::{Path, PathBuf};
@@ -50,6 +51,8 @@ pub(super) struct Library {
     /// Why the last scan ended badly; empty when it did not.
     failed: String,
     window: Option<window::Window>,
+    /// The covers of the albums the window shows.
+    covers: art::Covers,
     /// The file that plays, and whether its play was counted yet.
     heard: Option<(PathBuf, bool)>,
     /// Set when the window came, went or moved: the next step says so.
@@ -285,9 +288,14 @@ impl App {
         }
     }
 
-    /// Milliseconds until the scan is looked at again: a few times a second while one runs
-    /// and the window or the Preferences show it. `None` with nothing to look at.
+    /// Milliseconds until the library is looked at again: a few times a second while a scan
+    /// runs and the window or the Preferences show it, oftener while covers are read.
+    /// `None` with nothing to look at.
     pub(super) fn scan_due_ms(&self) -> Option<i64> {
+        // covers that are being read show as soon as they are there
+        if self.library.window.is_some() && self.library.covers.reading() {
+            return Some(40);
+        }
         let shown = self.library.window.is_some() || !self.panels.is_empty();
         (self.library.scan.is_some() && shown).then_some(250)
     }

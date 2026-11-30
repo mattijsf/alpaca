@@ -8,13 +8,19 @@
 //! A list is a part of a window ([`crate::browser`]): it is told the box it has, in the
 //! window's units, with every call that needs it.
 
-use crate::paint::Color;
+use std::sync::Arc;
+
+use crate::paint::{Color, Picture};
 use crate::panel::Palette;
 use crate::pen::{Cut, Pen};
 use crate::Rect;
 
-/// How high a row is, and the line of column titles over the rows.
+/// How high a row is.
 pub const ROW_H: i32 = 22;
+/// How high a row with a picture is.
+pub const PICTURED_H: i32 = 44;
+/// The side of a row's picture.
+pub const PICTURE: i32 = 36;
 /// How high the line of column titles is.
 pub const HEAD_H: i32 = 24;
 /// The room left and right of a cell's text.
@@ -78,6 +84,8 @@ pub struct List {
     pub sorted: Option<(usize, bool)>,
     /// Whether a line of column titles shows over the rows.
     header: bool,
+    /// Whether a row starts with a picture, and is as high as one.
+    pictured: bool,
     count: usize,
     first: usize,
     chosen: Option<usize>,
@@ -92,10 +100,30 @@ impl List {
             columns,
             sorted: None,
             header,
+            pictured: false,
             count: 0,
             first: 0,
             chosen: None,
             held: None,
+        }
+    }
+
+    /// Gives every row a picture at its start, or none: rows with one are higher.
+    pub fn set_pictured(&mut self, pictured: bool) {
+        self.pictured = pictured;
+    }
+
+    /// Whether rows have a picture.
+    pub fn pictured(&self) -> bool {
+        self.pictured
+    }
+
+    /// How high a row is.
+    pub fn row_height(&self) -> i32 {
+        if self.pictured {
+            PICTURED_H
+        } else {
+            ROW_H
         }
     }
 
@@ -141,7 +169,7 @@ impl List {
     /// How many whole rows show in a list `height` high: one at least.
     pub fn fit(&self, height: i32) -> usize {
         let rows = height - if self.header { HEAD_H } else { 0 };
-        (rows / ROW_H).max(1) as usize
+        (rows / self.row_height()).max(1) as usize
     }
 
     /// The rows that show in a list `height` high: the first, and how many.
@@ -212,7 +240,7 @@ impl List {
             return Some(Hit::Bar);
         }
         let (first, _) = self.shown(at.height);
-        let row = first + ((y - rows.top) / ROW_H) as usize;
+        let row = first + ((y - rows.top) / self.row_height()) as usize;
         (row < self.count).then_some(Hit::Row(row))
     }
 
@@ -290,7 +318,8 @@ impl List {
 
     /// The list as shapes in its box `at`. `lit` says whether the keys go to it, which
     /// shows in the color of the row chosen, `over` what the mouse is on, and `row` gives
-    /// a row's cells, one for each column. A list of one size always gives as many shapes.
+    /// a row's cells, one for each column; `picture` gives a row's picture, where rows
+    /// have one. A list of one size always gives as many shapes.
     pub(crate) fn draw(
         &self,
         out: &mut Pen,
@@ -298,7 +327,9 @@ impl List {
         p: &Palette,
         (lit, over): (bool, Option<Hit>),
         row: &dyn Fn(usize) -> Vec<String>,
+        picture: &dyn Fn(usize) -> Option<Arc<Picture>>,
     ) {
+        let high = self.row_height();
         let (x, y) = (at.left as f32, at.top as f32);
         let (w, h) = (at.width as f32, at.height as f32);
         out.fill(x, y, w, h, 6.0, p.card);
@@ -314,7 +345,7 @@ impl List {
         for n in 0..self.fit(at.height) {
             let (index, there) = (first + n, n < showing);
             let cells = if there { row(index) } else { Vec::new() };
-            let top = (rows.top + n as i32 * ROW_H) as f32;
+            let top = (rows.top + n as i32 * high) as f32;
             let chosen = there && self.chosen == Some(index);
             let under = there && over == Some(Hit::Row(index));
             let back = match (chosen, lit, under) {
@@ -327,9 +358,23 @@ impl List {
                 x + 3.0,
                 top + 1.0,
                 w - 6.0 - BAR_W as f32,
-                ROW_H as f32 - 2.0,
+                high as f32 - 2.0,
                 4.0,
                 back,
+            );
+            // the picture, or the place of one
+            let shown = (self.pictured && there).then(|| picture(index));
+            let blank = if shown.is_some() { p.control } else { Color(0) };
+            let side = if self.pictured { PICTURE as f32 } else { 0.0 };
+            let edge = (high as f32 - side) / 2.0;
+            out.image(
+                x + INSET as f32,
+                top + edge,
+                side,
+                side,
+                4.0,
+                shown.flatten(),
+                blank,
             );
             let bright = chosen && lit;
             for (place, (column, (left, wide))) in self.columns.iter().zip(&spans).enumerate() {
@@ -340,9 +385,15 @@ impl List {
                     (false, true) => p.text,
                     (false, false) => p.dim,
                 };
-                let cy = top + ROW_H as f32 / 2.0;
-                let room = (*wide - 2 * INSET) as f32;
-                let from = x + (*left + INSET) as f32;
+                let cy = top + high as f32 / 2.0;
+                // the first column starts after the picture
+                let taken = if self.pictured && place == 0 {
+                    PICTURE + INSET
+                } else {
+                    0
+                };
+                let room = (*wide - 2 * INSET - taken) as f32;
+                let from = x + (*left + INSET + taken) as f32;
                 if column.right {
                     out.text_right(said, from + room, cy, TEXT, ink, room);
                 } else {

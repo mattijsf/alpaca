@@ -6,8 +6,66 @@
 //!
 //! Everything here is in device pixels from the canvas's top left corner.
 
+use std::sync::Arc;
+
 use crate::text::{self, UiFonts};
 use crate::{Canvas, Rect};
+
+/// A picture: `w` by `h` pixels, rows top first, `0xAARRGGBB` with the color not multiplied
+/// by the alpha.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    /// Its width in pixels.
+    pub w: i32,
+    /// Its height in pixels.
+    pub h: i32,
+    /// The pixels.
+    pub pixels: Vec<u32>,
+}
+
+impl Picture {
+    /// The middle of the picture as a square of `side` by `side` pixels: what is wider
+    /// than high, or higher than wide, loses its ends. Every pixel of the square is the
+    /// mean of the pixels it stands for, so a large picture made small stays smooth.
+    /// `None` for a picture with nothing in it.
+    pub fn square(&self, side: i32) -> Option<Picture> {
+        let whole = self.w.min(self.h);
+        if whole <= 0 || side <= 0 || self.pixels.len() < (self.w * self.h) as usize {
+            return None;
+        }
+        let (left, top) = ((self.w - whole) / 2, (self.h - whole) / 2);
+        let mut pixels = Vec::with_capacity((side * side) as usize);
+        for y in 0..side {
+            let (y0, y1) = (
+                y * whole / side,
+                ((y + 1) * whole / side).max(y * whole / side + 1),
+            );
+            for x in 0..side {
+                let (x0, x1) = (
+                    x * whole / side,
+                    ((x + 1) * whole / side).max(x * whole / side + 1),
+                );
+                let mut sum = [0u32; 4];
+                for row in y0..y1.min(whole) {
+                    let at = ((top + row) * self.w + left) as usize;
+                    for pixel in &self.pixels[at + x0 as usize..at + x1.min(whole) as usize] {
+                        for (channel, sum) in sum.iter_mut().enumerate() {
+                            *sum += (pixel >> (channel * 8)) & 0xff;
+                        }
+                    }
+                }
+                let count = ((y1.min(whole) - y0) * (x1.min(whole) - x0)).max(1) as u32;
+                let mean = |channel: usize| (sum[channel] / count) << (channel * 8);
+                pixels.push(mean(0) | mean(1) | mean(2) | mean(3));
+            }
+        }
+        Some(Picture {
+            w: side,
+            h: side,
+            pixels,
+        })
+    }
+}
 
 /// A color with its opacity: `0xAARRGGBB`, the color not multiplied by the alpha.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +172,16 @@ pub enum Shape {
         /// Its color where it is darkest.
         color: Color,
     },
+    /// A picture filling a box whose corners are round by `radius`: its pixel nearest to
+    /// each of the box's. It is sharpest when it has the box's size.
+    Image {
+        /// The box.
+        at: Bounds,
+        /// How round its corners are.
+        radius: f32,
+        /// The picture.
+        picture: Arc<Picture>,
+    },
     /// A line of text.
     Text {
         /// The text.
@@ -137,7 +205,9 @@ impl Shape {
     /// The pixels the shape can touch.
     pub fn bounds(&self) -> Rect {
         match self {
-            Shape::Box { at, .. } | Shape::Ring { at, .. } => at.pixels(1.0),
+            Shape::Box { at, .. } | Shape::Ring { at, .. } | Shape::Image { at, .. } => {
+                at.pixels(1.0)
+            }
             Shape::Shadow { at, blur, .. } => at.pixels(*blur + 1.0),
             Shape::Line { points, width, .. } => {
                 let far = width / 2.0 + 1.0;
@@ -160,6 +230,7 @@ impl Shape {
     /// Whether the shape shows at all.
     fn seen(&self) -> bool {
         let color = match self {
+            Shape::Image { .. } => return true,
             Shape::Box { color, .. }
             | Shape::Ring { color, .. }
             | Shape::Line { color, .. }
@@ -279,6 +350,11 @@ pub fn draw(canvas: &mut Canvas, fonts: &mut UiFonts, shapes: &[Shape], only: Op
                 blur,
                 color,
             } => shadow(canvas, area, *at, *radius, *blur, *color),
+            Shape::Image {
+                at,
+                radius,
+                picture,
+            } => image(canvas, area, *at, *radius, picture),
             Shape::Text {
                 text,
                 x,
@@ -313,6 +389,33 @@ fn each(canvas: &mut Canvas, area: Rect, color: Color, covered: impl Fn(f32, f32
                 let i = (y * w + x) as usize;
                 over(&mut canvas.pixels[i], color.0, (c * a + 0.5) as u32);
             }
+        }
+    }
+}
+
+/// Lays `picture` over the pixels of `area` that the box `at` covers, its corners round
+/// by `radius`.
+fn image(canvas: &mut Canvas, area: Rect, at: Bounds, radius: f32, picture: &Picture) {
+    if picture.w <= 0 || picture.h <= 0 || at.w <= 0.0 || at.h <= 0.0 {
+        return;
+    }
+    if picture.pixels.len() < (picture.w * picture.h) as usize {
+        return;
+    }
+    let w = canvas.w;
+    for y in area.top..area.bottom() {
+        let py = y as f32 + 0.5;
+        let row = (((py - at.y) / at.h * picture.h as f32) as i32).clamp(0, picture.h - 1);
+        for x in area.left..area.right() {
+            let px = x as f32 + 0.5;
+            let covered = cover(distance(at, radius, px, py));
+            if covered <= 0.0 {
+                continue;
+            }
+            let column = (((px - at.x) / at.w * picture.w as f32) as i32).clamp(0, picture.w - 1);
+            let pixel = picture.pixels[(row * picture.w + column) as usize];
+            let alpha = (covered * (pixel >> 24) as f32 + 0.5) as u32;
+            over(&mut canvas.pixels[(y * w + x) as usize], pixel, alpha);
         }
     }
 }

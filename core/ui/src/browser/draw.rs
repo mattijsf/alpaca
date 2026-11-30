@@ -16,6 +16,9 @@ const SMALL_RADIUS: f32 = 6.0;
 const TEXT: f32 = 13.0;
 const TITLE: f32 = 14.0;
 
+/// What gives a row's picture.
+type Cover<'a> = &'a dyn Fn(usize) -> Option<std::sync::Arc<crate::paint::Picture>>;
+
 /// What gives a list's row.
 type Row<'a> = &'a dyn Fn(usize) -> Vec<String>;
 
@@ -90,8 +93,14 @@ impl Browser {
                 _ => None,
             };
             let lit = active && self.focus == pane;
+            let none: Cover = &|_| None;
+            let pictures = if pane == Pane::Albums {
+                rows.covers
+            } else {
+                none
+            };
             self.list(pane)
-                .draw(&mut out, self.rect(pane), &p, (lit, over), row);
+                .draw(&mut out, self.rect(pane), &p, (lit, over), row, pictures);
         }
         self.draw_bottom(&mut out);
         // the line around the window, over all of it
