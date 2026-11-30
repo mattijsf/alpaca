@@ -14,6 +14,7 @@ use alpaca_ui::browser::{Browser, Narrow, Pane};
 use alpaca_ui::paint::Shape;
 use alpaca_ui::{Canvas, Rect};
 
+use super::art::key;
 use super::beyond::Found;
 pub(super) use super::laid::{Col, SideRow};
 
@@ -89,6 +90,9 @@ pub(crate) struct Window {
     /// What is picked in the first list to narrow by, an artist or a folder, by its id in
     /// the index and its name; and the album picked.
     pub(super) artist: Option<(i64, String)>,
+    /// Whether the library holds no track of the artist picked: one a source lists.
+    /// What the source has of it then shows also while something is searched for.
+    pub(super) artist_bare: bool,
     pub(super) album: Option<i64>,
     /// The album picked as the index gave it: its title and who it is by find it again
     /// when the index was put in order anew, and the card over the tracks says them.
@@ -143,13 +147,21 @@ pub(crate) struct Window {
 pub(super) struct Pages {
     pub(super) artists: (usize, Vec<Vec<String>>),
     pub(super) albums: (usize, Vec<Vec<String>>),
-    /// The ids of the albums that show, row for row; `None` for the row of all of them.
+    /// What the cover of each album that shows is kept by, row for row: its id in the
+    /// index, or for an album a source found a number less than 0 ([`art::key`]);
+    /// `None` for the row of all of them.
+    ///
+    /// [`art::key`]: super::art::key
     pub(super) ids: Vec<Option<i64>>,
+    /// The albums among those that a source found: what the cover is kept by, the place
+    /// of the source among the window's, and the album's id there, to ask for it.
+    pub(super) lent: Vec<(i64, usize, String)>,
     pub(super) tracks: (usize, Vec<Vec<String>>),
     /// The rows of the tracks that show the track that plays.
     pub(super) playing: Vec<usize>,
-    /// The album each track that shows is on, by its id, and where the track plays
-    /// from: what its small picture is read by. 0 for a track the index does not hold.
+    /// What the small picture of each track that shows is kept by, and where the track
+    /// plays from, which is what the picture is read by: the id of the album it is on,
+    /// or for a track the index does not hold a number less than 0.
     pub(super) of: Vec<(i64, String)>,
 }
 
@@ -204,6 +216,7 @@ impl Window {
             pressed: false,
             focused: true,
             artist: None,
+            artist_bare: false,
             album: None,
             album_of: None,
             side: Vec::new(),
@@ -450,6 +463,7 @@ impl Window {
                     _ => index.artists(self.source(), "", row - 1, 1).ok(),
                 };
                 let group = found.and_then(|mut found| found.pop());
+                self.artist_bare = group.as_ref().is_some_and(|group| group.tracks == 0);
                 self.artist = group.map(|group| (group.id, group.name));
                 self.album = None;
             }
@@ -529,6 +543,7 @@ impl Window {
         if let Some((row, group)) = again {
             // after the row for all of them
             self.browser.choose(Pane::Artists, Some(row + 1));
+            self.artist_bare = group.tracks == 0 && self.by_artist();
             self.artist = Some((group.id, group.name));
             self.count(index, Pane::Artists);
         } else if lent.0.is_some() {
@@ -580,6 +595,7 @@ impl Window {
             vec![format!("All ({count} {of})"), String::new(), String::new()]
         };
         let ids = std::cell::RefCell::new(Vec::new());
+        let asks = std::cell::RefCell::new(Vec::new());
         let groups = |pane: Pane, of: &str, cells: &dyn Fn(&Group) -> Vec<String>| {
             let (first, showing) = self.browser.shown(pane);
             // the first row stands for all of them; the index's rows start after it
@@ -605,14 +621,23 @@ impl Window {
             let (lent, held) = self.found.of(pane);
             let after = (from + found.len() + 1).saturating_sub(held);
             let lent = lent.iter().skip(after).take(most - found.len());
-            let lent: Vec<Vec<String>> = lent.map(|(_, group)| Found::cells(pane, group)).collect();
+            let lent: Vec<&(usize, alpaca_sources::Group)> = lent.collect();
             if pane == Pane::Albums {
                 let mut ids = ids.borrow_mut();
                 ids.extend(all_shows.then_some(None));
                 ids.extend(found.iter().map(|group| Some(group.id)));
-                ids.extend(lent.iter().map(|_| None));
+                // a found album's cover is the source's to give, by the album's id there
+                for (at, group) in &lent {
+                    let key = self
+                        .sources
+                        .get(*at)
+                        .map(|shelf| key(&shelf.key, &group.id));
+                    let ask = key.map(|key| (key, *at, group.id.clone()));
+                    asks.borrow_mut().extend(ask);
+                    ids.push(key);
+                }
             }
-            rows.extend(lent);
+            rows.extend(lent.iter().map(|(_, group)| Found::cells(pane, group)));
             (first, rows)
         };
         let artists = if place == Place::Playlists {
@@ -671,12 +696,30 @@ impl Window {
             artists,
             albums,
             ids: ids.into_inner(),
+            lent: asks.into_inner(),
             tracks: (first, found.iter().map(cells).collect()),
             playing: playing.collect(),
             of: found
                 .iter()
-                .map(|track| (track.album_id, track.location.clone()))
+                .map(|track| (self.cover_of(track), track.location.clone()))
                 .collect(),
+        }
+    }
+
+    /// What the cover of `track`'s album is kept by: the album's id in the index, or for
+    /// a track the index does not hold a number less than 0 that the tracks of one
+    /// album of one source share, so that the source is asked for the album's cover
+    /// once.
+    fn cover_of(&self, track: &Track) -> i64 {
+        if track.album_id != 0 {
+            return track.album_id;
+        }
+        let shelf = self.sources.iter().find(|shelf| shelf.row == track.source);
+        let source = shelf.map_or("", |shelf| shelf.key.as_str());
+        if track.album.is_empty() {
+            key(source, &track.location)
+        } else {
+            key(source, &format!("{}\n{}", track.artist, track.album))
         }
     }
 

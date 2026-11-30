@@ -422,6 +422,9 @@ impl Index {
         rows.collect::<Result<_, _>>().map_err(said)
     }
 
+    /// An artist a catalog lists is among the artists found when every word typed starts
+    /// a word of its name, whether or not a track of it is found.
+    ///
     /// Narrows the lists of artists and albums to those with a track that `typed` finds
     /// in `source`, as [`View::searched`] finds tracks, until it is called again. With
     /// nothing typed the lists are whole again; and they stay whole when more than `most`
@@ -458,6 +461,33 @@ impl Index {
              INSERT OR IGNORE INTO found_album
                  SELECT DISTINCT t.album_id FROM found_place f CROSS JOIN track t ON {place} = f.pos;",
         ))?;
+        // an artist a catalog lists is found by its name, also with no track to find
+        // it by: every word typed starts a word of the name, as it would of a track
+        let named = typed.split(|c: char| !c.is_alphanumeric());
+        let named: Vec<String> = named
+            .filter(|word| !word.is_empty())
+            .map(|word| having(word)[1..].to_string())
+            .collect();
+        if !named.is_empty() {
+            let starts = "(l.name LIKE ? ESCAPE '\\' OR l.name LIKE ? ESCAPE '\\')";
+            let likes = vec![starts; named.len()].join(" AND ");
+            let listed = format!(
+                "INSERT OR IGNORE INTO found_artist
+                     SELECT a.id FROM lent l JOIN artist a ON a.name = l.name
+                     WHERE (?1 IS NULL OR l.source = ?1) AND {likes}"
+            );
+            // the name's first word, or one after a space
+            let pairs = named.iter().flat_map(|start| {
+                [
+                    Value::Text(start.clone()),
+                    Value::Text(format!("% {start}")),
+                ]
+            });
+            let of = part.source.map_or(Value::Null, Value::Integer);
+            self.db
+                .execute(&listed, params_from_iter(std::iter::once(of).chain(pairs)))
+                .map_err(said)?;
+        }
         self.narrowed.set(true);
         Ok(true)
     }

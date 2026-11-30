@@ -478,6 +478,19 @@ they come back in this order (What to do next has it too):
     a column's title gives the list back the order it has by itself. The list the keys
     go to has a line around it. The search says what it searches. The window opens a
     little larger. Seen on the Mac with the owner's library of a music source.
+  - [x] What a source has beyond the library, with its pictures (2026-12-01). A source
+    is asked for an album's cover by the id it named the album by (`picture <id>`,
+    optional as all of the contract is): an album a search found there, or one of an
+    artist it lists, has its cover in the list of albums and in the card over its
+    tracks. A track the index does not hold, of a playlist, a search or such an
+    artist, starts with its album's cover too, asked for by the track once for all
+    the tracks of one album. An artist a source lists is found by a search for its
+    name also when no track of it is the listener's, and picked then shows what the
+    source has of it. Seen on the Mac with a signed-in source: an artist followed
+    there with nothing in the library, its album with the cover and eleven tracks.
+    For such checks the shell writes its pictures later when told to
+    (`--dump-after <seconds>`). The example source `tones` gives a cover by an
+    album's id.
   - [ ] A list of plays by date (today there is how often and when last).
 
 ### The repository
@@ -758,6 +771,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-01, the library shows covers for albums and tracks only a music source has,
+  and finds an artist a source lists by name.
 - 2026-12-01, the library's window: places under headings with icons, an album's
   cover large over its tracks and small beside each track of a mixed list, columns
   that fit the window.

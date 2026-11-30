@@ -26,8 +26,8 @@ use alpaca_player::{location_kind, LocationKind};
 /// the shell does it: `--click x,y` and `--press-pref <id>` (each may be given more than once),
 /// `--hover x,y`, `--cycle <times>`, `--key <name>` and `--type <text>` (a key pressed
 /// in the window that has the keys, and text typed there),
-/// `--key-window <id>`, `--quit-after <seconds>`, `--dump <folder>`, `--bench <seconds>`, `--then-skin <file>` and
-/// `--hidden`.
+/// `--key-window <id>`, `--quit-after <seconds>`, `--dump <folder>` (after two seconds, or
+/// after `--dump-after <seconds>`), `--bench <seconds>`, `--then-skin <file>` and `--hidden`.
 #[derive(Debug, Default, Clone)]
 pub struct Options {
     /// The skin to wear in place of the one last worn.
@@ -56,6 +56,9 @@ pub struct Options {
     pub presets: Option<PathBuf>,
     /// `--dump`: the folder the shell writes every window into as a picture, before it quits.
     pub dump: Option<String>,
+    /// `--dump-after`: the seconds after which the shell writes the pictures, for what
+    /// takes its time to show, as a music source's answer; two when not said.
+    pub dump_after: Option<String>,
     /// `--bench`: the seconds the shell measures before it quits.
     pub bench: Option<String>,
     /// `--quit-after`: the seconds after which the shell quits as the menu's Quit does.
@@ -92,6 +95,7 @@ impl Options {
                 "--zoom" => options.zoom = value().and_then(|v| v.parse().ok()),
                 "--volume" => options.volume = value().and_then(|v| v.parse().ok()),
                 "--dump" => options.dump = value(),
+                "--dump-after" => options.dump_after = value(),
                 "--show-effects" => options.show_effects = true,
                 "--show-vis" => options.show_vis = true,
                 "--show-prefs" => options.show_prefs = true,

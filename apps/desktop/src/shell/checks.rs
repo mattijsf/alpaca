@@ -69,7 +69,7 @@ impl Bench {
 /// What the command line asks the shell to do by itself, with the moment for each, counted
 /// from `start`: a second in, the clicks, a fifth of a second apart, the mouse moved, the
 /// rows of the Preferences pressed, keys pressed and text typed a little later, the keys given to a window, a second skin worn and the
-/// app hidden; the pictures after two seconds; the stretch to measure after one; the quit
+/// app hidden; the pictures after two seconds, or when `--dump-after` says; the stretch to measure after one; the quit
 /// when it says.
 pub(super) fn planned(app: &App, start: Instant) -> Vec<(Instant, Check)> {
     let after = |seconds: f64| start + Duration::from_secs_f64(seconds.max(0.0));
@@ -114,10 +114,17 @@ pub(super) fn planned(app: &App, start: Instant) -> Vec<(Instant, Check)> {
     if app.options.hidden {
         checks.push((after(1.0), Check::Hide));
     }
-    if let Some(folder) = &app.options.dump {
-        checks.push((after(2.0), Check::Dump(PathBuf::from(folder))));
-    }
     let seconds = |text: &Option<String>| text.as_deref().and_then(|s| s.parse::<f64>().ok());
+    if let Some(folder) = &app.options.dump {
+        // no sooner than the keys and the text, and not never
+        let wait = seconds(&app.options.dump_after).unwrap_or(2.0);
+        let wait = if wait.is_finite() {
+            wait.clamp(2.0, 600.0)
+        } else {
+            2.0
+        };
+        checks.push((after(wait), Check::Dump(PathBuf::from(folder))));
+    }
     if let Some(seconds) = seconds(&app.options.bench) {
         checks.push((after(SETTLE), Check::BenchFrom));
         checks.push((after(SETTLE + seconds), Check::BenchTo));

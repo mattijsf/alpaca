@@ -188,7 +188,8 @@ impl Window {
         // the tracks of an artist or an album of the library are those and no others
         if place != Place::Playlists && (self.artist.is_some() || self.album.is_some()) {
             let lent = self.found.picked().is_some();
-            let keeps = typed.is_empty() || lent;
+            let bare = self.artist.is_some() && self.album.is_none() && self.artist_bare;
+            let keeps = typed.is_empty() || lent || bare;
             if !keeps {
                 look.beyond.clear();
             }
@@ -310,7 +311,9 @@ impl Window {
         };
         let by = match (&self.found.artist, &self.artist) {
             (Some(found), _) => vec![found.clone()],
-            (None, Some((_, name))) if typed.is_empty() => self.kept(index, name),
+            (None, Some((_, name))) if typed.is_empty() || self.artist_bare => {
+                self.kept(index, name)
+            }
             _ => Vec::new(),
         };
         let held = self.artist.as_ref().map(|(id, _)| *id);
@@ -351,7 +354,10 @@ impl Window {
             None if self.album.is_none() => by,
             None => Vec::new(),
         };
-        if lent {
+        // the tracks of such a group, or of an artist the library has no track of, are
+        // those and no others: not what a search found besides
+        let bare = self.artist.is_some() && self.album.is_none() && self.artist_bare;
+        if lent || bare {
             look.beyond.clear();
         }
         for (at, group) in &of_these {

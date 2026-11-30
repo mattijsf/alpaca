@@ -69,12 +69,24 @@ fn pictures(
     covers.take();
     large.fresh(generation, px(HEAD_PICTURE));
     large.take();
+    // an album a source found, by its id there
+    let lent = |shelf: usize, id: &str| {
+        let key = &window.sources.get(shelf)?.key;
+        let source = sources.iter().find(|source| source.id() == key)?;
+        Some(From::Source(source.clone(), id.to_string()))
+    };
     // the albums in sight
     for album in pages.ids.iter().flatten() {
-        if !covers.asked(*album) {
-            if let Some(from) = first(*album) {
-                covers.ask(*album, from);
-            }
+        if covers.asked(*album) {
+            continue;
+        }
+        let found = pages.lent.iter().find(|(key, ..)| key == album);
+        let from = match found {
+            Some((_, shelf, id)) => lent(*shelf, id),
+            None => first(*album),
+        };
+        if let Some(from) = from {
+            covers.ask(*album, from);
         }
     }
     // the albums the tracks in sight are on, small at each track's start
@@ -89,10 +101,21 @@ fn pictures(
             art.thumbs.push(covers.small(*album, px(THUMB)));
         }
     }
-    // the album picked, large in the card over its tracks
-    if let Some(album) = window.album.filter(|_| window.browser.head.is_some()) {
+    // the album picked, large in the card over its tracks: the index's, or one a
+    // source found
+    let found = window.found.album.as_ref().and_then(|(shelf, group)| {
+        let key = super::art::key(&window.sources.get(*shelf)?.key, &group.id);
+        Some((key, lent(*shelf, &group.id)))
+    });
+    let picked = match (found, window.album) {
+        (Some(found), _) => Some(found),
+        (None, Some(album)) => Some((album, None)),
+        (None, None) => None,
+    };
+    if let Some((album, from)) = picked.filter(|_| window.browser.head.is_some()) {
         if !large.asked(album) {
-            if let Some(from) = first(album) {
+            // an album of the index is read from a track of it
+            if let Some(from) = from.or_else(|| first(album)) {
                 large.ask(album, from);
             }
         }
@@ -427,7 +450,8 @@ impl App {
                     .unwrap_or_default()
             }
             (None, more) if more > 0 && window.place() != Place::Playlists => {
-                if window.browser.field.text().trim().is_empty() {
+                let typed = !window.browser.field.text().trim().is_empty();
+                if !typed || window.artist.is_some() {
                     // what the sources have of the artist picked, after the library's
                     let mut rows = window.beyond.iter().map(|track| track.source);
                     let one = rows.next().filter(|first| rows.all(|row| row == *first));

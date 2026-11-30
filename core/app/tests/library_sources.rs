@@ -182,6 +182,8 @@ impl MusicSource for Shop {
                 self.pictured.fetch_add(1, Ordering::Relaxed);
                 Ok(MAGENTA_PNG.to_vec())
             }
+            // an album the shop named as a group, by the group's id
+            "storms" => Ok(MAGENTA_PNG.to_vec()),
             _ => Err("no picture".into()),
         }
     }
@@ -699,4 +701,51 @@ fn a_source_that_says_it_is_as_it_was_is_not_listed_again() {
     let rows = page.unwrap().rows;
     let says = |label: &str| rows.iter().find(|r| r.label == label).map(Row::value);
     assert_eq!(says("In the library").as_deref(), Some("3 tracks"));
+}
+
+#[test]
+fn an_album_only_the_source_has_shows_its_cover_and_a_listed_artist_is_found_by_name() {
+    let shop = Shop {
+        keeps: true,
+        ..Shop::default()
+    };
+    let mut app = with("library-found-cover", shop);
+    app.command(command::LIBRARY);
+    app.step();
+    // a search the library holds nothing of: the shop finds an album, whose cover it
+    // gives by the album's id
+    app.type_text(LIBRARY_WINDOW, "storm");
+    answered(&mut app);
+    let shown = |app: &App| {
+        let windows = app.windows();
+        let window = windows.iter().find(|v| v.id == LIBRARY_WINDOW).unwrap();
+        window.pixels.iter().filter(|p| **p == MAGENTA).count()
+    };
+    let until = Instant::now() + Duration::from_secs(10);
+    while shown(&app) < 1100 {
+        assert!(Instant::now() < until, "no cover of the found album came");
+        std::thread::sleep(Duration::from_millis(10));
+        app.step();
+    }
+    // picked, it has the card over its tracks
+    library_click(&mut app, library_row(Pane::Albums, Narrow::Two, 1), false);
+    answered(&mut app);
+    assert_eq!(
+        app.library_head().map(|head| head.0).as_deref(),
+        Some("Storms")
+    );
+
+    // an artist the shop lists and the library has no track of is found by its name,
+    // and picked shows what the shop has of it though something is searched for
+    app.key_in(LIBRARY_WINDOW, "escape");
+    app.type_text(LIBRARY_WINDOW, "gal");
+    answered(&mut app);
+    // the keys are with the albums, where the press was: one list back, then the row
+    // after the one for all the artists
+    for key in ["shift+tab", "down", "down"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    let says = app.library_says();
+    assert!(says.ends_with("1 track at The Shop"), "{says}");
 }

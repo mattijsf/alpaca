@@ -136,10 +136,9 @@ impl Window {
     /// each: the card has the cover. A playlist's have their places in it. Any other
     /// list is of many albums: each track starts with its album's cover.
     pub(super) fn lay_tracks(&mut self, index: &Index) {
-        let place = self.place();
         let cols = self.columns();
         let album = self.album.is_some() || self.found.album.is_some();
-        let thumbs = !album && place != Place::Playlists;
+        let thumbs = !album;
         let tracks = self.browser.list_mut(Pane::Tracks);
         if cols != self.cols {
             tracks.columns = cols.iter().map(|col| col.column()).collect();
@@ -179,14 +178,8 @@ impl Window {
                 Col::Plays,
             ]
         } else if place == Place::Playlists {
-            let all = [
-                Col::Number,
-                Col::Title,
-                Col::Artist,
-                Col::Album,
-                Col::Length,
-            ];
-            all.to_vec()
+            // in the playlist's order, each track with its album's cover
+            vec![Col::Title, Col::Artist, Col::Album, Col::Length]
         } else {
             let mut cols = vec![
                 Col::Title,
@@ -211,7 +204,7 @@ impl Window {
             return Some(Head {
                 title: found.name.clone(),
                 detail: found.detail.clone(),
-                pictured: false,
+                pictured: true,
             });
         }
         let (id, album) = (self.album?, self.album_of.as_ref()?);

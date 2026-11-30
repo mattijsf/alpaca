@@ -493,8 +493,28 @@ fn an_artist_a_catalog_lists_is_among_the_artists_with_no_track_of_theirs() {
     assert_eq!(index.count(&View::of(Scope::Artist(hill.id))).unwrap(), 0);
     // the one the tracks name keeps their spelling and what it counts
     assert!(names(&artists).contains(&(held.0.as_str(), held.1)));
-    // where each is listed: the catalog's row and the id there, whatever the capitals
+    // a search finds the one with no track by its name, among all the music and in the
+    // catalog alone, and not by a word its name has not
+    let found = |index: &Index, source, typed: &str| -> Vec<String> {
+        assert!(index.narrow(source, typed, 2000).unwrap());
+        let found = index.artists(source, "", 0, 10).unwrap();
+        index.narrow(source, "", 2000).unwrap();
+        found.into_iter().map(|artist| artist.name).collect()
+    };
     let shop = index.catalogs().unwrap()[0].id;
+    assert_eq!(found(&index, None, "hil"), ["Hill"]);
+    assert_eq!(found(&index, Some(shop), "HILL"), ["Hill"]);
+    assert_eq!(
+        found(&index, Some(alpaca_library::FILES), "hill"),
+        [] as [&str; 0]
+    );
+    assert_eq!(found(&index, None, "hill dale"), [] as [&str; 0]);
+    assert_eq!(
+        found(&index, None, "ill"),
+        [] as [&str; 0],
+        "by a word's start"
+    );
+    // where each is listed: the catalog's row and the id there, whatever the capitals
     assert_eq!(
         index.lent(None, "hill").unwrap(),
         [(shop, "a1".to_string())]
