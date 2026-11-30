@@ -22,6 +22,7 @@
 pub mod settings;
 pub mod vis;
 
+mod accounts;
 mod bookmarks;
 mod checks;
 mod commands;
@@ -198,6 +199,8 @@ pub struct App {
     tip: Option<tips::Tip>,
     /// The Media Library: its index, its scan and its window.
     library: library::Library,
+    /// Who is signed in at the music sources, and the sign-in that runs.
+    accounts: accounts::Accounts,
     /// The row of a panel the mouse rests on that has something to say of itself.
     rest: Option<tips::Rest>,
     /// How many tooltips were drawn.
@@ -305,6 +308,7 @@ impl App {
             told: None,
             tip: None,
             library: library::Library::default(),
+            accounts: accounts::Accounts::default(),
             rest: None,
             tips_drawn: 0,
             settings,

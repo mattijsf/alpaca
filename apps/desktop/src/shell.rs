@@ -337,6 +337,8 @@ impl Shell {
                 }
                 Request::Open(file) => present::open(&file),
                 Request::Reveal(file) => present::reveal(&file),
+                // the program that opens a file opens a page in the browser
+                Request::Browse(page) => present::open(std::path::Path::new(&page)),
                 // the menu bar, where the system has one for an app
                 Request::Menu => {
                     let Some(app) = self.app.as_ref() else {

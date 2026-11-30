@@ -201,15 +201,17 @@ fn played(app: &App) -> Vec<(String, String)> {
 #[test]
 fn what_a_music_source_has_is_in_the_library_beside_the_files() {
     let mut app = with_shop("library-sources");
-    let page = app
-        .preference_pages()
-        .into_iter()
-        .find(|p| p.title == "Library")
-        .unwrap();
-    let says = |label: &str| page.rows.iter().find(|r| r.label == label).map(Row::value);
-    assert_eq!(says("The Shop").as_deref(), Some("3 tracks"));
+    let says = |page: &str, label: &str| {
+        let pages = app.preference_pages();
+        let page = pages.into_iter().find(|p| p.title == page).unwrap();
+        page.rows.iter().find(|r| r.label == label).map(Row::value)
+    };
+    assert_eq!(
+        says("Sources", "In the library").as_deref(),
+        Some("3 tracks")
+    );
     // the album the files have shows once among all the music, from the files
-    assert_eq!(says("Holds").as_deref(), Some("2 tracks"));
+    assert_eq!(says("Library", "Holds").as_deref(), Some("2 tracks"));
 
     app.command(command::LIBRARY);
     app.step();
@@ -402,8 +404,8 @@ fn a_source_that_says_it_is_as_it_was_is_not_listed_again() {
     let page = app
         .preference_pages()
         .into_iter()
-        .find(|p| p.title == "Library");
+        .find(|p| p.title == "Sources");
     let rows = page.unwrap().rows;
     let says = |label: &str| rows.iter().find(|r| r.label == label).map(Row::value);
-    assert_eq!(says("The Shop").as_deref(), Some("3 tracks"));
+    assert_eq!(says("In the library").as_deref(), Some("3 tracks"));
 }

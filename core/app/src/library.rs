@@ -16,6 +16,7 @@ mod kept;
 mod shown;
 mod window;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -25,9 +26,10 @@ use std::time::Duration;
 use alpaca_library::scan::{listed, scan, Done, Job, Page};
 use alpaca_library::{Catalog, Index, Read, Track};
 use alpaca_player::{Entry, AUDIO_TYPES};
-use alpaca_sources::{MusicSource, Question};
+use alpaca_sources::{Account, MusicSource, Question};
 use alpaca_ui::panel::{Kind, Row};
 
+use super::accounts::News;
 use super::{App, Ask, Request};
 
 pub use window::LIBRARY_WINDOW;
@@ -72,6 +74,8 @@ struct Scan {
     stop: Arc<AtomicBool>,
     told: Arc<Mutex<Done>>,
     thread: Option<JoinHandle<Result<Done, String>>>,
+    /// The sources the listener signed out of, whose tracks this scan takes out.
+    left: Vec<String>,
 }
 
 impl Drop for Scan {
@@ -101,10 +105,13 @@ fn read(file: &Path) -> Option<Read> {
 }
 
 /// A music source as the index files it: by its id, its tracks at their places in a
-/// playlist, with the stamp it gives now, which it is asked for.
-fn catalog(source: &dyn MusicSource) -> Catalog {
+/// playlist, with the stamp it gives now, which it is asked for. One that nobody is
+/// signed in to (`out`) is not asked, and has none.
+fn catalog(source: &dyn MusicSource, out: bool) -> Catalog {
     let place = alpaca_sources::address(source.id(), "");
-    let stamp = source.ask(&Question::Stamp, 0);
+    let stamp = (!out)
+        .then(|| source.ask(&Question::Stamp, 0).ok())
+        .flatten();
     Catalog {
         key: source.id().to_string(),
         name: source.name().to_string(),
@@ -205,6 +212,10 @@ impl App {
     /// Starts a scan of the library's folders and of what the music sources have, on a
     /// thread of its own; while one runs, another follows it. Nothing happens in an app
     /// with no folder for its settings.
+    ///
+    /// A source that nobody is signed in to is not asked what it has, and what the index
+    /// holds of it stays: a sign-in that ran out does not empty the library. Its tracks
+    /// go when the listener signed out of it since the last scan.
     pub fn scan_library(&mut self) {
         let Some(file) = self.library_file() else {
             return;
@@ -220,13 +231,27 @@ impl App {
         let folders = self.library_folders();
         self.find_sources();
         let sources = self.player.borrow().sources().to_vec();
+        let (left, seen) = (self.accounts.take_left(), self.accounts.telling());
+        let leaving = left.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let told = Arc::new(Mutex::new(Done::default()));
         let (stopping, telling) = (stop.clone(), told.clone());
         let work = move || {
             let index = Index::open(&file)?;
             index.set_patience(PATIENCE)?;
-            let catalogs: Vec<Catalog> = sources.iter().map(|s| catalog(s.as_ref())).collect();
+            // whether nobody is signed in to each source, which the app hears of too
+            let out = |source: &Arc<dyn MusicSource>| {
+                let account = source.account();
+                let out = account == Account::Out;
+                let _ = seen.send((source.id().to_string(), News::Seen(account)));
+                out
+            };
+            let out: HashMap<&str, bool> = sources.iter().map(|s| (s.id(), out(s))).collect();
+            let signed_out = |key: &str| out.get(key).copied().unwrap_or(false);
+            let catalogs: Vec<Catalog> = sources
+                .iter()
+                .map(|s| catalog(s.as_ref(), signed_out(s.id())))
+                .collect();
             let job = Job {
                 folders: &folders,
                 list: &|folder| listed(folder, &is_music),
@@ -234,6 +259,10 @@ impl App {
                 stop: &stopping,
                 catalogs: &catalogs,
                 page: &|catalog, at| {
+                    if signed_out(&catalog.key) {
+                        // left as it is, or listed as having nothing
+                        return leaving.contains(&catalog.key).then(|| (Vec::new(), false));
+                    }
                     let source = sources.iter().find(|s| s.id() == catalog.key)?;
                     page(source.as_ref(), at)
                 },
@@ -255,9 +284,13 @@ impl App {
                     stop,
                     told,
                     thread: Some(thread),
+                    left,
                 });
             }
-            Err(why) => self.library.failed = format!("The scan did not start: {why}"),
+            Err(why) => {
+                self.library.failed = format!("The scan did not start: {why}");
+                self.accounts.put_back(left);
+            }
         }
     }
 
@@ -269,8 +302,18 @@ impl App {
 
     /// Puts `tracks` of the library in place of the playlist and plays from the one at
     /// `from` on, or with `None` adds them to the playlist. A source's track joins the
-    /// list as the library has it, with no question to its source.
+    /// list as the library has it, with no question to its source. Tracks of a source
+    /// that nobody is signed in to stay out, and the listener is told why.
     pub(super) fn play_library(&mut self, tracks: &[Track], from: Option<usize>) {
+        let source = |track: &Track| alpaca_sources::parts(Path::new(&track.location));
+        let refused = |track: &Track| source(track).filter(|(id, _)| self.accounts.out(id));
+        if let Some((id, _)) = tracks.iter().find_map(refused) {
+            let all = tracks.iter().all(|track| refused(track).is_some());
+            self.say_signed_out(&id);
+            if all {
+                return;
+            }
+        }
         if from.is_some() {
             self.change_list(|player| player.clear());
         }
@@ -283,8 +326,11 @@ impl App {
                     start = added;
                 }
                 let location = Path::new(&track.location);
-                if alpaca_sources::parts(location).is_none() {
+                let Some((id, _)) = alpaca_sources::parts(location) else {
                     added += player.add_location(location);
+                    continue;
+                };
+                if self.accounts.out(&id) {
                     continue;
                 }
                 let (title, artist) = (&track.title, &track.artist);
@@ -296,6 +342,19 @@ impl App {
         if from.is_some() && added > 0 {
             self.player.borrow_mut().play_index(start.min(added - 1));
         }
+    }
+
+    /// How many tracks the index holds of each music source, by the source's id.
+    pub(super) fn library_holds(&self) -> HashMap<String, i64> {
+        let index = self.library.index.as_ref();
+        let catalogs = index.and_then(|index| index.catalogs().ok());
+        let held = catalogs.unwrap_or_default().into_iter();
+        held.map(|catalog| (catalog.by, catalog.tracks)).collect()
+    }
+
+    /// Lets go of what the library's window asked the music sources: it asks again.
+    pub(super) fn library_forget_asks(&mut self) {
+        self.library.asks.forget();
     }
 
     /// Whether a scan of the library runs.
@@ -313,12 +372,17 @@ impl App {
         let mut changed = now != self.library.done;
         self.library.done = now;
         if scan.thread.as_ref().is_none_or(JoinHandle::is_finished) {
-            let scan = self.library.scan.take();
+            let mut scan = self.library.scan.take();
+            let left = scan.as_mut().map(|scan| std::mem::take(&mut scan.left));
             let thread = scan.and_then(|mut scan| scan.thread.take());
             match thread.map(JoinHandle::join) {
                 Some(Ok(Ok(done))) => self.library.done = done,
                 Some(Ok(Err(why))) => self.library.failed = format!("The scan: {why}"),
                 _ => self.library.failed = "The scan broke off".into(),
+            }
+            // a scan that failed took nothing out: the next one does
+            if !self.library.failed.is_empty() {
+                self.accounts.put_back(left.unwrap_or_default());
             }
             changed = true;
             self.panels_stale = true;
@@ -413,17 +477,6 @@ impl App {
             rows.push(row(&id, "Take This Folder Off the List", Kind::Action));
         }
         rows.push(row("library.add", "Add Folder…", Kind::Action));
-        // what the music sources have is in the library too
-        let index = self.library.index.as_ref();
-        let catalogs = index.and_then(|index| index.catalogs().ok());
-        let catalogs = catalogs.unwrap_or_default();
-        if !catalogs.is_empty() {
-            rows.push(row("", "Sources", Kind::Heading));
-        }
-        for catalog in catalogs {
-            let holds = format!("{} tracks", catalog.tracks);
-            rows.push(row("", &catalog.name, Kind::Text(holds)));
-        }
         rows.push(row("", "Index", Kind::Heading));
         // the index is opened by the first scan, or by the window
         let all = alpaca_library::View::of(alpaca_library::Scope::All);

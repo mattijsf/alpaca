@@ -26,7 +26,12 @@ impl App {
             return;
         }
         if let Some(folder) = self.sources_folder() {
-            self.player.borrow_mut().set_sources(sources::find(&folder));
+            let kept = self
+                .config
+                .as_ref()
+                .map(|config| config.join("Source Data"));
+            let found = sources::find(&folder, kept.as_deref());
+            self.player.borrow_mut().set_sources(found);
         }
     }
 
@@ -41,11 +46,16 @@ impl App {
     }
 
     /// Plays everything the source at `index` has, in place of the playlist: its tracks are
-    /// asked for a page at a time. A source that cannot answer is said so.
+    /// asked for a page at a time. A source that cannot answer is said so, and so is one
+    /// that nobody is signed in to.
     pub fn play_source(&mut self, index: usize) {
         let Some(source) = self.player.borrow().sources().get(index).cloned() else {
             return;
         };
+        if self.accounts.out(source.id()) {
+            self.say_signed_out(source.id());
+            return;
+        }
         let mut tracks = Vec::new();
         for page in 0.. {
             match source.ask(&Question::Tracks(String::new()), page) {

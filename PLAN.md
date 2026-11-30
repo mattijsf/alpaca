@@ -239,9 +239,28 @@ they come back in this order (What to do next has it too):
     PNG or a JPEG file), and may say a stamp (`ask stamp`): a text that stays the same
     while all it has is as it was. Both are optional; a source with neither is used as
     before.
-  - [ ] Open: the contract's final shape (a program per question now), the App Store's
-    sandbox (ExtensionKit there, `spikes/`), a source's account and settings, and the
-    version check.
+  - [x] A source may have an account. It says who is signed in (`account`), signs the
+    listener in (`account in`: a line each for a page to open in the browser and for
+    what to tell the listener, until it is done) and out (`account out`). Preferences >
+    Sources has each source with how much the library holds of it, who is signed in,
+    Sign In… or Sign Out, what the source says while a sign-in runs with a way to give it
+    up, and why one failed. The app opens the pages itself, on the web only. A program
+    that fails says why in its last line on its standard error, which the listener is
+    shown. A program is given a folder to keep things in (`ALPACA_SOURCE_DATA`, `Source
+    Data/<id>` beside `Sources`), apart from the one it is in, for the listener alone. A
+    source nobody is signed in to is not asked by a scan and keeps what the library holds
+    of it, so a sign-in that ran out empties nothing; its tracks stay out of the playlist
+    with a word on where to sign in, and the library's window says so in its bottom line.
+    After Sign Out its tracks go from the library. All of it is optional and the lines'
+    version stays 1. The example `tones` has a pretend sign-in on a page it serves.
+    Seen on the Mac in the dev app. Not run on Windows or Linux.
+    Not yet: a track that fails while it plays is only in the log (a file's too); a
+    program that never answers is waited for without end, as it was before; what a
+    source's program starts itself is not ended with it.
+  - [ ] Open: a source that stays running (a program per question means a new session
+    with a service for every question and every track), a source's settings, Add
+    Source… that unpacks a downloaded source into the folder, the App Store's sandbox
+    (ExtensionKit there, `spikes/`), and the version check.
 - [ ] 9. The Media Library: every song the listener has, and later what the sources have,
   by artist, album, genre and folder, searched as one types, played or enqueued from
   there, for hundreds of thousands of tracks. Decided with the owner on 2026-11-30: an
@@ -633,6 +652,9 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, a source with an account: sign-in and sign-out from Preferences > Sources,
+  a folder for what a source keeps, a failed program's own words shown. For the owner's
+  streaming service on the desktop, whose source is a program outside this repository.
 - 2026-11-30, the covers sources gave are kept on disk between runs.
 - 2026-11-30, sources give covers and say whether what they have changed.
 - 2026-11-30, the library asks the sources while its window shows: their playlists, and

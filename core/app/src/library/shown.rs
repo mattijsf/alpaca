@@ -265,7 +265,7 @@ impl App {
     }
 
     /// The line at the window's bottom: how many tracks it shows, and what the scan does.
-    fn library_says(&self) -> String {
+    pub fn library_says(&self) -> String {
         let Some(window) = self.library.window.as_ref() else {
             return String::new();
         };
@@ -281,8 +281,15 @@ impl App {
         } else {
             ""
         };
+        // a source nobody is signed in to lists and plays nothing
+        let out = self.signed_out();
+        let out = if out.is_empty() {
+            String::new()
+        } else {
+            format!("  ·  not signed in to {}", out.join(", "))
+        };
         if window.place() == Place::Playlists && window.list.is_none() {
-            return format!("{} playlists{asking}", window.lists.len());
+            return format!("{} playlists{asking}{out}", window.lists.len());
         }
         let tracks = match list.picked_count() {
             0 | 1 => list.count().to_string(),
@@ -300,7 +307,7 @@ impl App {
         } else {
             String::new()
         };
-        format!("{tracks} tracks{found}{asking}{scan}")
+        format!("{tracks} tracks{found}{asking}{scan}{out}")
     }
 
     /// The window for the shell: its id, its frame, its pixels.

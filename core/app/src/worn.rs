@@ -509,6 +509,7 @@ impl App {
         self.let_go_when_due();
         self.fade_step();
         let mut flags = self.skin.as_mut().map_or(0, |skin| skin.step());
+        self.follow_accounts();
         flags |= self.step_panels();
         flags |= self.step_library();
         flags |= self.step_dialog();
@@ -558,6 +559,7 @@ impl App {
             self.release_due_ms(),
             self.rest_due_ms(),
             self.scan_due_ms(),
+            self.accounts_due_ms(),
         ]
         .into_iter()
         .flatten()
