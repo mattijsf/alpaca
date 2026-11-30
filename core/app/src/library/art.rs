@@ -4,16 +4,21 @@
 //! or from a picture beside it, or asked of the music source the album is of. That is
 //! done off the main thread, on one thread for files and one for sources, so a slow
 //! source does not hold up the files' covers. A cover is made as small as the list shows
-//! it and kept while it is likely to be looked at again. Nothing is stored: a cover costs
-//! its reading the first time its row comes into sight.
+//! it and kept while it is likely to be looked at again. A file's cover is not stored: it
+//! costs its reading the first time its row comes into sight. A picture a source gave is
+//! kept in a folder ([`Store`]), so that the source is asked for it once: the next run
+//! reads it there, on the thread for files, also while the source is away.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
+use std::time::Duration;
 
 use alpaca_sources::MusicSource;
 use alpaca_ui::paint::Picture;
+
+use super::kept::Store;
 
 /// How many covers are kept: those last asked for.
 const KEPT: usize = 240;
@@ -26,6 +31,16 @@ const NAMES: [&str; 5] = ["cover", "folder", "front", "album", "albumart"];
 const ENDINGS: [&str; 3] = ["jpg", "jpeg", "png"];
 /// The largest picture file that is read, in bytes.
 const LARGEST: u64 = 24 * 1024 * 1024;
+/// The folder, beside the settings, the sources' pictures are kept in.
+const FOLDER: &str = "Covers";
+/// The most that folder holds, in bytes: some thousands of albums' pictures.
+const MOST: u64 = 256 * 1024 * 1024;
+/// How long a picture kept is taken for the one the source has. After that the source is
+/// asked again, and the picture kept shows when it does not answer.
+const AGED: Duration = Duration::from_secs(90 * 24 * 60 * 60);
+/// The threads: the one that reads files, and the one that asks sources.
+const FILES: usize = 0;
+const SOURCES: usize = 1;
 
 /// Where an album's cover is read from: one of its tracks.
 pub(crate) enum From {
@@ -42,6 +57,8 @@ struct Ask {
     generation: i64,
     from: From,
     side: i32,
+    /// For a source's track: only what is kept of it is looked at, the source is not asked.
+    kept: bool,
 }
 
 /// What came of reading a cover.
@@ -52,6 +69,8 @@ enum Read {
     None,
     /// The cover.
     Cover(Picture),
+    /// No picture of the source's track is kept: the source is to be asked.
+    NotKept(From),
 }
 
 /// What came of an [`Ask`].
@@ -68,6 +87,8 @@ pub(crate) struct Covers {
     asks: [Option<Sender<Ask>>; 2],
     /// Where the answers of both come, and the end the threads write to.
     answers: Option<(Sender<Answer>, Receiver<Answer>)>,
+    /// The sources' pictures kept between runs; none for an app with no folder for them.
+    store: Option<Arc<Store>>,
     /// The ordering of the index the albums' ids are of, and the side covers are made to.
     generation: i64,
     side: i32,
@@ -101,50 +122,76 @@ impl Covers {
         self.have.contains_key(&album) || self.waiting.contains(&album)
     }
 
+    /// The sources' pictures are kept in a folder of `config`, the folder of the settings.
+    /// The first folder said stays.
+    pub(crate) fn keep_in(&mut self, config: Option<&Path>) {
+        if let (None, Some(config)) = (&self.store, config) {
+            self.store = Some(Arc::new(Store::new(config.join(FOLDER), MOST)));
+        }
+    }
+
     /// Asks for the cover of `album`, to be read from `from`, one of its tracks.
     pub(crate) fn ask(&mut self, album: i64, from: From) {
-        let (thread, name) = match from {
-            From::File(_) => (0, "library covers"),
-            From::Source(..) => (1, "library source covers"),
+        // a source's picture is looked for among those kept first
+        let kept = matches!(from, From::Source(..)) && self.store.is_some();
+        let thread = match from {
+            From::Source(..) if !kept => SOURCES,
+            _ => FILES,
         };
-        let answering = &self.answers.get_or_insert_with(channel).0;
-        if self.asks[thread].is_none() {
-            let (asks, asked) = channel();
-            let answering = answering.clone();
-            let reading = std::thread::Builder::new().name(name.into());
-            if reading.spawn(move || read_all(&asked, &answering)).is_ok() {
-                self.asks[thread] = Some(asks);
-            }
-        }
         let ask = Ask {
             album,
             generation: self.generation,
             from,
             side: self.side,
+            kept,
         };
-        let asks = self.asks[thread].as_ref();
-        if asks.is_some_and(|asks| asks.send(ask).is_ok()) {
+        if self.send(thread, ask) {
             self.waiting.push(album);
         }
     }
 
+    /// Hands `ask` to a thread, which is started when this is its first. False when there
+    /// is no such thread.
+    fn send(&mut self, thread: usize, ask: Ask) -> bool {
+        let answering = &self.answers.get_or_insert_with(channel).0;
+        if self.asks[thread].is_none() {
+            let (asks, asked) = channel();
+            let answering = answering.clone();
+            let store = self.store.clone();
+            let name = ["library covers", "library source covers"][thread];
+            let reading = std::thread::Builder::new().name(name.into());
+            let read = move || read_all(&asked, &answering, store.as_deref());
+            if reading.spawn(read).is_ok() {
+                self.asks[thread] = Some(asks);
+            }
+        }
+        let asks = self.asks[thread].as_ref();
+        asks.is_some_and(|asks| asks.send(ask).is_ok())
+    }
+
     /// Takes the covers read since the last look. True when one came that shows.
     pub(crate) fn take(&mut self) -> bool {
-        let Some((_, answers)) = self.answers.as_ref() else {
-            return false;
-        };
         let mut came = false;
-        while let Ok(answer) = answers.try_recv() {
+        let mut not_kept = Vec::new();
+        let answers = self.answers.iter().flat_map(|answers| answers.1.try_iter());
+        for answer in answers {
             if answer.generation != self.generation {
                 continue;
             }
-            self.waiting.retain(|album| *album != answer.album);
             let cover = match answer.read {
+                Read::NotKept(from) => {
+                    not_kept.push((answer.album, from));
+                    continue;
+                }
                 // it is asked for again when its row is still in sight
-                Read::LetGo => continue,
+                Read::LetGo => {
+                    self.waiting.retain(|album| *album != answer.album);
+                    continue;
+                }
                 Read::None => None,
                 Read::Cover(cover) => Some(Arc::new(cover)),
             };
+            self.waiting.retain(|album| *album != answer.album);
             came |= cover.is_some();
             self.have.insert(answer.album, cover);
             self.order.push_back(answer.album);
@@ -152,6 +199,18 @@ impl Covers {
                 if let Some(old) = self.order.pop_front() {
                     self.have.remove(&old);
                 }
+            }
+        }
+        for (album, from) in not_kept {
+            let ask = Ask {
+                album,
+                generation: self.generation,
+                from,
+                side: self.side,
+                kept: false,
+            };
+            if !self.send(SOURCES, ask) {
+                self.waiting.retain(|waits| *waits != album);
             }
         }
         came
@@ -165,7 +224,7 @@ impl Covers {
 
 /// A thread: reads the covers asked of it until nobody asks any more. With more waiting
 /// than a window shows, the oldest are answered unread.
-fn read_all(asked: &Receiver<Ask>, answers: &Sender<Answer>) {
+fn read_all(asked: &Receiver<Ask>, answers: &Sender<Answer>, store: Option<&Store>) {
     let mut waiting: VecDeque<Ask> = VecDeque::new();
     loop {
         if waiting.is_empty() {
@@ -197,7 +256,7 @@ fn read_all(asked: &Receiver<Ask>, answers: &Sender<Answer>) {
         let answer = Answer {
             album: ask.album,
             generation: ask.generation,
-            read: cover(&ask.from, ask.side).map_or(Read::None, Read::Cover),
+            read: read(ask.from, ask.side, ask.kept, store),
         };
         if answers.send(answer).is_err() {
             return;
@@ -207,16 +266,44 @@ fn read_all(asked: &Receiver<Ask>, answers: &Sender<Answer>) {
 
 /// The cover of the album the track `from` is on, as a square of `side` pixels: the
 /// picture a file carries, else a picture beside it by one of the usual names; or the
-/// picture its source gives of the track.
-fn cover(from: &From, side: i32) -> Option<Picture> {
-    let bytes = match from {
+/// picture of a source's track. With `kept` that is the one in `store` when it is not too
+/// old; without, the one the source gives, which is kept from then on, and the one that
+/// was kept when the source gives none now.
+fn read(from: From, side: i32, kept: bool, store: Option<&Store>) -> Read {
+    let bytes = match &from {
         From::File(file) => {
             let carried = alpaca_tags::picture(file).map(|picture| picture.bytes);
-            carried.or_else(|| beside(file))?
+            carried.or_else(|| beside(file))
         }
-        From::Source(source, track) => source.picture(track).ok()?,
+        From::Source(source, track) => {
+            let name = format!("{}\t{track}", source.id());
+            if kept {
+                let had = store.and_then(|store| store.get(&name));
+                let recent = had.filter(|had| had.1 < AGED);
+                // one that is no picture any more is asked for again as well
+                return match recent.and_then(|had| square(&had.0, side)) {
+                    Some(cover) => Read::Cover(cover),
+                    None => Read::NotKept(from),
+                };
+            }
+            match source.picture(track) {
+                Ok(bytes) => {
+                    if let Some(store) = store {
+                        store.put(&name, &bytes);
+                    }
+                    Some(bytes)
+                }
+                Err(_) => store.and_then(|store| store.get(&name)).map(|had| had.0),
+            }
+        }
     };
-    let read = alpaca_skin::host::read_picture(&bytes)?;
+    let cover = bytes.and_then(|bytes| square(&bytes, side));
+    cover.map_or(Read::None, Read::Cover)
+}
+
+/// The picture file `bytes` as a square of `side` pixels.
+fn square(bytes: &[u8], side: i32) -> Option<Picture> {
+    let read = alpaca_skin::host::read_picture(bytes)?;
     let whole = Picture {
         w: read.w,
         h: read.h,
@@ -242,4 +329,89 @@ fn beside(file: &Path) -> Option<Vec<u8>> {
         })?;
     let small = found.metadata().is_ok_and(|meta| meta.len() <= LARGEST);
     small.then(|| std::fs::read(found.path()).ok()).flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use alpaca_sources::{Answer, Question};
+
+    use super::*;
+
+    /// A picture file of one color: four pixels a side.
+    const PNG: [u8; 74] = [
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 4, 8, 2,
+        0, 0, 0, 38, 147, 9, 41, 0, 0, 0, 17, 73, 68, 65, 84, 120, 218, 99, 248, 207, 240, 31, 142,
+        24, 136, 227, 0, 0, 61, 33, 31, 225, 165, 206, 57, 252, 0, 0, 0, 0, 73, 69, 78, 68, 174,
+        66, 96, 130,
+    ];
+
+    /// A source with a picture of every track while it is open.
+    #[derive(Default)]
+    struct Shop {
+        shut: AtomicBool,
+        asked: AtomicUsize,
+    }
+
+    impl MusicSource for Shop {
+        fn id(&self) -> &'static str {
+            "shop"
+        }
+
+        fn name(&self) -> &'static str {
+            "The Shop"
+        }
+
+        fn ask(&self, _: &Question, _: u32) -> Result<Answer, String> {
+            Err("not asked in this test".into())
+        }
+
+        fn audio(&self, _: &str, _: i32) -> Result<Box<dyn io::Read + Send>, String> {
+            Err("no sound in this test".into())
+        }
+
+        fn picture(&self, _: &str) -> Result<Vec<u8>, String> {
+            if self.shut.load(Ordering::Relaxed) {
+                return Err("shut".into());
+            }
+            self.asked.fetch_add(1, Ordering::Relaxed);
+            Ok(PNG.to_vec())
+        }
+    }
+
+    #[test]
+    fn a_sources_picture_is_asked_for_once_and_again_when_it_is_old() {
+        let folder = format!("alpaca-art-{}-kept", std::process::id());
+        let folder = std::env::temp_dir().join(folder);
+        let _ = std::fs::remove_dir_all(&folder);
+        let store = Store::new(folder, 1 << 20);
+        let shop = Arc::new(Shop::default());
+        let kept = |kept: bool, store: Option<&Store>| {
+            read(From::Source(shop.clone(), "r1".into()), 8, kept, store)
+        };
+        let asked = || shop.asked.load(Ordering::Relaxed);
+        // nothing is kept yet: the source is to be asked, and what it gives is kept
+        assert!(matches!(kept(true, Some(&store)), Read::NotKept(_)));
+        assert!(matches!(kept(false, Some(&store)), Read::Cover(_)));
+        assert!(matches!(kept(true, Some(&store)), Read::Cover(_)));
+        assert_eq!(asked(), 1);
+        // an old one is asked for again
+        store.aged("shop\tr1", AGED + Duration::from_secs(60));
+        assert!(matches!(kept(true, Some(&store)), Read::NotKept(_)));
+        assert!(matches!(kept(false, Some(&store)), Read::Cover(_)));
+        assert!(matches!(kept(true, Some(&store)), Read::Cover(_)));
+        assert_eq!(asked(), 2);
+        // and shows as it is kept while the source gives none
+        store.aged("shop\tr1", AGED + Duration::from_secs(60));
+        shop.shut.store(true, Ordering::Relaxed);
+        assert!(matches!(kept(true, Some(&store)), Read::NotKept(_)));
+        assert!(matches!(kept(false, Some(&store)), Read::Cover(_)));
+        // with nowhere to keep them there is the source alone
+        assert!(matches!(kept(false, None), Read::None));
+        // what is kept and is no picture is asked for again
+        store.put("shop\tr1", b"not a picture");
+        assert!(matches!(kept(true, Some(&store)), Read::NotKept(_)));
+    }
 }

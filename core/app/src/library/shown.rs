@@ -183,6 +183,7 @@ impl App {
         let roots = self.library_folders();
         let scale = self.panel_look.scale;
         let mut covers = std::mem::take(&mut self.library.covers);
+        covers.keep_in(self.config.as_deref());
         let sources = self.player.borrow().sources().to_vec();
         let pages = match index.as_ref() {
             Some(index) => {

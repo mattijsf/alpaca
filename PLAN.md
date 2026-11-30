@@ -344,8 +344,14 @@ they come back in this order (What to do next has it too):
     it is, plays and all: the first change of the tables that does not empty the file.
   - [x] Covers of a source's albums: asked of the source for a track of the album, on a
     thread apart from the one that reads the files' covers, so a slow source does not
-    hold those up. Kept in memory as the others are; nothing on disk, so a source is
-    asked again in the next run. Seen on the Mac with `tones`.
+    hold those up. Seen on the Mac with `tones`.
+  - [x] A picture a source gave is kept on disk, in `Covers` beside the settings, under
+    the source and the track it was asked for. The next run reads it there, on the thread
+    for files, with the source unasked and also while it is away. After 90 days the
+    source is asked again, and the picture kept shows when it gives none. The folder
+    holds 256 MB at most; past that the pictures kept longest ago go. Files' covers are
+    not kept: reading them is quick. Not yet: a way to empty the folder from the
+    Preferences; a source that has no picture of a track is asked again every run.
   - [ ] A list of plays by date (today there is how often and when last). Covers beside
     the tracks, and a larger one of the album picked.
 
@@ -627,6 +633,7 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, the covers sources gave are kept on disk between runs.
 - 2026-11-30, sources give covers and say whether what they have changed.
 - 2026-11-30, the library asks the sources while its window shows: their playlists, and
   what a search finds beyond what the library holds. For a library that is mostly a

@@ -5,6 +5,7 @@
 
 mod common;
 
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,6 +25,8 @@ struct Shop {
     stamp: &'static str,
     /// How often it was asked to list all the listener has there.
     listed: Arc<AtomicUsize>,
+    /// How often it was asked for a picture it has.
+    pictured: Arc<AtomicUsize>,
 }
 
 /// A picture file of one color, magenta: four pixels a side.
@@ -110,7 +113,10 @@ impl MusicSource for Shop {
     /// The album only the shop has comes with a cover.
     fn picture(&self, track: &str) -> Result<Vec<u8>, String> {
         match track {
-            "r1" => Ok(MAGENTA_PNG.to_vec()),
+            "r1" => {
+                self.pictured.fetch_add(1, Ordering::Relaxed);
+                Ok(MAGENTA_PNG.to_vec())
+            }
             _ => Err("no picture".into()),
         }
     }
@@ -123,24 +129,53 @@ fn with_shop(name: &str) -> App {
 
 /// As [`with_shop`], with `shop` as the shop.
 fn with(name: &str, shop: Shop) -> App {
-    let config = scratch(name);
+    at(&scratch(name), shop)
+}
+
+/// As [`with`], with the settings in the folder `config`.
+fn at(config: &Path, shop: Shop) -> App {
     let music = config.join("Music");
     tagged(&music, "Apple/Core/01.wav", ("Apple", "Core", 1, "Seed"));
     std::fs::remove_file(music.join("silence.wav")).unwrap();
+    let mut app = run(config, shop);
+    app.add_library_folders(&[music.to_string_lossy().into_owned()]);
+    scanned(&mut app);
+    app
+}
+
+/// A run of the app with its settings in `config` and `shop` as its music source.
+fn run(config: &Path, shop: Shop) -> App {
     let mut app = App::with(
         Options::default(),
         &resources(),
         (1728, 1000),
-        Some(config.clone()),
+        Some(config.to_path_buf()),
         Player::silent(),
     );
     app.start();
     app.step();
     app.step();
     app.player.borrow_mut().set_sources(vec![Arc::new(shop)]);
-    app.add_library_folders(&[music.to_string_lossy().into_owned()]);
-    scanned(&mut app);
     app
+}
+
+/// Opens the library's window and steps the app until a cover shows in it. Gives how
+/// many of the window's pixels are the cover's.
+fn covered(app: &mut App) -> usize {
+    app.command(command::LIBRARY);
+    app.step();
+    let shown = |app: &App| {
+        let windows = app.windows();
+        let window = windows.iter().find(|v| v.id == LIBRARY_WINDOW).unwrap();
+        window.pixels.iter().filter(|p| **p == MAGENTA).count()
+    };
+    let until = Instant::now() + Duration::from_secs(10);
+    while shown(app) == 0 {
+        assert!(Instant::now() < until, "no cover came");
+        std::thread::sleep(Duration::from_millis(10));
+        app.step();
+    }
+    shown(app)
 }
 
 /// Steps the app until the sources have answered what the window asked.
@@ -321,23 +356,33 @@ fn a_place_down_the_side_is_picked_with_the_mouse() {
 #[test]
 fn an_album_of_a_source_shows_the_cover_the_source_gives() {
     let mut app = with_shop("library-source-cover");
-    app.command(command::LIBRARY);
-    app.step();
-    // the cover is asked for once its row shows, and is drawn when it came
-    let shown = |app: &App| {
-        let windows = app.windows();
-        let window = windows.iter().find(|v| v.id == LIBRARY_WINDOW).unwrap();
-        window.pixels.iter().filter(|p| **p == MAGENTA).count()
-    };
-    let until = Instant::now() + Duration::from_secs(10);
-    while shown(&app) == 0 {
-        assert!(Instant::now() < until, "no cover came");
-        std::thread::sleep(Duration::from_millis(10));
-        app.step();
-    }
-    // one cover: the square a row's picture is, less its rounded corners
-    let covered = shown(&app);
+    // the cover is asked for once its row shows, and is drawn when it came: one cover,
+    // the square a row's picture is, less its rounded corners
+    let covered = covered(&mut app);
     assert!((1100..=36 * 36).contains(&covered), "{covered} pixels");
+}
+
+#[test]
+fn a_cover_a_source_gave_is_there_in_the_next_run_unasked() {
+    let pictured = Arc::new(AtomicUsize::new(0));
+    let shop = || Shop {
+        pictured: pictured.clone(),
+        ..Shop::default()
+    };
+    let config = scratch("library-cover-kept");
+    let mut app = at(&config, shop());
+    covered(&mut app);
+    assert_eq!(pictured.load(Ordering::Relaxed), 1);
+    app.save();
+    drop(app);
+    // the next run has the picture in its folder. Its first scan started before the test
+    // gave it the shop, so it lists the shop anew
+    let mut next = run(&config, shop());
+    scanned(&mut next);
+    next.set_preference("library.scan", "");
+    scanned(&mut next);
+    assert!(covered(&mut next) >= 1100);
+    assert_eq!(pictured.load(Ordering::Relaxed), 1);
 }
 
 #[test]
@@ -346,6 +391,7 @@ fn a_source_that_says_it_is_as_it_was_is_not_listed_again() {
     let shop = Shop {
         stamp: "monday",
         listed: listed.clone(),
+        ..Shop::default()
     };
     let mut app = with("library-stamp", shop);
     assert_eq!(listed.load(Ordering::Relaxed), 1);
