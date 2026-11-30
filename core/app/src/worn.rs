@@ -28,7 +28,8 @@ impl App {
     /// that was as one behind.
     pub fn focus(&mut self, window: u32) {
         let dialog = self.dialog_focus(window);
-        if self.panel_focus(window) || dialog {
+        let library = self.library_focus(window);
+        if self.panel_focus(window) || dialog || library {
             return;
         }
         if let Some(skin) = self.skin.as_mut() {
@@ -509,6 +510,7 @@ impl App {
         self.fade_step();
         let mut flags = self.skin.as_mut().map_or(0, |skin| skin.step());
         flags |= self.step_panels();
+        flags |= self.step_library();
         flags |= self.step_dialog();
         flags |= self.step_tip();
         // after a drag, or when the screens changed: the windows are kept in view, stepped
@@ -552,16 +554,20 @@ impl App {
         let skin = self.skin.as_mut().map_or(-1, |skin| skin.next_due_ms());
         // a release held back is told when its press has shown long enough, and a row of
         // a panel says what it is for once the mouse has rested on it
-        [self.release_due_ms(), self.rest_due_ms()]
-            .into_iter()
-            .flatten()
-            .fold(skin, |soonest, due| {
-                if soonest < 0 || due < soonest {
-                    due
-                } else {
-                    soonest
-                }
-            })
+        [
+            self.release_due_ms(),
+            self.rest_due_ms(),
+            self.scan_due_ms(),
+        ]
+        .into_iter()
+        .flatten()
+        .fold(skin, |soonest, due| {
+            if soonest < 0 || due < soonest {
+                due
+            } else {
+                soonest
+            }
+        })
     }
 
     /// Answers something a button of the skin asked of the app: `action` is what the engine

@@ -32,6 +32,7 @@ dependencies = [
  "alpaca-player",
  "alpaca-skin",
  "alpaca-sources",
+ "alpaca-tags",
  "alpaca-ui",
  "insta",
  "proptest",

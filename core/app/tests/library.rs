@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The Media Library in the app: folders picked in the Preferences are scanned on a thread
+//! of the app's, and the window plays what is picked in it. The index and the window's
+//! parts have tests of their own (`core/library`, `core/ui`).
+
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use alpaca_app::{command, App, Ask, Options, Request, LIBRARY_WINDOW};
+use alpaca_player::Player;
+use alpaca_ui::panel::Row;
+
+use common::*;
+
+/// A music file `path` under `root`, with its artist, album, track number and title as an
+/// ID3 tag before a second of silence.
+fn tagged(root: &Path, path: &str, tags: (&str, &str, u32, &str)) -> PathBuf {
+    let frame = |id: &str, value: &str| {
+        let mut bytes = id.as_bytes().to_vec();
+        bytes.extend((value.len() as u32 + 1).to_be_bytes());
+        bytes.extend([0, 0, 0]);
+        bytes.extend(value.as_bytes());
+        bytes
+    };
+    let (artist, album, number, title) = tags;
+    let frames = [
+        frame("TPE1", artist),
+        frame("TALB", album),
+        frame("TRCK", &number.to_string()),
+        frame("TIT2", title),
+    ]
+    .concat();
+    let size = frames.len() as u32;
+    let mut bytes = b"ID3\x03\x00\x00".to_vec();
+    bytes.extend([21, 14, 7, 0].map(|shift| ((size >> shift) & 0x7f) as u8));
+    bytes.extend(frames);
+    std::fs::create_dir_all(root).unwrap();
+    let silence = std::fs::read(song(root, "silence.wav")).unwrap();
+    bytes.extend(silence);
+    let file = root.join(path);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, bytes).unwrap();
+    file
+}
+
+/// Steps the app until the scan of its library is over.
+fn scanned(app: &mut App) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while app.library_scanning() {
+        assert!(std::time::Instant::now() < until, "the scan does not end");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        app.step();
+    }
+    app.step();
+}
+
+#[test]
+fn the_library_scans_its_folders_and_plays_what_is_picked_in_its_window() {
+    let config = scratch("library");
+    let music = config.join("Music");
+    tagged(
+        &music,
+        "Zebra/Stripes/02.wav",
+        ("Zebra", "Stripes", 2, "Hoof"),
+    );
+    tagged(
+        &music,
+        "Zebra/Stripes/01.wav",
+        ("Zebra", "Stripes", 1, "Mane"),
+    );
+    tagged(&music, "Apple/Core/01.wav", ("Apple", "Core", 1, "Seed"));
+    std::fs::remove_file(music.join("silence.wav")).unwrap();
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.start();
+    app.step();
+    app.step();
+    app.take_requests();
+
+    // the Preferences ask for a folder; the one picked is scanned
+    app.set_preference("library.add", "");
+    assert_eq!(app.take_requests(), [Request::Ask(Ask::LibraryFolders)]);
+    app.picked(Ask::LibraryFolders, &[music.to_string_lossy().into_owned()]);
+    assert_eq!(app.library_folders(), std::slice::from_ref(&music));
+    scanned(&mut app);
+    let page = app
+        .preference_pages()
+        .into_iter()
+        .find(|p| p.title == "Library")
+        .unwrap();
+    let says = |label: &str| page.rows.iter().find(|r| r.label == label).map(Row::value);
+    assert_eq!(says("Holds").as_deref(), Some("3 tracks"));
+    assert_eq!(says("Folder"), Some(music.to_string_lossy().into_owned()));
+
+    // the window: Alt+L as in Winamp, and it takes what is typed
+    app.command(command::LIBRARY);
+    app.step();
+    assert!(app.library_shown());
+    let view = app
+        .windows()
+        .into_iter()
+        .find(|v| v.id == LIBRARY_WINDOW)
+        .expect("a window");
+    assert!(view.w >= 640 && view.pixels.len() == (view.w * view.h) as usize);
+    assert!(app.takes_text(LIBRARY_WINDOW));
+    // Return with no track chosen plays all that shows, in the library's order
+    assert!(app.key_in(LIBRARY_WINDOW, "return"));
+    let titles = |app: &App| -> Vec<String> {
+        let player = app.player.borrow();
+        player
+            .entries()
+            .iter()
+            .map(|entry| entry.title.clone())
+            .collect()
+    };
+    assert_eq!(
+        titles(&app),
+        ["Apple - Seed", "Zebra - Mane", "Zebra - Hoof"]
+    );
+    // a search narrows it; Shift+Return adds what is found to the playlist
+    assert!(app.type_text(LIBRARY_WINDOW, "hoo"));
+    app.step();
+    app.key_in(LIBRARY_WINDOW, "shift+return");
+    assert_eq!(titles(&app).len(), 4);
+    assert_eq!(titles(&app)[3], "Zebra - Hoof");
+    // the first track found, chosen by the arrow, plays alone
+    app.key_in(LIBRARY_WINDOW, "down");
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(titles(&app), ["Zebra - Hoof"]);
+    // Escape empties the search, then closes the window
+    app.key_in(LIBRARY_WINDOW, "escape");
+    assert!(app.library_shown());
+    app.key_in(LIBRARY_WINDOW, "escape");
+    app.step();
+    assert!(!app.library_shown());
+    assert!(app.windows().iter().all(|v| v.id != LIBRARY_WINDOW));
+
+    // a folder taken off the list takes its tracks along
+    app.set_preference("library.remove.0", "");
+    scanned(&mut app);
+    assert!(app.library_folders().is_empty());
+    let page = app
+        .preference_pages()
+        .into_iter()
+        .find(|p| p.title == "Library")
+        .unwrap();
+    let holds = page
+        .rows
+        .iter()
+        .find(|r| r.label == "Holds")
+        .map(Row::value);
+    assert_eq!(holds.as_deref(), Some("0 tracks"));
+}

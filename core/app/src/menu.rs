@@ -289,6 +289,12 @@ impl App {
         m.separator();
         m.item(command::EFFECTS, "Effects…", "e", false);
         m.item(
+            command::LIBRARY,
+            "Media Library",
+            "alt+l",
+            self.library_shown(),
+        );
+        m.item(
             command::VISUALIZER,
             "Visualizer",
             "shift+k",
@@ -334,6 +340,12 @@ impl App {
             "Playlist Editor",
             "alt+e",
             shown("pledit"),
+        );
+        m.item(
+            command::LIBRARY,
+            "Media Library",
+            "alt+l",
+            self.library_shown(),
         );
         m.item(command::EQUALIZER, "Equalizer", "alt+g", shown("equalizer"));
         m.item(command::EFFECTS, "Effects", "", self.effects_shown());

@@ -261,7 +261,19 @@ they come back in this order (What to do next has it too):
     window made of four of them (`browser.rs`: places down the side, artists and albums
     to narrow by, the tracks, a search field, Play and Enqueue, a corner to size it by).
     The tree is a plain list for now: nothing in it has parts yet.
-  - [ ] The Library window, files only.
+  - [x] The Library window, files only (`core/app/src/library.rs`, `library/window.rs`):
+    Media Library in the menus and Alt+L, as in Winamp. Folders are picked in
+    Preferences > Library and scanned on a thread of the app's, at start, when the list
+    of folders changes and on request; the window says how far a scan is. Artists and
+    albums narrow the tracks, the field searches them as one types, a column's title
+    sorts, Return or a double click plays and Shift+Return enqueues (with no track
+    chosen, all that shows, up to 5,000), the corner sizes the window, and where it was
+    is kept. Used on the Mac, in the Windows VM and in the Linux container with 424
+    made-up files: scanned, narrowed, searched, played by a double click, sized.
+    Not yet: the search narrows the tracks and not the two lists over them; one track
+    is chosen at a time; after a scan that changed something the album picked is let go
+    (the artist is found again); plays are not counted; the window does not come in
+    front of the Preferences by a press.
   - [ ] Art in the list, folders, the play log and smart lists.
   - [ ] Sources in the library, and all of them as one.
 
@@ -427,9 +439,8 @@ they come back in this order (What to do next has it too):
     Bookmarks (Alt+I, Ctrl+Alt+I and the Bookmarks menu under Play): kept as
     `Bookmarks.m3u8` beside the settings; picked from the menu one plays in place of the
     playlist; in the list of them Delete takes one out.
-  - [ ] Not in the menus yet, as Winamp has them: the Media Library and Video windows,
-    EasyMove. Wanted from walkit: a
-    right click that does not press first (a press moves a slider; the volume and the
+  - [ ] Not in the menus yet, as Winamp has them: the Video window, EasyMove. Wanted from
+    walkit: a right click that does not press first (a press moves a slider; the volume and the
     balance are put back, the seek bar is not).
   - [ ] Wanted from walkit: a host window by any name and title with a client area, framed
     by the skin (gen.bmp in a classic skin, the standard frame in a modern one), so a panel
@@ -544,6 +555,9 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, the Media Library has a window: folders in the Preferences, a scan on a
+  thread of the app's, artists, albums and tracks, search, Play and Enqueue. On all three
+  systems.
 - 2026-11-30, `alpaca-library`: the Media Library's index, measured at 300,000 tracks.
   A first try kept a track's place in a column beside the search index: a search then
   cost 17 to 29 ms, for the sorting of what it found; filed under the place itself it

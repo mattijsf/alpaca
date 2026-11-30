@@ -78,6 +78,7 @@ fn the_main_menu_is_winamps() {
             "View file info...",
             "-",
             "Playlist Editor",
+            "Media Library",
             "Equalizer",
             "Effects",
             "-",

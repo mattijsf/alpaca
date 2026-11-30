@@ -28,6 +28,7 @@ mod commands;
 mod dialogs;
 mod effects;
 mod icon;
+mod library;
 mod menu;
 mod now_playing;
 mod options;
@@ -49,6 +50,7 @@ pub use bookmarks::Bookmark;
 pub use checks::{milkdrop_line, Cost, Picture, Run};
 pub use dialogs::DIALOG_WINDOW;
 pub use icon::{icon, Icon};
+pub use library::LIBRARY_WINDOW;
 pub use menu::{menu_items, MenuItem};
 pub use now_playing::{MediaKey, NowPlaying};
 pub use options::Options;
@@ -194,6 +196,8 @@ pub struct App {
     told: Option<now_playing::Told>,
     /// The tooltip, while one shows.
     tip: Option<tips::Tip>,
+    /// The Media Library: its index, its scan and its window.
+    library: library::Library,
     /// The row of a panel the mouse rests on that has something to say of itself.
     rest: Option<tips::Rest>,
     /// How many tooltips were drawn.
@@ -300,6 +304,7 @@ impl App {
             hovered: (0, 0),
             told: None,
             tip: None,
+            library: library::Library::default(),
             rest: None,
             tips_drawn: 0,
             settings,
@@ -388,6 +393,10 @@ impl App {
                 }
             }
             player.select(number_of(&self.settings, "song").unwrap_or(0).max(0) as usize);
+        }
+        // what changed in the library's folders since the last run is found now
+        if !self.library_folders().is_empty() {
+            self.scan_library();
         }
     }
 
@@ -560,6 +569,7 @@ impl App {
 
     /// Keeps what the next run starts from, and writes the settings file.
     pub fn save(&mut self) {
+        self.keep_library_frame();
         let worn = self
             .worn
             .as_ref()

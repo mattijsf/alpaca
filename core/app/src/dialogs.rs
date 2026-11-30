@@ -207,7 +207,8 @@ impl App {
     /// Whether what is typed in window `window` goes into a field: a shell then hands
     /// typed text to [`App::type_text`] before it names a key.
     pub fn takes_text(&self, window: u32) -> bool {
-        window == DIALOG_WINDOW && self.dialog.is_some()
+        (window == DIALOG_WINDOW && self.dialog.is_some())
+            || (window == super::LIBRARY_WINDOW && self.library_shown())
     }
 
     /// The listener typed `text` in window `window`, or pasted it. False when the window
@@ -215,6 +216,9 @@ impl App {
     pub fn type_text(&mut self, window: u32, text: &str) -> bool {
         if !self.takes_text(window) {
             return false;
+        }
+        if window == super::LIBRARY_WINDOW {
+            return self.library_typed(text);
         }
         let outcome = self
             .dialog
@@ -226,9 +230,13 @@ impl App {
 
     /// The text selected in the dialog's field, for a shell to copy; empty for none.
     pub fn selected_text(&self) -> String {
-        self.dialog.as_ref().map_or(String::new(), |window| {
-            window.dialog.field.selected().to_string()
-        })
+        let dialogs = self
+            .dialog
+            .as_ref()
+            .map(|window| window.dialog.field.selected().to_string());
+        dialogs
+            .or_else(|| self.library_selected())
+            .unwrap_or_default()
     }
 
     /// Does what an answer of the dialog asks for.

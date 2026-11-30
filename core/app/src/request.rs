@@ -136,6 +136,8 @@ pub mod command {
     pub const BOOKMARK_ADD: i32 = 84;
     /// Show the bookmarks in a list, to play one or take one out.
     pub const BOOKMARKS_EDIT: i32 = 85;
+    /// Show the Media Library's window, or close it.
+    pub const LIBRARY: i32 = 86;
     /// Play everything the first music source has, and one more for each source after it.
     pub const SOURCE: i32 = 400;
     /// How many sources have a number.
@@ -229,10 +231,12 @@ pub enum Ask {
     SaveHtml,
     /// An effect plug-in, to add to the rack.
     Plugin,
+    /// Folders of music, for the Media Library to keep track of.
+    LibraryFolders,
 }
 
 impl Ask {
-    const ALL: [(Ask, &'static str); 9] = [
+    const ALL: [(Ask, &'static str); 10] = [
         (Ask::OpenSongs, "open_songs"),
         (Ask::AddSongs, "add_songs"),
         (Ask::AddFolders, "add_folders"),
@@ -242,6 +246,7 @@ impl Ask {
         (Ask::Presets, "presets"),
         (Ask::SaveHtml, "save_html"),
         (Ask::Plugin, "plugin"),
+        (Ask::LibraryFolders, "library_folders"),
     ];
 
     /// The word a shell is given for it.
@@ -305,6 +310,7 @@ impl Ask {
             Ask::OpenSongs => open(true, true, true, &AUDIO_TYPES, "Open Files"),
             Ask::AddSongs => open(true, true, true, &AUDIO_TYPES, "Add Files"),
             Ask::AddFolders => open(false, true, true, &[], "Add Folder"),
+            Ask::LibraryFolders => open(false, true, true, &[], "Add Folder to the Library"),
             Ask::LoadList => open(true, false, false, &LIST_TYPES, "Load Playlist"),
             Ask::Skin => open(true, false, false, &SKIN_TYPES, "Open Skin"),
             Ask::Plugin => open(true, false, false, &["lua"], "Add Plug-in"),

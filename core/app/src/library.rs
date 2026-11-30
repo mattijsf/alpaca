@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The Media Library: the folders the listener picked, the index of what is in them
+//! ([`alpaca_library`]), the scan that keeps it up to date on a thread of its own, and the
+//! window it is browsed in ([`window`]).
+//!
+//! The index is `Library.db` beside the settings. The app asks it on the main thread; a
+//! scan opens the same file again on its thread, reads tags with [`alpaca_tags`], and the
+//! two do not wait for each other.
+
+mod window;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use alpaca_library::scan::{listed, scan, Done, Job};
+use alpaca_library::{Index, Read};
+use alpaca_player::AUDIO_TYPES;
+use alpaca_ui::panel::{Kind, Row};
+
+use super::{App, Ask, Request};
+
+pub use window::LIBRARY_WINDOW;
+
+/// The index's file, beside the settings.
+const FILE: &str = "Library.db";
+/// The setting that keeps the folders: their paths, a line each.
+const FOLDERS: &str = "library.folders";
+/// How long a scan waits for the app's own writing of the index before it gives up.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// The library as the app holds it.
+#[derive(Default)]
+pub(super) struct Library {
+    /// The index, once something asked for it; `None` when it could not be opened.
+    index: Option<Index>,
+    /// Whether opening the index was tried.
+    opened: bool,
+    scan: Option<Scan>,
+    /// Whether another scan is wanted when the one that runs is over: the folders changed
+    /// under it.
+    again: bool,
+    /// What the last scan did, or how far the one that runs is.
+    done: Done,
+    /// Why the last scan ended badly; empty when it did not.
+    failed: String,
+    window: Option<window::Window>,
+    /// Set when the window came, went or moved: the next step says so.
+    moved: bool,
+}
+
+/// A scan that runs.
+struct Scan {
+    stop: Arc<AtomicBool>,
+    told: Arc<Mutex<Done>>,
+    thread: Option<JoinHandle<Result<Done, String>>>,
+}
+
+impl Drop for Scan {
+    /// A scan the app no longer waits for, as at its end, is told to stop: what it did so
+    /// far stays in the index.
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// What a file's tags say, as the index takes it; `None` for a file that is not music.
+fn read(file: &Path) -> Option<Read> {
+    let tags = alpaca_tags::read(file).ok()?;
+    let text = |name: &str| tags.get(name).unwrap_or_default().to_string();
+    let number = |name: &str| tags.number(name).unwrap_or(0);
+    Some(Read {
+        title: text("title"),
+        artist: text("artist"),
+        album: text("album"),
+        album_artist: text("albumartist"),
+        genre: text("genre"),
+        year: number("year"),
+        track: number("track"),
+        disc: number("disc"),
+        length_ms: tags.length_ms,
+    })
+}
+
+/// Whether a file is music, by its name's ending.
+fn is_music(file: &Path) -> bool {
+    let ending = file.extension().map(|e| e.to_string_lossy().to_lowercase());
+    ending.is_some_and(|ending| AUDIO_TYPES.contains(&ending.as_str()))
+}
+
+impl App {
+    /// The folders the listener picked for the library.
+    pub fn library_folders(&self) -> Vec<PathBuf> {
+        let kept = self.settings.get(FOLDERS).unwrap_or_default();
+        kept.lines()
+            .filter(|line| !line.is_empty())
+            .map(PathBuf::from)
+            .collect()
+    }
+
+    fn set_library_folders(&mut self, folders: &[PathBuf]) {
+        let lines: Vec<String> = folders
+            .iter()
+            .map(|f| f.to_string_lossy().into_owned())
+            .collect();
+        let kept = lines.join("\n");
+        self.settings
+            .set(FOLDERS, (!kept.is_empty()).then_some(kept.as_str()));
+        self.panels_stale = true;
+        self.scan_library();
+    }
+
+    /// Adds `folders` to those of the library, and scans.
+    pub fn add_library_folders(&mut self, folders: &[String]) {
+        let mut all = self.library_folders();
+        for folder in folders.iter().map(PathBuf::from) {
+            if !all.contains(&folder) {
+                all.push(folder);
+            }
+        }
+        self.set_library_folders(&all);
+    }
+
+    /// Takes the library's folder at `place` off the list: its tracks go with the next
+    /// scan, which starts now.
+    pub fn remove_library_folder(&mut self, place: usize) {
+        let mut all = self.library_folders();
+        if place < all.len() {
+            all.remove(place);
+            self.set_library_folders(&all);
+        }
+    }
+
+    /// Where the index is kept; `None` for an app with no folder for its settings.
+    fn library_file(&self) -> Option<PathBuf> {
+        self.config.as_ref().map(|config| config.join(FILE))
+    }
+
+    /// The index, opened when this is the first to ask.
+    pub(super) fn library_index(&mut self) -> Option<&Index> {
+        if !self.library.opened {
+            self.library.opened = true;
+            let file = self.library_file();
+            let opened = file.as_deref().map(Index::open);
+            match opened {
+                Some(Ok(index)) => self.library.index = Some(index),
+                Some(Err(why)) => self.library.failed = format!("The library's index: {why}"),
+                None => {}
+            }
+        }
+        self.library.index.as_ref()
+    }
+
+    /// Starts a scan of the library's folders on a thread of its own; while one runs,
+    /// another follows it. Nothing happens in an app with no folder for its settings.
+    pub fn scan_library(&mut self) {
+        let Some(file) = self.library_file() else {
+            return;
+        };
+        if self.library.scan.is_some() {
+            self.library.again = true;
+            return;
+        }
+        // the app's own index first, so the file and its tables are there
+        if self.library_index().is_none() {
+            return;
+        }
+        let folders = self.library_folders();
+        let stop = Arc::new(AtomicBool::new(false));
+        let told = Arc::new(Mutex::new(Done::default()));
+        let (stopping, telling) = (stop.clone(), told.clone());
+        let work = move || {
+            let index = Index::open(&file)?;
+            index.set_patience(PATIENCE)?;
+            let job = Job {
+                folders: &folders,
+                list: &|folder| listed(folder, &is_music),
+                read: &read,
+                stop: &stopping,
+            };
+            scan(&index, &job, &mut |done| {
+                if let Ok(mut told) = telling.lock() {
+                    *told = done;
+                }
+            })
+        };
+        let started = std::thread::Builder::new()
+            .name("library scan".into())
+            .spawn(work);
+        match started {
+            Ok(thread) => {
+                self.library.failed.clear();
+                self.library.done = Done::default();
+                self.library.scan = Some(Scan {
+                    stop,
+                    told,
+                    thread: Some(thread),
+                });
+            }
+            Err(why) => self.library.failed = format!("The scan did not start: {why}"),
+        }
+    }
+
+    /// Whether a scan of the library runs.
+    pub fn library_scanning(&self) -> bool {
+        self.library.scan.is_some()
+    }
+
+    /// Looks how far the scan is, and takes its end. True when what there is to say of it
+    /// changed.
+    pub(super) fn follow_scan(&mut self) -> bool {
+        let Some(scan) = self.library.scan.as_ref() else {
+            return false;
+        };
+        let now = scan.told.lock().map_or(self.library.done, |told| *told);
+        let mut changed = now != self.library.done;
+        self.library.done = now;
+        if scan.thread.as_ref().is_none_or(JoinHandle::is_finished) {
+            let scan = self.library.scan.take();
+            let thread = scan.and_then(|mut scan| scan.thread.take());
+            match thread.map(JoinHandle::join) {
+                Some(Ok(Ok(done))) => self.library.done = done,
+                Some(Ok(Err(why))) => self.library.failed = format!("The scan: {why}"),
+                _ => self.library.failed = "The scan broke off".into(),
+            }
+            changed = true;
+            self.panels_stale = true;
+            if std::mem::take(&mut self.library.again) {
+                self.scan_library();
+            }
+        }
+        changed
+    }
+
+    /// Milliseconds until the scan is looked at again: a few times a second while one runs
+    /// and the window or the Preferences show it. `None` with nothing to look at.
+    pub(super) fn scan_due_ms(&self) -> Option<i64> {
+        let shown = self.library.window.is_some() || !self.panels.is_empty();
+        (self.library.scan.is_some() && shown).then_some(250)
+    }
+
+    /// The Preferences' page for the library: its folders, each with a way to take it off
+    /// the list, a way to add one, how much the index holds and a scan on request.
+    pub(super) fn library_rows(&self) -> Vec<Row> {
+        let row = |id: &str, label: &str, kind: Kind| Row {
+            id: id.to_string(),
+            label: label.to_string(),
+            kind,
+            off: false,
+            help: String::new(),
+        };
+        let mut rows = vec![row("", "Folders", Kind::Heading)];
+        let folders = self.library_folders();
+        if folders.is_empty() {
+            rows.push(row("", "None yet", Kind::Text(String::new())));
+        }
+        for (place, folder) in folders.iter().enumerate() {
+            let said = folder.to_string_lossy();
+            rows.push(row("", "Folder", Kind::Text(said.into_owned())));
+            let id = format!("library.remove.{place}");
+            rows.push(row(&id, "Take This Folder Off the List", Kind::Action));
+        }
+        rows.push(row("library.add", "Add Folder…", Kind::Action));
+        rows.push(row("", "Index", Kind::Heading));
+        // the index is opened by the first scan, or by the window
+        let all = alpaca_library::View::of(alpaca_library::Scope::All);
+        let tracks = self
+            .library
+            .index
+            .as_ref()
+            .and_then(|index| index.count(&all).ok());
+        let holds = tracks.map_or("Nothing yet".to_string(), |tracks| {
+            format!("{tracks} tracks")
+        });
+        rows.push(row("", "Holds", Kind::Text(holds)));
+        rows.push(row("", "Scan", Kind::Text(self.scan_says())));
+        rows.push(row("library.scan", "Scan Now", Kind::Action));
+        rows.push(row("library.show", "Show the Library", Kind::Action));
+        rows
+    }
+
+    /// What there is to say of the scan: how far it is, what the last one did, or why it
+    /// failed.
+    pub(super) fn scan_says(&self) -> String {
+        let done = self.library.done;
+        if !self.library.failed.is_empty() {
+            self.library.failed.clone()
+        } else if self.library_scanning() {
+            format!("Scanning: {} files so far, {} read", done.files, done.read)
+        } else if done.files > 0 || done.gone > 0 {
+            format!(
+                "{} files, {} read, {} gone",
+                done.files, done.read, done.gone
+            )
+        } else {
+            "Not scanned in this run".into()
+        }
+    }
+
+    /// Does what a row of the Preferences' library page asks. False for a row that is not
+    /// one of them.
+    pub(super) fn set_library_row(&mut self, id: &str) -> bool {
+        match id {
+            "library.add" => self.request(Request::Ask(Ask::LibraryFolders)),
+            "library.scan" => self.scan_library(),
+            "library.show" => self.show_library(true),
+            _ => {
+                let Some(place) = id.strip_prefix("library.remove.") else {
+                    return false;
+                };
+                if let Ok(place) = place.parse() {
+                    self.remove_library_folder(place);
+                }
+            }
+        }
+        true
+    }
+}

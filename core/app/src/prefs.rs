@@ -209,6 +209,7 @@ impl App {
             page("Playback", self.playback_rows()),
             page("Visualizer", self.visualizer_rows()),
             page("Effects", self.effects_rows()),
+            page("Library", self.library_rows()),
             page("About", self.about_rows()),
         ]
     }
@@ -380,6 +381,9 @@ impl App {
     /// Sets the preference `id` to `value` as a row's [`Row::value`] spells values out, or does
     /// the action `id`. What it does not know it leaves alone.
     pub fn set_preference(&mut self, id: &str, value: &str) {
+        if self.set_library_row(id) {
+            return;
+        }
         let on = value == "1";
         match id {
             "skin" => {

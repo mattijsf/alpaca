@@ -32,8 +32,8 @@ impl App {
         };
         use super::command::{
             BACK_5, BOOKMARKS_EDIT, BOOKMARK_ADD, END_OF_LIST, EQUALIZER, FORWARD_5, JUMP_TO_FILE,
-            JUMP_TO_TIME, PLAYLIST_EDITOR, SKIN_BROWSER, START_OF_LIST, STOP_AFTER_CURRENT,
-            STOP_FADE, TIME_TOGGLE, TRACKS_BACK, TRACKS_FORWARD,
+            JUMP_TO_TIME, LIBRARY, PLAYLIST_EDITOR, SKIN_BROWSER, START_OF_LIST,
+            STOP_AFTER_CURRENT, STOP_FADE, TIME_TOGGLE, TRACKS_BACK, TRACKS_FORWARD,
         };
         let skins = SKIN..SKIN + super::command::SKINS as i32;
         let sources =
@@ -81,6 +81,7 @@ impl App {
             DOUBLE_SIZE => self.set_zoom(if self.zoom == 1 { 2 } else { 1 }),
             ON_TOP => self.set_on_top(!self.on_top),
             EFFECTS => self.show_effects(),
+            LIBRARY => self.show_library(!self.library_shown()),
             PREFERENCES => self.show_preferences(),
             VISUALIZER => self.toggle_visualizer(),
             MILKDROP_WINDOW => self.toggle_milkdrop(),
@@ -293,6 +294,7 @@ impl App {
                 Ok(index) => self.show_effect_page(index),
                 Err(reason) => self.request(Request::Error(format!("{first}: {reason}"))),
             },
+            Ask::LibraryFolders => self.add_library_folders(answer),
             Ask::Presets => {
                 self.settings.set("presets", Some(first));
                 self.presets_picked(Path::new(first));

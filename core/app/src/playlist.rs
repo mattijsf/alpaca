@@ -38,6 +38,9 @@ impl App {
         if self.dialog_wheel(at, delta, precise) || self.panel_at(at.0, at.1) {
             return;
         }
+        if self.library_wheel(at, delta, precise) {
+            return;
+        }
         let zoom = self.zoom as f32;
         // a turn of nothing asks the engine whether a list is under the point
         let over_list = self
@@ -124,6 +127,9 @@ impl App {
     pub fn key_in(&mut self, window: u32, key: &str) -> bool {
         // in one of the app's own windows Escape closes it; its other keys are the player's
         if self.dialog_key(window, key) || self.panel_key(window, key) {
+            return true;
+        }
+        if self.library_key(window, key) {
             return true;
         }
         // Shift with a key that moves the selection widens it; with any other it is part of

@@ -437,6 +437,7 @@ impl App {
                 passive: false,
             });
         }
+        views.extend(self.library_view());
         views.extend(self.dialog_view());
         if let Some(tip) = &self.tip {
             views.push(View {
