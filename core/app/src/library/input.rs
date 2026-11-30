@@ -4,13 +4,13 @@
 
 use std::time::{Duration, Instant};
 
-use alpaca_ui::browser::{Outcome, Pane, Spot};
+use alpaca_ui::browser::{Outcome, Spot};
 use alpaca_ui::list::Hit;
 
 use super::window::LIBRARY_WINDOW;
 use crate::App;
 
-/// How soon a second press on a track follows the first to count as a double click.
+/// How soon a second press on a row follows the first to count as a double click.
 const TWICE: Duration = Duration::from_millis(500);
 /// How many rows the wheel moves a list a notch, and the points of a trackpad that are a
 /// row.
@@ -115,16 +115,16 @@ impl App {
         };
         window.pressed = false;
         window.grab = None;
-        // a track pressed twice in a short while plays, as by a double click
-        let track = match window.browser.spot(local.0, local.1) {
-            Some(Spot::In(Pane::Tracks, Hit::Row(row))) => Some(row),
+        // a row pressed twice in a short while plays, as by a double click
+        let row = match window.browser.spot(local.0, local.1) {
+            Some(Spot::In(pane, Hit::Row(row))) => Some((pane, row)),
             _ => None,
         };
-        let again = match (track, window.last_track) {
+        let again = match (row, window.last_row) {
             (Some(row), Some((last, when))) => row == last && when.elapsed() <= TWICE,
             _ => false,
         };
-        window.last_track = track.filter(|_| !again).map(|row| (row, Instant::now()));
+        window.last_row = row.filter(|_| !again).map(|row| (row, Instant::now()));
         let outcome = window.browser.release(local.0, local.1, again);
         self.keep_library_frame();
         self.library_did(outcome);

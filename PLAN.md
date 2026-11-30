@@ -343,6 +343,17 @@ they come back in this order (What to do next has it too):
     track on, as the owner chose: every track the window shows, or of a list longer than
     5,000 the 5,000 from the track on. With several tracks picked Return plays those, and
     the Play button plays what is picked, as before.
+  - [x] A double click on a row of the lists over the tracks, or of the list down the
+    side, plays what the row names: an artist, an album, a folder, a genre, a playlist,
+    a place. It plays every track the window then shows, 5,000 at most, from the first
+    on. Where a source has yet to say which tracks those are (a playlist, an album or
+    an artist a search found there) it plays when the answer is in, unless something
+    else was picked or typed meanwhile.
+  - [x] The track that plays stands out in the list of tracks while it is among the rows
+    in sight: its title in the accent's color, in bold. Paused it still does; stopped it
+    does not. A track is known by where it plays from, so the same file in the playlist
+    by another path is not marked. Seen in the kept pictures of the UI crate, not in
+    the app on a screen.
   - [x] Add Folder… in the window, where the files are looked at: under Folders, under
     Files, and anywhere while the library has no music at all. Not among all the music:
     files may be the lesser part of a library, as the owner said. Seen on the Mac.
@@ -663,6 +674,9 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, the library's window: a double click on an artist, an album, a folder, a
+  genre, a playlist or a place plays it, and the track that plays stands out in the list
+  of tracks. Both asked for by the owner while listening.
 - 2026-11-30, tests write in folders they get again at the next run (`core/scratch`).
   Before, every test left a folder for each run in the temporary folder: 13,500 of them
   and 2.8 GB on the owner's Mac when its disk ran full during a gate.

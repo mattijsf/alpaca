@@ -113,6 +113,9 @@ pub enum Outcome {
     /// The track chosen is to play, and the list it is in to go on after it: Return, or
     /// a row of the tracks pressed twice.
     Start,
+    /// Every track that shows is to play: a row of another list than the tracks was
+    /// pressed twice.
+    PlayAll,
     /// What is chosen is to join the playlist.
     Enqueue,
     /// The button the place picked brings was pressed ([`Browser::extra`]).
@@ -460,7 +463,7 @@ impl Browser {
 
     /// The mouse came up at `x`, `y`: a button pressed is done when the mouse is still on
     /// it. `again` says the press was the second of two in a row, as a double click is: on
-    /// a track it plays.
+    /// a track it plays, and on a row of another list all the tracks of that row play.
     pub fn release(&mut self, x: i32, y: i32, again: bool) -> Outcome {
         let pressed = self.pressed.take();
         for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
@@ -476,6 +479,7 @@ impl Browser {
             Some(Spot::Enqueue) => Outcome::Enqueue,
             Some(Spot::Extra) => Outcome::Extra,
             Some(Spot::In(Pane::Tracks, Hit::Row(_))) if again => Outcome::Start,
+            Some(Spot::In(_, Hit::Row(_))) if again => Outcome::PlayAll,
             Some(Spot::In(Pane::Tracks, Hit::Head(column))) => {
                 // the same column again turns the order round
                 let turned = matches!(self.tracks.sorted, Some((at, false)) if at == column);

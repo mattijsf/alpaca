@@ -14,7 +14,9 @@ use alpaca_ui::paint::{damage, draw};
 use alpaca_ui::{Canvas, Rect};
 
 use super::art::From;
-use super::window::{place_at, Pages, Place, Window, ADD_FOLDER, FRAME, LIBRARY_WINDOW, PLACES};
+use super::window::{
+    place_at, Pages, Place, Window, ADD_FOLDER, FRAME, LIBRARY_WINDOW, MOST, PLACES,
+};
 use crate::screens::Area;
 use crate::{App, Ask, Request};
 
@@ -105,6 +107,12 @@ impl App {
             return;
         };
         let (mut tracks, mut from) = (Vec::new(), 0);
+        // what waits for a source to play is let go by anything else that is asked for
+        let idle = matches!(
+            outcome,
+            Outcome::Nothing | Outcome::Changed | Outcome::Resized
+        );
+        window.start = outcome == Outcome::PlayAll || (window.start && idle);
         if let Some(index) = index.as_ref() {
             match outcome {
                 Outcome::Picked(pane) => window.picked(index, pane),
@@ -126,6 +134,7 @@ impl App {
         }
         (self.library.window, self.library.index) = (Some(window), index);
         self.follow_library();
+        self.play_shown();
         match outcome {
             Outcome::Close => self.show_library(false),
             Outcome::Extra => self.request(Request::Ask(Ask::LibraryFolders)),
@@ -146,6 +155,32 @@ impl App {
             window.refresh(index);
             window.follow(index, &mut library.asks, &sources);
         }
+    }
+
+    /// Plays every track the window shows, when a row of the lists over the tracks was
+    /// pressed twice: at once, or when the sources have said which tracks those are.
+    fn play_shown(&mut self) {
+        let library = &mut self.library;
+        let (Some(window), Some(index)) = (library.window.as_mut(), library.index.as_ref()) else {
+            return;
+        };
+        if !window.start || window.asking {
+            return;
+        }
+        window.start = false;
+        let tracks = window.tracks(index, 0, MOST);
+        if !tracks.is_empty() {
+            self.play_library(&tracks, Some(0));
+        }
+    }
+
+    /// The rows of the window's tracks that show the track that plays: they stand out
+    /// from the others. Empty while nothing plays, and when its row is not in sight.
+    pub fn library_playing(&self) -> Vec<usize> {
+        let window = self.library.window.as_ref();
+        window.map_or(Vec::new(), |window| {
+            window.browser.list(Pane::Tracks).marked().to_vec()
+        })
     }
 
     /// Whether the window waits for a music source to answer, or for the typing to rest
@@ -169,6 +204,7 @@ impl App {
         }
         self.library_index();
         self.follow_library();
+        self.play_shown();
         let says = self.library_says();
         let (Some(mut window), index) = (self.library.window.take(), self.library.index.take())
         else {
@@ -185,9 +221,16 @@ impl App {
         let mut covers = std::mem::take(&mut self.library.covers);
         covers.keep_in(self.config.as_deref());
         let sources = self.player.borrow().sources().to_vec();
+        // where the track that plays is played from: its row stands out
+        let playing = {
+            let player = self.player.borrow();
+            let stopped = player.status() == alpaca_player::Status::Stopped;
+            let entry = player.entry().filter(|_| !stopped);
+            entry.map(|entry| entry.path.clone())
+        };
         let pages = match index.as_ref() {
             Some(index) => {
-                let pages = window.pages(index, &roots);
+                let pages = window.pages(index, &roots, playing.as_deref());
                 // the covers of the albums in sight, asked for where they are not known yet
                 let side = (PICTURE as f32 * scale).round() as i32;
                 covers.fresh(index.generation().unwrap_or(0), side);
@@ -217,6 +260,7 @@ impl App {
             }
             None => Pages::default(),
         };
+        window.browser.list_mut(Pane::Tracks).mark(&pages.playing);
         let active = self.active && window.focused;
         let mut fonts = match self.ui_fonts.take() {
             Some(fonts) => fonts,

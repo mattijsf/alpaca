@@ -263,3 +263,42 @@ pub(crate) fn scanned(app: &mut App) {
     }
     app.step();
 }
+
+/// The middle of row `row` of the list `pane` in the library's window, from the window's
+/// corner: of a window as large as it first opens, with as many lists over the tracks as
+/// `panes` says.
+pub(crate) fn library_row(
+    pane: alpaca_ui::browser::Pane,
+    panes: alpaca_ui::browser::Narrow,
+    row: i32,
+) -> (i32, i32) {
+    use alpaca_ui::browser::{Browser, Pane};
+    use alpaca_ui::list::{HEAD_H, PICTURED_H, ROW_H};
+    let mut browser = Browser::new("", Vec::new(), alpaca_ui::panel::Palette::default());
+    browser.panes = panes;
+    let at = browser.rect(pane);
+    let (head, high) = match pane {
+        Pane::Side => (0, ROW_H),
+        Pane::Albums => (HEAD_H, PICTURED_H),
+        _ => (HEAD_H, ROW_H),
+    };
+    (at.left + 20, at.top + head + row * high + high / 2)
+}
+
+/// A press and a release at `at` of the library's window, counted from its corner; twice
+/// in a row, as a double click is, with `twice`.
+pub(crate) fn library_click(app: &mut App, at: (i32, i32), twice: bool) {
+    let frame = {
+        let windows = app.windows();
+        let window = windows.iter().find(|v| v.id == alpaca_app::LIBRARY_WINDOW);
+        window.expect("the library's window").frame
+    };
+    let zoom = app.zoom();
+    let point = (frame.x + at.0, frame.y + at.1);
+    for _ in 0..=usize::from(twice) {
+        app.set_pointer_point(point.0, point.1);
+        app.pointer_down(point.0 / zoom, point.1 / zoom, 1);
+        app.set_pointer_point(point.0, point.1);
+        app.pointer_up(point.0 / zoom, point.1 / zoom);
+    }
+}

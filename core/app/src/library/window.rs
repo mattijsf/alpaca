@@ -123,8 +123,11 @@ pub(crate) struct Window {
     pub(super) asking: bool,
     /// The index's generation the lists were last counted at; less than 0 for never.
     pub(super) seen: i64,
-    /// The track last pressed, and when.
-    pub(super) last_track: Option<(usize, Instant)>,
+    /// The row last pressed, by its list, and when.
+    pub(super) last_row: Option<((Pane, usize), Instant)>,
+    /// Whether every track that shows is to play as soon as no source is asked for them
+    /// any more: a row of the lists over the tracks was pressed twice.
+    pub(super) start: bool,
     /// What is left of the wheel's turns, short of a row.
     pub(super) wheel: f32,
 }
@@ -137,6 +140,8 @@ pub(super) struct Pages {
     /// The ids of the albums that show, row for row; `None` for the row of all of them.
     pub(super) ids: Vec<Option<i64>>,
     pub(super) tracks: (usize, Vec<Vec<String>>),
+    /// The rows of the tracks that show the track that plays.
+    pub(super) playing: Vec<usize>,
 }
 
 /// The place at the row `row` down the side, and what it is called. After the places
@@ -212,7 +217,8 @@ impl Window {
             followed: None,
             asking: false,
             seen: -1,
-            last_track: None,
+            last_row: None,
+            start: false,
             wheel: 0.0,
         }
     }
@@ -491,8 +497,9 @@ impl Window {
     }
 
     /// The rows that show, asked of the index. `roots` are the folders the listener
-    /// picked: a folder shows by its path from the one it lies in.
-    pub(super) fn pages(&self, index: &Index, roots: &[PathBuf]) -> Pages {
+    /// picked: a folder shows by its path from the one it lies in. `playing` is where the
+    /// track that plays is played from.
+    pub(super) fn pages(&self, index: &Index, roots: &[PathBuf], playing: Option<&Path>) -> Pages {
         let artist = self.artist.as_ref().map(|(id, _)| *id);
         let (place, source) = (self.place(), self.source());
         let folders = place == Place::Folders;
@@ -579,11 +586,15 @@ impl Window {
                 of.map(|shelf| shelf.name.clone()).unwrap_or_default(),
             ]
         };
+        let plays = |track: &&Track| playing == Some(Path::new(&track.location));
+        let rows = found.iter().zip(first..);
+        let playing = rows.filter(|(track, _)| plays(track)).map(|(_, row)| row);
         Pages {
             artists,
             albums,
             ids: ids.into_inner(),
             tracks: (first, found.iter().map(cells).collect()),
+            playing: playing.collect(),
         }
     }
 

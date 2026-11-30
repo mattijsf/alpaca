@@ -8,6 +8,7 @@ mod common;
 
 use alpaca_app::{command, App, Ask, Options, Request, LIBRARY_WINDOW};
 use alpaca_player::Player;
+use alpaca_ui::browser::{Narrow, Pane};
 use alpaca_ui::panel::Row;
 
 use common::*;
@@ -196,4 +197,71 @@ fn a_folder_is_added_from_the_window_where_the_files_are() {
     }
     app.step();
     assert_eq!(press(&mut app), [Request::Ask(Ask::LibraryFolders)]);
+}
+
+#[test]
+fn a_row_pressed_twice_plays_what_it_names_and_the_track_that_plays_stands_out() {
+    let config = scratch("library-twice");
+    let music = config.join("Music");
+    for (file, tags) in [
+        ("Zebra/Stripes/01.wav", ("Zebra", "Stripes", 1, "Mane")),
+        ("Zebra/Stripes/02.wav", ("Zebra", "Stripes", 2, "Hoof")),
+        ("Apple/Core/01.wav", ("Apple", "Core", 1, "Seed")),
+    ] {
+        tagged(&music, file, tags);
+    }
+    std::fs::remove_file(music.join("silence.wav")).unwrap();
+    let mut app = start("", &config);
+    app.add_library_folders(&[music.to_string_lossy().into_owned()]);
+    scanned(&mut app);
+    app.command(command::LIBRARY);
+    app.step();
+    assert!(app.library_playing().is_empty());
+
+    // the artists: the row for all of them, Apple, Zebra. Once is a pick and plays nothing
+    let zebra = library_row(Pane::Artists, Narrow::Two, 2);
+    library_click(&mut app, zebra, false);
+    assert!(titles(&app).is_empty());
+    assert_eq!(app.library_says(), "2 tracks");
+    // twice plays the artist's tracks from the first on
+    library_click(&mut app, zebra, true);
+    assert_eq!(titles(&app), ["Zebra - Mane", "Zebra - Hoof"]);
+    assert_eq!(app.player.borrow().index(), 0);
+    // held where it is: with no sound to wait for, a second of silence is over at once
+    app.player.borrow_mut().pause();
+    // the track that plays stands out where it shows: the first of Zebra's two
+    app.step();
+    assert_eq!(app.library_playing(), [0]);
+    // among all the artists it is the second row, after Apple's
+    library_click(&mut app, library_row(Pane::Artists, Narrow::Two, 0), false);
+    app.step();
+    assert_eq!(app.library_playing(), [1]);
+    // the next of the playlist plays: the mark goes along
+    app.player.borrow_mut().play_index(1);
+    app.player.borrow_mut().pause();
+    app.step();
+    assert_eq!(app.library_playing(), [2]);
+
+    // an album pressed twice: the row for all the albums, Core, Stripes
+    library_click(&mut app, library_row(Pane::Albums, Narrow::Two, 1), true);
+    assert_eq!(titles(&app), ["Apple - Seed"]);
+    app.player.borrow_mut().pause();
+    app.step();
+    assert_eq!(app.library_playing(), [0]);
+    // a place down the side pressed twice plays all it has: the third is the genres
+    library_click(&mut app, library_row(Pane::Side, Narrow::Two, 2), true);
+    assert_eq!(titles(&app).len(), 3);
+    app.player.borrow_mut().pause();
+    // a search that leaves the track that plays out of sight marks nothing
+    app.type_text(LIBRARY_WINDOW, "hoof");
+    app.step();
+    assert_eq!(app.library_says(), "1 tracks");
+    assert!(app.library_playing().is_empty());
+    app.key_in(LIBRARY_WINDOW, "escape");
+    app.step();
+    assert_eq!(app.library_playing(), [0]);
+    // and nothing plays once the player is stopped
+    app.player.borrow_mut().stop();
+    app.step();
+    assert!(app.library_playing().is_empty());
 }

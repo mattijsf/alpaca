@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use alpaca_app::{command, App, Options, LIBRARY_WINDOW};
 use alpaca_player::Player;
 use alpaca_sources::{Answer, Group, Kind, MusicSource, Question, Track};
+use alpaca_ui::browser::{Narrow, Pane};
 use alpaca_ui::panel::Row;
 
 use common::*;
@@ -307,6 +308,43 @@ fn a_sources_playlists_show_and_play_in_its_order() {
     app.key_in(LIBRARY_WINDOW, "home");
     app.key_in(LIBRARY_WINDOW, "return");
     assert_eq!(played(&app), [rain]);
+}
+
+#[test]
+fn a_playlist_pressed_twice_plays_when_its_source_has_said_what_is_in_it() {
+    let mut app = with_shop("library-playlist-twice");
+    app.command(command::LIBRARY);
+    app.step();
+    app.key_in(LIBRARY_WINDOW, "tab");
+    for _ in 0..7 {
+        app.key_in(LIBRARY_WINDOW, "down");
+    }
+    answered(&mut app);
+    // the shop's one playlist, pressed twice before its tracks are known
+    let list = library_row(Pane::Artists, Narrow::One, 0);
+    library_click(&mut app, list, true);
+    answered(&mut app);
+    let hail = ("Sky - Hail".to_string(), "source:shop/x1".to_string());
+    let rain = ("Sky - Rain".to_string(), "source:shop/r1".to_string());
+    assert_eq!(played(&app), [hail.clone(), rain]);
+    // the shop gives no sound, so which of the two the player is at is its to say
+    let at = app.player.borrow().index();
+    assert_eq!(app.library_playing(), [at]);
+    // it plays once: the playlist emptied stays empty
+    app.player.borrow_mut().clear();
+    answered(&mut app);
+    assert!(played(&app).is_empty());
+    // an album a search found at the shop, pressed twice: the last row of the albums
+    for key in ["shift+tab", "home"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    app.type_text(LIBRARY_WINDOW, "storm");
+    answered(&mut app);
+    assert_eq!(app.library_says(), "0 tracks");
+    library_click(&mut app, library_row(Pane::Albums, Narrow::Two, 1), true);
+    answered(&mut app);
+    let sleet = ("Sky - Sleet".to_string(), "source:shop/x2".to_string());
+    assert_eq!(played(&app), [hail, sleet]);
 }
 
 #[test]

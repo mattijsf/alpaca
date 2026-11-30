@@ -163,7 +163,7 @@ fn check_dialog(name: &str, palette: Palette, scale: f32, list: bool) {
 }
 
 /// A browser with rows in every list, a search typed, a row chosen in each list, the
-/// tracks sorted by their second column and scrolled a little.
+/// tracks sorted by their second column and scrolled a little, one of them marked.
 fn check_browser(name: &str, palette: Palette, scale: f32) {
     let columns = vec![
         Column::new("#", 36).right(),
@@ -191,6 +191,7 @@ fn check_browser(name: &str, palette: Palette, scale: f32) {
     browser.choose(Pane::Albums, Some(1));
     browser.choose(Pane::Tracks, Some(7));
     browser.list_mut(Pane::Tracks).sorted = Some((1, false));
+    browser.list_mut(Pane::Tracks).mark(&[5]);
     browser.wheel(500, 400, 3);
     // the albums have pictures: one has a cover, a square of two colors, the other none
     browser.list_mut(Pane::Albums).set_pictured(true);

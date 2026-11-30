@@ -97,6 +97,8 @@ pub struct List {
     picked: Vec<(usize, usize)>,
     /// The row a stretch reaches from.
     anchor: Option<usize>,
+    /// The rows that stand out from the others, as the track that plays does.
+    marked: Vec<usize>,
     /// While the handle is dragged: how far under the handle's top the mouse took it.
     held: Option<i32>,
 }
@@ -115,6 +117,7 @@ impl List {
             many: false,
             picked: Vec::new(),
             anchor: None,
+            marked: Vec::new(),
             held: None,
         }
     }
@@ -162,6 +165,20 @@ impl List {
             *first < count
         });
         self.first = self.first.min(count.saturating_sub(1));
+    }
+
+    /// Has `rows` stand out from the others, in place of those that did: what names
+    /// such a row shows in the accent's color, in bold. The list keeps them through
+    /// [`List::reset`] and [`List::set_count`].
+    pub fn mark(&mut self, rows: &[usize]) {
+        if self.marked != rows {
+            self.marked = rows.to_vec();
+        }
+    }
+
+    /// The rows that stand out from the others.
+    pub fn marked(&self) -> &[usize] {
+        &self.marked
     }
 
     /// The row chosen: the one picked last.
@@ -479,11 +496,14 @@ impl List {
                 blank,
             );
             let bright = chosen && lit;
+            let marked = there && self.marked.contains(&index);
             for (place, (column, (left, wide))) in self.columns.iter().zip(&spans).enumerate() {
                 let said = cells.get(place).map_or("", String::as_str);
                 // one column says what the row is; the others say more of it
-                let ink = match (bright, place == main) {
+                let names = place == main;
+                let ink = match (bright, names) {
                     (true, _) => p.knob,
+                    (false, true) if marked => p.accent,
                     (false, true) => p.text,
                     (false, false) => p.dim,
                 };
@@ -499,7 +519,8 @@ impl List {
                 if column.right {
                     out.text_right(said, from + room, cy, TEXT, ink, room);
                 } else {
-                    out.text(said, from, cy, TEXT, false, ink, room, Cut::End);
+                    let bold = marked && names;
+                    out.text(said, from, cy, TEXT, bold, ink, room, Cut::End);
                 }
             }
         }

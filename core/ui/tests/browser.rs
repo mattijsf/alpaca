@@ -184,11 +184,59 @@ fn a_press_in_a_list_chooses_a_row_and_takes_the_keys_there() {
         (Outcome::Picked(Pane::Tracks), Outcome::Changed)
     );
     assert_eq!(click(&mut browser, track, true).1, Outcome::Start);
-    assert_eq!(
-        click(&mut browser, at, true).1,
-        Outcome::Changed,
-        "an artist pressed twice"
-    );
+    // a row of another list pressed twice plays all the tracks it leads to
+    assert_eq!(click(&mut browser, at, true).1, Outcome::PlayAll);
+    assert_eq!(click(&mut browser, side, true).1, Outcome::PlayAll);
+    // not when the mouse comes up somewhere else
+    let mut fonts = UiFonts::new(None, None);
+    browser.press(&mut fonts, at.0, at.1, 1.0);
+    assert_eq!(browser.release(track.0, track.1, true), Outcome::Changed);
+}
+
+#[test]
+fn a_row_that_is_marked_stands_out_by_what_names_it() {
+    use alpaca_ui::browser::Rows;
+    use alpaca_ui::paint::Shape;
+    let mut browser = browser();
+    let palette = Palette::default();
+    let mut fonts = UiFonts::new(None, None);
+    // how the title of track `row` is written: whether in bold, and its color
+    let mut written = |browser: &mut Browser, row: usize| {
+        let cells = |row: usize| vec![format!("track {row}"), "3:07".to_string()];
+        let none = |_: usize| Vec::new();
+        let rows = Rows {
+            side: &none,
+            artists: &none,
+            albums: &none,
+            tracks: &cells,
+            covers: &|_| None,
+        };
+        let shapes = browser.draw(&mut fonts, true, 1.0, &rows);
+        let (count, title) = (shapes.len(), format!("track {row}"));
+        let found = shapes.into_iter().find_map(|shape| match shape {
+            Shape::Text {
+                text, bold, color, ..
+            } if text == title => Some((bold, color)),
+            _ => None,
+        });
+        (count, found.expect("the row shows"))
+    };
+    let (plain, unmarked) = written(&mut browser, 2);
+    assert_eq!(unmarked, (false, palette.text));
+    browser.list_mut(Pane::Tracks).mark(&[2, 7]);
+    assert_eq!(browser.list(Pane::Tracks).marked(), [2, 7]);
+    // as many shapes as before: only what changed is drawn again
+    assert_eq!(written(&mut browser, 2), (plain, (true, palette.accent)));
+    assert_eq!(written(&mut browser, 7).1, (true, palette.accent));
+    assert_eq!(written(&mut browser, 3).1, (false, palette.text));
+    // chosen in the list the keys go to it has a chosen row's ink, and stays bold
+    browser.choose(Pane::Tracks, Some(2));
+    assert_eq!(written(&mut browser, 2).1, (true, palette.knob));
+    // the list keeps its marks when it is counted again
+    browser.list_mut(Pane::Tracks).reset(400);
+    assert_eq!(written(&mut browser, 7).1, (true, palette.accent));
+    browser.list_mut(Pane::Tracks).mark(&[]);
+    assert_eq!(written(&mut browser, 7).1, (false, palette.text));
 }
 
 #[test]
