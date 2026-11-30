@@ -249,6 +249,14 @@ fn the_buttons_the_wheel_and_the_corner_do_their_work() {
     assert_eq!(click(&mut browser, play, false).1, Outcome::Play);
     let enqueue = (w - 80, h - 23);
     assert_eq!(click(&mut browser, enqueue, false).1, Outcome::Enqueue);
+    // a third button only while the place picked brings one, before the two
+    let extra = (w - 290, h - 23);
+    assert_eq!(browser.spot(extra.0, extra.1), None);
+    browser.extra = Some("Add Folder…".into());
+    assert_eq!(browser.spot(extra.0, extra.1), Some(Spot::Extra));
+    assert_eq!(click(&mut browser, extra, false).1, Outcome::Extra);
+    assert_eq!(browser.spot(play.0, play.1), Some(Spot::Play));
+    browser.extra = None;
     // pressed and let go elsewhere: nothing is done
     browser.press(&mut fonts, play.0, play.1, 1.0);
     assert_eq!(

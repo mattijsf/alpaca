@@ -18,7 +18,7 @@ use alpaca_ui::paint::{damage, draw, Shape};
 use alpaca_ui::{Canvas, Rect};
 
 use crate::screens::Area;
-use crate::App;
+use crate::{App, Ask, Request};
 
 /// The id of the library's window among the windows a shell shows.
 pub const LIBRARY_WINDOW: u32 = 0x8000_0005;
@@ -60,6 +60,8 @@ const PLACES: [(Place, &str); 7] = [
     (Place::LastPlayed, "Recently Played"),
     (Place::Unplayed, "Never Played"),
 ];
+/// What the button says that adds a folder to those of the library.
+const ADD_FOLDER: &str = "Add Folder…";
 /// What the listener's files are called among the sources.
 const FILES_NAME: &str = "Files";
 /// The title of the column that says which source a track is of.
@@ -616,6 +618,7 @@ impl App {
         (self.library.window, self.library.index) = (Some(window), index);
         match outcome {
             Outcome::Close => self.show_library(false),
+            Outcome::Extra => self.request(Request::Ask(Ask::LibraryFolders)),
             Outcome::Play | Outcome::Start if !tracks.is_empty() => {
                 self.play_library(&tracks, Some(from));
             }
@@ -644,6 +647,10 @@ impl App {
         };
         window.browser.palette = self.palette();
         window.browser.status = says;
+        // folders are added where the files are looked at, and while there is nothing
+        let files = matches!(window.place(), Place::Folders | Place::Source(FILES));
+        let offered = files || !self.library_has_music();
+        window.browser.extra = offered.then(|| ADD_FOLDER.to_string());
         let roots = self.library_folders();
         let scale = self.panel_look.scale;
         let mut covers = std::mem::take(&mut self.library.covers);
@@ -724,7 +731,7 @@ impl App {
             return "The library has no place to keep its index".into();
         }
         if !self.library_has_music() {
-            return "No folders yet: add one in Preferences, under Library".into();
+            return "No music yet".into();
         }
         let list = window.browser.list(Pane::Tracks);
         let tracks = match list.picked_count() {

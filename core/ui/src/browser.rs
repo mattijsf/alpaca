@@ -40,6 +40,7 @@ const FIELD_H: i32 = 28;
 /// The buttons.
 const BUTTON_W: i32 = 92;
 const BUTTON_H: i32 = 28;
+const EXTRA_W: i32 = 116;
 /// The corner the window is sized by.
 const GRIP: i32 = 16;
 /// The close button where it is not a Mac's dot.
@@ -87,6 +88,8 @@ pub enum Spot {
     Play,
     /// The button that adds to the playlist.
     Enqueue,
+    /// The button the place picked brings ([`Browser::extra`]).
+    Extra,
     /// The corner it is sized by.
     Grip,
 }
@@ -112,6 +115,8 @@ pub enum Outcome {
     Start,
     /// What is chosen is to join the playlist.
     Enqueue,
+    /// The button the place picked brings was pressed ([`Browser::extra`]).
+    Extra,
     /// The window has another size.
     Resized,
     /// The window is to close.
@@ -151,6 +156,9 @@ pub struct Browser {
     /// picked or takes it from them, and the one that picks every row from the one picked
     /// before.
     pub held_keys: (bool, bool),
+    /// A third button before the two, and what it says: something only the place picked
+    /// offers. `None` for no such button.
+    pub extra: Option<String>,
     side: List,
     artists: List,
     albums: List,
@@ -182,6 +190,7 @@ impl Browser {
             palette,
             panes: Narrow::Two,
             held_keys: (false, false),
+            extra: None,
             side: List::new(vec![Column::new("", 0)], false),
             artists: List::new(artists, true),
             albums: List::new(albums, true),
@@ -324,6 +333,16 @@ impl Browser {
         Rect::new(right - BUTTON_W, top, BUTTON_W, BUTTON_H)
     }
 
+    /// Where the third button is, wider than the two for a few words; nowhere without
+    /// one.
+    fn extra_rect(&self) -> Rect {
+        let play = self.button_rect(true);
+        if self.extra.is_none() {
+            return Rect::new(0, 0, 0, 0);
+        }
+        Rect::new(play.left - GAP - EXTRA_W, play.top, EXTRA_W, BUTTON_H)
+    }
+
     fn grip_rect(&self) -> Rect {
         let (w, h) = self.size;
         Rect::new(w - GRIP - 2, h - GRIP - 2, GRIP + 2, GRIP + 2)
@@ -341,6 +360,7 @@ impl Browser {
             (self.grip_rect(), Spot::Grip),
             (self.button_rect(true), Spot::Play),
             (self.button_rect(false), Spot::Enqueue),
+            (self.extra_rect(), Spot::Extra),
         ];
         if let Some((_, spot)) = fixed.iter().find(|(rect, _)| inside(*rect, x, y)) {
             return Some(*spot);
@@ -454,6 +474,7 @@ impl Browser {
             Some(Spot::Close) => Outcome::Close,
             Some(Spot::Play) => Outcome::Play,
             Some(Spot::Enqueue) => Outcome::Enqueue,
+            Some(Spot::Extra) => Outcome::Extra,
             Some(Spot::In(Pane::Tracks, Hit::Row(_))) if again => Outcome::Start,
             Some(Spot::In(Pane::Tracks, Hit::Head(column))) => {
                 // the same column again turns the order round

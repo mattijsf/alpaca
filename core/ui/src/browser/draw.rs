@@ -108,17 +108,30 @@ impl Browser {
         out.shapes
     }
 
-    /// The line at the bottom, the two buttons and the corner the window is sized by.
+    /// The line at the bottom, the buttons and the corner the window is sized by.
     fn draw_bottom(&self, out: &mut Pen) {
         let p = self.palette;
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
         let left = (PAD + SIDE_W + GAP) as f32 + 4.0;
         let cy = h - BOTTOM as f32 / 2.0;
-        let room = self.button_rect(true).left as f32 - left - GAP as f32;
+        let extra = self.extra.as_deref();
+        let first = if extra.is_some() {
+            self.extra_rect()
+        } else {
+            self.button_rect(true)
+        };
+        let room = first.left as f32 - left - GAP as f32;
         out.text(&self.status, left, cy, TEXT, false, p.dim, room, Cut::End);
-        for (play, says) in [(true, "Play"), (false, "Enqueue")] {
-            let r = self.button_rect(play);
-            let over = self.over(if play { Spot::Play } else { Spot::Enqueue });
+        let buttons = [
+            (Spot::Extra, extra, self.extra_rect()),
+            (Spot::Play, Some("Play"), self.button_rect(true)),
+            (Spot::Enqueue, Some("Enqueue"), self.button_rect(false)),
+        ];
+        for (spot, says, r) in buttons {
+            let Some(says) = says else {
+                continue;
+            };
+            let (play, over) = (spot == Spot::Play, self.over(spot));
             let face = match (play, over) {
                 (true, _) => p.accent,
                 (false, true) => p.control_lit,
@@ -132,16 +145,8 @@ impl Browser {
             out.fill(x, y, bw, bh, SMALL_RADIUS, shine);
             let wide = out.width(says, TEXT, false);
             let ink = if play { p.knob } else { p.text };
-            out.text(
-                says,
-                x + (bw - wide) / 2.0,
-                y + bh / 2.0,
-                TEXT,
-                false,
-                ink,
-                bw,
-                Cut::End,
-            );
+            let at = (x + (bw - wide) / 2.0, y + bh / 2.0);
+            out.text(says, at.0, at.1, TEXT, false, ink, bw, Cut::End);
         }
         // three short lines across the corner
         let lit = self.over(Spot::Grip) || self.pressed == Some(Spot::Grip);

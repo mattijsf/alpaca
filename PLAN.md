@@ -317,6 +317,9 @@ they come back in this order (What to do next has it too):
     track on, as the owner chose: every track the window shows, or of a list longer than
     5,000 the 5,000 from the track on. With several tracks picked Return plays those, and
     the Play button plays what is picked, as before.
+  - [x] Add Folder… in the window, where the files are looked at: under Folders, under
+    Files, and anywhere while the library has no music at all. Not among all the music:
+    files may be the lesser part of a library, as the owner said. Seen on the Mac.
   - [ ] A list of plays by date (today there is how often and when last). Covers beside
     the tracks, and a larger one of the album picked.
 
@@ -598,6 +601,7 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, the library: Add Folder… in the window under Folders and Files only.
 - 2026-11-30, the library: a double click on a track plays its list from there (the
   owner's choice over the track alone).
 - 2026-11-30, the library holds what the music sources have, and shows all the music as
