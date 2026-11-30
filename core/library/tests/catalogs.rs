@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use alpaca_library::scan::{scan, Done, Entry, Job, Page};
+use alpaca_library::scan::{scan, Artists, Done, Entry, Job, Page};
 use alpaca_library::{Catalog, Index, Read, Scope, View, FILES};
 
 /// A catalog's pages of tracks; `None` while it cannot say what it has.
@@ -20,6 +20,9 @@ struct Music {
     catalogs: RefCell<Vec<(Catalog, Pages)>>,
     /// How many pages the catalogs were asked for.
     asked: RefCell<usize>,
+    /// The artists each catalog lists, by the catalog's key: an id there and a name
+    /// each. `None` while it cannot say.
+    kept: RefCell<Vec<(String, Option<Artists>)>>,
 }
 
 fn read(artist: &str, album: &str, number: i32, title: &str) -> Read {
@@ -61,6 +64,26 @@ impl Music {
             stamp: String::new(),
         };
         catalogs.push((catalog, pages));
+    }
+
+    /// The catalog `key` lists `artists` now, each as its id there and its name; `None`
+    /// for one that cannot say.
+    fn keeps(&self, key: &str, artists: Option<&[(&str, &str)]>) {
+        let artists = artists.map(|artists| {
+            let pair = |(id, name): &(&str, &str)| ((*id).to_string(), (*name).to_string());
+            artists.iter().map(pair).collect()
+        });
+        let mut kept = self.kept.borrow_mut();
+        kept.retain(|(had, _)| had != key);
+        kept.push((key.to_string(), artists));
+    }
+
+    fn artists(&self, catalog: &Catalog) -> Option<Artists> {
+        let kept = self.kept.borrow();
+        match kept.iter().find(|(key, _)| *key == catalog.key) {
+            Some((_, artists)) => artists.clone(),
+            None => Some(Vec::new()),
+        }
     }
 
     /// What `folder` holds of the files.
@@ -108,6 +131,7 @@ impl Music {
             stop: &AtomicBool::new(false),
             catalogs: &catalogs,
             page: &|catalog, page| self.page(catalog, page),
+            artists: &|catalog| self.artists(catalog),
         };
         scan(index, &job, &mut |_| {}).unwrap()
     }
@@ -434,4 +458,108 @@ fn a_catalog_with_the_stamp_it_had_is_not_listed_again() {
     let asked = *music.asked.borrow();
     music.scan(&index);
     assert!(*music.asked.borrow() > asked);
+}
+
+#[test]
+fn an_artist_a_catalog_lists_is_among_the_artists_with_no_track_of_theirs() {
+    let (music, index) = shop();
+    let before = names(&index.artists(None, "", 0, 10).unwrap())
+        .iter()
+        .map(|(name, tracks)| ((*name).to_string(), *tracks))
+        .collect::<Vec<_>>();
+    assert!(before.iter().all(|(name, _)| name != "Hill"));
+    let held = before[0].clone();
+    // the shop lists one the library has tracks of, spelled its own way, and one it has
+    // none of; one with no id or no name is left out
+    let loud = held.0.to_uppercase();
+    music.keeps(
+        "shop",
+        Some(&[("a1", "Hill"), ("a2", &loud), ("", "Nobody"), ("a3", "")]),
+    );
+    music.scan(&index);
+    let artists = index.artists(None, "", 0, 10).unwrap();
+    assert_eq!(artists.len(), before.len() + 1);
+    assert_eq!(index.artist_count(None, "").unwrap(), before.len() + 1);
+    // in the alphabet among the others, with no albums and no tracks
+    let sorted = {
+        let mut sorted: Vec<String> = artists.iter().map(|a| a.name.to_lowercase()).collect();
+        sorted.sort();
+        sorted
+    };
+    let listed: Vec<String> = artists.iter().map(|a| a.name.to_lowercase()).collect();
+    assert_eq!(listed, sorted);
+    let hill = artists.iter().find(|a| a.name == "Hill").unwrap();
+    assert_eq!((hill.albums, hill.tracks), (0, 0));
+    assert_eq!(index.count(&View::of(Scope::Artist(hill.id))).unwrap(), 0);
+    // the one the tracks name keeps their spelling and what it counts
+    assert!(names(&artists).contains(&(held.0.as_str(), held.1)));
+    // where each is listed: the catalog's row and the id there, whatever the capitals
+    let shop = index.catalogs().unwrap()[0].id;
+    assert_eq!(
+        index.lent(None, "hill").unwrap(),
+        [(shop, "a1".to_string())]
+    );
+    assert_eq!(
+        index.lent(Some(shop), &held.0).unwrap(),
+        [(shop, "a2".to_string())]
+    );
+    assert!(index.lent(Some(FILES), "Hill").unwrap().is_empty());
+    assert!(index.lent(None, "Nobody").unwrap().is_empty());
+    // the shop alone has it among its artists; the files do not
+    let of = |source| {
+        let artists = index.artists(Some(source), "", 0, 10).unwrap();
+        artists.iter().any(|a| a.name == "Hill")
+    };
+    assert!(of(shop) && !of(FILES));
+    // a shop that cannot say keeps what it listed; one that lists no more loses it
+    music.keeps("shop", None);
+    music.scan(&index);
+    assert_eq!(index.lent(None, "Hill").unwrap().len(), 1);
+    music.keeps("shop", Some(&[]));
+    music.scan(&index);
+    assert!(index.lent(None, "Hill").unwrap().is_empty());
+    assert_eq!(index.artist_count(None, "").unwrap(), before.len());
+}
+
+#[test]
+fn a_catalog_that_goes_takes_the_artists_it_listed() {
+    let music = Music::default();
+    music.catalog("shop", Some(vec![]));
+    music.keeps("shop", Some(&[("a1", "Hill")]));
+    let index = Index::in_memory().unwrap();
+    music.scan(&index);
+    assert_eq!(
+        names(&index.artists(None, "", 0, 10).unwrap()),
+        [("Hill", 0)]
+    );
+    music.catalogs.borrow_mut().clear();
+    music.scan(&index);
+    assert!(index.artists(None, "", 0, 10).unwrap().is_empty());
+}
+
+#[test]
+fn a_catalog_that_could_not_say_its_artists_is_asked_for_them_alone_the_next_time() {
+    let music = Music::default();
+    music.catalog(
+        "shop",
+        Some(vec![page(&[("1", read("Sky", "Clouds", 1, "Mist"))])]),
+    );
+    music.catalogs.borrow_mut()[0].0.stamp = "monday".to_string();
+    music.keeps("shop", None);
+    let index = Index::in_memory().unwrap();
+    assert_eq!(music.scan(&index).read, 1);
+    // the same stamp: its tracks are not listed again, its artists are asked for
+    let asked = *music.asked.borrow();
+    music.keeps("shop", Some(&[("a1", "Hill")]));
+    let done = music.scan(&index);
+    assert_eq!((done.files, *music.asked.borrow()), (0, asked));
+    assert_eq!(index.lent(None, "Hill").unwrap().len(), 1);
+    assert_eq!(index.artist_count(None, "").unwrap(), 2);
+    // listed once, they are not asked for again while the stamp stays
+    music.keeps("shop", Some(&[]));
+    music.scan(&index);
+    assert_eq!(index.lent(None, "Hill").unwrap().len(), 1);
+    music.catalogs.borrow_mut()[0].0.stamp = "tuesday".to_string();
+    music.scan(&index);
+    assert!(index.lent(None, "Hill").unwrap().is_empty());
 }

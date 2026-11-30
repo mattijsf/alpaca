@@ -37,13 +37,15 @@ pub(crate) const APART: i64 = 1 << 32;
 /// 2. With catalogs: an album shows from the first source that has it, the files before
 ///    the catalogs and those in their order; a track with no album likewise, by its artist
 ///    and title.
-/// 3. The artists that albums are by, the first in the alphabet as 1, those with no name
-///    last; the albums, an artist's together and by year; the genres. They count the
-///    tracks that show.
+/// 3. The artists that albums are by and those a catalog lists, the first in the alphabet
+///    as 1, those with no name last; the albums, an artist's together and by year; the
+///    genres. They count the tracks that show: none for an artist that is only listed,
+///    whose name is spelled as the tracks spell it where they name it too.
 /// 4. Each track gets the rows it belongs to, and one that shows its place: by album, disc
 ///    and number.
 /// 5. With catalogs: each track's place among those of its source, and how many tracks
-///    each source has of an artist and of an album.
+///    each source has of an artist and of an album; an artist a catalog lists is among
+///    that catalog's also with none.
 /// 6. The words of every track that shows, filed under its place; with catalogs, those of
 ///    every track under its place in its source.
 ///
@@ -72,6 +74,9 @@ DELETE FROM source_artist;
 INSERT INTO source_artist (source, artist, albums, tracks)
     SELECT source, artist_id, count(DISTINCT album_id), count(*)
     FROM track GROUP BY source, artist_id;
+
+INSERT OR IGNORE INTO source_artist (source, artist, albums, tracks)
+    SELECT l.source, a.id, 0, 0 FROM lent l JOIN artist a ON a.name = l.name;
 
 DELETE FROM source_album;
 INSERT INTO source_album (source, artist, album, tracks)
@@ -103,9 +108,13 @@ UPDATE track SET album_by = whose.album_by
 {shown}
 DELETE FROM artist;
 INSERT INTO artist (id, name, albums, tracks)
-    SELECT row_number() OVER (ORDER BY album_by = '', album_by), album_by,
-           count(DISTINCT album), count(*)
-    FROM track WHERE shown GROUP BY album_by;
+    SELECT row_number() OVER (ORDER BY name = '', name COLLATE NOCASE), name,
+           sum(albums), max(tracks)
+    FROM (SELECT album_by AS name, count(DISTINCT album) AS albums, count(*) AS tracks
+          FROM track WHERE shown GROUP BY album_by
+          UNION ALL
+          SELECT name, 0, 0 FROM lent)
+    GROUP BY name COLLATE NOCASE;
 
 DELETE FROM album;
 INSERT INTO album (id, artist, title, year, tracks, length_ms)

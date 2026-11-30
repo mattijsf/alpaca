@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use alpaca_library::scan::{listed, no_page, scan, Done, Entry, Job};
+use alpaca_library::scan::{listed, no_artists, no_page, scan, Done, Entry, Job};
 use alpaca_library::{guess, Index, Read, Scope, Sort, View, VARIOUS};
 
 fn scratch(name: &str) -> PathBuf {
@@ -74,6 +74,7 @@ impl Music {
             stop: &AtomicBool::new(false),
             catalogs: &[],
             page: &no_page,
+            artists: &no_artists,
         };
         scan(index, &job, &mut |_| {}).unwrap()
     }
@@ -573,6 +574,7 @@ fn what_is_not_music_is_left_out_and_a_scan_can_be_stopped() {
         stop: &AtomicBool::new(true),
         catalogs: &[],
         page: &no_page,
+        artists: &no_artists,
     };
     let done = scan(&index, &job, &mut |_| {}).unwrap();
     assert!(done.stopped);

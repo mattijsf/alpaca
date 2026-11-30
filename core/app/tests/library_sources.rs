@@ -29,6 +29,9 @@ struct Shop {
     listed: Arc<AtomicUsize>,
     /// How often it was asked for a picture it has.
     pictured: Arc<AtomicUsize>,
+    /// Whether the listener keeps artists there: one the library has a track of, and
+    /// one it has nothing of.
+    keeps: bool,
 }
 
 /// A picture file of one color, magenta: four pixels a side.
@@ -89,6 +92,37 @@ impl MusicSource for Shop {
                 vec![track("g1", "Gale", "Winds", 1, "Gust")]
             }
             (Question::Tracks(of), 0) if of == "clouds" => vec![rain(), hail()],
+            (Question::Tracks(of), 0) if of == "coral" => {
+                vec![track("k1", "Coral", "Reef", 1, "Polyp")]
+            }
+            // what an artist plays, and an album of one the library has nothing of
+            (Question::Tracks(of), 0) if of == "sky" => vec![rain(), hail()],
+            (Question::Tracks(of), 0) if of == "winds" => {
+                vec![track("g1", "Gale", "Winds", 1, "Gust")]
+            }
+            (Question::Artists | Question::Albums(_), 0) => {
+                let group = |id: &str, name: &str, detail: &str| Group {
+                    id: id.into(),
+                    name: name.into(),
+                    detail: detail.into(),
+                    kind: Kind::Unsaid,
+                };
+                let groups = match question {
+                    Question::Artists if self.keeps => {
+                        vec![group("sky", "Sky", ""), group("gale", "Gale", "")]
+                    }
+                    Question::Albums(of) if of == "sky" => vec![
+                        group("clouds", "Clouds", "Sky"),
+                        group("storms", "Storms", "Sky"),
+                    ],
+                    Question::Albums(of) if of == "gale" => vec![group("winds", "Winds", "Gale")],
+                    _ => Vec::new(),
+                };
+                return Ok(Answer {
+                    groups,
+                    ..Answer::default()
+                });
+            }
             (Question::Playlists, 0) => {
                 let mix = Group {
                     id: "mix".into(),
@@ -116,6 +150,7 @@ impl MusicSource for Shop {
                     group("storms", "Storms", "Sky", Kind::Album),
                     group("sky", "Sky", "", Kind::Artist),
                     group("gale", "Gale", "", Kind::Artist),
+                    group("coral", "Coral", "", Kind::Artist),
                     // of no kind this player knows: passed over
                     group("gales", "Gales and Storms", "", Kind::Unsaid),
                 ];
@@ -441,12 +476,120 @@ fn a_search_shows_the_albums_and_artists_a_source_finds_beyond_the_library() {
     answered(&mut app);
     app.key_in(LIBRARY_WINDOW, "return");
     let gust = ("Gale - Gust".to_string(), "source:shop/g1".to_string());
+    assert_eq!(played(&app), std::slice::from_ref(&gust));
+    // the albums are the found artist's now, as the shop says them: its one
+    app.player.borrow_mut().clear();
+    for key in ["tab", "end"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
     assert_eq!(played(&app), [gust]);
     // typing on lets go of it
     app.type_text(LIBRARY_WINDOW, "s");
     answered(&mut app);
     app.key_in(LIBRARY_WINDOW, "return");
     assert_eq!(played(&app).len(), 1, "nothing is called gales");
+    // an artist found at the shop has the albums to itself. The search finds an album
+    // of the library's too, by its name; with the found artist picked the albums are
+    // the row for all of them alone, which shows what the shop says the artist plays
+    clear(&mut app);
+    app.type_text(LIBRARY_WINDOW, "co");
+    answered(&mut app);
+    for key in ["shift+tab", "end"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    for key in ["tab", "end"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    let polyp = ("Coral - Polyp".to_string(), "source:shop/k1".to_string());
+    assert_eq!(played(&app), [polyp]);
+}
+
+#[test]
+fn an_artist_a_source_lists_shows_with_what_the_source_has_of_it() {
+    let shop = Shop {
+        keeps: true,
+        ..Shop::default()
+    };
+    let mut app = with("library-kept-artists", shop);
+    app.command(command::LIBRARY);
+    app.step();
+    let titles = |app: &App| -> Vec<String> {
+        let titles = played(app).into_iter().map(|(title, _)| title);
+        titles.collect()
+    };
+    // the artists in the alphabet: Apple, then Gale, whom the shop lists and the
+    // library has no track of, then Sky. Gale picked shows what the shop says it plays
+    // the first row is the one for all the artists
+    for key in ["tab", "tab", "down", "down", "down"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    assert_eq!(app.library_says(), "1 tracks at The Shop");
+    app.key_in(LIBRARY_WINDOW, "return");
+    let gust = ("Gale - Gust".to_string(), "source:shop/g1".to_string());
+    assert_eq!(played(&app), std::slice::from_ref(&gust));
+    // and its albums are the shop's: the one, after the row for all of them
+    app.player.borrow_mut().clear();
+    for key in ["tab", "end"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(played(&app), [gust]);
+    // Sky, of whom the library has a track: that one, then what the shop has besides
+    for key in ["shift+tab", "down"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    let says = app.library_says();
+    assert!(
+        says.starts_with("2 tracks, 1 of them at The Shop"),
+        "{says}"
+    );
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(titles(&app), ["Sky - Rain", "Sky - Hail"]);
+    // its albums: the library's, then the shop's other one, not the library's again
+    for key in ["tab", "end"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(titles(&app), ["Sky - Hail", "Sky - Sleet"]);
+    app.key_in(LIBRARY_WINDOW, "up");
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(titles(&app), ["Sky - Rain"]);
+    app.key_in(LIBRARY_WINDOW, "up");
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(titles(&app), ["Sky - Rain", "Sky - Hail"]);
+    // among the files alone there is no Gale and no Sky: the last artist is Apple
+    for key in ["shift+tab", "shift+tab", "end", "up"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    app.step();
+    for key in ["tab", "end"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(titles(&app), ["Apple - Seed"]);
+    // the shop alone has both
+    for key in ["shift+tab", "down"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    app.step();
+    for key in ["tab", "end", "up"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    answered(&mut app);
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(titles(&app), ["Gale - Gust"]);
 }
 
 #[test]

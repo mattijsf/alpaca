@@ -12,11 +12,31 @@ use crate::{said, Catalog, Read};
 
 /// The tables' version, kept in the file. A file of a version there is no way on from
 /// is emptied and filled again by the next scan.
-const VERSION: i32 = 4;
+const VERSION: i32 = 5;
 
 /// What makes a file of the version before this one's: its tracks and what was played
 /// stay.
 const FROM_3: &str = "ALTER TABLE source ADD COLUMN stamp TEXT NOT NULL DEFAULT '';";
+
+/// The artists a catalog lists, whether or not a track of theirs is among its tracks:
+/// each with the catalog's row and its id there.
+const LENT: &str = "
+CREATE TABLE lent (
+    source INTEGER NOT NULL,
+    there TEXT NOT NULL,
+    name TEXT NOT NULL COLLATE NOCASE,
+    PRIMARY KEY (source, there)
+) WITHOUT ROWID;
+CREATE INDEX lent_name ON lent (name);
+";
+
+/// What makes a file of version 4 this one's: a source's stamp of when its artists were
+/// last listed, and the list of them. A list an older build left behind when it emptied
+/// a newer file goes first: its rows are of sources that are no more.
+const FROM_4: &str = "
+DROP TABLE IF EXISTS lent;
+ALTER TABLE source ADD COLUMN lent_stamp TEXT NOT NULL DEFAULT '';
+";
 
 /// The tables. A track of a file is known by its folder and its name there, a track of a
 /// catalog by the catalog's row as its `source` and its id there as its name; a file's
@@ -26,6 +46,7 @@ const FROM_3: &str = "ALTER TABLE source ADD COLUMN stamp TEXT NOT NULL DEFAULT 
 /// its album, its place in the library's order and its place among the tracks of its
 /// source. `search` files the words of a track that shows under its place in the
 /// library's order, `search_source` those of every track under its place in its source.
+/// An artist a catalog lists ([`LENT`]) has a row among the artists also with no track.
 const TABLES: &str = "
 CREATE TABLE folder (
     id INTEGER PRIMARY KEY,
@@ -38,7 +59,8 @@ CREATE TABLE source (
     name TEXT NOT NULL,
     place TEXT NOT NULL,
     rank INTEGER NOT NULL,
-    stamp TEXT NOT NULL DEFAULT ''
+    stamp TEXT NOT NULL DEFAULT '',
+    lent_stamp TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE track (
     id INTEGER PRIMARY KEY,
@@ -142,6 +164,7 @@ DROP TABLE IF EXISTS genre;
 DROP TABLE IF EXISTS source;
 DROP TABLE IF EXISTS source_artist;
 DROP TABLE IF EXISTS source_album;
+DROP TABLE IF EXISTS lent;
 DROP TABLE IF EXISTS said;
 ";
 
@@ -194,8 +217,9 @@ impl Index {
             .map_err(said)?;
         if version != VERSION {
             let change = match version {
-                3 => FROM_3.to_string(),
-                _ => format!("{GONE} {TABLES}"),
+                3 => format!("{FROM_3} {FROM_4} {LENT}"),
+                4 => format!("{FROM_4} {LENT}"),
+                _ => format!("{GONE} {TABLES} {LENT}"),
             };
             let fresh =
                 format!("BEGIN IMMEDIATE; {change} PRAGMA user_version = {VERSION}; COMMIT;");
@@ -512,6 +536,27 @@ impl Index {
             .map_err(said)
     }
 
+    /// The stamp the catalog with the row `catalog` had when its artists were last
+    /// listed; empty when it had none, or they never were.
+    pub(crate) fn lent_stamp(&self, catalog: i64) -> Result<String, String> {
+        let sql = "SELECT lent_stamp FROM source WHERE id = ?1";
+        self.db
+            .query_row(sql, [catalog], |row| row.get(0))
+            .map_err(said)
+    }
+
+    /// The artists of the catalog with the row `catalog` were listed while it had the
+    /// stamp `stamp`.
+    pub(crate) fn set_lent_stamp(&self, catalog: i64, stamp: &str) -> Result<(), String> {
+        self.db
+            .execute(
+                "UPDATE source SET lent_stamp = ?2 WHERE id = ?1",
+                params![catalog, stamp],
+            )
+            .map(|_| ())
+            .map_err(said)
+    }
+
     /// The tracks the index has of the catalog with the row `catalog`: each id there with
     /// its row.
     pub(crate) fn listed(&self, catalog: i64) -> Result<Vec<(String, i64)>, String> {
@@ -571,11 +616,56 @@ impl Index {
         Ok(changed > 0)
     }
 
+    /// The artists the catalog with the row `catalog` lists are `artists` now, each as
+    /// its id there and its name; one with no id or no name is left out. False when
+    /// they are the ones the index had.
+    pub(crate) fn lend(&self, catalog: i64, artists: &[(String, String)]) -> Result<bool, String> {
+        let mut now: Vec<(&str, &str)> = artists
+            .iter()
+            .filter(|(there, name)| !there.is_empty() && !name.is_empty())
+            .map(|(there, name)| (there.as_str(), name.as_str()))
+            .collect();
+        now.sort_unstable();
+        now.dedup_by_key(|(there, _)| *there);
+        let had: Vec<(String, String)> = {
+            let mut asked = self
+                .db
+                .prepare_cached("SELECT there, name FROM lent WHERE source = ?1 ORDER BY there")
+                .map_err(said)?;
+            let rows = asked
+                .query_map([catalog], |row| Ok((row.get(0)?, row.get(1)?)))
+                .map_err(said)?;
+            rows.collect::<Result<_, _>>().map_err(said)?
+        };
+        let same = had.len() == now.len()
+            && had
+                .iter()
+                .zip(&now)
+                .all(|(had, now)| (had.0.as_str(), had.1.as_str()) == *now);
+        if same {
+            return Ok(false);
+        }
+        self.db
+            .execute("DELETE FROM lent WHERE source = ?1", [catalog])
+            .map_err(said)?;
+        let mut put = self
+            .db
+            .prepare_cached("INSERT INTO lent (source, there, name) VALUES (?1, ?2, ?3)")
+            .map_err(said)?;
+        for (there, name) in now {
+            put.execute(params![catalog, there, name]).map_err(said)?;
+        }
+        Ok(true)
+    }
+
     /// Takes the catalog with the row `catalog` out with its tracks; how many tracks went.
     pub(crate) fn forget_catalog(&self, catalog: i64) -> Result<usize, String> {
         let gone = self
             .db
             .execute("DELETE FROM track WHERE source = ?1", [catalog])
+            .map_err(said)?;
+        self.db
+            .execute("DELETE FROM lent WHERE source = ?1", [catalog])
             .map_err(said)?;
         self.db
             .execute("DELETE FROM source WHERE id = ?1", [catalog])
@@ -601,19 +691,22 @@ mod tests {
         let dir = alpaca_scratch::folder("v3");
         let file = dir.join("Library.db");
         {
-            // as version 3 left it: a source has no stamp yet
+            // as version 3 left it: a source has no stamp yet, and lists no artists
             let index = Index::open(&file).unwrap();
             index
                 .run(
                     "INSERT INTO source (key, name, place, rank) VALUES ('shop', 'Shop', 's:', 1);
                      INSERT INTO track (source, name, title, plays) VALUES (1, 't1', 'Kept', 7);
                      ALTER TABLE source DROP COLUMN stamp;
+                     ALTER TABLE source DROP COLUMN lent_stamp;
+                     DROP TABLE lent;
                      PRAGMA user_version = 3;",
                 )
                 .unwrap();
         }
         let index = Index::open(&file).unwrap();
         assert_eq!(index.stamp(1).unwrap(), "");
+        assert!(index.lend(1, &[("x".into(), "Somebody".into())]).unwrap());
         let plays: i64 = index
             .db
             .query_row("SELECT plays FROM track WHERE name = 't1'", [], |row| {
@@ -621,6 +714,16 @@ mod tests {
             })
             .unwrap();
         assert_eq!(plays, 7);
+        assert_eq!(index.lent_stamp(1).unwrap(), "");
+        // version 4 as a build of that version leaves a newer file it emptied: the list
+        // of artists is still there, with rows of sources that are no more
+        index
+            .run("ALTER TABLE source DROP COLUMN lent_stamp; PRAGMA user_version = 4;")
+            .unwrap();
+        drop(index);
+        let index = Index::open(&file).unwrap();
+        assert_eq!(index.lent_stamp(1).unwrap(), "");
+        assert!(index.lend(1, &[("x".into(), "Somebody".into())]).unwrap());
         // a version nobody knows a way on from is emptied
         index.run("PRAGMA user_version = 1;").unwrap();
         drop(index);

@@ -267,6 +267,9 @@ they come back in this order (What to do next has it too):
     line, so that a search can answer albums and artists beside tracks. An album's detail
     is who it is by. The tracks of such a group are asked for by its id. A group of no
     kind in a search's answer is passed over, so older sources are read as before.
+  - [x] A source lists the artists the listener keeps there (`ask artists`) and says an
+    artist's albums by the artist's id (`ask albums <id>`), as it says an artist's
+    tracks. Both are a source's to leave out, and the lines' version stays 1.
   - [ ] Open: a source that stays running (a program per question means a new session
     with a service for every question and every track), a source's settings, Add
     Source… that unpacks a downloaded source into the folder, the App Store's sandbox
@@ -383,8 +386,27 @@ they come back in this order (What to do next has it too):
     holds by that name (an album also by who it is by). An album shows with who it is by.
     One picked shows the tracks the source says it has, in the source's order, in place
     of what the search found; they play as any other. With an artist picked the list of
-    albums is that artist's alone, so a found artist has none there. Seen on the Mac
-    with `tones`. Not yet: a found artist's albums; a found album's cover.
+    albums is that artist's alone: a found artist's are the ones the source says it has.
+    Seen on the Mac with `tones`. Not yet: a found album's cover.
+  - [x] The artists a source lists are among the library's artists: those the listener
+    keeps there, as a service has artists one follows, whether or not a track of theirs
+    is the listener's. A scan asks for them and files them in the index (version 5; a
+    file of version 4 or 3 is taken along as it is), unasked while the source's stamp is
+    the one it had when they were last listed; a source that cannot say them keeps those
+    it had and is asked again at the next scan, its tracks unasked. So they show at once
+    and while the source is away, in the alphabet among the others, with no counts where
+    the library has none of their tracks, and among that source's artists alone too.
+    One picked shows what the library holds of it, then what the source has besides: its
+    albums that the library does not hold after the library's, and after the library's
+    tracks what the source says the artist plays. An album picked among those shows its
+    tracks. None of that is filed: a followed artist's tracks are not the listener's
+    until they keep them. A source is asked 0.3 s after the picking rests, so rows
+    stepped over cost it nothing. The bottom line says how many tracks are the source's. Seen on
+    the Mac with `tones`, which lists two artists now, one of them with no track in the
+    library. Not yet: the listed artists do not show in a search that finds none of
+    their tracks in the library, other than as the source finds them; a track of the
+    artist that the library holds on an album by somebody else is left out of what the
+    source adds; a cover for an album of the source's.
   - [x] A source that says a stamp is listed again only when the stamp is another: a
     scan then asks it one question. A listing that broke off is done again whatever the
     stamp. The index is at version 4 for it, and a file of version 3 is taken along as
@@ -680,6 +702,10 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, the artists a source lists show among the library's artists with the
+  albums and tracks the source has of them, and a found artist has its albums. Asked
+  for by the owner, with the rule that the library names what works for any kind of
+  source, not what one service calls it.
 - 2026-11-30, a song that cannot be played says why in the skin and the library, and
   three in a row stop the player.
 - 2026-11-30, the library's window: a double click on an artist, an album, a folder, a

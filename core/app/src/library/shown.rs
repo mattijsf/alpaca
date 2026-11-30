@@ -348,7 +348,20 @@ impl App {
                     .unwrap_or_default()
             }
             (None, more) if more > 0 && window.place() != Place::Playlists => {
-                format!(", {more} of them found at the sources")
+                if window.browser.field.text().trim().is_empty() {
+                    // what the sources have of the artist picked, after the library's
+                    let mut rows = window.beyond.iter().map(|track| track.source);
+                    let one = rows.next().filter(|first| rows.all(|row| row == *first));
+                    let of = one.and_then(|row| window.sources.iter().find(|s| s.row == row));
+                    let at = of.map_or("the sources", |shelf| shelf.name.as_str());
+                    if more == list.count() {
+                        format!(" at {at}")
+                    } else {
+                        format!(", {more} of them at {at}")
+                    }
+                } else {
+                    format!(", {more} of them found at the sources")
+                }
             }
             _ => String::new(),
         };

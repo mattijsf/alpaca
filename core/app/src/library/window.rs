@@ -99,7 +99,7 @@ pub(crate) struct Window {
     /// What is picked in the first list to narrow by, an artist or a folder, by its id in
     /// the index and its name; and the album picked.
     pub(super) artist: Option<(i64, String)>,
-    album: Option<i64>,
+    pub(super) album: Option<i64>,
     /// The sources: the files first, then the music sources in their order. Empty while
     /// the files are all the library has.
     pub(super) sources: Vec<Shelf>,
@@ -117,6 +117,9 @@ pub(crate) struct Window {
     pub(super) found: Found,
     /// When the search was last typed into.
     pub(super) typed: Option<Instant>,
+    /// When a row of the artists or of the albums was last picked: a source is asked
+    /// about it once the picking rests, so the rows stepped over cost it nothing.
+    pub(super) stepped: Option<Instant>,
     /// What `beyond` was last worked out for; `None` to work it out again.
     pub(super) followed: Option<super::beyond::Stamp>,
     /// Whether a source is being asked for something the window shows.
@@ -214,6 +217,7 @@ impl Window {
             list: None,
             found: Found::default(),
             typed: None,
+            stepped: None,
             followed: None,
             asking: false,
             seen: -1,
@@ -341,6 +345,9 @@ impl Window {
         if matches!(from, Pane::Side | Pane::Artists) {
             let artist = self.artist.as_ref().map(|(id, _)| *id);
             let albums = match place {
+                // an artist found at a source has the albums to itself: the index has
+                // none of it
+                Place::Audio | Place::Source(_) if self.found.artist.is_some() => 1,
                 Place::Audio | Place::Source(_) => {
                     index.album_count(self.source(), artist, "").unwrap_or(0) + 1
                 }
@@ -380,6 +387,9 @@ impl Window {
     pub(super) fn picked(&mut self, index: &Index, pane: Pane) {
         let row = self.browser.list(pane).chosen().unwrap_or(0);
         let place = self.place();
+        if matches!(pane, Pane::Artists | Pane::Albums) {
+            self.stepped = Some(Instant::now());
+        }
         match pane {
             Pane::Side => {
                 self.browser.panes = match place {
@@ -513,11 +523,14 @@ impl Window {
             // the first row stands for all of them; the index's rows start after it
             let from = first.saturating_sub(1);
             let most = showing.saturating_sub(usize::from(first == 0));
+            // no more of the index's rows than the list counts as its own
+            let (_, held) = self.found.of(pane);
+            let own = most.min(held.saturating_sub(1 + from));
             let found = match (pane, place) {
-                (Pane::Artists, Place::Folders) => index.folders("", from, most),
-                (Pane::Artists, Place::Genres) => index.genres(from, most),
-                (Pane::Artists, _) => index.artists(source, "", from, most),
-                _ => index.albums(source, artist, "", from, most),
+                (Pane::Artists, Place::Folders) => index.folders("", from, own),
+                (Pane::Artists, Place::Genres) => index.genres(from, own),
+                (Pane::Artists, _) => index.artists(source, "", from, own),
+                _ => index.albums(source, artist, "", from, own),
             };
             let found = found.unwrap_or_default();
             let mut rows: Vec<Vec<String>> = Vec::new();

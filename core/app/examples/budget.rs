@@ -33,7 +33,7 @@ use alpaca_app::{command, App, Options};
 use alpaca_audio::resample::Resampler;
 use alpaca_dsp::graph::Engine;
 use alpaca_dsp::lua::Plugin;
-use alpaca_library::scan::{no_page, scan, Entry, Job, Page};
+use alpaca_library::scan::{no_artists, no_page, scan, Entry, Job, Page};
 use alpaca_library::{Catalog, Index, Read, Scope, View, FILES};
 use alpaca_player::Player;
 
@@ -167,6 +167,7 @@ fn library() {
         stop: &AtomicBool::new(false),
         catalogs: &[],
         page: &no_page,
+        artists: &no_artists,
     };
     let began = Instant::now();
     let done = scan(&index, &job, &mut |_| {}).expect("the scan");
@@ -200,6 +201,7 @@ fn library() {
     let job = Job {
         catalogs: std::slice::from_ref(&shop),
         page: &|_, page| Some(listed(page)),
+        artists: &no_artists,
         ..job
     };
     let began = Instant::now();

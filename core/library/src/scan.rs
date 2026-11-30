@@ -57,14 +57,27 @@ pub struct Job<'a> {
     /// say now, which is then left as the index has it. A catalog with the stamp it had
     /// when it was last listed whole is not asked.
     pub page: &'a dyn Fn(&Catalog, u32) -> Option<Page>,
+    /// The artists a catalog lists, whether or not a track of theirs is among its tracks:
+    /// each as its id there and its name. `None` for a catalog that cannot say now, whose
+    /// artists then stay as the index has them and are asked for at the next scan. A
+    /// catalog with the stamp it had when they were last listed is not asked.
+    pub artists: &'a dyn Fn(&Catalog) -> Option<Artists>,
 }
 
 /// A page of a catalog's tracks, and whether another follows.
 pub type Page = (Vec<(String, Read)>, bool);
 
+/// The artists a catalog lists: each as its id there and its name.
+pub type Artists = Vec<(String, String)>;
+
 /// A scan's `page` for no catalogs at all.
 pub fn no_page(_: &Catalog, _: u32) -> Option<Page> {
     None
+}
+
+/// A scan's `artists` for catalogs that list none.
+pub fn no_artists(_: &Catalog) -> Option<Artists> {
+    Some(Vec::new())
 }
 
 /// What the folder `folder` on a disk holds: its folders, and the files `is_music` says
@@ -163,7 +176,8 @@ struct Run<'a> {
     done: Done,
     /// Files read since others last saw what the scan has.
     waiting: usize,
-    /// Whether the catalogs come in another order than at the last scan.
+    /// Whether the catalogs come in another order than at the last scan, or list other
+    /// artists: the library's order is worked out again.
     moved: bool,
     now: i64,
     /// When what it has was last put in order, and how long that took.
@@ -209,6 +223,8 @@ impl Run<'_> {
         for (row, key) in self.index.catalog_rows()? {
             if !catalogs.iter().any(|catalog| catalog.key == key) {
                 self.done.gone += self.index.forget_catalog(row)?;
+                // the artists it listed go too
+                self.moved = true;
             }
         }
         for (rank, catalog) in catalogs.iter().enumerate() {
@@ -218,57 +234,77 @@ impl Run<'_> {
             let (row, moved) = self.index.catalog(catalog, rank as i64 + 1)?;
             self.moved |= moved;
             // one that says it is as it was when it was last listed is not listed again
-            if !catalog.stamp.is_empty() && self.index.stamp(row)? == catalog.stamp {
+            let stamped = !catalog.stamp.is_empty();
+            if !(stamped && self.index.stamp(row)? == catalog.stamp) {
+                self.tracks(row, catalog, told)?;
+            }
+            // the artists it lists besides, likewise. One that cannot say them keeps
+            // those it had and is asked again the next time, its tracks unasked
+            if self.stopped() || (stamped && self.index.lent_stamp(row)? == catalog.stamp) {
                 continue;
             }
-            // each track the index has of it, and whether the catalog listed it this time
-            let mut known: HashMap<String, (i64, bool)> = self
-                .index
-                .listed(row)?
-                .into_iter()
-                .map(|(name, id)| (name, (id, false)))
-                .collect();
-            let mut whole = false;
-            for page in 0.. {
-                if self.stopped() {
-                    break;
-                }
-                let Some((tracks, more)) = (self.job.page)(catalog, page) else {
-                    break;
-                };
-                let mut fresh = false;
-                for (name, read) in tracks {
-                    let seen = known.entry(name.clone()).or_insert((0, false));
-                    if std::mem::replace(&mut seen.1, true) {
-                        continue;
-                    }
-                    fresh = true;
-                    self.done.files += 1;
-                    if self.index.list((row, &name), &read, self.now)? {
-                        self.done.read += 1;
-                    }
-                    self.wrote(told)?;
-                }
-                // a page that lists nothing new ends it, whatever it says of more
-                if !more || !fresh {
-                    whole = true;
-                    break;
-                }
+            if let Some(artists) = (self.job.artists)(catalog) {
+                self.moved |= self.index.lend(row, &artists)?;
+                self.index.set_lent_stamp(row, &catalog.stamp)?;
             }
-            if whole {
-                // what the index has of it and the catalog has no more
-                let gone: Vec<i64> = known
-                    .into_values()
-                    .filter_map(|(id, seen)| (!seen).then_some(id))
-                    .collect();
-                self.done.gone += gone.len();
-                self.index.forget(&gone)?;
-            }
-            // a listing that broke off is done again the next time, whatever the stamp
-            let stamp = if whole { catalog.stamp.as_str() } else { "" };
-            self.index.set_stamp(row, stamp)?;
         }
         Ok(())
+    }
+
+    /// Brings the tracks the index has of `catalog`, whose row is `row`, up to date with
+    /// what it lists.
+    fn tracks(
+        &mut self,
+        row: i64,
+        catalog: &Catalog,
+        told: &mut dyn FnMut(Done),
+    ) -> Result<(), String> {
+        // each track the index has of it, and whether the catalog listed it this time
+        let mut known: HashMap<String, (i64, bool)> = self
+            .index
+            .listed(row)?
+            .into_iter()
+            .map(|(name, id)| (name, (id, false)))
+            .collect();
+        let mut whole = false;
+        for page in 0.. {
+            if self.stopped() {
+                break;
+            }
+            let Some((tracks, more)) = (self.job.page)(catalog, page) else {
+                break;
+            };
+            let mut fresh = false;
+            for (name, read) in tracks {
+                let seen = known.entry(name.clone()).or_insert((0, false));
+                if std::mem::replace(&mut seen.1, true) {
+                    continue;
+                }
+                fresh = true;
+                self.done.files += 1;
+                if self.index.list((row, &name), &read, self.now)? {
+                    self.done.read += 1;
+                }
+                self.wrote(told)?;
+            }
+            // a page that lists nothing new ends it, whatever it says of more
+            if !more || !fresh {
+                whole = true;
+                break;
+            }
+        }
+        if whole {
+            // what the index has of it and the catalog has no more
+            let gone: Vec<i64> = known
+                .into_values()
+                .filter_map(|(id, seen)| (!seen).then_some(id))
+                .collect();
+            self.done.gone += gone.len();
+            self.index.forget(&gone)?;
+        }
+        // a listing that broke off is done again the next time, whatever the stamp
+        let stamp = if whole { catalog.stamp.as_str() } else { "" };
+        self.index.set_stamp(row, stamp)
     }
 
     /// A track was looked at: now and then others see what the scan has so far, and a

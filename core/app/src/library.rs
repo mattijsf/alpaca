@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use alpaca_library::scan::{listed, scan, Done, Job, Page};
+use alpaca_library::scan::{listed, scan, Artists, Done, Job, Page};
 use alpaca_library::{Catalog, Index, Read, Track};
 use alpaca_player::{Entry, AUDIO_TYPES};
 use alpaca_sources::{Account, MusicSource, Question};
@@ -138,6 +138,30 @@ fn page(source: &dyn MusicSource, page: u32) -> Option<Page> {
         (track.id, read)
     });
     Some((tracks.collect(), answer.more))
+}
+
+/// The most artists a source is taken to list.
+const KEPT_ARTISTS: usize = 5000;
+
+/// The artists `source` lists, each as its id there and its name; `None` when it cannot
+/// answer.
+fn artists(source: &dyn MusicSource) -> Option<Artists> {
+    let mut all = Vec::new();
+    for page in 0.. {
+        let answer = source.ask(&Question::Artists, page).ok()?;
+        let none = answer.groups.is_empty();
+        all.extend(
+            answer
+                .groups
+                .into_iter()
+                .map(|group| (group.id, group.name)),
+        );
+        if !answer.more || none || all.len() >= KEPT_ARTISTS {
+            break;
+        }
+    }
+    all.truncate(KEPT_ARTISTS);
+    Some(all)
 }
 
 /// Whether a file is music, by its name's ending.
@@ -265,6 +289,13 @@ impl App {
                     }
                     let source = sources.iter().find(|s| s.id() == catalog.key)?;
                     page(source.as_ref(), at)
+                },
+                artists: &|catalog| {
+                    if signed_out(&catalog.key) {
+                        return leaving.contains(&catalog.key).then(Vec::new);
+                    }
+                    let source = sources.iter().find(|s| s.id() == catalog.key)?;
+                    artists(source.as_ref())
                 },
             };
             scan(&index, &job, &mut |done| {

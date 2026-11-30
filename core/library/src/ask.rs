@@ -565,6 +565,26 @@ impl Index {
         self.groups(&sql, values, from, most)
     }
 
+    /// Where the artist called `name` is listed by a catalog ([`scan::Job::artists`]):
+    /// the catalog's row and the artist's id there, the catalogs in their order. Those
+    /// of `source` alone, or with `None` of every catalog.
+    ///
+    /// # Errors
+    /// Says why the file could not be read.
+    ///
+    /// [`scan::Job::artists`]: crate::scan::Job::artists
+    pub fn lent(&self, source: Option<i64>, name: &str) -> Result<Vec<(i64, String)>, String> {
+        let sql = "SELECT l.source, l.there FROM lent l JOIN source s ON s.id = l.source
+                   WHERE l.name = ?1 AND (?2 IS NULL OR l.source = ?2) ORDER BY s.rank";
+        let mut asked = self.db.prepare_cached(sql).map_err(said)?;
+        let rows = asked
+            .query_map(rusqlite::params![name, source], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .map_err(said)?;
+        rows.collect::<Result<_, _>>().map_err(said)
+    }
+
     /// How many folders hold tracks whose path has `named` in it.
     ///
     /// # Errors

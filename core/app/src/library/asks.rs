@@ -83,6 +83,18 @@ impl Asks {
         None
     }
 
+    /// The answer of `source` to `question` when it came already; nothing is asked.
+    pub(super) fn known(
+        &self,
+        source: &Arc<dyn MusicSource>,
+        question: &Question,
+    ) -> Option<Arc<Answer>> {
+        match self.known.get(&key(source.as_ref(), question)) {
+            Some(Known::Answer(answer)) => Some(answer.clone()),
+            _ => None,
+        }
+    }
+
     /// Takes the answers that came since the last look. True when one did.
     pub(super) fn take(&mut self) -> bool {
         let mut any = false;
