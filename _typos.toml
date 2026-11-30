@@ -17,3 +17,6 @@ extend-exclude = [
 caf = "caf"
 # MPRIS names its signal for a seek "Seeked"
 seeked = "seeked"
+# ID3's names for the artist (TPE1, TPE2) and the disc (TPOS)
+tpe = "tpe"
+tpos = "tpos"

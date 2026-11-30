@@ -235,6 +235,23 @@ they come back in this order (What to do next has it too):
     sandbox (ExtensionKit there, `spikes/`), a source's account and settings, the version
     check, and a Media Library window to browse a source in: today all of a source is played
     or none.
+- [ ] 9. The Media Library: every song the listener has, and later what the sources have,
+  by artist, album, genre and folder, searched as one types, played or enqueued from
+  there, for hundreds of thousands of tracks. Decided with the owner on 2026-11-30: an
+  index in SQLite (`Library.db` beside the settings, play counts in it) behind a crate
+  of the core that Android takes later; no folder until the listener picks one, a scan
+  at start and on request; untagged files named from their folders; albums by album
+  artist, Various Artists for compilations; a window in the app's modern look, tree at
+  the left and panes at the right, with album art in the list and Winamp's keys; the
+  local copy of an album before a source's. Budgets at 300,000 tracks: a first page
+  under 5 ms, a search under 15 ms a key, the app under 60 MB with the library open.
+  - [x] `alpaca-tags` (`core/tags`): a file's tags, length and picture.
+  - [ ] `alpaca-library`: the index, the scan, the questions a window asks, with tests
+    and budgets.
+  - [ ] `alpaca-ui`: a list with columns and a tree.
+  - [ ] The Library window, files only.
+  - [ ] Art in the list, folders, the play log and smart lists.
+  - [ ] Sources in the library, and all of them as one.
 
 ### The repository
 
@@ -515,6 +532,11 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, the Media Library begins, after the owner's answers (SQLite in a crate of
+  the core, the app's modern look, tree and panes, art in the list, Android's whole set).
+  First step: `alpaca-tags` (`core/tags`), which reads a file's tags, length and picture;
+  the player reads its songs' tags through it. A WAV file's names no longer end in the
+  zero the file ends them with, and a disc number is `disc` whatever the file calls it.
 - 2026-11-30, the Effects window: a control's help as a tooltip.
 - 2026-11-30, effect plug-ins: the `ui` block decides the Effects window's rows (groups,
   labels, a group's switch).

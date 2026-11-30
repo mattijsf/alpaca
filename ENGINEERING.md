@@ -111,7 +111,8 @@ desktop shell ─── app ────────┼─ audio   └─ source
 | --- | --- | --- |
 | `alpaca-dsp` (`core/dsp`) | The effects: the engine that runs a graph of primitives, the rack, Lua plug-ins | none of ours |
 | `alpaca-sources` (`core/sources`) | What a music source is; the desktop's sources that are programs | none of ours |
-| `alpaca-player` (`core/player`) | The playlist, the transport, decoding, radio, the way from a file to samples, the spectrum | `alpaca-dsp`, `alpaca-sources` |
+| `alpaca-tags` (`core/tags`) | What a music file says of itself: tags, length, picture, read without decoding | none of ours |
+| `alpaca-player` (`core/player`) | The playlist, the transport, decoding, radio, the way from a file to samples, the spectrum | `alpaca-dsp`, `alpaca-sources`, `alpaca-tags` |
 | `alpaca-audio` (`core/audio`) | The system's audio device: the Mac's output unit, cpal elsewhere | `alpaca-player`, for the device trait |
 | `alpaca-ui` (`core/ui`) | What the app draws its own windows with: a painter of smooth shapes and text, and panels of controls | none of ours |
 | `alpaca-skin` (`core/skin`) | The skin engine's host: skin files, the fonts under every skin, the renderer, a skin's windows as pixels | none of ours |
@@ -168,6 +169,7 @@ desktop shell ─── app ────────┼─ audio   └─ source
 | `core/player/src/` | `lib.rs` the player and its making, `entry.rs` what the playlist holds, `playlist.rs` the list and its files, `transport.rs` loading, playing and moving on, `heard.rs` volume, equalizer, spectrum and wave, `decode.rs` decoding and radio, `output.rs` what the audio thread runs, `device.rs` the audio device as the player needs it. |
 | `core/audio/src/` | The devices behind that: `coreaudio.rs`, `portable.rs` (cpal), and `resample.rs` for a song at another rate than the device's. |
 | `core/dsp/src/` | `graph/` is the engine that runs a graph of primitives (`mod.rs` the graph, `compile.rs` the checks and the lowering, `program.rs` the compiled program, `prims.rs` the arithmetic, `engine.rs` the run); with the feature `lua`, Lua plug-ins (`lua.rs`) describe such a graph and may ask for a layout of their controls (`lua/ui.rs`), and `rack.rs` is the chain the audio passes through. |
+| `core/tags/src/` | `lib.rs`: `read` for a file's tags, length and format, `picture` for its cover, `collect` for the names tags go by, which the player uses on what it opens. |
 | `core/sources/src/` | `lib.rs` the contract: questions, answers, tracks, what the player needs of a source. With the feature `program`, `program.rs` is the desktop's transport: a source that is a program, asked in lines of text and read as plain samples. |
 | `core/*/tests/`, `core/*/examples/` | Each crate's tests, a file to an area, and the programs that measure it (`effectcost`, `drawcost`, `budget`). The app's are `start`, `menus`, `skin_windows`, `playlist`, `visualizer`, `panel`, `screens`, `settings`, `sources` and `skin_player`, with what they share in `tests/common`. |
 | `core/resources/` | What comes with the app on every system: the built-in skins, the fonts, the wasabi element set and the effect plug-ins. The shell finds this folder beside the program or in the Mac's bundle and hands its path to the app; the tests read it in place. |

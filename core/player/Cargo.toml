@@ -15,8 +15,9 @@ http = ["dep:ureq"]
 [dependencies]
 alpaca-dsp = { workspace = true }
 alpaca-sources = { workspace = true }
+alpaca-tags = { workspace = true }
 # decoding, the ring between the decoder and the output, and the visualizer's spectrum
-symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "aac", "isomp4", "alac", "flac", "ogg", "vorbis", "wav", "pcm", "aiff"] }
+symphonia = { workspace = true }
 rtrb = "0.4.1"
 rustfft = "6.4.1"
 ureq = { version = "3", optional = true }

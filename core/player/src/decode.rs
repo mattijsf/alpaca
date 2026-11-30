@@ -18,7 +18,7 @@ use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 #[cfg(feature = "http")]
 use symphonia::core::io::ReadOnlySource;
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
-use symphonia::core::meta::{MetadataOptions, MetadataRevision, StandardTagKey};
+use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::{Hint, ProbeResult};
 use symphonia::core::units::Time;
 
@@ -267,11 +267,11 @@ fn probed(source: MediaSourceStream, hint: &Hint) -> Result<Opened, String> {
     let mut tags = BTreeMap::new();
     if let Some(found) = metadata.get() {
         if let Some(revision) = found.current() {
-            collect(revision, &mut tags);
+            alpaca_tags::collect(revision, &mut tags);
         }
     }
     if let Some(revision) = format.metadata().current() {
-        collect(revision, &mut tags);
+        alpaca_tags::collect(revision, &mut tags);
     }
     Ok(Opened {
         format,
@@ -281,57 +281,28 @@ fn probed(source: MediaSourceStream, hint: &Hint) -> Result<Opened, String> {
     })
 }
 
-/// Adds a revision's tags to `tags` by the names a skin asks for.
-fn collect(revision: &MetadataRevision, tags: &mut BTreeMap<String, String>) {
-    for tag in revision.tags() {
-        let name = match tag.std_key {
-            Some(StandardTagKey::TrackTitle) => "title".to_string(),
-            Some(StandardTagKey::Artist) => "artist".to_string(),
-            Some(StandardTagKey::Album) => "album".to_string(),
-            Some(StandardTagKey::AlbumArtist) => "albumartist".to_string(),
-            Some(StandardTagKey::Genre) => "genre".to_string(),
-            Some(StandardTagKey::Date) => "year".to_string(),
-            Some(StandardTagKey::TrackNumber) => "track".to_string(),
-            Some(StandardTagKey::Comment) => "comment".to_string(),
-            Some(StandardTagKey::Composer) => "composer".to_string(),
-            _ => tag.key.to_lowercase(),
-        };
-        let value = tag.value.to_string();
-        if !name.is_empty() && !value.is_empty() && value.len() < 4096 {
-            tags.entry(name).or_insert(value);
-        }
-    }
-}
-
 /// What the file at `path` is: length, format and tags.
 ///
 /// # Errors
 /// Says why the file could not be read as audio.
 pub fn probe(path: &Path) -> Result<FileInfo, String> {
-    let opened = open(path)?;
-    let params = &opened.params;
-    let sample_rate = params.sample_rate.ok_or("the file gives no sample rate")?;
-    let length_ms = params
-        .n_frames
-        .map(|frames| (frames * 1000 / u64::from(sample_rate.max(1))) as i32)
-        .unwrap_or(0);
+    let read = alpaca_tags::read(path)?;
+    if read.sample_rate == 0 {
+        return Err("the file gives no sample rate".into());
+    }
     let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-    let bitrate_kbps = if length_ms > 0 {
-        (size * 8 / length_ms as u64) as i32
+    let bitrate_kbps = if read.length_ms > 0 {
+        (size * 8 / read.length_ms as u64) as i32
     } else {
         0
     };
-    let codec = symphonia::default::get_codecs()
-        .get_codec(params.codec)
-        .map(|d| d.short_name.to_string())
-        .unwrap_or_default();
     Ok(FileInfo {
-        length_ms,
-        sample_rate,
-        channels: params.channels.map_or(2, |c| c.count() as u32),
+        length_ms: read.length_ms,
+        sample_rate: read.sample_rate,
+        channels: read.channels,
         bitrate_kbps,
-        tags: opened.tags,
-        codec,
+        tags: read.named,
+        codec: read.codec,
     })
 }
 

@@ -10,6 +10,7 @@ members = [
     "core/player",
     "core/skin",
     "core/sources",
+    "core/tags",
     "core/ui",
     "apps/desktop",
 ]
@@ -31,7 +32,10 @@ alpaca-dsp = { path = "core/dsp" }
 alpaca-player = { path = "core/player" }
 alpaca-skin = { path = "core/skin" }
 alpaca-sources = { path = "core/sources" }
+alpaca-tags = { path = "core/tags" }
 alpaca-ui = { path = "core/ui" }
+# the containers and codecs the player plays and the tags are read from
+symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "aac", "isomp4", "alac", "flac", "ogg", "vorbis", "wav", "pcm", "aiff"] }
 
 # rustc's lints beyond its defaults
 [workspace.lints.rust]

@@ -12,7 +12,8 @@
 [uses]
 alpaca-dsp:
 alpaca-sources:
-alpaca-player: alpaca-dsp alpaca-sources
+alpaca-tags:
+alpaca-player: alpaca-dsp alpaca-sources alpaca-tags
 alpaca-audio: alpaca-player
 alpaca-ui:
 alpaca-skin:
@@ -22,7 +23,7 @@ alpaca-desktop: alpaca-app alpaca-player
 [only]
 mlua: alpaca-dsp
 walkit: alpaca-app alpaca-skin alpaca-ui
-symphonia: alpaca-player
+symphonia: alpaca-player alpaca-tags
 rustfft: alpaca-player
 ureq: alpaca-player
 cpal: alpaca-audio
