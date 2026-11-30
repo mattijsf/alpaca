@@ -22,6 +22,7 @@ fn row(id: &str, label: &str, kind: Kind) -> Row {
         label: label.to_string(),
         kind,
         off: false,
+        help: String::new(),
     }
 }
 

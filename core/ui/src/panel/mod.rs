@@ -180,6 +180,15 @@ impl Panel {
             .unwrap_or(Rect::new(0, 0, 0, 0))
     }
 
+    /// The row of the page shown that `x`, `y` is in, when it has something to say of
+    /// itself: its place and its help.
+    pub fn help_at(&self, x: i32, y: i32) -> Option<(usize, &str)> {
+        let rows = self.rows();
+        let index = layout(rows).iter().position(|rect| inside(*rect, x, y))?;
+        let help = rows[index].help.as_str();
+        (!help.is_empty()).then_some((index, help))
+    }
+
     /// Where the name of page `index` is in the list at the side.
     pub fn tab_rect(&self, index: usize) -> Rect {
         Rect::new(

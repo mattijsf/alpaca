@@ -539,7 +539,8 @@ impl App {
 
     /// Milliseconds until the app next has something to do by itself, and so until the next
     /// [`App::step`]: 0 for now, -1 for never. It is the skin's own clock, now while the
-    /// playlist waits to be put back, and the moment a release held back is told.
+    /// playlist waits to be put back, the moment a release held back is told, and the
+    /// moment a panel's tooltip comes or goes.
     pub fn next_due_ms(&mut self) -> i64 {
         if self.playlist_due > 0 {
             return 0;
@@ -549,11 +550,18 @@ impl App {
             return 16;
         }
         let skin = self.skin.as_mut().map_or(-1, |skin| skin.next_due_ms());
-        // a release held back is told when its press has shown long enough
-        match self.release_due_ms() {
-            Some(release) if skin < 0 || release < skin => release,
-            _ => skin,
-        }
+        // a release held back is told when its press has shown long enough, and a row of
+        // a panel says what it is for once the mouse has rested on it
+        [self.release_due_ms(), self.rest_due_ms()]
+            .into_iter()
+            .flatten()
+            .fold(skin, |soonest, due| {
+                if soonest < 0 || due < soonest {
+                    due
+                } else {
+                    soonest
+                }
+            })
     }
 
     /// Answers something a button of the skin asked of the app: `action` is what the engine

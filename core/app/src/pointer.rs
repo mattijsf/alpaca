@@ -159,12 +159,14 @@ impl App {
     }
 
     /// The tooltip to show beside the mouse now, as Winamp shows it: 350 ms after the mouse came
-    /// onto an object with one, for 3 s. Empty for none.
+    /// onto an object with one, for 3 s. Over a panel it is what the row under the mouse
+    /// says of itself, half a second after the mouse came to it. Empty for none.
     pub fn tooltip(&mut self) -> String {
-        self.skin
-            .as_mut()
-            .and_then(|skin| skin.runtime.tooltip())
-            .unwrap_or_default()
+        let skins = self.skin.as_mut().and_then(|skin| skin.runtime.tooltip());
+        match skins.filter(|text| !text.is_empty()) {
+            Some(text) => text,
+            None => self.rest_text().unwrap_or_default().to_string(),
+        }
     }
 
     /// The mouse left the skin's windows.

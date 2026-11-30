@@ -530,6 +530,7 @@ impl App {
         let Some(which) = under else {
             return false;
         };
+        self.rest_done();
         // the one pressed comes to the front
         if let Some(at) = self.panels.iter().position(|w| w.which == which) {
             if at + 1 != self.panels.len() {
@@ -609,14 +610,21 @@ impl App {
         let (x, y) = self.point(x, y);
         let look = self.panel_look;
         let under = self.panel_under(x, y);
+        let mut rests = None;
         for window in &mut self.panels {
             if Some(window.which) == under {
                 let local = window.local(look, x, y);
                 window.panel.hover(local.0, local.1);
+                let said = window.panel.help_at(local.0, local.1);
+                rests = said.map(|(row, help)| {
+                    let on = (window.which, window.panel.page(), row);
+                    (on, help.to_string())
+                });
             } else {
                 window.panel.leave();
             }
         }
+        self.rest_on(rests.as_ref().map(|(on, help)| (*on, help.as_str())));
         under.is_some()
     }
 
@@ -624,6 +632,7 @@ impl App {
         for window in &mut self.panels {
             window.panel.leave();
         }
+        self.rest_on(None);
     }
 
     /// The keys go to window `window` now: a panel shows whether that is itself. True when

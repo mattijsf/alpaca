@@ -275,6 +275,7 @@ fn row(id: &str, label: &str, kind: Kind) -> Row {
         label: label.to_string(),
         kind,
         off: false,
+        help: String::new(),
     }
 }
 
@@ -312,7 +313,9 @@ fn control(index: usize, param: &Param, value: f32) -> Row {
             }
         }
     };
-    row(&format!("p.{index}"), &param.name, kind)
+    let mut made = row(&format!("p.{index}"), &param.name, kind);
+    made.help.clone_from(&param.help);
+    made
 }
 
 /// The rows of a plug-in's own layout: its controls as it orders and names them, a title
@@ -322,11 +325,14 @@ fn lay_out(widgets: &[Widget], params: &[Param], values: &[f32], off: bool, rows
     let at = |index: usize| Some((params.get(index)?, *values.get(index)?));
     for (place, widget) in widgets.iter().enumerate() {
         match widget {
-            Widget::Control { param, label, .. } => {
+            Widget::Control { param, label, help } => {
                 if let Some((spec, value)) = at(*param) {
                     let mut made = control(*param, spec, value);
                     if let Some(label) = label {
                         made.label.clone_from(label);
+                    }
+                    if let Some(help) = help {
+                        made.help.clone_from(help);
                     }
                     made.off = off;
                     rows.push(made);
@@ -341,9 +347,11 @@ fn lay_out(widgets: &[Widget], params: &[Param], values: &[f32], off: bool, rows
                 name,
                 items,
                 enabled_by,
-                ..
+                help,
             } => {
-                rows.push(row("", name.as_deref().unwrap_or(""), Kind::Heading));
+                let mut title = row("", name.as_deref().unwrap_or(""), Kind::Heading);
+                title.help = help.clone().unwrap_or_default();
+                rows.push(title);
                 let switch = enabled_by.and_then(|by| Some((by, at(by)?)));
                 let mut inner_off = off;
                 if let Some((by, (spec, value))) = switch {

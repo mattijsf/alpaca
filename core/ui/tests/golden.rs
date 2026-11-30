@@ -24,6 +24,7 @@ fn row(id: &str, label: &str, kind: Kind) -> Row {
         label: label.into(),
         kind,
         off: false,
+        help: String::new(),
     }
 }
 

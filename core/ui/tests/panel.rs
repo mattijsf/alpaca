@@ -10,6 +10,7 @@ fn row(id: &str, label: &str, kind: Kind) -> Row {
         label: label.into(),
         kind,
         off: false,
+        help: String::new(),
     }
 }
 
@@ -280,4 +281,36 @@ fn a_row_that_is_off_takes_no_press_and_no_key() {
     assert_eq!(panel.focus(), Some(Spot::Row(0)));
     panel.key("tab");
     assert_eq!(panel.focus(), Some(Spot::Row(2)));
+}
+
+#[test]
+fn a_row_says_what_it_is_for_wherever_the_mouse_is_in_it() {
+    let mut rows = vec![
+        row("", "Group", Kind::Heading),
+        row("on", "On", Kind::Toggle(false)),
+        row("go", "Go", Kind::Action),
+    ];
+    rows[0].help = "What the group is for.".into();
+    rows[1].help = "Turns it on.".into();
+    let page = Page {
+        title: "One".into(),
+        lit: false,
+        rows,
+    };
+    let panel = Panel::new("Things", vec![page], Palette::default());
+    let (label, control) = places_in(&panel, 1);
+    assert_eq!(panel.help_at(label.0, label.1), Some((1, "Turns it on.")));
+    assert_eq!(
+        panel.help_at(control.0, control.1),
+        Some((1, "Turns it on."))
+    );
+    let (title, _) = places_in(&panel, 0);
+    assert_eq!(
+        panel.help_at(title.0, title.1),
+        Some((0, "What the group is for."))
+    );
+    // a row with nothing to say, and the list of pages at the side
+    let (plain, _) = places_in(&panel, 2);
+    assert_eq!(panel.help_at(plain.0, plain.1), None);
+    assert_eq!(panel.help_at(20, 80), None);
 }

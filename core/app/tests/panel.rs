@@ -6,7 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use alpaca_app::{command, App, Ask, Options, Request, EFFECTS_WINDOW, PREFERENCES_WINDOW};
+use alpaca_app::{
+    command, App, Ask, Options, Request, EFFECTS_WINDOW, PREFERENCES_WINDOW, TOOLTIP_WINDOW,
+};
 use alpaca_player::Player;
 use alpaca_ui::panel::{Kind, Palette, Panel};
 
@@ -540,4 +542,47 @@ fn a_plug_ins_layout_decides_its_rows() {
     );
     app.set_effect_row(added, "p.2", "1");
     assert!(seen(&app)[6..9].iter().all(|(_, _, off)| !off));
+}
+
+#[test]
+fn a_control_says_what_it_is_for_once_the_mouse_rests_on_it() {
+    let mut app = start("effects-help");
+    app.command(command::EFFECTS);
+    app.step();
+    let view = app.windows().into_iter().last().unwrap();
+    assert_eq!(view.id, EFFECTS_WINDOW);
+    let corner = (view.frame.x, view.frame.y);
+    // the first control of the first effect that says something of itself
+    let pages = app.effect_pages();
+    let (index, help) = pages[0]
+        .rows
+        .iter()
+        .enumerate()
+        .find(|(_, row)| !row.help.is_empty())
+        .map(|(index, row)| (index, row.help.clone()))
+        .expect("an effect that comes with the app explains a control");
+    let (label, _) = places_in(&Panel::new("", pages, Palette::default()), index);
+    let at = app.layout_point(corner.0 + label.0, corner.1 + label.1);
+
+    app.hover(at.0, at.1);
+    app.step();
+    assert_eq!(app.tooltip(), "", "not at once");
+    let due = app.next_due_ms();
+    assert!((1..=501).contains(&due), "{due}");
+    std::thread::sleep(std::time::Duration::from_millis(520));
+    app.step();
+    assert_eq!(app.tooltip(), help);
+    assert!(app.windows().iter().any(|view| view.id == TOOLTIP_WINDOW));
+    // moving within the row keeps it; a press takes it away until another row
+    app.hover(at.0 + 3, at.1);
+    app.step();
+    assert_eq!(app.tooltip(), help);
+    app.pointer_down(at.0, at.1, 1);
+    app.pointer_up(at.0, at.1);
+    app.step();
+    assert_eq!(app.tooltip(), "");
+    assert!(app.windows().iter().all(|view| view.id != TOOLTIP_WINDOW));
+    // and off the panel there is nothing to wait for
+    app.pointer_leave();
+    assert_eq!(app.tooltip(), "");
 }

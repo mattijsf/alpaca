@@ -23,8 +23,8 @@
 //! use alpaca_ui::text::UiFonts;
 //! use alpaca_ui::Canvas;
 //!
-//! let kind = Kind::Toggle(false);
-//! let row = Row { id: "loud".into(), label: "Loud".into(), kind, off: false };
+//! let (kind, help) = (Kind::Toggle(false), String::new());
+//! let row = Row { id: "loud".into(), label: "Loud".into(), kind, off: false, help };
 //! let page = Page { title: "Sound".into(), lit: false, rows: vec![row] };
 //! let mut panel = Panel::new("Things", vec![page], Palette::dark());
 //!

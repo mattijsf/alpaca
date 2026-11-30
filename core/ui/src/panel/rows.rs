@@ -24,6 +24,8 @@ pub struct Row {
     pub kind: Kind,
     /// Whether what the row sets is switched off for now: it shows dim and cannot be set.
     pub off: bool,
+    /// What the row is for, in a sentence, for a tooltip; empty for none.
+    pub help: String,
 }
 
 /// What a row is.

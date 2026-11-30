@@ -194,6 +194,8 @@ pub struct App {
     told: Option<now_playing::Told>,
     /// The tooltip, while one shows.
     tip: Option<tips::Tip>,
+    /// The row of a panel the mouse rests on that has something to say of itself.
+    rest: Option<tips::Rest>,
     /// How many tooltips were drawn.
     tips_drawn: u64,
 }
@@ -298,6 +300,7 @@ impl App {
             hovered: (0, 0),
             told: None,
             tip: None,
+            rest: None,
             tips_drawn: 0,
             settings,
             options,
