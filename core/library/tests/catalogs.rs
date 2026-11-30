@@ -58,6 +58,7 @@ impl Music {
             key: key.into(),
             name: format!("The {key}"),
             place: format!("source:{key}/"),
+            stamp: String::new(),
         };
         catalogs.push((catalog, pages));
     }
@@ -390,4 +391,47 @@ fn a_catalog_that_lists_the_same_page_for_ever_ends() {
     assert_eq!((done.files, done.read), (1, 1));
     assert_eq!(*music.asked.borrow(), 2);
     assert_eq!(titles(&index, &all()), ["Mist"]);
+}
+
+#[test]
+fn a_catalog_with_the_stamp_it_had_is_not_listed_again() {
+    let music = Music::default();
+    let stamp = |text: &str| music.catalogs.borrow_mut()[0].0.stamp = text.to_string();
+    music.catalog(
+        "shop",
+        Some(vec![page(&[("1", read("Sky", "Clouds", 1, "Mist"))])]),
+    );
+    stamp("monday");
+    let index = Index::in_memory().unwrap();
+    assert_eq!(music.scan(&index).read, 1);
+    let asked = *music.asked.borrow();
+    // the same stamp: it is not asked, whatever it would say, and keeps its tracks
+    music.catalog(
+        "shop",
+        Some(vec![page(&[("2", read("Sky", "Clouds", 2, "Rain"))])]),
+    );
+    let done = music.scan(&index);
+    assert_eq!((done.files, done.read, done.gone), (0, 0, 0));
+    assert_eq!(*music.asked.borrow(), asked);
+    assert_eq!(titles(&index, &all()), ["Mist"]);
+    // another stamp: listed again
+    stamp("tuesday");
+    let done = music.scan(&index);
+    assert_eq!((done.read, done.gone), (1, 1));
+    assert_eq!(titles(&index, &all()), ["Rain"]);
+    // a listing that breaks off is done again though the stamp stays
+    stamp("wednesday");
+    music.catalog("shop", None);
+    music.scan(&index);
+    music.catalog(
+        "shop",
+        Some(vec![page(&[("3", read("Sky", "Clouds", 3, "Hail"))])]),
+    );
+    assert_eq!(music.scan(&index).read, 1);
+    assert_eq!(titles(&index, &all()), ["Hail"]);
+    // and one that gives no stamp is listed every time
+    stamp("");
+    let asked = *music.asked.borrow();
+    music.scan(&index);
+    assert!(*music.asked.borrow() > asked);
 }

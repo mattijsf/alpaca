@@ -80,6 +80,10 @@ pub struct Catalog {
     pub name: String,
     /// What the location of each of its tracks starts with; the track's id there follows.
     pub place: String,
+    /// A text the catalog gives that stays the same while all it has is as it was; empty
+    /// when it gives none. A catalog whose stamp is the one it had when it was last
+    /// listed whole is not listed again.
+    pub stamp: String,
 }
 
 /// Who an album with songs by several artists is by, when no tag says.

@@ -10,9 +10,13 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::{said, Catalog, Read};
 
-/// The tables' version, kept in the file. A file of another version is emptied and filled
-/// again by the next scan.
-const VERSION: i32 = 3;
+/// The tables' version, kept in the file. A file of a version there is no way on from
+/// is emptied and filled again by the next scan.
+const VERSION: i32 = 4;
+
+/// What makes a file of the version before this one's: its tracks and what was played
+/// stay.
+const FROM_3: &str = "ALTER TABLE source ADD COLUMN stamp TEXT NOT NULL DEFAULT '';";
 
 /// The tables. A track of a file is known by its folder and its name there, a track of a
 /// catalog by the catalog's row as its `source` and its id there as its name; a file's
@@ -33,7 +37,8 @@ CREATE TABLE source (
     key TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL,
     place TEXT NOT NULL,
-    rank INTEGER NOT NULL
+    rank INTEGER NOT NULL,
+    stamp TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE track (
     id INTEGER PRIMARY KEY,
@@ -188,9 +193,12 @@ impl Index {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(said)?;
         if version != VERSION {
-            let fresh = format!(
-                "BEGIN IMMEDIATE; {GONE} {TABLES} PRAGMA user_version = {VERSION}; COMMIT;"
-            );
+            let change = match version {
+                3 => FROM_3.to_string(),
+                _ => format!("{GONE} {TABLES}"),
+            };
+            let fresh =
+                format!("BEGIN IMMEDIATE; {change} PRAGMA user_version = {VERSION}; COMMIT;");
             db.execute_batch(&fresh).map_err(said)?;
         }
         // what a search found, for this index alone and gone with it
@@ -482,6 +490,28 @@ impl Index {
         }
     }
 
+    /// The stamp the catalog with the row `catalog` had when it was last listed whole;
+    /// empty when it had none, or was never listed whole.
+    pub(crate) fn stamp(&self, catalog: i64) -> Result<String, String> {
+        self.db
+            .query_row("SELECT stamp FROM source WHERE id = ?1", [catalog], |row| {
+                row.get(0)
+            })
+            .map_err(said)
+    }
+
+    /// The catalog with the row `catalog` was listed whole while it had the stamp
+    /// `stamp`; with an empty one, it is listed again the next time.
+    pub(crate) fn set_stamp(&self, catalog: i64, stamp: &str) -> Result<(), String> {
+        self.db
+            .execute(
+                "UPDATE source SET stamp = ?2 WHERE id = ?1",
+                params![catalog, stamp],
+            )
+            .map(|_| ())
+            .map_err(said)
+    }
+
     /// The tracks the index has of the catalog with the row `catalog`: each id there with
     /// its row.
     pub(crate) fn listed(&self, catalog: i64) -> Result<Vec<(String, i64)>, String> {
@@ -559,5 +589,44 @@ impl Index {
             .prepare_cached("SELECT EXISTS (SELECT 1 FROM source)")
             .and_then(|mut asked| asked.query_row([], |row| row.get(0)))
             .map_err(said)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_of_the_version_before_keeps_what_it_has() {
+        let dir = std::env::temp_dir().join(format!("alpaca-library-{}-v3", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Library.db");
+        {
+            // as version 3 left it: a source has no stamp yet
+            let index = Index::open(&file).unwrap();
+            index
+                .run(
+                    "INSERT INTO source (key, name, place, rank) VALUES ('shop', 'Shop', 's:', 1);
+                     INSERT INTO track (source, name, title, plays) VALUES (1, 't1', 'Kept', 7);
+                     ALTER TABLE source DROP COLUMN stamp;
+                     PRAGMA user_version = 3;",
+                )
+                .unwrap();
+        }
+        let index = Index::open(&file).unwrap();
+        assert_eq!(index.stamp(1).unwrap(), "");
+        let plays: i64 = index
+            .db
+            .query_row("SELECT plays FROM track WHERE name = 't1'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(plays, 7);
+        // a version nobody knows a way on from is emptied
+        index.run("PRAGMA user_version = 1;").unwrap();
+        drop(index);
+        let index = Index::open(&file).unwrap();
+        assert!(index.catalog_rows().unwrap().is_empty());
     }
 }

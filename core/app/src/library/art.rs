@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Album covers for the library's window. A cover is read from one of the album's files,
-//! or from a picture beside it, on a thread of its own, made as small as the list shows
-//! it, and kept while it is likely to be looked at again. Nothing is stored: a cover costs
+//! or from a picture beside it, or asked of the music source the album is of. That is
+//! done off the main thread, on one thread for files and one for sources, so a slow
+//! source does not hold up the files' covers. A cover is made as small as the list shows
+//! it and kept while it is likely to be looked at again. Nothing is stored: a cover costs
 //! its reading the first time its row comes into sight.
 
 use std::collections::{HashMap, VecDeque};
@@ -10,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
+use alpaca_sources::MusicSource;
 use alpaca_ui::paint::Picture;
 
 /// How many covers are kept: those last asked for.
@@ -24,12 +27,20 @@ const ENDINGS: [&str; 3] = ["jpg", "jpeg", "png"];
 /// The largest picture file that is read, in bytes.
 const LARGEST: u64 = 24 * 1024 * 1024;
 
+/// Where an album's cover is read from: one of its tracks.
+pub(crate) enum From {
+    /// A file: the picture it carries, or one beside it.
+    File(PathBuf),
+    /// A music source's track, by its id there: the source is asked.
+    Source(Arc<dyn MusicSource>, String),
+}
+
 /// A cover to read: the album it is for, among the albums of one ordering of the index, a
-/// file of that album, and the side of the square it is to be, in pixels.
+/// track of that album, and the side of the square it is to be, in pixels.
 struct Ask {
     album: i64,
     generation: i64,
-    file: PathBuf,
+    from: From,
     side: i32,
 }
 
@@ -53,8 +64,10 @@ struct Answer {
 /// The covers the window has, and the thread that reads more.
 #[derive(Default)]
 pub(crate) struct Covers {
-    asks: Option<Sender<Ask>>,
-    answers: Option<Receiver<Answer>>,
+    /// To the thread that reads files, and to the one that asks sources.
+    asks: [Option<Sender<Ask>>; 2],
+    /// Where the answers of both come, and the end the threads write to.
+    answers: Option<(Sender<Answer>, Receiver<Answer>)>,
     /// The ordering of the index the albums' ids are of, and the side covers are made to.
     generation: i64,
     side: i32,
@@ -88,34 +101,36 @@ impl Covers {
         self.have.contains_key(&album) || self.waiting.contains(&album)
     }
 
-    /// Asks for the cover of `album`, to be read from `file`, one of its tracks.
-    pub(crate) fn ask(&mut self, album: i64, file: PathBuf) {
-        if self.asks.is_none() {
+    /// Asks for the cover of `album`, to be read from `from`, one of its tracks.
+    pub(crate) fn ask(&mut self, album: i64, from: From) {
+        let (thread, name) = match from {
+            From::File(_) => (0, "library covers"),
+            From::Source(..) => (1, "library source covers"),
+        };
+        let answering = &self.answers.get_or_insert_with(channel).0;
+        if self.asks[thread].is_none() {
             let (asks, asked) = channel();
-            let (answering, answers) = channel();
-            let reading = std::thread::Builder::new().name("library covers".into());
+            let answering = answering.clone();
+            let reading = std::thread::Builder::new().name(name.into());
             if reading.spawn(move || read_all(&asked, &answering)).is_ok() {
-                (self.asks, self.answers) = (Some(asks), Some(answers));
+                self.asks[thread] = Some(asks);
             }
         }
         let ask = Ask {
             album,
             generation: self.generation,
-            file,
+            from,
             side: self.side,
         };
-        if self
-            .asks
-            .as_ref()
-            .is_some_and(|asks| asks.send(ask).is_ok())
-        {
+        let asks = self.asks[thread].as_ref();
+        if asks.is_some_and(|asks| asks.send(ask).is_ok()) {
             self.waiting.push(album);
         }
     }
 
     /// Takes the covers read since the last look. True when one came that shows.
     pub(crate) fn take(&mut self) -> bool {
-        let Some(answers) = self.answers.as_ref() else {
+        let Some((_, answers)) = self.answers.as_ref() else {
             return false;
         };
         let mut came = false;
@@ -148,7 +163,7 @@ impl Covers {
     }
 }
 
-/// The thread: reads the covers asked for until nobody asks any more. With more waiting
+/// A thread: reads the covers asked of it until nobody asks any more. With more waiting
 /// than a window shows, the oldest are answered unread.
 fn read_all(asked: &Receiver<Ask>, answers: &Sender<Answer>) {
     let mut waiting: VecDeque<Ask> = VecDeque::new();
@@ -182,7 +197,7 @@ fn read_all(asked: &Receiver<Ask>, answers: &Sender<Answer>) {
         let answer = Answer {
             album: ask.album,
             generation: ask.generation,
-            read: cover(&ask.file, ask.side).map_or(Read::None, Read::Cover),
+            read: cover(&ask.from, ask.side).map_or(Read::None, Read::Cover),
         };
         if answers.send(answer).is_err() {
             return;
@@ -190,11 +205,17 @@ fn read_all(asked: &Receiver<Ask>, answers: &Sender<Answer>) {
     }
 }
 
-/// The cover of the album `file` is of, as a square of `side` pixels: the picture the
-/// file carries, else a picture beside it by one of the usual names.
-fn cover(file: &Path, side: i32) -> Option<Picture> {
-    let carried = alpaca_tags::picture(file).map(|picture| picture.bytes);
-    let bytes = carried.or_else(|| beside(file))?;
+/// The cover of the album the track `from` is on, as a square of `side` pixels: the
+/// picture a file carries, else a picture beside it by one of the usual names; or the
+/// picture its source gives of the track.
+fn cover(from: &From, side: i32) -> Option<Picture> {
+    let bytes = match from {
+        From::File(file) => {
+            let carried = alpaca_tags::picture(file).map(|picture| picture.bytes);
+            carried.or_else(|| beside(file))?
+        }
+        From::Source(source, track) => source.picture(track).ok()?,
+    };
     let read = alpaca_skin::host::read_picture(&bytes)?;
     let whole = Picture {
         w: read.w,

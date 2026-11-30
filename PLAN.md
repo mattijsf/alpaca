@@ -235,10 +235,13 @@ they come back in this order (What to do next has it too):
     length its number on the album, the disc, the year, the genre and who the album is by.
     A line may end after any part, so a source written before this is read as it was, and
     the lines' version stays 1.
+  - [x] A source gives a track's picture, the cover of its album (`picture <track>`, a
+    PNG or a JPEG file), and may say a stamp (`ask stamp`): a text that stays the same
+    while all it has is as it was. Both are optional; a source with neither is used as
+    before.
   - [ ] Open: the contract's final shape (a program per question now), the App Store's
-    sandbox (ExtensionKit there, `spikes/`), a source's account and settings, the version
-    check, a source's pictures, and a way for a source to say that what it has changed:
-    today every scan of the library lists all of it again.
+    sandbox (ExtensionKit there, `spikes/`), a source's account and settings, and the
+    version check.
 - [ ] 9. The Media Library: every song the listener has, and later what the sources have,
   by artist, album, genre and folder, searched as one types, played or enqueued from
   there, for hundreds of thousands of tracks. Decided with the owner on 2026-11-30: an
@@ -335,6 +338,14 @@ they come back in this order (What to do next has it too):
     search or through its two playlists.
     Not yet: albums and artists a source finds (tracks only); playlists of the
     listener's files; a way to add what was found to the library at the source.
+  - [x] A source that says a stamp is listed again only when the stamp is another: a
+    scan then asks it one question. A listing that broke off is done again whatever the
+    stamp. The index is at version 4 for it, and a file of version 3 is taken along as
+    it is, plays and all: the first change of the tables that does not empty the file.
+  - [x] Covers of a source's albums: asked of the source for a track of the album, on a
+    thread apart from the one that reads the files' covers, so a slow source does not
+    hold those up. Kept in memory as the others are; nothing on disk, so a source is
+    asked again in the next run. Seen on the Mac with `tones`.
   - [ ] A list of plays by date (today there is how often and when last). Covers beside
     the tracks, and a larger one of the album picked.
 
@@ -616,6 +627,7 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-11-30, sources give covers and say whether what they have changed.
 - 2026-11-30, the library asks the sources while its window shows: their playlists, and
   what a search finds beyond what the library holds. For a library that is mostly a
   service, as the owner said his may be.

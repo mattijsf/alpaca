@@ -54,7 +54,8 @@ pub struct Job<'a> {
     pub catalogs: &'a [Catalog],
     /// A page of a catalog's tracks, the first being 0: each track's id there with what is
     /// known of it, and whether another page follows. `None` for a catalog that cannot
-    /// say now, which is then left as the index has it.
+    /// say now, which is then left as the index has it. A catalog with the stamp it had
+    /// when it was last listed whole is not asked.
     pub page: &'a dyn Fn(&Catalog, u32) -> Option<Page>,
 }
 
@@ -216,6 +217,10 @@ impl Run<'_> {
             }
             let (row, moved) = self.index.catalog(catalog, rank as i64 + 1)?;
             self.moved |= moved;
+            // one that says it is as it was when it was last listed is not listed again
+            if !catalog.stamp.is_empty() && self.index.stamp(row)? == catalog.stamp {
+                continue;
+            }
             // each track the index has of it, and whether the catalog listed it this time
             let mut known: HashMap<String, (i64, bool)> = self
                 .index
@@ -259,6 +264,9 @@ impl Run<'_> {
                 self.done.gone += gone.len();
                 self.index.forget(&gone)?;
             }
+            // a listing that broke off is done again the next time, whatever the stamp
+            let stamp = if whole { catalog.stamp.as_str() } else { "" };
+            self.index.set_stamp(row, stamp)?;
         }
         Ok(())
     }

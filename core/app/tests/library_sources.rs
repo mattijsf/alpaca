@@ -5,6 +5,8 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use alpaca_app::{command, App, Options, LIBRARY_WINDOW};
@@ -16,7 +18,22 @@ use common::*;
 
 /// A music source as a service is: the listener has an album the files have too and one
 /// only the shop has; a playlist and a search reach a track beyond those.
-struct Shop;
+#[derive(Default)]
+struct Shop {
+    /// The stamp it gives; none when empty.
+    stamp: &'static str,
+    /// How often it was asked to list all the listener has there.
+    listed: Arc<AtomicUsize>,
+}
+
+/// A picture file of one color, magenta: four pixels a side.
+const MAGENTA_PNG: [u8; 74] = [
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 4, 8, 2, 0,
+    0, 0, 38, 147, 9, 41, 0, 0, 0, 17, 73, 68, 65, 84, 120, 218, 99, 248, 207, 240, 31, 142, 24,
+    136, 227, 0, 0, 61, 33, 31, 225, 165, 206, 57, 252, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96,
+    130,
+];
+const MAGENTA: u32 = 0xffff_00ff;
 
 fn track(id: &str, artist: &str, album: &str, number: i32, title: &str) -> Track {
     Track {
@@ -43,11 +60,20 @@ impl MusicSource for Shop {
         let rain = || track("r1", "Sky", "Clouds", 1, "Rain");
         let hail = || track("x1", "Sky", "Storms", 4, "Hail");
         let tracks = match (question, page) {
+            (Question::Stamp, 0) if !self.stamp.is_empty() => {
+                return Ok(Answer {
+                    stamp: self.stamp.to_string(),
+                    ..Answer::default()
+                });
+            }
             // all the listener has there, a page each for the two albums
-            (Question::Tracks(of), 0) if of.is_empty() => vec![
-                track("c2", "Apple", "Core", 2, "Pip"),
-                track("c1", "Apple", "Core", 1, "Seed (Shop)"),
-            ],
+            (Question::Tracks(of), 0) if of.is_empty() => {
+                self.listed.fetch_add(1, Ordering::Relaxed);
+                vec![
+                    track("c2", "Apple", "Core", 2, "Pip"),
+                    track("c1", "Apple", "Core", 1, "Seed (Shop)"),
+                ]
+            }
             (Question::Tracks(of), _) if of.is_empty() => vec![rain()],
             (Question::Tracks(of), 0) if of == "mix" => vec![hail(), rain()],
             (Question::Playlists, 0) => {
@@ -80,10 +106,23 @@ impl MusicSource for Shop {
     fn audio(&self, _: &str, _: i32) -> Result<Box<dyn std::io::Read + Send>, String> {
         Err("no sound in this test".into())
     }
+
+    /// The album only the shop has comes with a cover.
+    fn picture(&self, track: &str) -> Result<Vec<u8>, String> {
+        match track {
+            "r1" => Ok(MAGENTA_PNG.to_vec()),
+            _ => Err("no picture".into()),
+        }
+    }
 }
 
 /// An app with one file of an album, the shop as its music source, and both scanned.
 fn with_shop(name: &str) -> App {
+    with(name, Shop::default())
+}
+
+/// As [`with_shop`], with `shop` as the shop.
+fn with(name: &str, shop: Shop) -> App {
     let config = scratch(name);
     let music = config.join("Music");
     tagged(&music, "Apple/Core/01.wav", ("Apple", "Core", 1, "Seed"));
@@ -98,9 +137,7 @@ fn with_shop(name: &str) -> App {
     app.start();
     app.step();
     app.step();
-    app.player
-        .borrow_mut()
-        .set_sources(vec![std::sync::Arc::new(Shop)]);
+    app.player.borrow_mut().set_sources(vec![Arc::new(shop)]);
     app.add_library_folders(&[music.to_string_lossy().into_owned()]);
     scanned(&mut app);
     app
@@ -279,4 +316,48 @@ fn a_place_down_the_side_is_picked_with_the_mouse() {
     app.key_in(LIBRARY_WINDOW, "return");
     assert_eq!(played(&app).len(), 2);
     assert_eq!(played(&app)[0].1, "source:shop/x1");
+}
+
+#[test]
+fn an_album_of_a_source_shows_the_cover_the_source_gives() {
+    let mut app = with_shop("library-source-cover");
+    app.command(command::LIBRARY);
+    app.step();
+    // the cover is asked for once its row shows, and is drawn when it came
+    let shown = |app: &App| {
+        let windows = app.windows();
+        let window = windows.iter().find(|v| v.id == LIBRARY_WINDOW).unwrap();
+        window.pixels.iter().filter(|p| **p == MAGENTA).count()
+    };
+    let until = Instant::now() + Duration::from_secs(10);
+    while shown(&app) == 0 {
+        assert!(Instant::now() < until, "no cover came");
+        std::thread::sleep(Duration::from_millis(10));
+        app.step();
+    }
+    // one cover: the square a row's picture is, less its rounded corners
+    let covered = shown(&app);
+    assert!((1100..=36 * 36).contains(&covered), "{covered} pixels");
+}
+
+#[test]
+fn a_source_that_says_it_is_as_it_was_is_not_listed_again() {
+    let listed = Arc::new(AtomicUsize::new(0));
+    let shop = Shop {
+        stamp: "monday",
+        listed: listed.clone(),
+    };
+    let mut app = with("library-stamp", shop);
+    assert_eq!(listed.load(Ordering::Relaxed), 1);
+    // a scan on request asks for the stamp, and leaves it at that
+    app.set_preference("library.scan", "");
+    scanned(&mut app);
+    assert_eq!(listed.load(Ordering::Relaxed), 1);
+    let page = app
+        .preference_pages()
+        .into_iter()
+        .find(|p| p.title == "Library");
+    let rows = page.unwrap().rows;
+    let says = |label: &str| rows.iter().find(|r| r.label == label).map(Row::value);
+    assert_eq!(says("The Shop").as_deref(), Some("3 tracks"));
 }

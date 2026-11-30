@@ -197,6 +197,7 @@ fn library() {
         key: "shop".into(),
         name: "Shop".into(),
         place: "source:shop/".into(),
+        stamp: String::new(),
     };
     let job = Job {
         catalogs: std::slice::from_ref(&shop),

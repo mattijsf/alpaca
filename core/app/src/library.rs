@@ -100,13 +100,15 @@ fn read(file: &Path) -> Option<Read> {
 }
 
 /// A music source as the index files it: by its id, its tracks at their places in a
-/// playlist.
+/// playlist, with the stamp it gives now, which it is asked for.
 fn catalog(source: &dyn MusicSource) -> Catalog {
     let place = alpaca_sources::address(source.id(), "");
+    let stamp = source.ask(&Question::Stamp, 0);
     Catalog {
         key: source.id().to_string(),
         name: source.name().to_string(),
         place: place.to_string_lossy().into_owned(),
+        stamp: stamp.map(|answer| answer.stamp).unwrap_or_default(),
     }
 }
 

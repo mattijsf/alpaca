@@ -13,6 +13,7 @@ use alpaca_ui::list::{Column, PICTURE};
 use alpaca_ui::paint::{damage, draw};
 use alpaca_ui::{Canvas, Rect};
 
+use super::art::From;
 use super::window::{place_at, Pages, Place, Window, ADD_FOLDER, FRAME, LIBRARY_WINDOW, PLACES};
 use crate::screens::Area;
 use crate::{App, Ask, Request};
@@ -182,6 +183,7 @@ impl App {
         let roots = self.library_folders();
         let scale = self.panel_look.scale;
         let mut covers = std::mem::take(&mut self.library.covers);
+        let sources = self.player.borrow().sources().to_vec();
         let pages = match index.as_ref() {
             Some(index) => {
                 let pages = window.pages(index, &roots);
@@ -194,8 +196,20 @@ impl App {
                         continue;
                     }
                     let first = index.tracks(&View::of(Scope::Album(*album)), 0, 1);
-                    if let Some(track) = first.ok().and_then(|mut found| found.pop()) {
-                        covers.ask(*album, PathBuf::from(track.location));
+                    let Some(track) = first.ok().and_then(|mut found| found.pop()) else {
+                        continue;
+                    };
+                    // a source's track: the source is asked for the picture
+                    let file = PathBuf::from(track.location);
+                    let from = match alpaca_sources::parts(&file) {
+                        None => Some(From::File(file)),
+                        Some((source, track)) => {
+                            let source = sources.iter().find(|s| s.id() == source);
+                            source.map(|source| From::Source(source.clone(), track))
+                        }
+                    };
+                    if let Some(from) = from {
+                        covers.ask(*album, from);
                     }
                 }
                 pages
