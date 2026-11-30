@@ -4,13 +4,13 @@
 //! list and the buttons.
 
 use super::{
-    Dialog, Entry, Spot, CLOSE_DOT, FIELD_H, HINT_H, INSET, PAD, RADIUS, ROWS, ROW_H, SMALL_RADIUS,
-    TEXT, TITLE, TOP, WIDTH,
+    Dialog, Entry, Spot, HINT_H, INSET, PAD, RADIUS, ROWS, ROW_H, SMALL_RADIUS, TEXT, TITLE, TOP,
+    WIDTH,
 };
-use crate::paint::{Bounds, Color, Shape};
+use crate::paint::{Color, Shape};
+use crate::parts;
 use crate::pen::{Cut, Pen};
 use crate::text::UiFonts;
-use crate::Rect;
 
 impl Dialog {
     /// What the dialog shows now, as shapes for a canvas of [`Dialog::pixels`] at `scale`
@@ -71,102 +71,32 @@ impl Dialog {
     }
 
     fn draw_close(&self, out: &mut Pen, active: bool) {
-        let p = self.palette;
-        let r = self.close_rect();
         let over = self.over(Spot::Close);
-        let (x, y, size) = (r.left as f32, r.top as f32, r.width as f32);
-        let (cx, cy) = (x + size / 2.0, y + size / 2.0);
-        let (back, cross, reach, width) = if self.close_left {
-            // a Mac's red dot, gray on a window behind; the cross shows under the mouse
-            let dot = if active || over {
-                Color::rgb(0x00ff_5f57)
-            } else {
-                p.control_lit
-            };
-            let cross = if over {
-                Color::rgb(0).alpha(150)
-            } else {
-                Color(0)
-            };
-            (dot, cross, 2.3, 1.2)
-        } else {
-            let back = if over { p.control_lit } else { Color(0) };
-            (back, if over { p.text } else { p.dim }, 4.5, 1.3)
-        };
-        let round = if self.close_left {
-            CLOSE_DOT as f32 / 2.0
-        } else {
-            7.0
-        };
-        out.fill(x, y, size, size, round, back);
-        for side in [1.0, -1.0] {
-            let ends = [
-                (cx - reach, cy - reach * side),
-                (cx + reach, cy + reach * side),
-            ];
-            out.line(&ends, width, cross);
-        }
+        parts::close(
+            out,
+            self.close_rect(),
+            self.close_left,
+            over,
+            active,
+            &self.palette,
+        );
     }
 
     /// The field: its box, the selection, the text or what an empty field shows, and the
     /// caret. A text longer than the field is moved left as far as the caret needs.
     fn draw_field(&mut self, out: &mut Pen, active: bool) {
-        let p = self.palette;
-        let s = out.scale;
-        let r = Dialog::field_rect();
-        let (x, y) = (r.left as f32, r.top as f32);
-        let (w, h) = (r.width as f32, FIELD_H as f32);
-        out.fill(x, y, w, h, SMALL_RADIUS, p.card);
-        out.ring(
-            x,
-            y,
-            w,
-            h,
-            SMALL_RADIUS,
-            if active { p.accent } else { p.edge },
-        );
-
-        let px = TEXT * s;
-        let left = out.px(x + INSET as f32) as i32;
-        let room = out.px(w - 2.0 * INSET as f32) as i32;
-        let text = self.field.text().to_string();
-        let at = |fonts: &mut UiFonts, place: usize| fonts.width(&text[..place], px, false);
-        let caret = at(out.fonts, self.field.caret());
-        self.scroll = self.scroll.clamp((caret - room).max(0), caret);
-        let start = left - self.scroll;
-        let (from, to) = self.field.selection();
-        let (a, b) = (at(out.fonts, from), at(out.fonts, to));
-        let (top, tall) = (out.px(y + 6.0), out.px(h - 12.0));
-        let lit = (start + a).max(left);
-        let lit_to = (start + b).min(left + room);
-        out.shapes.push(Shape::Box {
-            at: Bounds::new(lit as f32, top, (lit_to - lit).max(0) as f32, tall),
-            radius: 2.0 * s,
-            color: p.accent.alpha(96),
-        });
-        let (shown, color) = if text.is_empty() {
-            (self.placeholder.clone(), p.dim)
-        } else {
-            (text, p.text)
+        let shown = parts::Shown {
+            field: &self.field,
+            placeholder: &self.placeholder,
+            active,
         };
-        let cap = out.fonts.cap_height(px, false);
-        out.shapes.push(Shape::Text {
-            text: shown,
-            x: start,
-            baseline: ((y + h / 2.0) * s + cap as f32 / 2.0).round() as i32,
-            px,
-            bold: false,
-            color,
-            clip: Rect::new(left, top as i32, room, tall as i32),
-        });
-        // the caret, where nothing is selected
-        let caret_x = (start + caret) as f32;
-        let seen = active && from == to;
-        out.shapes.push(Shape::Box {
-            at: Bounds::new(caret_x, top, s.max(1.0).round(), tall),
-            radius: 0.0,
-            color: if seen { p.text } else { Color(0) },
-        });
+        parts::field(
+            out,
+            Dialog::field_rect(),
+            &shown,
+            &mut self.scroll,
+            &self.palette,
+        );
     }
 
     /// The list: the rows that show, the chosen one marked, and at its right edge where

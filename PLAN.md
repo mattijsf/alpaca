@@ -256,7 +256,11 @@ they come back in this order (What to do next has it too):
     the reading of tags, of which putting it in order is 5 s each time; the whole budget
     run stays at 51 MB. These are in `tools/budgets.txt`. Not in it yet: folders as a
     view, the play log, sources, pictures.
-  - [ ] `alpaca-ui`: a list with columns and a tree.
+  - [x] `alpaca-ui`: a list with columns of any length (`list.rs`: it knows how many rows
+    there are and asks for those that show; keys, wheel, a handle to drag) and the
+    window made of four of them (`browser.rs`: places down the side, artists and albums
+    to narrow by, the tracks, a search field, Play and Enqueue, a corner to size it by).
+    The tree is a plain list for now: nothing in it has parts yet.
   - [ ] The Library window, files only.
   - [ ] Art in the list, folders, the play log and smart lists.
   - [ ] Sources in the library, and all of them as one.

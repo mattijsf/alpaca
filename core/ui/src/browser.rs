@@ -1,0 +1,518 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A window to browse a large collection in, as a Media Library is: a list of places down
+//! the side, a field to search with, two lists to narrow by side by side, and under them
+//! the list of what was found, with buttons to play it. In the look of a
+//! [`crate::panel`], and of any size the listener drags it to.
+//!
+//! The window holds no rows: each of its four [`List`]s knows how many it has, and the
+//! rows that show are asked for when it draws ([`Browser::draw`], [`Browser::shown`]).
+//!
+//! Everything is in units from the window's top left corner, as in a panel.
+
+mod draw;
+
+use crate::field::Field;
+use crate::list::{Column, Hit, List};
+use crate::panel::Palette;
+use crate::parts::{self, CLOSE_DOT};
+use crate::text::UiFonts;
+use crate::Rect;
+
+/// The size a browser starts with, and the least it can be dragged to.
+const FIRST: (i32, i32) = (880, 580);
+const LEAST: (i32, i32) = (640, 400);
+/// The strip along the top, which the window is dragged by and the field stands in.
+const TOP: i32 = 46;
+/// The strip along the bottom of what it shows, with the buttons.
+const BOTTOM: i32 = 46;
+/// The room around what it shows, and between its parts.
+const PAD: i32 = 14;
+const GAP: i32 = 10;
+/// The list down the side.
+const SIDE_W: i32 = 170;
+/// The field.
+const FIELD_W: i32 = 240;
+const FIELD_H: i32 = 28;
+/// The buttons.
+const BUTTON_W: i32 = 92;
+const BUTTON_H: i32 = 28;
+/// The corner the window is sized by.
+const GRIP: i32 = 16;
+/// The close button where it is not a Mac's dot.
+const CLOSE: i32 = 28;
+/// The part of the height the two lists to narrow by take, and the least they are high.
+const PANES_PART: f32 = 0.36;
+const PANES_LEAST: i32 = 112;
+
+/// One of the window's four lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pane {
+    /// The places down the side.
+    Side,
+    /// The first list to narrow by: the artists.
+    Artists,
+    /// The second: the albums.
+    Albums,
+    /// What was found: the tracks.
+    Tracks,
+}
+
+/// A part of the window that answers the mouse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spot {
+    /// The strip it is dragged by.
+    Title,
+    /// The close button.
+    Close,
+    /// The field.
+    Field,
+    /// A part of one of the lists.
+    In(Pane, Hit),
+    /// The button that plays.
+    Play,
+    /// The button that adds to the playlist.
+    Enqueue,
+    /// The corner it is sized by.
+    Grip,
+}
+
+/// What a key or the mouse did to the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// Nothing it shows changed.
+    Nothing,
+    /// What it shows changed, and nothing else.
+    Changed,
+    /// The field's text changed.
+    Typed,
+    /// Another row of a list is chosen.
+    Picked(Pane),
+    /// A column's title of the tracks was pressed: [`List::sorted`] of the tracks says
+    /// the order asked for now.
+    Sorted,
+    /// What is chosen is to play: the button, Return, or a row of the tracks pressed twice.
+    Play,
+    /// What is chosen is to join the playlist.
+    Enqueue,
+    /// The window has another size.
+    Resized,
+    /// The window is to close.
+    Close,
+}
+
+/// The rows of the lists, each asked for by its place and given as its cells.
+pub struct Rows<'a> {
+    /// A place down the side.
+    pub side: &'a dyn Fn(usize) -> Vec<String>,
+    /// An artist.
+    pub artists: &'a dyn Fn(usize) -> Vec<String>,
+    /// An album.
+    pub albums: &'a dyn Fn(usize) -> Vec<String>,
+    /// A track.
+    pub tracks: &'a dyn Fn(usize) -> Vec<String>,
+}
+
+/// A window to browse in.
+pub struct Browser {
+    /// The window's title.
+    pub title: String,
+    /// What the empty field says.
+    pub placeholder: String,
+    /// A line at the bottom: how much there is, or what is going on.
+    pub status: String,
+    /// The field.
+    pub field: Field,
+    /// The colors it draws in.
+    pub palette: Palette,
+    /// Whether the two lists to narrow by show. Without them the tracks have their room.
+    pub panes: bool,
+    side: List,
+    artists: List,
+    albums: List,
+    tracks: List,
+    size: (i32, i32),
+    /// The list the keys go to.
+    focus: Pane,
+    /// How far the field's text is moved left, in pixels as last drawn.
+    scroll: i32,
+    pressed: Option<Spot>,
+    hover: Option<Spot>,
+    /// While the corner is held: where in it the mouse took it, from the window's far
+    /// corner.
+    held: (i32, i32),
+    close_left: bool,
+}
+
+impl Browser {
+    /// A browser titled `title` whose tracks have the columns `columns`.
+    pub fn new(title: &str, columns: Vec<Column>, palette: Palette) -> Browser {
+        let count = |title: &str| Column::new(title, 68).right();
+        let artists = vec![Column::new("Artist", 0), count("Albums"), count("Tracks")];
+        let albums = vec![Column::new("Album", 0), count("Year"), count("Tracks")];
+        Browser {
+            title: title.to_string(),
+            placeholder: String::new(),
+            status: String::new(),
+            field: Field::default(),
+            palette,
+            panes: true,
+            side: List::new(vec![Column::new("", 0)], false),
+            artists: List::new(artists, true),
+            albums: List::new(albums, true),
+            tracks: List::new(columns, true),
+            size: FIRST,
+            focus: Pane::Tracks,
+            scroll: 0,
+            pressed: None,
+            hover: None,
+            held: (0, 0),
+            close_left: cfg!(target_os = "macos"),
+        }
+    }
+
+    /// Puts the close button at the top left, as a Mac's windows have it, or at the top
+    /// right.
+    pub fn set_close_left(&mut self, left: bool) {
+        self.close_left = left;
+    }
+
+    /// The window's size in units.
+    pub fn size(&self) -> (i32, i32) {
+        self.size
+    }
+
+    /// Gives the window the size `w` by `h`, or the least it can have.
+    pub fn set_size(&mut self, w: i32, h: i32) {
+        self.size = (w.max(LEAST.0), h.max(LEAST.1));
+    }
+
+    /// The window's size in pixels where a unit is `scale` pixels.
+    pub fn pixels(&self, scale: f32) -> (i32, i32) {
+        let (w, h) = self.size;
+        (
+            (w as f32 * scale).round() as i32,
+            (h as f32 * scale).round() as i32,
+        )
+    }
+
+    /// One of the lists.
+    pub fn list(&self, pane: Pane) -> &List {
+        match pane {
+            Pane::Side => &self.side,
+            Pane::Artists => &self.artists,
+            Pane::Albums => &self.albums,
+            Pane::Tracks => &self.tracks,
+        }
+    }
+
+    /// One of the lists, to say how many rows it has or to choose one.
+    pub fn list_mut(&mut self, pane: Pane) -> &mut List {
+        match pane {
+            Pane::Side => &mut self.side,
+            Pane::Artists => &mut self.artists,
+            Pane::Albums => &mut self.albums,
+            Pane::Tracks => &mut self.tracks,
+        }
+    }
+
+    /// The rows of a list that show now: the first, and how many.
+    pub fn shown(&self, pane: Pane) -> (usize, usize) {
+        self.list(pane).shown(self.rect(pane).height)
+    }
+
+    /// Chooses `row` of a list, or none, and brings it into view.
+    pub fn choose(&mut self, pane: Pane, row: Option<usize>) {
+        let height = self.rect(pane).height;
+        self.list_mut(pane).choose(row, height);
+    }
+
+    /// The list the keys go to.
+    pub fn focus(&self) -> Pane {
+        self.focus
+    }
+
+    /// Where a list is. The two to narrow by have no room while they do not show.
+    pub fn rect(&self, pane: Pane) -> Rect {
+        let (w, h) = self.size;
+        let left = PAD + SIDE_W + GAP;
+        let wide = w - left - PAD;
+        let high = h - TOP - BOTTOM;
+        let panes = if self.panes {
+            ((high as f32 * PANES_PART) as i32).max(PANES_LEAST)
+        } else {
+            0
+        };
+        let half = (wide - GAP) / 2;
+        match pane {
+            Pane::Side => Rect::new(PAD, TOP, SIDE_W, h - TOP - PAD),
+            Pane::Artists => Rect::new(left, TOP, half, panes),
+            Pane::Albums => Rect::new(left + half + GAP, TOP, wide - half - GAP, panes),
+            Pane::Tracks if self.panes => {
+                Rect::new(left, TOP + panes + GAP, wide, high - panes - GAP)
+            }
+            Pane::Tracks => Rect::new(left, TOP, wide, high),
+        }
+    }
+
+    /// The lists that show, the one the mouse reaches first first.
+    fn panes(&self) -> &'static [Pane] {
+        if self.panes {
+            &[Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks]
+        } else {
+            &[Pane::Side, Pane::Tracks]
+        }
+    }
+
+    fn close_rect(&self) -> Rect {
+        if self.close_left {
+            Rect::new(18, (TOP - CLOSE_DOT) / 2, CLOSE_DOT, CLOSE_DOT)
+        } else {
+            Rect::new(self.size.0 - 10 - CLOSE, (TOP - CLOSE) / 2, CLOSE, CLOSE)
+        }
+    }
+
+    fn field_rect(&self) -> Rect {
+        let right = if self.close_left {
+            PAD
+        } else {
+            10 + CLOSE + GAP
+        };
+        Rect::new(
+            self.size.0 - right - FIELD_W,
+            (TOP - FIELD_H) / 2,
+            FIELD_W,
+            FIELD_H,
+        )
+    }
+
+    fn button_rect(&self, play: bool) -> Rect {
+        let (w, h) = self.size;
+        let top = h - BOTTOM + (BOTTOM - BUTTON_H) / 2;
+        let right = w - PAD - GRIP - if play { BUTTON_W + GAP } else { 0 };
+        Rect::new(right - BUTTON_W, top, BUTTON_W, BUTTON_H)
+    }
+
+    fn grip_rect(&self) -> Rect {
+        let (w, h) = self.size;
+        Rect::new(w - GRIP - 2, h - GRIP - 2, GRIP + 2, GRIP + 2)
+    }
+
+    /// The part of the window at `x`, `y` that answers the mouse; `None` for the rest.
+    pub fn spot(&self, x: i32, y: i32) -> Option<Spot> {
+        let (w, h) = self.size;
+        if x < 0 || y < 0 || x >= w || y >= h {
+            return None;
+        }
+        let fixed = [
+            (self.close_rect(), Spot::Close),
+            (self.field_rect(), Spot::Field),
+            (self.grip_rect(), Spot::Grip),
+            (self.button_rect(true), Spot::Play),
+            (self.button_rect(false), Spot::Enqueue),
+        ];
+        if let Some((_, spot)) = fixed.iter().find(|(rect, _)| inside(*rect, x, y)) {
+            return Some(*spot);
+        }
+        if y < TOP {
+            return Some(Spot::Title);
+        }
+        self.panes().iter().find_map(|pane| {
+            let hit = self.list(*pane).hit(self.rect(*pane), x, y)?;
+            Some(Spot::In(*pane, hit))
+        })
+    }
+
+    /// The mouse moved to `x`, `y` with no button down. True when what shows changed.
+    pub fn hover(&mut self, x: i32, y: i32) -> bool {
+        let spot = self.spot(x, y);
+        let changed = spot != self.hover;
+        self.hover = spot;
+        changed
+    }
+
+    /// The mouse left the window.
+    pub fn leave(&mut self) -> bool {
+        let changed = self.hover.is_some();
+        self.hover = None;
+        changed
+    }
+
+    /// The mouse went down at `x`, `y`, on a screen of `scale` pixels a unit: in the field
+    /// the caret goes there; in a list a row is chosen and the keys go to that list.
+    pub fn press(&mut self, fonts: &mut UiFonts, x: i32, y: i32, scale: f32) -> Outcome {
+        self.pressed = self.spot(x, y);
+        match self.pressed {
+            Some(Spot::Field) => {
+                let at = self.place_at(fonts, x, scale);
+                self.field.place(at, false);
+                Outcome::Changed
+            }
+            Some(Spot::Grip) => {
+                self.held = (self.size.0 - x, self.size.1 - y);
+                Outcome::Nothing
+            }
+            Some(Spot::In(pane, hit)) => {
+                let rect = self.rect(pane);
+                let before = self.list(pane).chosen();
+                self.list_mut(pane).press(rect, x, y);
+                if matches!(hit, Hit::Row(_)) {
+                    self.focus = pane;
+                }
+                if self.list(pane).chosen() == before {
+                    Outcome::Changed
+                } else {
+                    Outcome::Picked(pane)
+                }
+            }
+            Some(_) => Outcome::Changed,
+            None => Outcome::Nothing,
+        }
+    }
+
+    fn place_at(&self, fonts: &mut UiFonts, x: i32, scale: f32) -> usize {
+        parts::place_at(fonts, &self.field, self.field_rect(), self.scroll, x, scale)
+    }
+
+    /// The mouse moved to `x`, `y` with the button down: a press in the field selects up
+    /// to there, a list's handle goes along, and the corner sizes the window.
+    pub fn drag(&mut self, fonts: &mut UiFonts, x: i32, y: i32, scale: f32) -> Outcome {
+        match self.pressed {
+            Some(Spot::Field) => {
+                let before = self.field.caret();
+                let at = self.place_at(fonts, x, scale);
+                self.field.place(at, true);
+                changed(before != self.field.caret())
+            }
+            Some(Spot::Grip) => {
+                let before = self.size;
+                self.set_size(x + self.held.0, y + self.held.1);
+                if before == self.size {
+                    Outcome::Nothing
+                } else {
+                    Outcome::Resized
+                }
+            }
+            Some(Spot::In(pane, Hit::Bar)) => {
+                let rect = self.rect(pane);
+                changed(self.list_mut(pane).drag(rect, y))
+            }
+            _ => Outcome::Nothing,
+        }
+    }
+
+    /// The mouse came up at `x`, `y`: a button pressed is done when the mouse is still on
+    /// it. `again` says the press was the second of two in a row, as a double click is: on
+    /// a track it plays.
+    pub fn release(&mut self, x: i32, y: i32, again: bool) -> Outcome {
+        let pressed = self.pressed.take();
+        for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
+            self.list_mut(pane).release();
+        }
+        let on = self.spot(x, y);
+        self.hover = on;
+        match pressed {
+            Some(Spot::Grip | Spot::In(_, Hit::Bar)) => Outcome::Changed,
+            Some(spot) if on != Some(spot) => Outcome::Changed,
+            Some(Spot::Close) => Outcome::Close,
+            Some(Spot::Play) => Outcome::Play,
+            Some(Spot::Enqueue) => Outcome::Enqueue,
+            Some(Spot::In(Pane::Tracks, Hit::Row(_))) if again => Outcome::Play,
+            Some(Spot::In(Pane::Tracks, Hit::Head(column))) => {
+                // the same column again turns the order round
+                let turned = matches!(self.tracks.sorted, Some((at, false)) if at == column);
+                self.tracks.sorted = Some((column, turned));
+                Outcome::Sorted
+            }
+            Some(_) => Outcome::Changed,
+            None => Outcome::Nothing,
+        }
+    }
+
+    /// The wheel turned by `rows` rows at `x`, `y`, down for more than 0: the list under
+    /// it shows other rows. True when it does.
+    pub fn wheel(&mut self, x: i32, y: i32, rows: i32) -> bool {
+        let panes = self.panes().iter();
+        let under = panes.copied().find(|pane| inside(self.rect(*pane), x, y));
+        under.is_some_and(|pane| {
+            let height = self.rect(pane).height;
+            self.list_mut(pane).wheel(rows, height)
+        })
+    }
+
+    /// Answers a key by its name. The arrows up and down, the page keys, Home and End
+    /// choose in the list the keys go to, and Tab hands the keys to the next list; Return
+    /// plays what is chosen and with Shift adds it to the playlist; Escape empties the
+    /// field, and closes the window when the field is empty. The rest is the field's
+    /// ([`Field::key`]).
+    pub fn key(&mut self, key: &str) -> Outcome {
+        match key {
+            "return" => return Outcome::Play,
+            "shift+return" => return Outcome::Enqueue,
+            "escape" if self.field.text().is_empty() => return Outcome::Close,
+            "escape" => {
+                self.field = Field::default();
+                return Outcome::Typed;
+            }
+            "tab" | "shift+tab" => {
+                let panes = self.panes();
+                let at = panes
+                    .iter()
+                    .position(|pane| *pane == self.focus)
+                    .unwrap_or(0);
+                let step = if key == "tab" { 1 } else { panes.len() - 1 };
+                self.focus = panes[(at + step) % panes.len()];
+                return Outcome::Changed;
+            }
+            _ => {}
+        }
+        let pane = self.focus;
+        let (height, before) = (self.rect(pane).height, self.list(pane).chosen());
+        if self.list_mut(pane).key(key, height) {
+            return if self.list(pane).chosen() == before {
+                Outcome::Nothing
+            } else {
+                Outcome::Picked(pane)
+            };
+        }
+        let was = self.field.text().to_string();
+        if !self.field.key(key) {
+            return Outcome::Nothing;
+        }
+        if was == self.field.text() {
+            Outcome::Changed
+        } else {
+            Outcome::Typed
+        }
+    }
+
+    /// The listener typed `text`: it goes into the field.
+    pub fn typed(&mut self, text: &str) -> Outcome {
+        let was = self.field.text().to_string();
+        self.field.insert(text);
+        if was == self.field.text() {
+            Outcome::Nothing
+        } else {
+            Outcome::Typed
+        }
+    }
+
+    fn over(&self, spot: Spot) -> bool {
+        match self.pressed {
+            Some(pressed) => pressed == spot && self.hover == Some(spot),
+            None => self.hover == Some(spot),
+        }
+    }
+}
+
+fn changed(changed: bool) -> Outcome {
+    if changed {
+        Outcome::Changed
+    } else {
+        Outcome::Nothing
+    }
+}
+
+fn inside(rect: Rect, x: i32, y: i32) -> bool {
+    x >= rect.left && x < rect.right() && y >= rect.top && y < rect.bottom()
+}

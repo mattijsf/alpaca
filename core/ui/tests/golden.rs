@@ -2,12 +2,15 @@
 
 //! A panel drawn, held against the pictures in `tests/golden`: one of every kind of row, in
 //! the font the app brings, dark and light, for a screen of the usual sharpness and a sharp
-//! one. A popup menu with every kind of row likewise, and a dialog with and without a list. `ALPACA_GOLDEN=write cargo test -p alpaca-ui --test golden` keeps what is drawn now;
-//! look at the pictures before committing them.
+//! one. A popup menu with every kind of row likewise, a dialog with and without a list, and
+//! a browser. `ALPACA_GOLDEN=write cargo test -p alpaca-ui --test golden` keeps what is drawn
+//! now; look at the pictures before committing them.
 
 use std::path::{Path, PathBuf};
 
+use alpaca_ui::browser::{Browser, Pane, Rows};
 use alpaca_ui::dialog::{Dialog, Entry};
+use alpaca_ui::list::Column;
 use alpaca_ui::menu::{self, Sheet};
 use alpaca_ui::paint::draw;
 use alpaca_ui::panel::{Kind, Page, Palette, Panel, Row};
@@ -158,6 +161,73 @@ fn check_dialog(name: &str, palette: Palette, scale: f32, list: bool) {
     held(name, &canvas);
 }
 
+/// A browser with rows in every list, a search typed, a row chosen in each list, the
+/// tracks sorted by their second column and scrolled a little.
+fn check_browser(name: &str, palette: Palette, scale: f32) {
+    let columns = vec![
+        Column::new("#", 36).right(),
+        Column::new("Title", 0),
+        Column::new("Artist", 150),
+        Column::new("Album", 150),
+        Column::new("Length", 60).right(),
+    ];
+    let mut browser = Browser::new("Library", columns, palette);
+    browser.set_close_left(false);
+    browser.placeholder = "Search".into();
+    browser.status = "1,204 tracks, 3 days 4 hours".into();
+    browser.set_size(760, 480);
+    for (pane, count) in [
+        (Pane::Side, 4),
+        (Pane::Artists, 40),
+        (Pane::Albums, 3),
+        (Pane::Tracks, 1204),
+    ] {
+        browser.list_mut(pane).reset(count);
+    }
+    browser.typed("blue");
+    browser.choose(Pane::Side, Some(0));
+    browser.choose(Pane::Artists, Some(2));
+    browser.choose(Pane::Albums, Some(1));
+    browser.choose(Pane::Tracks, Some(7));
+    browser.list_mut(Pane::Tracks).sorted = Some((1, false));
+    browser.wheel(500, 400, 3);
+    let side = ["Audio", "Recently Added", "Most Played", "Recently Played"];
+    let rows = Rows {
+        side: &|row| vec![side[row].to_string()],
+        artists: &|row| match row {
+            0 => vec!["All (39 artists)".into(), "112".into(), "1204".into()],
+            _ => vec![
+                format!("Artist Number {row}"),
+                "3".into(),
+                format!("{}", 20 + row),
+            ],
+        },
+        albums: &|row| match row {
+            0 => vec!["All (2 albums)".into(), String::new(), "23".into()],
+            _ => vec![
+                format!("An Album of Some Length {row}"),
+                format!("{}", 1990 + row),
+                "11".into(),
+            ],
+        },
+        tracks: &|row| {
+            vec![
+                format!("{}", row % 12 + 1),
+                format!("A Song with the Number {row} and a Long Name"),
+                "Artist Number 2".into(),
+                "An Album of Some Length 1".into(),
+                format!("{}:{:02}", 3 + row % 3, row % 60),
+            ]
+        },
+    };
+    let mut fonts = fonts();
+    let (w, h) = browser.pixels(scale);
+    let mut canvas = Canvas::new(w, h);
+    let shapes = browser.draw(&mut fonts, true, scale, &rows);
+    draw(&mut canvas, &mut fonts, &shapes, None);
+    held(name, &canvas);
+}
+
 /// Holds what was drawn against the picture `name`, or keeps it as that.
 fn held(name: &str, canvas: &Canvas) {
     let (w, h) = (canvas.w, canvas.h);
@@ -213,4 +283,10 @@ fn a_menu_is_drawn_as_kept() {
 fn a_dialog_is_drawn_as_kept() {
     check_dialog("dialog-list-dark-1x", Palette::dark(), 1.0, true);
     check_dialog("dialog-plain-light-2x", Palette::light(), 2.0, false);
+}
+
+#[test]
+fn a_browser_is_drawn_as_kept() {
+    check_browser("browser-dark-1x", Palette::dark(), 1.0);
+    check_browser("browser-light-2x", Palette::light(), 2.0);
 }

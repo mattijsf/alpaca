@@ -47,11 +47,14 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod browser;
 pub mod dialog;
 pub mod field;
+pub mod list;
 pub mod menu;
 pub mod paint;
 pub mod panel;
+mod parts;
 mod pen;
 pub mod text;
 pub mod tip;

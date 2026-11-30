@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A browser as shapes: its frame and title, the field, the four lists, the line at the
+//! bottom with the buttons, and the corner it is sized by.
+
+use super::{Browser, Pane, Rows, Spot, BOTTOM, GAP, GRIP, PAD, SIDE_W, TOP};
+use crate::paint::{Color, Shape};
+use crate::parts;
+use crate::pen::{Cut, Pen};
+use crate::text::UiFonts;
+
+/// How round the window's corners are, and those of its buttons.
+const RADIUS: f32 = 10.0;
+const SMALL_RADIUS: f32 = 6.0;
+/// The sizes of the text.
+const TEXT: f32 = 13.0;
+const TITLE: f32 = 14.0;
+
+/// What gives a list's row.
+type Row<'a> = &'a dyn Fn(usize) -> Vec<String>;
+
+impl Browser {
+    /// What the window shows now, as shapes for a canvas of [`Browser::pixels`] at `scale`
+    /// pixels a unit. `active` says whether the keys go to it: only then the caret shows
+    /// and the row chosen in the list the keys go to is lit. `rows` gives the rows of the
+    /// lists, and is asked for those that show ([`Browser::shown`]). A window of one size
+    /// always gives as many shapes, so that only what changed is drawn again
+    /// ([`crate::paint::damage`]).
+    pub fn draw(
+        &mut self,
+        fonts: &mut UiFonts,
+        active: bool,
+        scale: f32,
+        rows: &Rows,
+    ) -> Vec<Shape> {
+        let p = self.palette;
+        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+        let mut out = Pen {
+            shapes: Vec::new(),
+            fonts,
+            scale,
+        };
+        out.fill(0.0, 0.0, w, h, RADIUS, p.window);
+        // the title over the list down the side, as that list's heading
+        let ink = if active { p.text } else { p.dim };
+        let from = if self.close_left {
+            18.0 + 12.0 + 12.0
+        } else {
+            PAD as f32 + 4.0
+        };
+        let cy = TOP as f32 / 2.0;
+        out.text(
+            &self.title,
+            from,
+            cy,
+            TITLE,
+            true,
+            ink,
+            SIDE_W as f32,
+            Cut::End,
+        );
+        let over = self.over(Spot::Close);
+        parts::close(
+            &mut out,
+            self.close_rect(),
+            self.close_left,
+            over,
+            active,
+            &p,
+        );
+        let shown = parts::Shown {
+            field: &self.field,
+            placeholder: &self.placeholder,
+            active,
+        };
+        parts::field(&mut out, self.field_rect(), &shown, &mut self.scroll, &p);
+
+        let lists: [(Pane, Row); 4] = [
+            (Pane::Side, rows.side),
+            (Pane::Artists, rows.artists),
+            (Pane::Albums, rows.albums),
+            (Pane::Tracks, rows.tracks),
+        ];
+        for (pane, row) in lists {
+            if !self.panes && matches!(pane, Pane::Artists | Pane::Albums) {
+                continue;
+            }
+            let over = match self.hover {
+                Some(Spot::In(at, hit)) if at == pane && self.pressed.is_none() => Some(hit),
+                _ => None,
+            };
+            let lit = active && self.focus == pane;
+            self.list(pane)
+                .draw(&mut out, self.rect(pane), &p, (lit, over), row);
+        }
+        self.draw_bottom(&mut out);
+        // the line around the window, over all of it
+        out.ring(0.0, 0.0, w, h, RADIUS, p.edge);
+        out.shapes
+    }
+
+    /// The line at the bottom, the two buttons and the corner the window is sized by.
+    fn draw_bottom(&self, out: &mut Pen) {
+        let p = self.palette;
+        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+        let left = (PAD + SIDE_W + GAP) as f32 + 4.0;
+        let cy = h - BOTTOM as f32 / 2.0;
+        let room = self.button_rect(true).left as f32 - left - GAP as f32;
+        out.text(&self.status, left, cy, TEXT, false, p.dim, room, Cut::End);
+        for (play, says) in [(true, "Play"), (false, "Enqueue")] {
+            let r = self.button_rect(play);
+            let over = self.over(if play { Spot::Play } else { Spot::Enqueue });
+            let face = match (play, over) {
+                (true, _) => p.accent,
+                (false, true) => p.control_lit,
+                (false, false) => p.control,
+            };
+            let (x, y) = (r.left as f32, r.top as f32);
+            let (bw, bh) = (r.width as f32, r.height as f32);
+            out.fill(x, y, bw, bh, SMALL_RADIUS, face);
+            // the button that plays lightens under the mouse
+            let shine = if play && over { p.hover } else { Color(0) };
+            out.fill(x, y, bw, bh, SMALL_RADIUS, shine);
+            let wide = out.width(says, TEXT, false);
+            let ink = if play { p.knob } else { p.text };
+            out.text(
+                says,
+                x + (bw - wide) / 2.0,
+                y + bh / 2.0,
+                TEXT,
+                false,
+                ink,
+                bw,
+                Cut::End,
+            );
+        }
+        // three short lines across the corner
+        let lit = self.over(Spot::Grip) || self.pressed == Some(Spot::Grip);
+        let ink = if lit { p.text } else { p.dim.alpha(150) };
+        let reach = GRIP as f32 - 4.0;
+        for step in [0.0, 4.0, 8.0] {
+            let ends = [(w - 5.0, h - reach + step), (w - reach + step, h - 5.0)];
+            out.line(&ends, 1.1, ink);
+        }
+    }
+}

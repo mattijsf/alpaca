@@ -13,6 +13,7 @@ mod draw;
 
 use crate::field::Field;
 use crate::panel::Palette;
+use crate::parts::{self, CLOSE_DOT, INSET, TEXT};
 use crate::text::UiFonts;
 use crate::Rect;
 
@@ -35,14 +36,10 @@ const BUTTON_H: i32 = 28;
 const BOTTOM: i32 = 52;
 /// The close button, as a panel has it.
 const CLOSE: i32 = 28;
-const CLOSE_DOT: i32 = 12;
 /// How round the dialog's corners are, and those of what is in it.
 const RADIUS: f32 = 10.0;
 const SMALL_RADIUS: f32 = 6.0;
-/// The room left and right of the field's text.
-const INSET: i32 = 9;
-/// The sizes of the text.
-const TEXT: f32 = 13.0;
+/// The size of the title's text.
 const TITLE: f32 = 14.0;
 
 /// A row of the list: what it says, and what it says at its right end.
@@ -246,18 +243,14 @@ impl Dialog {
 
     /// The place in the field's text nearest the unit `x` of the dialog.
     fn place_at(&self, fonts: &mut UiFonts, x: i32, scale: f32) -> usize {
-        let px = TEXT * scale;
-        let field = Dialog::field_rect();
-        let at = ((x - field.left - INSET) as f32 * scale) as i32 + self.scroll;
-        let text = self.field.text();
-        let mut best = (0, i32::MAX);
-        for place in text.char_indices().map(|(i, _)| i).chain([text.len()]) {
-            let off = (fonts.width(&text[..place], px, false) - at).abs();
-            if off < best.1 {
-                best = (place, off);
-            }
-        }
-        best.0
+        parts::place_at(
+            fonts,
+            &self.field,
+            Dialog::field_rect(),
+            self.scroll,
+            x,
+            scale,
+        )
     }
 
     /// The mouse went down at `x`, `y`, on a screen of `scale` pixels a unit. Gives the

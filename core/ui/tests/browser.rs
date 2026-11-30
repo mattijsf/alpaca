@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A list of any length, and the browser window made of four of them: what the mouse and
+//! the keys do. Nothing is drawn here; `golden.rs` has the pictures.
+
+use alpaca_ui::browser::{Browser, Outcome, Pane, Spot};
+use alpaca_ui::list::{Column, Hit, List, HEAD_H, ROW_H};
+use alpaca_ui::panel::Palette;
+use alpaca_ui::text::UiFonts;
+use alpaca_ui::Rect;
+
+/// A list with a line of titles and room for ten rows, at 100, 50.
+fn list(count: usize) -> (List, Rect) {
+    let columns = vec![Column::new("Name", 0), Column::new("Size", 60).right()];
+    let mut list = List::new(columns, true);
+    list.reset(count);
+    (list, Rect::new(100, 50, 300, HEAD_H + 10 * ROW_H))
+}
+
+#[test]
+fn a_list_shows_the_rows_that_fit_and_follows_the_row_chosen() {
+    let (mut list, at) = list(1000);
+    assert_eq!(list.fit(at.height), 10);
+    assert_eq!(list.shown(at.height), (0, 10));
+    assert_eq!(list.chosen(), None);
+    list.choose(Some(500), at.height);
+    assert_eq!(list.shown(at.height), (491, 10));
+    list.choose(Some(100), at.height);
+    assert_eq!(list.shown(at.height), (100, 10));
+    list.choose(Some(5000), at.height);
+    assert_eq!(list.chosen(), Some(999), "the last there is");
+    // fewer rows than fit, and none
+    let (small, _) = self::list(3);
+    assert_eq!(small.shown(at.height), (0, 3));
+    let (mut empty, _) = self::list(0);
+    empty.choose(Some(0), at.height);
+    assert_eq!((empty.chosen(), empty.shown(at.height)), (None, (0, 0)));
+}
+
+#[test]
+fn the_keys_and_the_wheel_move_through_a_list() {
+    let (mut list, at) = list(100);
+    let h = at.height;
+    assert!(list.key("down", h));
+    assert_eq!(list.chosen(), Some(0), "down from none is the first");
+    for key in ["down", "down", "pagedown"] {
+        list.key(key, h);
+    }
+    assert_eq!(list.chosen(), Some(11));
+    assert_eq!(list.shown(h), (2, 10));
+    list.key("end", h);
+    assert_eq!((list.chosen(), list.shown(h)), (Some(99), (90, 10)));
+    list.key("down", h);
+    assert_eq!(list.chosen(), Some(99), "not past the last");
+    list.key("pageup", h);
+    assert_eq!(list.chosen(), Some(90));
+    list.key("home", h);
+    assert_eq!((list.chosen(), list.shown(h)), (Some(0), (0, 10)));
+    assert!(!list.key("left", h), "not a key of the list");
+
+    assert!(list.wheel(3, h));
+    assert_eq!(list.shown(h), (3, 10));
+    assert!(list.wheel(1000, h));
+    assert_eq!(list.shown(h), (90, 10));
+    assert!(!list.wheel(1, h), "it is at its end");
+    assert!(list.wheel(-1000, h));
+    assert_eq!(list.shown(h), (0, 10));
+    // the wheel does not choose
+    assert_eq!(list.chosen(), Some(0));
+}
+
+#[test]
+fn the_mouse_finds_rows_titles_and_the_handle() {
+    let (mut list, at) = list(100);
+    let row = |n: i32| at.top + HEAD_H + n * ROW_H + ROW_H / 2;
+    assert_eq!(list.hit(at, 110, at.top + 5), Some(Hit::Head(0)));
+    assert_eq!(
+        list.hit(at, at.right() - 40, at.top + 5),
+        Some(Hit::Head(1))
+    );
+    assert_eq!(list.hit(at, 110, row(0)), Some(Hit::Row(0)));
+    assert_eq!(list.hit(at, 110, row(9)), Some(Hit::Row(9)));
+    assert_eq!(list.hit(at, at.right() - 3, row(4)), Some(Hit::Bar));
+    assert_eq!(list.hit(at, 99, row(0)), None);
+    assert_eq!(list.hit(at, 110, at.bottom()), None);
+
+    assert_eq!(list.press(at, 110, row(4)), Some(Hit::Row(4)));
+    assert_eq!(list.chosen(), Some(4));
+    list.release();
+    // the handle dragged to the bottom shows the last rows, and back up the first
+    list.press(at, at.right() - 3, row(0) - 6);
+    assert!(list.drag(at, at.bottom() + 50));
+    assert_eq!(list.shown(at.height), (90, 10));
+    assert_eq!(list.hit(at, 110, row(9)), Some(Hit::Row(99)));
+    assert!(list.drag(at, at.top - 50));
+    assert_eq!(list.shown(at.height), (0, 10));
+    list.release();
+    assert!(!list.drag(at, at.bottom()), "let go");
+    // a press on the strip under the handle takes the list there
+    list.press(at, at.right() - 3, row(9));
+    assert!(list.shown(at.height).0 > 80);
+    list.release();
+
+    // a short list has no handle: the strip is the rows'
+    let (short, at) = self::list(3);
+    assert_eq!(short.hit(at, at.right() - 3, row(1)), Some(Hit::Row(1)));
+    assert_eq!(short.hit(at, 110, row(5)), None, "no row there");
+}
+
+#[test]
+fn a_list_that_changes_length_keeps_its_place_as_far_as_it_reaches() {
+    let (mut list, at) = list(100);
+    list.choose(Some(50), at.height);
+    list.set_count(200);
+    assert_eq!((list.chosen(), list.count()), (Some(50), 200));
+    list.set_count(20);
+    assert_eq!(list.chosen(), None);
+    assert_eq!(list.shown(at.height), (10, 10));
+    list.reset(20);
+    assert_eq!(list.shown(at.height), (0, 10));
+}
+
+/// A browser with rows in every list.
+fn browser() -> Browser {
+    let columns = vec![Column::new("Title", 0), Column::new("Length", 60).right()];
+    let mut browser = Browser::new("Library", columns, Palette::default());
+    browser.set_close_left(false);
+    for (pane, count) in [
+        (Pane::Side, 4),
+        (Pane::Artists, 50),
+        (Pane::Albums, 5),
+        (Pane::Tracks, 500),
+    ] {
+        browser.list_mut(pane).reset(count);
+    }
+    browser
+}
+
+/// The middle of row `row` of a list of `browser`, counted from the first that shows.
+fn row_at(browser: &Browser, pane: Pane, row: i32) -> (i32, i32) {
+    let at = browser.rect(pane);
+    let head = if pane == Pane::Side { 0 } else { HEAD_H };
+    (at.left + 20, at.top + head + row * ROW_H + ROW_H / 2)
+}
+
+fn click(browser: &mut Browser, at: (i32, i32), again: bool) -> (Outcome, Outcome) {
+    let mut fonts = UiFonts::new(None, None);
+    let pressed = browser.press(&mut fonts, at.0, at.1, 1.0);
+    (pressed, browser.release(at.0, at.1, again))
+}
+
+#[test]
+fn a_press_in_a_list_chooses_a_row_and_takes_the_keys_there() {
+    let mut browser = browser();
+    assert_eq!(browser.focus(), Pane::Tracks);
+    let at = row_at(&browser, Pane::Artists, 2);
+    assert_eq!(
+        browser.spot(at.0, at.1),
+        Some(Spot::In(Pane::Artists, Hit::Row(2)))
+    );
+    assert_eq!(
+        click(&mut browser, at, false),
+        (Outcome::Picked(Pane::Artists), Outcome::Changed)
+    );
+    assert_eq!(browser.list(Pane::Artists).chosen(), Some(2));
+    assert_eq!(browser.focus(), Pane::Artists);
+    // the same row again picks nothing new
+    assert_eq!(click(&mut browser, at, false).0, Outcome::Changed);
+    // the keys are that list's now
+    assert_eq!(browser.key("down"), Outcome::Picked(Pane::Artists));
+    assert_eq!(browser.list(Pane::Artists).chosen(), Some(3));
+    assert_eq!(browser.key("home"), Outcome::Picked(Pane::Artists));
+    assert_eq!(browser.key("home"), Outcome::Nothing);
+
+    let side = row_at(&browser, Pane::Side, 1);
+    assert_eq!(
+        click(&mut browser, side, false).0,
+        Outcome::Picked(Pane::Side)
+    );
+    // a track pressed twice plays; once it is only chosen
+    let track = row_at(&browser, Pane::Tracks, 3);
+    assert_eq!(
+        click(&mut browser, track, false),
+        (Outcome::Picked(Pane::Tracks), Outcome::Changed)
+    );
+    assert_eq!(click(&mut browser, track, true).1, Outcome::Play);
+    assert_eq!(
+        click(&mut browser, at, true).1,
+        Outcome::Changed,
+        "an artist pressed twice"
+    );
+}
+
+#[test]
+fn the_keys_play_enqueue_go_round_the_lists_and_leave() {
+    let mut browser = browser();
+    assert_eq!(browser.key("return"), Outcome::Play);
+    assert_eq!(browser.key("shift+return"), Outcome::Enqueue);
+    let mut round = Vec::new();
+    for _ in 0..4 {
+        assert_eq!(browser.key("tab"), Outcome::Changed);
+        round.push(browser.focus());
+    }
+    assert_eq!(
+        round,
+        [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks]
+    );
+    browser.key("shift+tab");
+    assert_eq!(browser.focus(), Pane::Albums);
+
+    // what is typed goes into the field whichever list has the keys; Escape empties it
+    // first and closes the window after
+    assert_eq!(browser.typed("blu"), Outcome::Typed);
+    assert_eq!(browser.key("delete"), Outcome::Typed);
+    assert_eq!(browser.field.text(), "bl");
+    assert_eq!(browser.key("left"), Outcome::Changed);
+    assert_eq!(browser.key("f5"), Outcome::Nothing);
+    assert_eq!(browser.key("escape"), Outcome::Typed);
+    assert_eq!(browser.field.text(), "");
+    assert_eq!(browser.key("escape"), Outcome::Close);
+}
+
+#[test]
+fn a_title_of_the_tracks_sorts_and_turns_the_order() {
+    let mut browser = browser();
+    let at = browser.rect(Pane::Tracks);
+    let title = (at.left + 20, at.top + 8);
+    assert_eq!(click(&mut browser, title, false).1, Outcome::Sorted);
+    assert_eq!(browser.list(Pane::Tracks).sorted, Some((0, false)));
+    assert_eq!(click(&mut browser, title, false).1, Outcome::Sorted);
+    assert_eq!(browser.list(Pane::Tracks).sorted, Some((0, true)));
+    let length = (at.right() - 40, at.top + 8);
+    click(&mut browser, length, false);
+    assert_eq!(browser.list(Pane::Tracks).sorted, Some((1, false)));
+    // a title of the artists is not a way to sort
+    let artists = browser.rect(Pane::Artists);
+    let outcome = click(&mut browser, (artists.left + 20, artists.top + 8), false).1;
+    assert_eq!(outcome, Outcome::Changed);
+}
+
+#[test]
+fn the_buttons_the_wheel_and_the_corner_do_their_work() {
+    let mut browser = browser();
+    let mut fonts = UiFonts::new(None, None);
+    let (w, h) = browser.size();
+    // the buttons, found from the bottom right
+    let play = (w - 180, h - 23);
+    assert_eq!(browser.spot(play.0, play.1), Some(Spot::Play));
+    assert_eq!(click(&mut browser, play, false).1, Outcome::Play);
+    let enqueue = (w - 80, h - 23);
+    assert_eq!(click(&mut browser, enqueue, false).1, Outcome::Enqueue);
+    // pressed and let go elsewhere: nothing is done
+    browser.press(&mut fonts, play.0, play.1, 1.0);
+    assert_eq!(
+        browser.release(play.0, play.1 - 200, false),
+        Outcome::Changed
+    );
+    assert_eq!(click(&mut browser, (w - 20, 20), false).1, Outcome::Close);
+    assert_eq!(browser.spot(300, 10), Some(Spot::Title));
+
+    // the wheel turns the list under it
+    let track = row_at(&browser, Pane::Tracks, 2);
+    assert!(browser.wheel(track.0, track.1, 5));
+    assert_eq!(browser.shown(Pane::Tracks).0, 5);
+    assert_eq!(browser.shown(Pane::Artists).0, 0);
+    assert!(!browser.wheel(300, 10, 5), "no list there");
+
+    // the corner sizes the window, down to its least
+    assert_eq!(browser.spot(w - 4, h - 4), Some(Spot::Grip));
+    browser.press(&mut fonts, w - 4, h - 4, 1.0);
+    assert_eq!(
+        browser.drag(&mut fonts, w + 96, h + 46, 1.0),
+        Outcome::Resized
+    );
+    assert_eq!(browser.size(), (w + 100, h + 50));
+    assert_eq!(browser.drag(&mut fonts, 10, 10, 1.0), Outcome::Resized);
+    let least = browser.size();
+    assert!(least.0 >= 600 && least.1 >= 380, "{least:?}");
+    assert_eq!(browser.drag(&mut fonts, 0, 0, 1.0), Outcome::Nothing);
+    browser.release(0, 0, false);
+
+    // without the two lists to narrow by the tracks have their room
+    let with = browser.rect(Pane::Tracks);
+    browser.panes = false;
+    let without = browser.rect(Pane::Tracks);
+    assert!(without.height > with.height && without.top < with.top);
+    let artists = row_at(&browser, Pane::Tracks, 0);
+    assert_eq!(
+        browser.spot(artists.0, artists.1),
+        Some(Spot::In(Pane::Tracks, Hit::Row(5)))
+    );
+    browser.key("tab");
+    assert_eq!(
+        browser.focus(),
+        Pane::Side,
+        "the keys go round the lists that show"
+    );
+}
