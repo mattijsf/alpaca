@@ -141,6 +141,14 @@ fn the_library_scans_its_folders_and_plays_what_is_picked_in_its_window() {
     // Escape empties the search, then closes the window
     app.key_in(LIBRARY_WINDOW, "escape");
     assert!(app.library_shown());
+    // with Shift the arrows pick more than one track, and all of them join the playlist
+    for key in ["home", "shift+down", "shift+return"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    assert_eq!(
+        titles(&app),
+        ["Zebra - Hoof", "Apple - Seed", "Zebra - Mane"]
+    );
     // down the side: by folder. Tab goes to the side list, the arrow to Folders, Tab on to
     // the folders, and the second row there is the first folder
     for key in ["tab", "down", "tab", "down", "down"] {
@@ -149,12 +157,8 @@ fn the_library_scans_its_folders_and_plays_what_is_picked_in_its_window() {
     app.step();
     app.key_in(LIBRARY_WINDOW, "return");
     assert_eq!(titles(&app), ["Apple - Seed"]);
-    // nothing was played long enough to count: Most Played is empty, Never Played is all
-    for key in ["shift+tab", "down", "down", "down", "return"] {
-        app.key_in(LIBRARY_WINDOW, key);
-    }
-    assert_eq!(titles(&app), ["Apple - Seed"], "nothing there to play");
-    for key in ["down", "down", "return"] {
+    // two rows further down the side: all the tracks again, by when they were added
+    for key in ["shift+tab", "down", "down", "return"] {
         app.key_in(LIBRARY_WINDOW, key);
     }
     assert_eq!(titles(&app).len(), 3);

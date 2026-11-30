@@ -393,15 +393,20 @@ impl Window {
         }
     }
 
-    /// The files of what is to play: the track chosen, or with none chosen every track
-    /// the window shows, up to a few thousand.
+    /// The files of what is to play: the tracks picked, or with none picked every track
+    /// the window shows; a few thousand at most.
     fn files(&self, index: &Index) -> Vec<String> {
-        let (from, most) = match self.browser.list(Pane::Tracks).chosen() {
-            Some(row) => (row, 1),
-            None => (0, MOST),
-        };
-        let tracks = index.tracks(&self.view(), from, most).unwrap_or_default();
-        tracks.into_iter().map(|track| track.location).collect()
+        let view = self.view();
+        let picked = self.browser.list(Pane::Tracks).picked();
+        let all = [(0, MOST - 1)];
+        let stretches = if picked.is_empty() { &all[..] } else { picked };
+        let mut files = Vec::new();
+        for (first, last) in stretches {
+            let most = (last - first + 1).min(MOST - files.len());
+            let tracks = index.tracks(&view, *first, most).unwrap_or_default();
+            files.extend(tracks.into_iter().map(|track| track.location));
+        }
+        files
     }
 }
 
@@ -623,7 +628,11 @@ impl App {
         if self.library_folders().is_empty() {
             return "No folders yet: add one in Preferences, under Library".into();
         }
-        let tracks = window.browser.list(Pane::Tracks).count();
+        let list = window.browser.list(Pane::Tracks);
+        let tracks = match list.picked_count() {
+            0 | 1 => list.count().to_string(),
+            picked => format!("{picked} picked of {}", list.count()),
+        };
         let scan = if self.library_scanning() || !self.library.failed.is_empty() {
             format!("  ·  {}", self.scan_says())
         } else {
@@ -808,6 +817,13 @@ impl App {
             }
         }
         true
+    }
+
+    /// The keys held with the next presses, for the tracks of the library's window.
+    pub(crate) fn library_keys_held(&mut self, add: bool, range: bool) {
+        if let Some(window) = self.library.window.as_mut() {
+            window.browser.held_keys = (add, range);
+        }
     }
 
     /// The keys go to window `window` now: the library shows whether that is itself.

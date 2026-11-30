@@ -89,6 +89,14 @@ pub struct List {
     count: usize,
     first: usize,
     chosen: Option<usize>,
+    /// Whether more than one row can be picked at once: with the key that adds a row, or
+    /// the one that reaches from the row picked before.
+    many: bool,
+    /// The rows picked, as stretches from a first row to a last, in order and apart. With
+    /// one row at a time it is the row chosen.
+    picked: Vec<(usize, usize)>,
+    /// The row a stretch reaches from.
+    anchor: Option<usize>,
     /// While the handle is dragged: how far under the handle's top the mouse took it.
     held: Option<i32>,
 }
@@ -104,6 +112,9 @@ impl List {
             count: 0,
             first: 0,
             chosen: None,
+            many: false,
+            picked: Vec::new(),
+            anchor: None,
             held: None,
         }
     }
@@ -136,6 +147,8 @@ impl List {
     /// start.
     pub fn reset(&mut self, count: usize) {
         (self.count, self.first, self.chosen) = (count, 0, None);
+        self.picked.clear();
+        self.anchor = None;
     }
 
     /// The same list has `count` rows now: the row chosen stays chosen while there is such
@@ -143,19 +156,92 @@ impl List {
     pub fn set_count(&mut self, count: usize) {
         self.count = count;
         self.chosen = self.chosen.filter(|row| *row < count);
+        self.anchor = self.anchor.filter(|row| *row < count);
+        self.picked.retain_mut(|(first, last)| {
+            *last = (*last).min(count.saturating_sub(1));
+            *first < count
+        });
         self.first = self.first.min(count.saturating_sub(1));
     }
 
-    /// The row chosen.
+    /// The row chosen: the one picked last.
     pub fn chosen(&self) -> Option<usize> {
         self.chosen
     }
 
-    /// Chooses `row`, or none, in a list `height` high, and brings it into view.
+    /// Lets more than one row be picked at once, or one at a time.
+    pub fn set_many(&mut self, many: bool) {
+        self.many = many;
+    }
+
+    /// The rows picked, as stretches from a first row to a last one, both among them, in
+    /// the list's order.
+    pub fn picked(&self) -> &[(usize, usize)] {
+        &self.picked
+    }
+
+    /// How many rows are picked.
+    pub fn picked_count(&self) -> usize {
+        self.picked
+            .iter()
+            .map(|(first, last)| last - first + 1)
+            .sum()
+    }
+
+    fn is_picked(&self, row: usize) -> bool {
+        self.picked
+            .iter()
+            .any(|(first, last)| (*first..=*last).contains(&row))
+    }
+
+    /// Picks `row` as the keys held say: alone; with `add`, as one more or one fewer; with
+    /// `reach`, with every row between it and the one picked before.
+    fn pick(&mut self, row: usize, (add, reach): (bool, bool)) {
+        let from = self.anchor.filter(|_| reach && self.many);
+        if let Some(from) = from {
+            self.picked = vec![(from.min(row), from.max(row))];
+        } else if add && self.many {
+            self.anchor = Some(row);
+            if self.is_picked(row) {
+                // the stretch it is in becomes what is before it and what is after it
+                let mut rest = Vec::new();
+                for (first, last) in self.picked.drain(..) {
+                    if !(first..=last).contains(&row) {
+                        rest.push((first, last));
+                        continue;
+                    }
+                    rest.extend((first < row).then(|| (first, row - 1)));
+                    rest.extend((row < last).then(|| (row + 1, last)));
+                }
+                self.picked = rest;
+            } else {
+                self.picked.push((row, row));
+                self.picked.sort_unstable();
+            }
+        } else {
+            self.anchor = Some(row);
+            self.picked = vec![(row, row)];
+        }
+        self.chosen = Some(row);
+    }
+
+    /// Chooses `row`, or none, in a list `height` high, and brings it into view. It is
+    /// the one row picked then.
     pub fn choose(&mut self, row: Option<usize>, height: i32) {
-        self.chosen = row
+        let row = row
             .filter(|_| self.count > 0)
             .map(|row| row.min(self.count - 1));
+        if let Some(row) = row {
+            self.pick(row, (false, false));
+        } else {
+            (self.chosen, self.anchor) = (None, None);
+            self.picked.clear();
+        }
+        self.show(height);
+    }
+
+    /// Brings the row chosen into view.
+    fn show(&mut self, height: i32) {
         let (Some(row), fit) = (self.chosen, self.fit(height)) else {
             return;
         };
@@ -247,9 +333,16 @@ impl List {
     /// The mouse went down at `x`, `y` in the list's box `at`: a row is chosen, and the
     /// strip at the right takes the list to where it was pressed. Gives what was hit.
     pub fn press(&mut self, at: Rect, x: i32, y: i32) -> Option<Hit> {
+        self.press_with(at, x, y, (false, false))
+    }
+
+    /// The same with keys held, in a list that lets more than one row be picked
+    /// ([`List::set_many`]): with `add` the row pressed joins the rows picked, or leaves
+    /// them; with `reach` every row from the one picked before to it is picked.
+    pub fn press_with(&mut self, at: Rect, x: i32, y: i32, held: (bool, bool)) -> Option<Hit> {
         let hit = self.hit(at, x, y);
         match hit {
-            Some(Hit::Row(row)) => self.chosen = Some(row),
+            Some(Hit::Row(row)) => self.pick(row, held),
             Some(Hit::Bar) => {
                 let (top, tall) = self.handle(at).unwrap_or((0, 0));
                 // on the handle it is held where it was taken; beside it, by its middle
@@ -294,8 +387,14 @@ impl List {
     }
 
     /// Answers a key by its name in a list `height` high: the arrows up and down, the page
-    /// keys, Home and End choose another row. True when the key was one of these.
+    /// keys, Home and End choose another row; with `shift+` before them, in a list that
+    /// lets more than one row be picked, every row from the one picked before to there is
+    /// picked. True when the key was one of these.
     pub fn key(&mut self, key: &str, height: i32) -> bool {
+        let (key, reach) = match key.strip_prefix("shift+") {
+            Some(plain) if self.many => (plain, true),
+            _ => (key, false),
+        };
         let page = self.fit(height) as i64 - 1;
         let last = self.count as i64 - 1;
         // with no row chosen, down goes to the first and up to the last
@@ -312,7 +411,10 @@ impl List {
             "end" => last,
             _ => return false,
         };
-        self.choose(Some(to.clamp(0, last.max(0)) as usize), height);
+        if last >= 0 {
+            self.pick(to.clamp(0, last) as usize, (false, reach));
+            self.show(height);
+        }
         true
     }
 
@@ -346,7 +448,7 @@ impl List {
             let (index, there) = (first + n, n < showing);
             let cells = if there { row(index) } else { Vec::new() };
             let top = (rows.top + n as i32 * high) as f32;
-            let chosen = there && self.chosen == Some(index);
+            let chosen = there && self.is_picked(index);
             let under = there && over == Some(Hit::Row(index));
             let back = match (chosen, lit, under) {
                 (true, true, _) => p.accent,

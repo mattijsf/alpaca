@@ -369,3 +369,72 @@ fn a_picture_is_made_a_square_and_drawn_into_a_box() {
         Rect::new(1, 1, 10, 10)
     );
 }
+
+#[test]
+fn several_rows_are_picked_with_the_keys_that_add_and_reach() {
+    let (mut list, at) = list(100);
+    let row = |n: i32| at.top + HEAD_H + n * ROW_H + ROW_H / 2;
+    let (alone, add, reach) = ((false, false), (true, false), (false, true));
+    // a list that picks one row at a time takes the keys held as no keys at all
+    list.press_with(at, 110, row(1), alone);
+    list.press_with(at, 110, row(4), reach);
+    assert_eq!(list.picked(), [(4, 4)]);
+
+    list.set_many(true);
+    list.press_with(at, 110, row(1), alone);
+    list.press_with(at, 110, row(4), reach);
+    assert_eq!((list.picked(), list.picked_count()), (&[(1, 4)][..], 4));
+    assert_eq!(list.chosen(), Some(4));
+    // back over the row it reaches from
+    list.press_with(at, 110, row(0), reach);
+    assert_eq!(list.picked(), [(0, 1)]);
+    // one more, one fewer, and one out of the middle of a stretch
+    list.press_with(at, 110, row(6), add);
+    assert_eq!(list.picked(), [(0, 1), (6, 6)]);
+    list.press_with(at, 110, row(6), add);
+    assert_eq!(list.picked(), [(0, 1)]);
+    list.press_with(at, 110, row(2), alone);
+    list.press_with(at, 110, row(8), reach);
+    list.press_with(at, 110, row(5), add);
+    assert_eq!(list.picked(), [(2, 4), (6, 8)]);
+    assert_eq!(list.picked_count(), 6);
+    // a plain press picks one again
+    list.press(at, 110, row(3));
+    assert_eq!(list.picked(), [(3, 3)]);
+
+    // by the keys: Shift reaches from the row picked, and the list follows
+    list.key("shift+down", at.height);
+    list.key("shift+down", at.height);
+    assert_eq!(list.picked(), [(3, 5)]);
+    list.key("shift+end", at.height);
+    assert_eq!(list.picked(), [(3, 99)]);
+    assert_eq!(list.shown(at.height), (90, 10));
+    list.key("up", at.height);
+    assert_eq!(list.picked(), [(98, 98)]);
+    // a list that got shorter keeps what is left of what was picked
+    list.key("shift+home", at.height);
+    list.set_count(50);
+    assert_eq!(list.picked(), [(0, 49)]);
+    list.reset(50);
+    assert!(list.picked().is_empty());
+}
+
+#[test]
+fn only_the_tracks_of_a_browser_are_picked_several_at_a_time() {
+    let mut browser = browser();
+    let mut fonts = UiFonts::new(None, None);
+    browser.held_keys = (false, true);
+    for pane in [Pane::Artists, Pane::Tracks] {
+        for row in [1, 4] {
+            let at = row_at(&browser, pane, row);
+            browser.press(&mut fonts, at.0, at.1, 1.0);
+            browser.release(at.0, at.1, false);
+        }
+    }
+    assert_eq!(browser.list(Pane::Artists).picked(), [(4, 4)]);
+    assert_eq!(browser.list(Pane::Tracks).picked(), [(1, 4)]);
+    // the keys reach too, and say that what is picked changed
+    browser.held_keys = (false, false);
+    assert_eq!(browser.key("shift+down"), Outcome::Picked(Pane::Tracks));
+    assert_eq!(browser.list(Pane::Tracks).picked(), [(1, 5)]);
+}

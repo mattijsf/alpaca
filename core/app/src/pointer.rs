@@ -142,6 +142,7 @@ impl App {
     /// one (Command on a Mac, Control elsewhere, which Winamp's playlist calls Ctrl), and
     /// `range`, Shift, for picking the rows from the last one picked. As in Winamp's playlist.
     pub fn set_modifiers(&mut self, add: bool, range: bool) {
+        self.library_keys_held(add, range);
         if let Some(skin) = self.skin.as_mut() {
             skin.runtime.set_pointer_modifiers(add, range);
         }

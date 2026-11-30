@@ -144,6 +144,10 @@ pub struct Browser {
     pub palette: Palette,
     /// Which of the two lists to narrow by show.
     pub panes: Narrow,
+    /// The keys held with the next press on a track: the one that adds a row to those
+    /// picked or takes it from them, and the one that picks every row from the one picked
+    /// before.
+    pub held_keys: (bool, bool),
     side: List,
     artists: List,
     albums: List,
@@ -174,10 +178,15 @@ impl Browser {
             field: Field::default(),
             palette,
             panes: Narrow::Two,
+            held_keys: (false, false),
             side: List::new(vec![Column::new("", 0)], false),
             artists: List::new(artists, true),
             albums: List::new(albums, true),
-            tracks: List::new(columns, true),
+            tracks: {
+                let mut tracks = List::new(columns, true);
+                tracks.set_many(true);
+                tracks
+            },
             size: FIRST,
             focus: Pane::Tracks,
             scroll: 0,
@@ -373,12 +382,18 @@ impl Browser {
             }
             Some(Spot::In(pane, hit)) => {
                 let rect = self.rect(pane);
-                let before = self.list(pane).chosen();
-                self.list_mut(pane).press(rect, x, y);
+                let before = self.list(pane).picked().to_vec();
+                // only the tracks can be picked several at a time
+                let held = if pane == Pane::Tracks {
+                    self.held_keys
+                } else {
+                    (false, false)
+                };
+                self.list_mut(pane).press_with(rect, x, y, held);
                 if matches!(hit, Hit::Row(_)) {
                     self.focus = pane;
                 }
-                if self.list(pane).chosen() == before {
+                if self.list(pane).picked() == before {
                     Outcome::Changed
                 } else {
                     Outcome::Picked(pane)
@@ -461,7 +476,8 @@ impl Browser {
 
     /// Answers a key by its name. The arrows up and down, the page keys, Home and End
     /// choose in the list the keys go to, and Tab hands the keys to the next list; Return
-    /// plays what is chosen and with Shift adds it to the playlist; Escape empties the
+    /// plays what is chosen and with Shift adds it to the playlist; Shift with a key that
+    /// chooses a track picks every track from the one picked before to it; Escape empties the
     /// field, and closes the window when the field is empty. The rest is the field's
     /// ([`Field::key`]).
     pub fn key(&mut self, key: &str) -> Outcome {
@@ -486,9 +502,9 @@ impl Browser {
             _ => {}
         }
         let pane = self.focus;
-        let (height, before) = (self.rect(pane).height, self.list(pane).chosen());
+        let (height, before) = (self.rect(pane).height, self.list(pane).picked().to_vec());
         if self.list_mut(pane).key(key, height) {
-            return if self.list(pane).chosen() == before {
+            return if self.list(pane).picked() == before {
                 Outcome::Nothing
             } else {
                 Outcome::Picked(pane)
