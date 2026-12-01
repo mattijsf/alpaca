@@ -8,6 +8,8 @@ mod common;
 use alpaca_app::{command, App, LIBRARY_WINDOW};
 use alpaca_ui::browser::{Narrow, Pane};
 
+use std::sync::Arc;
+
 use common::shop::*;
 use common::*;
 
@@ -162,4 +164,49 @@ fn a_sources_playlists_fold_away_and_which_show_is_kept() {
     // and the playlist is under it again: what showed under a source is kept
     side(&mut app, MIX);
     assert_eq!(app.library_place(), "A Mix");
+}
+
+#[test]
+fn a_playlist_is_asked_for_again_with_the_button_before_play() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (mixed, lists) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let shop = Shop {
+        mixed: mixed.clone(),
+        lists: lists.clone(),
+        ..Shop::default()
+    };
+    let mut app = with("library-refresh", shop);
+    let asked = || mixed.load(Ordering::Relaxed);
+    let listed = || lists.load(Ordering::Relaxed);
+    app.command(command::LIBRARY);
+    answered(&mut app);
+    fold(&mut app);
+    side(&mut app, MIX);
+    assert_eq!((tracks(&app).as_str(), asked()), ("2 tracks", 1));
+    // looked at again it is as the shop said it: the shop is not asked twice
+    side(&mut app, SHOP);
+    side(&mut app, MIX);
+    assert_eq!(asked(), 1);
+    // the button left of Play asks the shop again, and the tracks are what it says now
+    let press = |app: &mut App| {
+        let frame = {
+            let windows = app.windows();
+            let window = windows.iter().find(|v| v.id == LIBRARY_WINDOW);
+            window.expect("the library's window").frame
+        };
+        library_click(app, (frame.w - 290, frame.h - 23), false);
+    };
+    app.take_requests();
+    assert_eq!(listed(), 1);
+    press(&mut app);
+    answered(&mut app);
+    assert_eq!((tracks(&app).as_str(), asked()), ("2 tracks", 2));
+    // its playlists are asked for again as well: the playlist may be another by now
+    assert_eq!(listed(), 2);
+    assert_eq!(app.take_requests(), [], "no folder is asked for here");
+    // among all the music the place of the button is empty: nothing is asked again
+    side(&mut app, 1);
+    press(&mut app);
+    answered(&mut app);
+    assert_eq!((asked(), listed(), app.take_requests()), (2, 2, vec![]));
 }

@@ -11,7 +11,9 @@ use alpaca_ui::browser::{Head, Pane};
 use alpaca_ui::icon::Icon;
 use alpaca_ui::list::Column;
 
-use super::window::{named, some, Place, Shelf, Window, PLAYLISTS_NAME, SOURCE_COLUMN};
+use super::window::{
+    named, some, Place, Shelf, Window, ADD_FOLDER, PLAYLISTS_NAME, REFRESH, SOURCE_COLUMN,
+};
 
 /// A row of the list down the side.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,6 +183,19 @@ impl Window {
             self.lay_side_at(place);
             self.browser.list_mut(Pane::Side).set_first(first);
         }
+    }
+
+    /// What the button before Play says for what shows, if anything: folders are added
+    /// where the files are looked at, and while the library has no `music`; where a
+    /// source's playlists show, they are asked for again.
+    pub(super) fn offer(&self, music: bool) -> Option<String> {
+        let files = matches!(self.place(), Place::Folders | Place::Source(FILES));
+        let says = match (files || !music, self.in_list()) {
+            (true, _) => ADD_FOLDER,
+            (false, true) => REFRESH,
+            (false, false) => return None,
+        };
+        Some(says.to_string())
     }
 
     /// What the place of the tracks says while there are none: that a source is being

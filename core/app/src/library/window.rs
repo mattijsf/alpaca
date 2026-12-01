@@ -70,6 +70,8 @@ pub(super) struct Shelf {
 
 /// What the button says that adds a folder to those of the library.
 pub(super) const ADD_FOLDER: &str = "Add Folder…";
+/// What the button says that asks the sources for their playlists again.
+pub(super) const REFRESH: &str = "Refresh";
 /// What the place of the sources' playlists is called.
 pub(super) const PLAYLISTS_NAME: &str = "Playlists";
 /// What the listener's files are called among the sources.

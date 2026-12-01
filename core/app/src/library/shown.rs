@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use std::sync::Arc;
 
-use alpaca_library::{Index, Scope, View, FILES};
+use alpaca_library::{Index, Scope, View};
 use alpaca_skin as skin;
 use alpaca_sources::MusicSource;
 use alpaca_ui::browser::{Browser, Outcome, Pane, Rows, HEAD_PICTURE};
@@ -18,7 +18,7 @@ use alpaca_ui::{Canvas, Rect};
 
 use super::art::{Covers, From};
 use super::window::{
-    Pages, Place, SideRow, Window, ADD_FOLDER, FRAME, LIBRARY_WINDOW, MOST, OPEN, PLACE,
+    Pages, Place, SideRow, Window, FRAME, LIBRARY_WINDOW, MOST, OPEN, PLACE, REFRESH,
 };
 use super::Put;
 use crate::screens::Area;
@@ -264,12 +264,18 @@ impl App {
                 _ => {}
             }
         }
+        // the button before Play, where it asks the sources again
+        let again = outcome == Outcome::Extra && window.browser.extra.as_deref() == Some(REFRESH);
+        if again {
+            let sources = self.player.borrow().sources().to_vec();
+            window.ask_again(&mut self.library.asks, &sources);
+        }
         (self.library.window, self.library.index) = (Some(window), index);
         self.follow_library();
         self.play_shown();
         match outcome {
             Outcome::Close => self.show_library(false),
-            Outcome::Extra => self.request(Request::Ask(Ask::LibraryFolders)),
+            Outcome::Extra if !again => self.request(Request::Ask(Ask::LibraryFolders)),
             Outcome::Play | Outcome::Start if !tracks.is_empty() => {
                 self.play_library(&tracks, from.map_or(Put::Whole, Put::From));
             }
@@ -370,10 +376,7 @@ impl App {
         let index = self.library.index.take();
         window.browser.palette = self.palette();
         (window.browser.status, window.browser.note) = (says, window.note());
-        // folders are added where the files are looked at, and while there is nothing
-        let files = matches!(window.place(), Place::Folders | Place::Source(FILES));
-        let offered = files || !self.library_has_music();
-        window.browser.extra = offered.then(|| ADD_FOLDER.to_string());
+        window.browser.extra = window.offer(self.library_has_music());
         let roots = self.library_folders();
         let scale = self.panel_look.scale;
         let mut covers = std::mem::take(&mut self.library.covers);

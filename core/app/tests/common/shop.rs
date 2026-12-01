@@ -25,6 +25,9 @@ pub(crate) struct Shop {
     pub(crate) listed: Arc<AtomicUsize>,
     /// How often it was asked for a picture it has.
     pub(crate) pictured: Arc<AtomicUsize>,
+    /// How often it was asked what is on its playlist, and for its playlists.
+    pub(crate) mixed: Arc<AtomicUsize>,
+    pub(crate) lists: Arc<AtomicUsize>,
     /// Whether the listener keeps artists there: one the library has a track of, and
     /// one it has nothing of.
     pub(crate) keeps: bool,
@@ -79,7 +82,10 @@ impl MusicSource for Shop {
                 ]
             }
             (Question::Tracks(of), _) if of.is_empty() => vec![rain()],
-            (Question::Tracks(of), 0) if of == "mix" => vec![hail(), rain()],
+            (Question::Tracks(of), 0) if of == "mix" => {
+                self.mixed.fetch_add(1, Ordering::Relaxed);
+                vec![hail(), rain()]
+            }
             // an album and an artist a search finds, and one the library holds already
             (Question::Tracks(of), 0) if of == "storms" => {
                 vec![hail(), track("x2", "Sky", "Storms", 5, "Sleet")]
@@ -120,6 +126,7 @@ impl MusicSource for Shop {
                 });
             }
             (Question::Playlists, 0) => {
+                self.lists.fetch_add(1, Ordering::Relaxed);
                 let mix = Group {
                     id: "mix".into(),
                     name: "A Mix".into(),

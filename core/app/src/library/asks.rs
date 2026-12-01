@@ -170,6 +170,18 @@ impl Asks {
         self.came
     }
 
+    /// Lets go of the answer of `source` to `question`: the next look asks it again. A
+    /// question that is being asked just now stays: its answer is the new one.
+    pub(super) fn forget_one(&mut self, source: &Arc<dyn MusicSource>, question: &Question) {
+        let key = key(source.as_ref(), question);
+        if matches!(self.known.get(&key), Some(Known::Waiting)) {
+            return;
+        }
+        self.known.remove(&key);
+        self.order.retain(|kept| *kept != key);
+        self.came += 1;
+    }
+
     /// Lets go of every answer: the next look asks again.
     pub(super) fn forget(&mut self) {
         self.known.clear();

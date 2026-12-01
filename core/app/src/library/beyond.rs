@@ -441,6 +441,27 @@ impl Window {
         }
     }
 
+    /// Lets go of what the sources said of the playlists that show, so that they are
+    /// asked again: the tracks of the playlist picked, and the playlists of its source;
+    /// in the place of all the playlists, those of every source.
+    pub(super) fn ask_again(&mut self, asks: &mut Asks, sources: &[Arc<dyn MusicSource>]) {
+        let picked = self.list.and_then(|at| self.lists.get(at));
+        let all = self.place() == Place::Playlists;
+        for shelf in &self.sources {
+            let Some(source) = of(sources, shelf) else {
+                continue;
+            };
+            let its = picked.filter(|(key, _)| *key == shelf.key);
+            if let Some((_, list)) = its {
+                asks.forget_one(source, &Question::Tracks(list.id.clone()));
+            }
+            if all || its.is_some() {
+                asks.forget_one(source, &Question::Playlists);
+            }
+        }
+        (self.followed, self.relist) = (None, true);
+    }
+
     /// The playlists of every source as they answered so far: rows down the side under
     /// the sources that show theirs, and in the place of all of them the first list. A source that has
     /// not said them, or could not just now, keeps those it had. The playlist picked stays
@@ -499,8 +520,9 @@ impl Window {
                 self.lay_side_at(place);
                 let first = self.browser.list_mut(Pane::Artists);
                 first.set_count(self.lists.len());
-                if list.is_none() {
-                    self.browser.choose(Pane::Artists, None);
+                // the one picked, at the row it has now
+                if list != first.chosen() {
+                    self.browser.choose(Pane::Artists, list);
                 }
             }
             // the same playlist, at the row it has now, called what it is called now
