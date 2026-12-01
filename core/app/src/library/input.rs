@@ -196,10 +196,10 @@ impl App {
             window.browser.held_keys = (false, false);
             window.led_at = None;
             if on_mark {
-                // a press there picks nothing: the row is picked as it is
-                window.browser.choose(pane, Some(row));
+                // a press there picks nothing: the row is picked as a press on it does
+                let outcome = window.browser.pick(pane, row);
                 self.focus(LIBRARY_WINDOW);
-                self.library_did(Outcome::Picked(pane));
+                self.library_did(outcome);
             } else {
                 self.library_down(x, y);
             }

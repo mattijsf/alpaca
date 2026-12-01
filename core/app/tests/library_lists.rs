@@ -100,6 +100,16 @@ fn a_sources_playlists_are_rows_under_the_source() {
         (app.library_place().as_str(), tracks(&app).as_str()),
         ("A Mix", "2 tracks")
     );
+}
+
+#[test]
+fn a_sources_playlists_fold_away_and_which_show_is_kept() {
+    let mut app = with_shop("library-folds");
+    app.command(command::LIBRARY);
+    answered(&mut app);
+    fold(&mut app);
+    side(&mut app, MIX);
+    assert_eq!(app.library_place(), "A Mix");
     // hidden again while one of them is picked, the shop itself is picked
     fold(&mut app);
     assert_eq!(
@@ -133,6 +143,10 @@ fn a_sources_playlists_are_rows_under_the_source() {
     library_right_click(&mut app, (194 - 12 - 11, y));
     assert_eq!(app.take_requests().len(), 1, "the row's menu");
     assert_eq!(app.library_place(), "The Shop");
+    // and the keys go to the list down the side, as after a press on the row
+    app.key_in(LIBRARY_WINDOW, "up");
+    answered(&mut app);
+    assert_eq!(app.library_place(), "Files");
     // the place of all the playlists has it as before
     side(&mut app, 10);
     assert_eq!(tracks(&app), "1 playlist");

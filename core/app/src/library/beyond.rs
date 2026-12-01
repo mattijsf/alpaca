@@ -94,6 +94,8 @@ struct Look {
     artists: Vec<Lent>,
     albums: Vec<Lent>,
     asking: bool,
+    /// Whether the source of the playlist picked could not say its tracks.
+    failed: bool,
 }
 
 /// The questions asked so far, and the music sources there are to ask.
@@ -195,7 +197,7 @@ impl Window {
             }
             _ => {}
         }
-        self.asking = look.asking;
+        (self.asking, self.unanswered) = (look.asking, look.failed);
         self.followed = Some(stamp);
         // the tracks of an artist or an album of the library are those and no others
         if !self.in_list() && (self.artist.is_some() || self.album.is_some()) {
@@ -237,8 +239,12 @@ impl Window {
                 asks.known(source, &question)
             }
         };
-        match of(sources, shelf).map(ask) {
+        let source = of(sources, shelf);
+        match source.map(ask) {
             Some(Some(answer)) => {
+                // an answer that is not kept stands for a source that could not say
+                let kept = |source| asks.known(source, &question).is_some();
+                look.failed = settled && !source.is_some_and(kept);
                 let tracks = answer.tracks.iter().filter(|t| has(t, typed));
                 look.beyond
                     .extend(tracks.zip(1..).map(|(found, number)| Track {

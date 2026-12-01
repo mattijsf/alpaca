@@ -484,6 +484,13 @@ impl List {
         self.chosen = Some(row);
     }
 
+    /// Picks `row` alone, as a press on it does: the list stays where it is.
+    pub fn pick_alone(&mut self, row: usize) {
+        if row < self.count {
+            self.pick(row, (false, false));
+        }
+    }
+
     /// Chooses `row`, or none, in a list `height` high, and brings it into view. It is
     /// the one row picked then.
     pub fn choose(&mut self, row: Option<usize>, height: i32) {

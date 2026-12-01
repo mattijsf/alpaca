@@ -162,8 +162,10 @@ pub(crate) struct Window {
     pub(super) stepped: Option<Instant>,
     /// What `beyond` was last worked out for; `None` to work it out again.
     pub(super) followed: Option<super::beyond::Stamp>,
-    /// Whether a source is being asked for something the window shows.
+    /// Whether a source is being asked for something the window shows, and whether the
+    /// source of the playlist picked could not say its tracks just now.
     pub(super) asking: bool,
+    pub(super) unanswered: bool,
     /// The index's generation the lists were last counted at; less than 0 for never.
     pub(super) seen: i64,
     /// The row last pressed, by its list, and when.
@@ -284,6 +286,7 @@ impl Window {
             stepped: None,
             followed: None,
             asking: false,
+            unanswered: false,
             seen: -1,
             last_row: None,
             led_at: None,

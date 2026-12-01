@@ -352,6 +352,19 @@ impl Browser {
         self.list_mut(pane).choose(row, height);
     }
 
+    /// Picks `row` of a list as a press on it does: alone, the keys go to that list, and
+    /// the list stays where it is. Says whether another row is picked now.
+    pub fn pick(&mut self, pane: Pane, row: usize) -> Outcome {
+        let before = self.list(pane).picked().to_vec();
+        self.list_mut(pane).pick_alone(row);
+        self.focus = pane;
+        if self.list(pane).picked() == before {
+            Outcome::Changed
+        } else {
+            Outcome::Picked(pane)
+        }
+    }
+
     /// The list the keys go to.
     pub fn focus(&self) -> Pane {
         self.focus

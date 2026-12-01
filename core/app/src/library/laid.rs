@@ -163,7 +163,8 @@ impl Window {
             return;
         };
         let place = self.place();
-        let first = self.browser.list(Pane::Side).first();
+        // the first row that shows, not the one the list was left at when it was longer
+        let first = self.browser.shown(Pane::Side).0;
         let Some(at) = self.open.iter().position(|open| *open == key) else {
             self.open.push(key);
             self.lay_side_at(place);
@@ -183,26 +184,36 @@ impl Window {
     }
 
     /// What the place of the tracks says while there are none: that a source is being
-    /// asked for them, that a search found nothing, or that a playlist's source gave
-    /// no tracks for it. Empty where nothing is to be said.
+    /// asked for them, that it did not answer, that a search found nothing, or that
+    /// the source gave no tracks for the playlist, the artist or the album picked.
+    /// Empty where nothing is to be said.
     pub(super) fn note(&self) -> String {
         if self.browser.list(Pane::Tracks).count() > 0 {
             return String::new();
         }
-        // the source of the playlist whose tracks would show
+        // the source of the playlist whose tracks would show, or of what a search found
+        // there and is picked
         let list = self.list.and_then(|at| self.lists.get(at));
         let of = |shelf: &&Shelf| list.is_some_and(|(key, _)| shelf.key == *key);
-        let source = self
-            .sources
-            .iter()
-            .find(of)
-            .map(|shelf| shelf.name.as_str());
-        let typed = !self.browser.field.text().trim().is_empty();
+        let listed = self.sources.iter().find(of);
+        let found = self
+            .found
+            .picked()
+            .and_then(|(at, _)| self.sources.get(*at));
+        let source = listed.or(found).map(|shelf| shelf.name.as_str());
+        // the place of all the playlists searches the one picked, and what a search
+        // found at a source is not searched again
+        let searches = found.is_none() && (self.place() != Place::Playlists || list.is_some());
+        let typed = searches && !self.browser.field.text().trim().is_empty();
         match (self.asking, source, typed) {
             (true, Some(source), _) => format!("Asking {source}…"),
             (true, None, _) => "Asking the sources…".to_string(),
+            (false, Some(source), _) if self.unanswered => format!("{source} did not answer"),
             (false, _, true) => "Nothing found".to_string(),
-            (false, Some(source), false) => format!("{source} gave no tracks for this playlist"),
+            (false, Some(source), false) if listed.is_some() => {
+                format!("{source} gave no tracks for this playlist")
+            }
+            (false, Some(source), false) => format!("{source} gave no tracks for it"),
             (false, None, false) => String::new(),
         }
     }
