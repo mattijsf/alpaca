@@ -182,6 +182,31 @@ impl Window {
         }
     }
 
+    /// What the place of the tracks says while there are none: that a source is being
+    /// asked for them, that a search found nothing, or that a playlist's source gave
+    /// no tracks for it. Empty where nothing is to be said.
+    pub(super) fn note(&self) -> String {
+        if self.browser.list(Pane::Tracks).count() > 0 {
+            return String::new();
+        }
+        // the source of the playlist whose tracks would show
+        let list = self.list.and_then(|at| self.lists.get(at));
+        let of = |shelf: &&Shelf| list.is_some_and(|(key, _)| shelf.key == *key);
+        let source = self
+            .sources
+            .iter()
+            .find(of)
+            .map(|shelf| shelf.name.as_str());
+        let typed = !self.browser.field.text().trim().is_empty();
+        match (self.asking, source, typed) {
+            (true, Some(source), _) => format!("Asking {source}…"),
+            (true, None, _) => "Asking the sources…".to_string(),
+            (false, _, true) => "Nothing found".to_string(),
+            (false, Some(source), false) => format!("{source} gave no tracks for this playlist"),
+            (false, None, false) => String::new(),
+        }
+    }
+
     /// What the place picked is kept by for the next time the window opens: its name,
     /// and for a playlist its source's, which is there when the window opens.
     pub(super) fn kept_place(&self) -> &str {

@@ -183,6 +183,9 @@ pub struct Browser {
     pub placeholder: String,
     /// A line at the bottom: how much there is, or what is going on.
     pub status: String,
+    /// What shows in the place of the tracks while there are none: why, as that a
+    /// source is being asked for them. Nothing when empty.
+    pub note: String,
     /// The field.
     pub field: Field,
     /// The colors it draws in.
@@ -225,6 +228,7 @@ impl Browser {
             title: title.to_string(),
             placeholder: String::new(),
             status: String::new(),
+            note: String::new(),
             field: Field::default(),
             palette,
             panes: Narrow::Two,

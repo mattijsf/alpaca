@@ -48,9 +48,14 @@ fn a_sources_playlists_are_rows_under_the_source() {
     // the mark shows them, and picks nothing
     fold(&mut app);
     assert_eq!(app.library_place(), "Music");
-    // the shop's one playlist, under the shop: picked, it shows what is on it, under
-    // its name and what the shop says of it
-    side(&mut app, MIX);
+    // the shop's one playlist, under the shop: picked, the place of its tracks says
+    // that the shop is asked for them
+    library_click(&mut app, library_row(Pane::Side, Narrow::Two, MIX), false);
+    app.step();
+    assert_eq!(app.library_note(), "Asking The Shop…");
+    // then it shows what is on it, under its name and what the shop says of it
+    answered(&mut app);
+    assert_eq!(app.library_note(), "");
     assert_eq!(app.library_place(), "A Mix");
     assert_eq!(app.library_says(), "2 tracks");
     let head = ("A Mix".to_string(), "2 tracks".to_string());
@@ -64,6 +69,15 @@ fn a_sources_playlists_are_rows_under_the_source() {
     app.type_text(LIBRARY_WINDOW, "rai");
     answered(&mut app);
     assert_eq!(tracks(&app), "1 track");
+    // a search that finds nothing in it says so where the tracks would be
+    app.type_text(LIBRARY_WINDOW, "zz");
+    answered(&mut app);
+    assert_eq!(app.library_note(), "Nothing found");
+    for _ in 0..2 {
+        app.key_in(LIBRARY_WINDOW, "delete");
+    }
+    answered(&mut app);
+    assert_eq!(app.library_note(), "");
     app.key_in(LIBRARY_WINDOW, "escape");
     answered(&mut app);
     assert_eq!(tracks(&app), "2 tracks");

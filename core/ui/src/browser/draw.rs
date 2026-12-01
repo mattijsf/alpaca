@@ -18,6 +18,8 @@ const SMALL_RADIUS: f32 = 6.0;
 const TEXT: f32 = 13.0;
 const TITLE: f32 = 14.0;
 const HEAD_TITLE: f32 = 17.0;
+/// How far under the top of the tracks their note stands, at most.
+const NOTE_DOWN: f32 = 84.0;
 
 /// What gives a row's picture.
 type Cover<'a> = &'a dyn Fn(usize) -> Option<std::sync::Arc<crate::paint::Picture>>;
@@ -110,11 +112,28 @@ impl Browser {
             let (x, y) = (at.left as f32, at.top as f32);
             out.ring(x, y, at.width as f32, at.height as f32, 6.0, ring);
         }
+        self.draw_note(&mut out);
         self.draw_head(&mut out, rows.cover.clone());
         self.draw_bottom(&mut out);
         // the line around the window, over all of it
         out.ring(0.0, 0.0, w, h, RADIUS, p.edge);
         out.shapes
+    }
+
+    /// What the place of the tracks says while there are none ([`Browser::note`]), in
+    /// the middle under the titles. Always one shape.
+    fn draw_note(&self, out: &mut Pen) {
+        let at = self.rect(super::Pane::Tracks);
+        let says = if self.tracks.count() == 0 {
+            self.note.as_str()
+        } else {
+            ""
+        };
+        let room = (at.width - 2 * PAD).max(0) as f32;
+        let wide = out.width(says, TEXT, false).min(room);
+        let x = at.left as f32 + (at.width as f32 - wide) / 2.0;
+        let y = at.top as f32 + (at.height as f32 / 2.0).min(NOTE_DOWN);
+        out.text(says, x, y, TEXT, false, self.palette.dim, room, Cut::End);
     }
 
     /// The card over the tracks that says what they are of. Nothing without one.

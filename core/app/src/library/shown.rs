@@ -326,6 +326,13 @@ impl App {
         window.map_or(String::new(), |window| window.place_name().to_string())
     }
 
+    /// What the window says in the place of its tracks while there are none, as it was
+    /// last drawn; empty with tracks, and with no window.
+    pub fn library_note(&self) -> String {
+        let window = self.library.window.as_ref();
+        window.map_or(String::new(), |window| window.browser.note.clone())
+    }
+
     /// What the card over the window's tracks says: the album picked, or the playlist
     /// picked down the side, and more of it in a line. `None` with neither picked.
     pub fn library_head(&self) -> Option<(String, String)> {
@@ -362,7 +369,7 @@ impl App {
         };
         let index = self.library.index.take();
         window.browser.palette = self.palette();
-        window.browser.status = says;
+        (window.browser.status, window.browser.note) = (says, window.note());
         // folders are added where the files are looked at, and while there is nothing
         let files = matches!(window.place(), Place::Folders | Place::Source(FILES));
         let offered = files || !self.library_has_music();
