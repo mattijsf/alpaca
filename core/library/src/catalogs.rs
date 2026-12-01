@@ -34,6 +34,20 @@ impl Index {
             .map_err(said)
     }
 
+    /// The row of the catalog known by `key`, for [`View::within`]; `None` when the index
+    /// has no such catalog.
+    ///
+    /// # Errors
+    /// Says why the file could not be read.
+    ///
+    /// [`View::within`]: crate::View::within
+    pub fn catalog_row(&self, key: &str) -> Result<Option<i64>, String> {
+        self.db
+            .prepare_cached("SELECT id FROM source WHERE key = ?1")
+            .and_then(|mut asked| asked.query_row([key], |row| row.get(0)).optional())
+            .map_err(said)
+    }
+
     /// The row of `catalog`, made when there is none, as the `rank`th of them: 1 for the
     /// first.
     pub(crate) fn catalog(&self, catalog: &Catalog, rank: i64) -> Result<i64, String> {
@@ -109,9 +123,10 @@ impl Index {
         rows.collect::<Result<_, _>>().map_err(said)
     }
 
-    /// Files the track `name` of the catalog with the row `catalog` as `read` has it. A
-    /// track the index had keeps when it was added and how often it was played. False
-    /// when the index had it just so.
+    /// Files the track `name` of the catalog with the row `catalog` as `read` has it: one
+    /// that is new joined the library when `read` says, or else `now`. A track the index
+    /// had keeps when it was added and how often it was played. False when the index
+    /// had it just so.
     pub(crate) fn list(
         &self,
         (catalog, name): (i64, &str),
@@ -149,7 +164,7 @@ impl Index {
                 read.track,
                 read.disc,
                 read.length_ms,
-                now
+                if read.added > 0 { read.added } else { now }
             ])
             .map_err(said)?;
         Ok(changed > 0)

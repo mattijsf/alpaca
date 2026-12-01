@@ -90,7 +90,7 @@ class AllLibrary(
         val answers = ask { it.library.artists() }
         return answers
             .flatMap { (_, artists) -> artists }
-            .groupBy { ShelfBuilder.fold(it.name) }
+            .groupBy { LibraryNames.fold(it.name) }
             .map { (key, same) ->
                 val counts = same.mapNotNull { it.albumCount }
                 LibraryArtist(
@@ -98,7 +98,7 @@ class AllLibrary(
                     name = same.first().name,
                     albumCount = counts.sum().takeIf { counts.isNotEmpty() },
                 )
-            }.sortedWith(compareBy({ ShelfBuilder.fold(it.name).isEmpty() }, { ShelfBuilder.fold(it.name) }))
+            }.sortedWith(compareBy({ LibraryNames.fold(it.name).isEmpty() }, { LibraryNames.fold(it.name) }))
     }
 
     override suspend fun albums(artistId: String?): List<LibraryAlbum> {
@@ -109,7 +109,7 @@ class AllLibrary(
             ask { member ->
                 member.library
                     .artists()
-                    .filter { ShelfBuilder.fold(it.name) == key }
+                    .filter { LibraryNames.fold(it.name) == key }
                     .flatMap { artist -> member.library.albums(artist.id) }
                     .map { Edition(member, it) }
             }
@@ -155,7 +155,7 @@ class AllLibrary(
         val artists =
             answers
                 .flatMap { (_, found) -> found.artists }
-                .groupBy { ShelfBuilder.fold(it.name) }
+                .groupBy { LibraryNames.fold(it.name) }
                 .map { (key, same) ->
                     LibraryArtist(ARTIST + key, same.first().name, albumCount = same.mapNotNull { it.albumCount }.sum())
                 }
@@ -214,15 +214,15 @@ class AllLibrary(
     private suspend fun grouped(list: suspend (FoldersAndGenres) -> List<Pair<String, Int?>>): List<Pair<String, Int?>> =
         ask { (it.library as? FoldersAndGenres)?.let { library -> list(library) }.orEmpty() }
             .flatMap { it.second }
-            .groupBy { ShelfBuilder.fold(it.first) }
+            .groupBy { LibraryNames.fold(it.first) }
             .map { (_, same) -> same.first().first to same.mapNotNull { it.second }.takeIf { it.isNotEmpty() }?.sum() }
-            .sortedBy { ShelfBuilder.fold(it.first) }
+            .sortedBy { LibraryNames.fold(it.first) }
 
     /** The track's album as the source that plays it knows it, as this library's row for it. */
     override suspend fun albumOf(track: Track): LibraryAlbum? {
         val member = homeOf(track) ?: return null
         val album = (member.library as TrackHomes).albumOf(track) ?: return null
-        val id = ALBUM + ShelfBuilder.fold(album.artist) + SEPARATOR + ShelfBuilder.fold(album.title)
+        val id = ALBUM + LibraryNames.fold(album.artist) + SEPARATOR + LibraryNames.fold(album.title)
         editions.putIfAbsent(id, listOf(Edition(member, album)))
         return album.copy(id = id)
     }
@@ -230,7 +230,7 @@ class AllLibrary(
     override suspend fun artistOf(track: Track): LibraryArtist? {
         val member = homeOf(track) ?: return null
         val artist = (member.library as TrackHomes).artistOf(track) ?: return null
-        return artist.copy(id = ARTIST + ShelfBuilder.fold(artist.name))
+        return artist.copy(id = ARTIST + LibraryNames.fold(artist.name))
     }
 
     /** The member that plays [track] and can follow it home; null when none can. */
@@ -281,12 +281,12 @@ class AllLibrary(
     private fun merged(answers: List<Pair<Member, List<Edition>>>): List<LibraryAlbum> =
         answers
             .flatMap { it.second }
-            .groupBy { ALBUM + ShelfBuilder.fold(it.album.artist) + SEPARATOR + ShelfBuilder.fold(it.album.title) }
+            .groupBy { ALBUM + LibraryNames.fold(it.album.artist) + SEPARATOR + LibraryNames.fold(it.album.title) }
             .map { (id, copies) ->
                 editions[id] = copies
                 val first = copies.first().album
                 first.copy(id = id, year = copies.mapNotNull { it.album.year }.minOrNull())
-            }.sortedBy { ShelfBuilder.fold(it.title) }
+            }.sortedBy { LibraryNames.fold(it.title) }
 
     /** An album from one source's catalog, with an id that leads back to that source. */
     private fun routedAlbum(
@@ -296,7 +296,7 @@ class AllLibrary(
 
     /** Tracks with the same title and artist, from two sources, once: the first member's copy. */
     private fun distinctTracks(tracks: List<Track>): List<Track> =
-        tracks.distinctBy { ShelfBuilder.fold(it.title) + SEPARATOR + ShelfBuilder.fold(it.artist) }
+        tracks.distinctBy { LibraryNames.fold(it.title) + SEPARATOR + LibraryNames.fold(it.artist) }
 
     private fun route(
         member: Member,

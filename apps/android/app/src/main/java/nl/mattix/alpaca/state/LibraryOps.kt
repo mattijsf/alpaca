@@ -75,7 +75,7 @@ class LibraryOps(
     private val smartLists: suspend (BrowseSource) -> List<SmartList> = { emptyList() },
     /** Keeps the order the listener picked for the ALBUMS page; see [AlbumOrder]. */
     private val onOrder: (AlbumOrder) -> Unit = {},
-    /** What the library's index knows of the tracks at some uris, for the row format; see [LibraryIndex.infoOf]. */
+    /** What the library's index knows of the tracks at some uris, for the row format; see [Libraries.infoOf]. */
     infoOf: suspend (List<String>) -> Map<String, TrackInfo> = { emptyMap() },
 ) {
     /**

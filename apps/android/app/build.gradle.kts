@@ -365,6 +365,8 @@ dependencies {
     // skin file is sniffed with it. From app/libs, where its README says which build it is
     implementation(libs.walkit)
     implementation(project(":core:skinplayer"))
+    // the core shared with the desktop apps, in native code: the Media Library's index
+    implementation(project(":core:shared"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
@@ -384,6 +386,8 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(testFixtures(project(":core:playback")))
     testImplementation(testFixtures(project(":core:skinplayer")))
+    // the shared core built for this machine, so the unit tests run the index
+    testImplementation(testFixtures(project(":core:shared")))
     // the engine built for this machine, so the unit tests run modern skins on it
     testImplementation(testFixtures(libs.walkit))
     testImplementation(libs.kotlinx.coroutines.test)

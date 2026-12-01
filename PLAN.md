@@ -580,6 +580,25 @@ they come back in this order (What to do next has it too):
   looks for the system's Arial and Tahoma by path; `alpaca-ui` reads fonts with the skin
   engine's reader. An interface over the skin engine waits for a second engine to shape
   it: the app calls walkit's runtime directly in 54 places.
+  - [x] The Android app's library of the phone's music is the shared index (2026-12-01):
+    `core/android` is a JNI library over `alpaca-library`, the app's `:core:shared` module
+    builds it for arm64 and x86-64 and, for the unit tests, for the machine it builds on, and
+    `IndexedPhoneLibrary` asks it where it asked SQLite in Kotlin. The phone's media index
+    is a catalog: a track's id there is its id in the media index, so its location is the
+    content URI that plays it, and a phone that did not change is not listed again. For
+    that a catalog may say when the listener got a track (`Read::added`), the index gives
+    the tracks at some locations (`Index::at`), and a name has a text in it whatever the
+    capitals and accents (`names::like`, which is SQLite's `LIKE` in the index); a
+    question of several parts sees the index at one moment (`Index::steady`). What the
+    listener may notice: a search finds songs by the start of a word of the title, the
+    artist or the album, where it found text anywhere in them (artists and albums are
+    still found by any part of their name); an album's year is its latest track's, not
+    its earliest; a row that shows a track's number shows none for a file that has none,
+    where it showed its place on the album; files tagged as by "Various Artists" are
+    with the compilations. Run on a Pixel 9 Pro as a device test: the packaged library
+    lists 5,000 tracks into a file and answers. Still Kotlin: what is kept of a source behind a server (`LibraryIndex`), all
+    the sources as one (`AllLibrary`), the plays (`PlayLog`), and the phone's folders,
+    which come from its media index since the shared index files folders for files only.
 
 - [x] One repository for every app, named Alpaca (formerly Andamp): the core in `core/`, what
   every app brings in `core/resources/`, the Mac's app in `apps/mac/`, the Android app in
@@ -849,6 +868,9 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-01, Android: the phone's music is in the index the desktop has, through a JNI
+  library (`core/android`). The library window is as it was but for how a search finds
+  songs.
 - 2026-12-01, the library: Refresh asks a source for a playlist again.
 - 2026-12-01, the library: an empty list of tracks says why: asking, nothing found, or
   no tracks given.

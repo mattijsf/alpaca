@@ -10,7 +10,7 @@ Formerly Andamp. The desktop uses walkit 0.10.6 from its git repository, by rele
 | [`core/`](core) | The shared core, in Rust, as crates with one role each: the app, the player, the effects, the sources, the skin engine's host and the windows the app draws. `core/resources/` is what every app brings: the built-in skins, fonts and effect plug-ins. |
 | [`apps/desktop/`](apps/desktop) | The desktop app for macOS, Windows and Linux: one shell in Rust over the core. |
 | [`apps/mac/`](apps/mac) | What the Mac's app bundle needs besides the shell: `Info.plist` and the icon. |
-| [`apps/android/`](apps/android) | The Android app, in Kotlin, on Google Play's internal testing. It does not use the core yet. |
+| [`apps/android/`](apps/android) | The Android app, in Kotlin, on Google Play's internal testing. Of the core it uses the Media Library's index. |
 | [`apps/web/`](apps/web) | The web app, on the core built for WebAssembly. Not started. |
 | [`tools/`](tools) | The gate and the scripts around it. |
 

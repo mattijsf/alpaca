@@ -31,4 +31,6 @@ fi
 cargo install --locked cargo-machete
 rustup component add llvm-tools-preview
 rustup toolchain install nightly --profile minimal
-rustup target add wasm32-unknown-unknown aarch64-linux-android
+rustup target add wasm32-unknown-unknown aarch64-linux-android x86_64-linux-android
+# the Android app builds the core for the phone with it (apps/android/core/shared)
+cargo install --locked cargo-ndk

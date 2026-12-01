@@ -16,6 +16,7 @@ import nl.mattix.alpaca.core.model.Track
 import nl.mattix.alpaca.core.model.Transport
 import nl.mattix.alpaca.core.playback.BrowseSource
 import nl.mattix.alpaca.core.player.PlayerFacade
+import nl.mattix.alpaca.core.shared.MusicIndex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -43,7 +44,7 @@ class SmartListsTest {
         SmartLists(
             plays = { log },
             phone = {
-                IndexedPhoneLibrary({ false }, PhoneShelfReader(app.contentResolver), LibraryIndex(app, null), EnglishWords)
+                IndexedPhoneLibrary({ false }, PhoneShelfReader(app.contentResolver), lazyOf(MusicIndex.inMemory()), EnglishWords)
             },
             bookmarks = { bookmarks },
             words = EnglishWords,

@@ -323,7 +323,7 @@ class WinampViewModel
                     smartLists.of(shown)
                 },
                 onOrder = { listStyleStore.albumOrder = it },
-                infoOf = { uris -> withContext(Dispatchers.IO) { Libraries.index(app).infoOf(uris) } },
+                infoOf = { uris -> withContext(Dispatchers.IO) { Libraries.infoOf(app, uris) } },
             )
 
         /** Picking a library, and what a sign-in or a sign-out changes; see [SourceOps]. */
@@ -473,7 +473,7 @@ class WinampViewModel
                         return@collectLatest
                     }
                     Libraries.phone(app).revision.collect {
-                        state.rowInfo = withContext(Dispatchers.IO) { Libraries.index(app).infoOf(tracks.mapNotNull { it.uri }) }
+                        state.rowInfo = withContext(Dispatchers.IO) { Libraries.infoOf(app, tracks.mapNotNull { it.uri }) }
                     }
                 }
             }

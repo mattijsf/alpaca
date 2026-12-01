@@ -73,6 +73,10 @@ pub struct Read {
     pub disc: i32,
     /// Its length in milliseconds.
     pub length_ms: i32,
+    /// When the listener got it, in seconds since 1970, where a catalog says so of a
+    /// track: it then joined the library at that time and not when a scan first listed
+    /// it. A file joins when a scan finds it.
+    pub added: i64,
 }
 
 /// Music from somewhere else than the listener's folders, filed beside it: what a music

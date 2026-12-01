@@ -13,14 +13,14 @@ import nl.mattix.alpaca.core.model.LibraryGroup
 import nl.mattix.alpaca.core.model.Track
 
 /**
- * The library's own index: for each source, what it was last read as, in SQLite.
+ * What the library keeps of the sources behind a server: for each, what it last answered, in
+ * SQLite. The music on the phone is in the index shared with the desktop apps
+ * ([IndexedPhoneLibrary]).
  *
- * The library window reads its pages from here, so a page opens without asking the phone's
- * media index or a server, and search can find artists and albums as well as tracks.
+ * The library window reads a source's pages from here, so a page opens without asking the
+ * server, and search can find artists and albums as well as tracks.
  *
- * A source is stored in one of two ways. The phone's music is read whole and stored as one
- * [Shelf], replaced in one transaction under the [stamp] it was read with. A source behind a
- * server is stored a piece at a time as the library asks for it ([Piece]): its artists, its
+ * A source is stored a piece at a time as the library asks for it ([Piece]): its artists, its
  * albums, an artist's albums, an album's tracks, its folders and its genres, each with when it
  * was stored and whether the source answered it all the way through.
  *
@@ -40,36 +40,6 @@ class LibraryIndex(
 
     private val db: SQLiteDatabase get() = helper.writableDatabase
 
-    // --- a source read whole ---
-
-    /** The stamp [source]'s shelf was stored under; null when it has none. */
-    fun stamp(source: String): String? =
-        db.rawQuery("SELECT stamp FROM shelf WHERE source = ?", arrayOf(source)).use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        }
-
-    /** Stores [shelf] as all [source] has, under [stamp], in place of what it had. */
-    fun replace(
-        source: String,
-        shelf: Shelf,
-        stamp: String,
-    ) = transaction { db ->
-        forget(db, source)
-        insertArtists(db, source, shelf.artists)
-        upsertAlbums(db, source, shelf.albums, listed = true)
-        relate(db, source, shelf.albums)
-        for ((albumId, tracks) in shelf.tracks.groupBy { it.albumId }) insertTracks(db, source, albumId, tracks)
-        db.insertWithOnConflict(
-            "shelf",
-            null,
-            ContentValues().apply {
-                put("source", source)
-                put("stamp", stamp)
-            },
-            SQLiteDatabase.CONFLICT_REPLACE,
-        )
-    }
-
     /** Drops everything [source] has, as when its account changes. */
     fun clear(source: String) = transaction { db -> forget(db, source) }
 
@@ -77,10 +47,8 @@ class LibraryIndex(
         db: SQLiteDatabase,
         source: String,
     ) {
-        for (table in listOf("shelf") + TABLES) db.delete(table, "source = ?", arrayOf(source))
+        for (table in TABLES) db.delete(table, "source = ?", arrayOf(source))
     }
-
-    // --- a source read a piece at a time ---
 
     /** A question the index can hold the answer to, for a source read a piece at a time. */
     data class Piece(
@@ -186,7 +154,7 @@ class LibraryIndex(
                     genre = null,
                     addedAt = 0,
                     folder = "",
-                    foundBy = ShelfBuilder.fold("${track.title} ${track.artist} $album"),
+                    foundBy = LibraryNames.fold("${track.title} ${track.artist} $album"),
                 )
             }
         insertTracks(db, source, albumId, rows)
@@ -349,23 +317,6 @@ class LibraryIndex(
     }
 
     /** Each album as its album artist's, for a shelf read whole. */
-    private fun relate(
-        db: SQLiteDatabase,
-        source: String,
-        albums: List<Shelf.ShelfAlbum>,
-    ) {
-        db.compileStatement(RELATE).use { s ->
-            for (a in albums) {
-                s.clearBindings()
-                s.bindString(1, source)
-                s.bindString(2, a.artistId)
-                s.bindString(3, a.id)
-                s.bindLong(4, 0)
-                s.executeInsert()
-            }
-        }
-    }
-
     private fun insertTracks(
         db: SQLiteDatabase,
         source: String,
@@ -457,7 +408,7 @@ class LibraryIndex(
                 .use { if (it.moveToFirst()) it.getString(0) else null }
         val album = albumId?.let { album(source, it) } ?: return null to null
         val byId = album.artistId.takeIf { it.isNotEmpty() }?.let { id -> artistWhere("id = ?", source, id) }
-        return album to (byId ?: artistWhere("key = ?", source, ShelfBuilder.fold(album.artist)))
+        return album to (byId ?: artistWhere("key = ?", source, LibraryNames.fold(album.artist)))
     }
 
     private fun artistWhere(
@@ -500,80 +451,13 @@ class LibraryIndex(
                 arrayOf(source, albumId),
             ).use { c -> c.map(::trackAt) }
 
-    /** The folders [source]'s tracks are in, by name, each with how many tracks it holds. */
-    fun folders(source: String): List<Pair<String, Int>> =
-        groups(
-            "SELECT folder, COUNT(*) FROM track WHERE source = ? AND folder != '' GROUP BY folder ORDER BY folder COLLATE NOCASE",
-            source,
-        )
-
-    /** The genres [source]'s tracks name, by name, each with how many tracks name it. */
-    fun genres(source: String): List<Pair<String, Int>> =
-        groups(
-            "SELECT MIN(genre), COUNT(*) FROM track WHERE source = ? AND genre IS NOT NULL AND genre != '' " +
-                "GROUP BY genre COLLATE NOCASE ORDER BY genre COLLATE NOCASE",
-            source,
-        )
-
-    private fun groups(
-        sql: String,
-        source: String,
-    ): List<Pair<String, Int>> = db.rawQuery(sql, arrayOf(source)).use { c -> c.map { it.getString(0) to it.getInt(1) } }
-
-    /** The tracks in [folder], album by album. */
-    fun folderTracks(
-        source: String,
-        folder: String,
-    ): List<Track> = tracksWhere("t.folder = ?", source, folder)
-
-    /** The tracks that name [genre], whatever its case, by artist and album. */
-    fun genreTracks(
-        source: String,
-        genre: String,
-    ): List<Track> = tracksWhere("t.genre = ? COLLATE NOCASE", source, genre)
-
-    private fun tracksWhere(
-        clause: String,
-        source: String,
-        value: String,
-    ): List<Track> =
-        db
-            .rawQuery(
-                "SELECT ${TRACK_COLUMNS.split(", ").joinToString { "t.$it" }} FROM track t " +
-                    "JOIN album a ON a.source = t.source AND a.id = t.album_id " +
-                    "WHERE t.source = ? AND $clause ORDER BY a.artist COLLATE NOCASE, a.key, t.position",
-                arrayOf(source, value),
-            ).use { c -> c.map(::trackAt) }
-
-    /** Every track [source] has stored, album by album in title order, each album in its own order. */
-    fun everyTrack(source: String): List<Track> =
-        db
-            .rawQuery(
-                "SELECT ${TRACK_COLUMNS.split(", ").joinToString { "t.$it" }} FROM track t " +
-                    "JOIN album a ON a.source = t.source AND a.id = t.album_id " +
-                    "WHERE t.source = ? ORDER BY a.key, a.artist, t.position",
-                arrayOf(source),
-            ).use { c -> c.map(::trackAt) }
-
-    /** [source]'s tracks by when they were added, the newest first, at most [limit]. */
-    fun recentlyAdded(
-        source: String,
-        limit: Int,
-    ): List<Track> =
-        db
-            .rawQuery(
-                "SELECT $TRACK_COLUMNS FROM track WHERE source = ? AND added_at > 0 " +
-                    "ORDER BY added_at DESC, album_id, position LIMIT ?",
-                arrayOf(source, limit.toString()),
-            ).use { c -> c.map(::trackAt) }
-
     /** What [query] finds in [source], at most [limit] of each kind; see [Found]. */
     fun search(
         source: String,
         query: String,
         limit: Int,
     ): Found {
-        val pattern = LikeEscape.contains(ShelfBuilder.fold(query))
+        val pattern = LikeEscape.contains(LibraryNames.fold(query))
         val artists =
             db
                 .rawQuery(
@@ -649,16 +533,6 @@ class LibraryIndex(
         }
     }
 
-    /** How many artists, albums and tracks [source] has. */
-    fun counts(source: String): Triple<Int, Int, Int> {
-        fun count(sql: String) = db.rawQuery(sql, arrayOf(source)).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
-        return Triple(
-            count("SELECT COUNT(*) FROM artist WHERE source = ?"),
-            count("SELECT COUNT(*) FROM album WHERE source = ? AND listed = 1"),
-            count("SELECT COUNT(*) FROM track WHERE source = ?"),
-        )
-    }
-
     private fun artistAt(c: Cursor) = Shelf.ShelfArtist(c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getInt(4))
 
     private fun albumAt(c: Cursor) =
@@ -698,7 +572,6 @@ class LibraryIndex(
         }
 
         override fun onCreate(db: SQLiteDatabase) {
-            db.execSQL("CREATE TABLE shelf (source TEXT PRIMARY KEY, stamp TEXT NOT NULL)")
             db.execSQL(
                 "CREATE TABLE stored (source TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, " +
                     "whole INTEGER NOT NULL, PRIMARY KEY (source, kind, id))",
@@ -746,6 +619,7 @@ class LibraryIndex(
 
         /** The index holds only what can be read again, so another schema starts it empty. */
         private fun startOver(db: SQLiteDatabase) {
+            // `shelf` is a table of the schemas up to 4
             for (table in listOf("shelf") + TABLES) db.execSQL("DROP TABLE IF EXISTS $table")
             onCreate(db)
         }
@@ -755,9 +629,9 @@ class LibraryIndex(
         const val FILE = "library-index.db"
 
         /** The index's schema; raising it empties the index, which is read again. */
-        private const val SCHEMA = 4
+        private const val SCHEMA = 5
 
-        /** The tables that hold a source's rows, besides its shelf's stamp. */
+        /** The tables that hold a source's rows. */
         private val TABLES = listOf("stored", "artist", "album", "artist_album", "track", "grouping")
 
         private const val ALBUM_COLUMNS = "id, title, key, artist_id, artist, year, track_count, added_at, kind"

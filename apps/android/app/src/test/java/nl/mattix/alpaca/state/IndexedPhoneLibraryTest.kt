@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import nl.mattix.alpaca.core.model.LibraryAlbum
 import nl.mattix.alpaca.core.playback.BrowseSource
 import nl.mattix.alpaca.core.playback.BrowseSourceContractTest
+import nl.mattix.alpaca.core.shared.MusicIndex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -68,7 +69,7 @@ class IndexedPhoneLibraryTest : BrowseSourceContractTest() {
         IndexedPhoneLibrary(
             canRead = { true },
             reader = reader,
-            index = LibraryIndex(app, null),
+            opened = lazyOf(MusicIndex.inMemory()),
             words = EnglishWords,
             io = Dispatchers.Unconfined,
             clock = { now },
@@ -250,10 +251,135 @@ class IndexedPhoneLibraryTest : BrowseSourceContractTest() {
         }
 
     @Test
+    fun `a search for signs alone finds no songs, and the names that have them`() =
+        runTest {
+            val source = createSource(shelf()) as IndexedPhoneLibrary
+
+            assertEquals(emptyList<Any>(), source.search("!!!", 10))
+            assertEquals(emptyList<Any>(), source.search("  ", 10))
+            val found = source.searchSections("!")
+            assertEquals(emptyList<Any>(), found.tracks)
+            assertEquals(listOf("The Wow! Signal"), found.albums.map { it.title })
+        }
+
+    @Test
+    fun `files tagged as by various artists are with the compilations, however they spell it`() =
+        runTest {
+            val source = createSource(shelf()) as IndexedPhoneLibrary
+            provider.add("Teardrop", "Massive Attack", "Late Night Tales", albumId = 900)
+            provider.add("Glory Box", "Portishead", "Late Night Tales", albumId = 900)
+            repeat(3) { provider.add("Song $it", "Artist $it", "Hits", albumId = 904, albumArtist = "VARIOUS ARTISTS") }
+
+            val artists = source.artists()
+
+            assertEquals("Various Artists", artists.last().name)
+            assertEquals(1, artists.count { it.name.equals("various artists", ignoreCase = true) })
+            assertEquals(listOf("Hits", "Late Night Tales"), source.albums(artists.last().id).map { it.title })
+            assertEquals("Various Artists", source.albums(null).first { it.title == "Hits" }.artist)
+        }
+
+    @Test
     fun `the counts are of the artists and albums the window lists`() =
         runTest {
             val source = createSource(shelf()) as IndexedPhoneLibrary
 
             assertEquals(Triple(2, 3, 7), source.counts())
+        }
+
+    @Test
+    fun `an album kept from before still opens after the phone was read again`() =
+        runTest {
+            val source = createSource(shelf()) as IndexedPhoneLibrary
+            val muse = source.artists().first { it.name == "Muse" }
+            val dummy = source.albums(null).first { it.title == "Dummy" }
+            // an artist that sorts before both, so the index numbers everything anew
+            provider.add("Xtal", "Aphex Twin", "Selected Ambient Works", albumId = 903)
+            source.markDirty()
+
+            assertEquals(listOf("Mysterons", "Sour Times"), source.tracks(dummy.id).map { it.title })
+            assertEquals(listOf("Absolution", "The Wow! Signal"), source.albums(muse.id).map { it.title })
+            assertEquals(muse.id, source.artists().first { it.name == "Muse" }.id)
+        }
+
+    @Test
+    fun `a song plays from its address in the phone's media index`() =
+        runTest {
+            val source = createSource(shelf())
+            val dummy = source.albums(null).first { it.title == "Dummy" }
+
+            val mysterons = source.tracks(dummy.id).first()
+
+            assertEquals("media:1005", mysterons.id)
+            assertEquals("content://media/external/audio/media/1005", mysterons.uri)
+            assertEquals(240_000L, mysterons.durationMs)
+        }
+
+    @Test
+    fun `a song is followed to its album and to that album's artist`() =
+        runTest {
+            val source = createSource(shelf()) as IndexedPhoneLibrary
+            val hexagons = source.search("hexagons", 1).single()
+
+            assertEquals("The Wow! Signal", source.albumOf(hexagons)?.title)
+            assertEquals(source.artists().first { it.name == "Muse" }, source.artistOf(hexagons))
+            val stranger = hexagons.copy(uri = "content://media/external/audio/media/1")
+            assertEquals(null, source.albumOf(stranger))
+            assertEquals(null, source.artistOf(stranger))
+        }
+
+    @Test
+    fun `every track comes album by album, and the newest arrivals first when asked so`() =
+        runTest {
+            val source = createSource(shelf()) as IndexedPhoneLibrary
+
+            assertEquals(
+                listOf("Stockholm Syndrome", "Mysterons", "Sour Times", "The Dark Forest", "Cryogen", "Hexagons", "Space Debris"),
+                source.everyTrack().map { it.title },
+            )
+            assertEquals(listOf("Sour Times", "Mysterons", "Stockholm Syndrome"), source.recentlyAdded(3).map { it.title })
+        }
+
+    @Test
+    fun `the folders are the phone's, each with the songs in it`() =
+        runTest {
+            val source = createSource(shelf()) as IndexedPhoneLibrary
+
+            assertEquals(
+                listOf<Pair<String, Int?>>(
+                    "Music/Muse/Absolution/" to 1,
+                    "Music/Muse/The Wow! Signal/" to 4,
+                    "Music/Portishead/Dummy/" to 2,
+                ),
+                source.folders(),
+            )
+            assertEquals(listOf("Mysterons", "Sour Times"), source.folderTracks("Music/Portishead/Dummy/").map { it.title })
+            assertEquals(emptyList<Any>(), source.folderTracks("Music/Nobody/"))
+            // a folder that comes with new music is there once the phone was read again
+            provider.add("Teardrop", "Massive Attack", "Mezzanine", albumId = 901)
+            source.markDirty()
+            assertTrue(source.folders().any { it.first == "/music/Mezzanine" })
+        }
+
+    @Test
+    fun `what the index knows of a song is found by its address`() =
+        runTest {
+            val source = createSource(shelf()) as IndexedPhoneLibrary
+            source.artists()
+            val cryogen = "content://media/external/audio/media/1000"
+
+            val info = source.infoOf(listOf(cryogen, "content://media/external/audio/media/1", "example:track:2"))
+
+            assertEquals(mapOf(cryogen to TrackInfo(album = "The Wow! Signal", number = 4, year = 2014, genre = null)), info)
+            assertEquals(setOf(TrackField.ALBUM, TrackField.NUMBER, TrackField.YEAR), source.knownFields())
+        }
+
+    @Test
+    fun `a phone with no music knows no fields`() =
+        runTest {
+            val source = library()
+            source.artists()
+
+            assertEquals(emptySet<TrackField>(), source.knownFields())
+            assertEquals(emptyMap<String, TrackInfo>(), source.infoOf(listOf("content://media/external/audio/media/1")))
         }
 }

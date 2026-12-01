@@ -163,10 +163,14 @@ server with no screen, to look at a change from a Mac.
 ## Android
 
 `apps/android/` is the Android app, in Kotlin, older than the core: it has its own player,
-effect rack and skin host, on the walkit engine's Android library. It does not use `core/` yet.
-The effect plug-ins are the same files and keep the same ids (`nl.mattix.andamp.*`) on both,
-so a rack saved on one names the same plug-ins on the other. Moving it onto the core's crates, through a JNI layer over the player, the effects, the
-sources and the library, is a later step (PLAN.md).
+effect rack and skin host, on the walkit engine's Android library. Of `core/` it uses the
+Media Library's index for the phone's music: `core/android` is the JNI library over it,
+built by the app's `:core:shared` module with `cargo ndk` and asked through the Kotlin class
+`MusicIndex`. The phone's media index is a catalog to it, as a music source is on the
+desktop. The effect plug-ins are the same files and keep the same ids
+(`nl.mattix.andamp.*`) on both, so a rack saved on one names the same plug-ins on the
+other. The player, the effects and the sources move onto the core's crates the same way,
+later (PLAN.md).
 
 ## The web
 

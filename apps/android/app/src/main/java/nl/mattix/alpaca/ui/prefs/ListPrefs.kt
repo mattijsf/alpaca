@@ -20,7 +20,6 @@ import kotlinx.coroutines.withContext
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.core.model.Track
 import nl.mattix.alpaca.state.Libraries
-import nl.mattix.alpaca.state.LibraryIndex
 import nl.mattix.alpaca.state.ListFont
 import nl.mattix.alpaca.state.ListStyleStore
 import nl.mattix.alpaca.state.MarkPlace
@@ -46,7 +45,7 @@ data class ListPrefs(
     /** Mirrors [ListStyleStore.rowFormat]. */
     val rowFormat: RowFormat = RowFormat.DEFAULT,
     val onRowFormat: (RowFormat) -> Unit = {},
-    /** The fields the library has for at least one song; see [LibraryIndex.knownFields]. */
+    /** The fields the library has for at least one song; see [Libraries.knownFields]. */
     val knownFields: suspend () -> Set<TrackField> = { TrackField.entries.filter { it.onTrack }.toSet() },
     /** The song playing, with what the library's index knows of it, for the preview; null when there is none. */
     val playing: suspend () -> Pair<Track, TrackInfo?>? = { null },
@@ -65,11 +64,11 @@ internal fun listPrefsOf(vm: WinampViewModel) =
         // the store's own, not the windows' copy, which waits for the typing to stop
         rowFormat = vm.listStyleStore.rowFormat,
         onRowFormat = { vm.listStyleStore.rowFormat = it },
-        knownFields = { withContext(Dispatchers.IO) { Libraries.index(vm.getApplication()).knownFields() } },
+        knownFields = { withContext(Dispatchers.IO) { Libraries.knownFields(vm.getApplication()) } },
         playing = {
             vm.state.playlist.getOrNull(vm.state.currentIndex)?.let { track ->
                 val uri = track.uri
-                track to uri?.let { withContext(Dispatchers.IO) { Libraries.index(vm.getApplication()).infoOf(listOf(it))[it] } }
+                track to uri?.let { withContext(Dispatchers.IO) { Libraries.infoOf(vm.getApplication(), listOf(it))[it] } }
             }
         },
     )

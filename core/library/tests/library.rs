@@ -495,6 +495,29 @@ fn two_indexes_of_one_file_see_the_same_library() {
 }
 
 #[test]
+fn a_question_of_several_parts_sees_the_index_at_one_moment() {
+    let music = Music::new("steady");
+    music.song("a/1.mp3", "A", "A", 1, "One");
+    let file = music.root.join("Library.db");
+    let (asked, scanning) = (Index::open(&file).unwrap(), Index::open(&file).unwrap());
+    music.scan(&scanning);
+    let seen = asked.steady(|index| {
+        let before = titles(index, &all());
+        // another index of the file scans meanwhile and puts the library in order anew
+        music.song("a/2.mp3", "A", "A", 2, "Two");
+        music.scan(&scanning);
+        assert_eq!(titles(index, &all()), before, "the same moment still");
+        Ok(before)
+    });
+    assert_eq!(seen.unwrap(), ["One"]);
+    assert_eq!(titles(&asked, &all()), ["One", "Two"]);
+    // what a question fails with is what comes back, and the index answers after
+    let failed = asked.steady(|_| Err::<(), String>("no".into()));
+    assert_eq!(failed, Err("no".to_string()));
+    assert_eq!(asked.count(&all()).unwrap(), 2);
+}
+
+#[test]
 fn a_file_moved_or_named_anew_keeps_its_plays() {
     let (music, index) = small("moved");
     let seed = music.root.join("a/apple/Core/01 Seed.mp3");

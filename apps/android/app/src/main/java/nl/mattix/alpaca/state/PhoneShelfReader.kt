@@ -11,7 +11,7 @@ import android.util.Log
 
 /**
  * Reads the phone's audio files from its media index, all of them in one pass, for the
- * library's own index ([LibraryIndex]).
+ * library's index of them ([IndexedPhoneLibrary]).
  *
  * [stamp] is what tells whether that read is needed: it changes when a music file is added,
  * removed or changed, and costs one small query.
@@ -41,7 +41,7 @@ open class PhoneShelfReader(
                 "${c.count}:$newest:$changed"
             } ?: ""
 
-    /** Every music file, as [ShelfBuilder] takes them. */
+    /** Every music file, as [PhoneListing] takes them. */
     open fun read(): List<PhoneFile> {
         val columns = columns()
         val cursor =
@@ -54,6 +54,9 @@ open class PhoneShelfReader(
             }
         return cursor?.use(::files).orEmpty()
     }
+
+    /** The folders that hold music, each with the addresses of the files in it. */
+    open fun folders(): Map<String, List<String>> = read().filter { it.folder.isNotEmpty() }.groupBy({ it.folder }, { it.uri })
 
     /** The columns to ask for: the basic ones and those this version of Android has. */
     private fun columns(): List<String> =

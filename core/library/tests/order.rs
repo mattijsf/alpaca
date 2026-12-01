@@ -55,6 +55,16 @@ fn names_are_sorted_and_told_apart_without_their_accents() {
     assert_eq!((artists[1].albums, artists[1].tracks), (1, 2));
     // an artist is found by its name however it is spelled
     assert!(index.artist_named(None, "bjork").unwrap().is_some());
+    // and a list is narrowed to the names that have what is typed in them, likewise
+    let narrowed = |typed: &str| -> Vec<String> {
+        let artists = index.artists(None, typed, 0, 10).unwrap();
+        artists.iter().map(|a| a.name.to_lowercase()).collect()
+    };
+    assert_eq!(narrowed("JOR"), ["björk"]);
+    assert_eq!(narrowed("ola"), ["ólafur"]);
+    assert_eq!(index.artist_count(None, "jö").unwrap(), 1);
+    let albums = index.albums(None, None, "ELD", 0, 10).unwrap();
+    assert_eq!(albums.len(), 1);
     // and a list by title has the accented title among the plain ones
     let by_title = titles(&index, &all().sorted(Sort::Title, false));
     assert_eq!(by_title, ["Ash", "Élan", "Mane", "One", "Two"]);

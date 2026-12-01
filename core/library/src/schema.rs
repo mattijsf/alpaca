@@ -273,6 +273,7 @@ impl Index {
                                        PRIMARY KEY (kind, row)) WITHOUT ROWID;
              CREATE INDEX temp.ranked_id ON ranked (kind, id);
              CREATE TEMP TABLE listed (row INTEGER PRIMARY KEY, id INTEGER NOT NULL);
+             CREATE TEMP TABLE sought (id INTEGER PRIMARY KEY);
              CREATE TEMP TABLE gone (id INTEGER PRIMARY KEY);
              CREATE TEMP TABLE gone_folder (id INTEGER PRIMARY KEY);",
         )
@@ -380,6 +381,23 @@ impl Index {
             )
             .map(|_| ())
             .map_err(said)
+    }
+
+    /// Asks `asked` of the index as it stands at one moment: what another [`Index`] of the
+    /// file writes meanwhile, a scan that puts the library in order anew and gives every
+    /// artist and album another id, shows only to what is asked after. For a question
+    /// made of several: an album found by its name, then its tracks by the id that gave.
+    ///
+    /// # Errors
+    /// What `asked` says, or why the file could not be read.
+    pub fn steady<T>(&self, asked: impl FnOnce(&Index) -> Result<T, String>) -> Result<T, String> {
+        self.run("BEGIN")?;
+        let answer = asked(self);
+        // nothing was written: either way lets go of the moment
+        let ended = self.run(if answer.is_ok() { "COMMIT" } else { "ROLLBACK" });
+        let answer = answer?;
+        ended?;
+        Ok(answer)
     }
 
     /// Runs `sql`, statements that take nothing and give nothing.

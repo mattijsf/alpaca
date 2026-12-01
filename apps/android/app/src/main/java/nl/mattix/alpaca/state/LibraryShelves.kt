@@ -154,8 +154,8 @@ internal class LibraryShelves(
     ): List<LibraryAlbum> =
         when (order) {
             AlbumOrder.TITLE -> albums
-            AlbumOrder.ARTIST -> albums.sortedWith(compareBy({ ShelfBuilder.fold(it.artist) }, { ShelfBuilder.fold(it.title) }))
-            AlbumOrder.YEAR -> albums.sortedWith(compareBy({ it.year ?: Int.MAX_VALUE }, { ShelfBuilder.fold(it.title) }))
+            AlbumOrder.ARTIST -> albums.sortedWith(compareBy({ LibraryNames.fold(it.artist) }, { LibraryNames.fold(it.title) }))
+            AlbumOrder.YEAR -> albums.sortedWith(compareBy({ it.year ?: Int.MAX_VALUE }, { LibraryNames.fold(it.title) }))
         }
 
     /** The letter [name] files under for the readout: its first letter, or # for a digit. */
@@ -583,7 +583,7 @@ internal class LibraryShelves(
     ): LibraryPage {
         val tracks = src.tracks(album.id)
         // a record of one artist names only the songs; a compilation names whose each one is
-        val many = tracks.map { ShelfBuilder.fold(it.artist) }.distinct().size > 1
+        val many = tracks.map { LibraryNames.fold(it.artist) }.distinct().size > 1
         return trackListPage(
             album.title,
             tracks,

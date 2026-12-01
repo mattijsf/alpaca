@@ -1,0 +1,19 @@
+[package]
+name = "alpaca-android"
+description = "The core for Android: a JNI library the Kotlin app asks, and that asks the app back"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "alpaca_android"
+crate-type = ["cdylib"]
+
+[dependencies]
+alpaca-library = { workspace = true }
+jni = "0.22"
+
+[lints]
+workspace = true

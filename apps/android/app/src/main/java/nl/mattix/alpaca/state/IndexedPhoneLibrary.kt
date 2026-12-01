@@ -20,12 +20,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import nl.mattix.alpaca.R
 import nl.mattix.alpaca.core.model.BrowseCapabilities
 import nl.mattix.alpaca.core.model.LibraryAlbum
 import nl.mattix.alpaca.core.model.LibraryArtist
 import nl.mattix.alpaca.core.model.Track
 import nl.mattix.alpaca.core.playback.BrowseSource
+import nl.mattix.alpaca.core.shared.IndexCatalog
+import nl.mattix.alpaca.core.shared.IndexGroup
+import nl.mattix.alpaca.core.shared.IndexScope
+import nl.mattix.alpaca.core.shared.IndexSort
+import nl.mattix.alpaca.core.shared.IndexView
+import nl.mattix.alpaca.core.shared.ListedPage
+import nl.mattix.alpaca.core.shared.ListedTrack
+import nl.mattix.alpaca.core.shared.MusicIndex
 import kotlin.coroutines.CoroutineContext
 
 /** A library whose search finds artists and albums as well as tracks, each kind apart. */
@@ -48,20 +55,24 @@ interface ShelfUpdates {
 }
 
 /**
- * The phone's music, from the library's own index ([LibraryIndex]).
+ * The phone's music, from the index Alpaca shares with its desktop apps ([MusicIndex]).
  *
- * The phone's media index is read in one pass ([PhoneShelfReader]) and grouped by album artist
- * ([ShelfBuilder]), and every page is answered from the copy. Before it answers, the library
- * checks whether the phone's music changed since: always after the phone said so (a
- * [ContentObserver] on its audio), and otherwise at most once every [CHECK_EVERY_MS]. The check
- * is one small query; only a change reads everything again.
+ * The phone's media index is a catalog to that index: its files are listed in one pass
+ * ([PhoneShelfReader], [PhoneListing]) and every page is answered from the copy. Before it
+ * answers, the library checks whether the phone's music changed since: always after the phone
+ * said so (a [ContentObserver] on its audio), and otherwise at most once every
+ * [CHECK_EVERY_MS]. The check is one small query; only a change lists everything again, and
+ * the index then writes what differs.
+ *
+ * What the index answers becomes the window's rows in [PhoneRows].
  *
  * Without the permission to read music it answers empty, as the phone's media index would.
  */
 class IndexedPhoneLibrary(
     private val canRead: () -> Boolean,
     private val reader: PhoneShelfReader,
-    private val index: LibraryIndex,
+    /** The index, opened when it is first asked, which is on [io]. */
+    opened: Lazy<MusicIndex>,
     private val words: Words,
     private val io: CoroutineContext = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -78,7 +89,9 @@ class IndexedPhoneLibrary(
     private val _revision = MutableStateFlow(0)
     override val revision: StateFlow<Int> = _revision.asStateFlow()
 
+    private val index by opened
     private val gate = Mutex()
+    private val rows = PhoneRows(words)
 
     /** Set when the phone said its music changed, so the next read checks at once. */
     @Volatile
@@ -88,6 +101,14 @@ class IndexedPhoneLibrary(
     @Volatile
     private var checkedAt = 0L
 
+    /** How the phone's music stood when it was last checked. */
+    @Volatile
+    private var stamp = ""
+
+    /** The folders that hold music with the addresses of their files, and the stamp they were read at. */
+    @Volatile
+    private var folders: Pair<String, Map<String, List<String>>>? = null
+
     /** The phone's music changed, or may have: the next read checks before it answers. */
     fun markDirty() {
         dirty = true
@@ -95,68 +116,164 @@ class IndexedPhoneLibrary(
 
     /**
      * Brings the index level with the phone's music, when it may be behind; see the class
-     * KDoc. True when it was read again.
+     * KDoc. True when the index holds something else than before.
      */
     suspend fun refresh(): Boolean =
         withContext(io) {
             gate.withLock {
                 if (!dirty && clock() - checkedAt < CHECK_EVERY_MS) return@withLock false
-                val stamp = "$SHELF_VERSION:${reader.stamp()}"
-                val behind = stamp != index.stamp(SOURCE)
-                if (behind) index.replace(SOURCE, ShelfBuilder.build(reader.read()), stamp)
+                val now = "$SHELF_VERSION:${reader.stamp()}"
+                val changed = list(now)
+                stamp = now
                 dirty = false
                 checkedAt = clock()
-                if (behind) _revision.value++
-                behind
+                if (changed) _revision.value++
+                changed
             }
         }
 
-    override suspend fun artists(): List<LibraryArtist> = read(emptyList()) { index.artists(SOURCE).map(::artistOf) }
+    /**
+     * Has the index take the phone's music as it is at [stamp]: with the stamp it had, the
+     * phone is not read; with another, every file is, once, and handed over a page at a time.
+     */
+    private fun list(stamp: String): Boolean {
+        var files: List<ListedTrack>? = null
+        val phone = IndexCatalog(key = SOURCE, name = SOURCE, place = PhoneRows.PLACE, stamp = stamp)
+        val done =
+            index.scan(listOf(phone)) { _, page ->
+                val all = files ?: PhoneListing.of(reader.read()).also { files = it }
+                val from = (page * PAGE).coerceAtMost(all.size)
+                val until = (from + PAGE).coerceAtMost(all.size)
+                ListedPage(all.subList(from, until), more = until < all.size)
+            }
+        return done.changed
+    }
+
+    override suspend fun artists(): List<LibraryArtist> = read(emptyList()) { rows.artists(index.artists(SOURCE)) }
 
     override suspend fun albums(artistId: String?): List<LibraryAlbum> =
         read(emptyList()) {
-            index.albums(SOURCE, artistId).map(::albumOf)
+            val theirs =
+                when (artistId) {
+                    null -> index.albums(SOURCE)
+
+                    // an id this library did not hand out names nobody here
+                    else -> rows.artistNamed(artistId)?.let { index.albums(SOURCE, artist = it) }.orEmpty()
+                }
+            rows.albums(theirs)
         }
 
-    override suspend fun tracks(albumId: String): List<Track> = read(emptyList()) { index.tracks(SOURCE, albumId) }
+    override suspend fun tracks(albumId: String): List<Track> =
+        read(emptyList()) {
+            val album = rows.albumNamed(albumId) ?: return@read emptyList()
+            index.tracks(IndexView(SOURCE, album)).map(rows::track)
+        }
 
     override suspend fun search(
         query: String,
         limit: Int,
-    ): List<Track> = read(emptyList()) { index.search(SOURCE, query, limit).tracks }
+    ): List<Track> = read(emptyList()) { found(query, limit) }
 
     override suspend fun searchSections(
         query: String,
         limit: Int,
     ): SectionedSearch.Sections =
         read(NOTHING_FOUND) {
-            val found = index.search(SOURCE, query, limit)
-            SectionedSearch.Sections(found.artists.map(::artistOf), found.albums.map(::albumOf), found.tracks)
+            SectionedSearch.Sections(
+                rows.artists(index.artists(SOURCE, named = query)).take(limit),
+                rows.albums(index.albums(SOURCE, named = query)).take(limit),
+                found(query, limit),
+            )
         }
 
-    override suspend fun albumOf(track: Track): LibraryAlbum? =
-        read(null) { index.homeOf(SOURCE, track.id).first?.let(::albumOf) }
+    /**
+     * The tracks a search finds, by title. What is typed with no letter or digit in it finds
+     * none: the index searches by words, and would take it for nothing typed.
+     */
+    private fun found(
+        query: String,
+        limit: Int,
+    ): List<Track> {
+        if (query.none { it.isLetterOrDigit() }) return emptyList()
+        return index.tracks(IndexView(SOURCE, search = query, sort = IndexSort.TITLE), most = limit).map(rows::track)
+    }
+
+    override suspend fun albumOf(track: Track): LibraryAlbum? = read(null) { homeOf(track)?.let(rows::album) }
 
     override suspend fun artistOf(track: Track): LibraryArtist? =
         read(null) {
-            index.homeOf(SOURCE, track.id).second?.let(::artistOf)
+            val by = homeOf(track)?.by ?: return@read null
+            val key = LibraryNames.fold(by)
+            index.artists(SOURCE, named = by).firstOrNull { LibraryNames.fold(it.name) == key }?.let(rows::artist)
         }
 
-    override suspend fun everyTrack(): List<Track> = read(emptyList()) { index.everyTrack(SOURCE) }
+    /** The album [track] is on, as the index has it. */
+    private fun homeOf(track: Track): IndexGroup? = track.uri?.let { index.albumOf(SOURCE, it) }
 
-    override suspend fun folders(): List<Pair<String, Int?>> = read(emptyList()) { index.folders(SOURCE) }
+    override suspend fun everyTrack(): List<Track> =
+        read(emptyList()) {
+            index.tracks(IndexView(SOURCE, sort = IndexSort.ALBUM)).map(rows::track)
+        }
 
-    override suspend fun folderTracks(folder: String): List<Track> = read(emptyList()) { index.folderTracks(SOURCE, folder) }
+    override suspend fun folders(): List<Pair<String, Int?>> =
+        read(emptyList()) {
+            byFolder().map { (folder, files) -> folder to files.size }.sortedBy { it.first.lowercase() }
+        }
 
-    override suspend fun genres(): List<Pair<String, Int?>> = read(emptyList()) { index.genres(SOURCE) }
+    override suspend fun folderTracks(folder: String): List<Track> =
+        read(emptyList()) {
+            index.at(byFolder()[folder].orEmpty()).map(rows::track)
+        }
 
-    override suspend fun genreTracks(genre: String): List<Track> = read(emptyList()) { index.genreTracks(SOURCE, genre) }
+    /** The phone says where its files are; the index files folders for music it reads itself. */
+    private fun byFolder(): Map<String, List<String>> {
+        val at = stamp
+        folders?.takeIf { it.first == at }?.let { return it.second }
+        return reader.folders().also { folders = at to it }
+    }
+
+    override suspend fun genres(): List<Pair<String, Int?>> =
+        read(emptyList()) {
+            index.genres().filter { it.name.isNotEmpty() }.map { it.name to it.tracks.toInt() }
+        }
+
+    override suspend fun genreTracks(genre: String): List<Track> =
+        read(emptyList()) {
+            index.tracks(IndexView(SOURCE, IndexScope.Genre(genre))).map(rows::track)
+        }
 
     /** The phone's music by when it arrived, the newest first, at most [limit]. */
-    suspend fun recentlyAdded(limit: Int): List<Track> = read(emptyList()) { index.recentlyAdded(SOURCE, limit) }
+    suspend fun recentlyAdded(limit: Int): List<Track> =
+        read(emptyList()) {
+            index.tracks(IndexView(SOURCE, sort = IndexSort.ADDED, turned = true), most = limit).map(rows::track)
+        }
 
     /** How many artists, albums and tracks the library window lists; null without the permission. */
-    suspend fun counts(): Triple<Int, Int, Int>? = read(null) { index.counts(SOURCE) }
+    suspend fun counts(): Triple<Int, Int, Int>? =
+        read(null) {
+            Triple(index.artists(SOURCE).size, index.albums(SOURCE).size, index.count(IndexView(SOURCE)))
+        }
+
+    /**
+     * What the index has of the phone's tracks among [uris] besides artist and title, by their
+     * address; as the index stands, with no look at the phone first. Blocks.
+     */
+    fun infoOf(uris: Collection<String>): Map<String, TrackInfo> =
+        index.at(uris.filter { it.startsWith(PhoneRows.PLACE) }).associate {
+            it.location to
+                TrackInfo(it.album, it.number.takeIf { n -> n > 0 }, it.year.takeIf { y -> y > 0 }, it.genre.ifEmpty { null })
+        }
+
+    /** The fields besides artist and title that the index has for some track of the phone. Blocks. */
+    fun knownFields(): Set<TrackField> {
+        val albums = index.albums(SOURCE)
+        return buildSet {
+            if (albums.any { it.name.isNotEmpty() }) add(TrackField.ALBUM)
+            if (albums.isNotEmpty()) add(TrackField.NUMBER)
+            if (albums.any { it.year > 0 }) add(TrackField.YEAR)
+            if (index.genres().any { it.name.isNotEmpty() }) add(TrackField.GENRE)
+        }
+    }
 
     /**
      * Answers from the index once it is level with the phone; [none] without the permission,
@@ -178,28 +295,6 @@ class IndexedPhoneLibrary(
         }
     }
 
-    private fun artistOf(artist: Shelf.ShelfArtist) =
-        LibraryArtist(artist.id, nameOf(artist.id, artist.name), albumCount = artist.albumCount, trackCount = artist.trackCount)
-
-    private fun albumOf(album: Shelf.ShelfAlbum) =
-        LibraryAlbum(
-            id = album.id,
-            title = album.title.ifEmpty { words.get(R.string.library_unknown_album) },
-            artist = nameOf(album.artistId, album.artist),
-            year = album.year,
-            trackCount = album.trackCount,
-        )
-
-    /** An artist's name, with the two artists the files do not name called what they are. */
-    private fun nameOf(
-        id: String,
-        name: String,
-    ) = when (id) {
-        ShelfBuilder.VARIOUS -> words.get(R.string.library_various_artists)
-        ShelfBuilder.UNKNOWN -> words.get(R.string.library_unknown_artist)
-        else -> name
-    }
-
     /**
      * Follows the phone's audio for as long as the process runs: a change marks the index
      * dirty and, after the phone has been quiet for [SETTLE_MS], reads it again, so the library
@@ -218,7 +313,7 @@ class IndexedPhoneLibrary(
                         scope.launch {
                             delay(SETTLE_MS)
                             // only a library that has been opened is kept up to date
-                            if (available && index.stamp(SOURCE) != null) runCatching { refresh() }
+                            if (available && index.catalogs().any { it.by == SOURCE }) runCatching { refresh() }
                         }
                 }
             }
@@ -229,14 +324,17 @@ class IndexedPhoneLibrary(
     }
 
     companion object {
-        /** The index's name for the phone's shelf. */
+        /** The index's name for the phone's music. */
         const val SOURCE = "phone"
 
         /**
-         * The version of how [ShelfBuilder] groups the files. It is part of the stamp, so a
-         * change to the grouping reads the phone again.
+         * The version of how the files are listed to the index ([PhoneListing]). It is part of
+         * the stamp, so a change to the listing reads the phone again.
          */
-        private const val SHELF_VERSION = 1
+        private const val SHELF_VERSION = 2
+
+        /** How many files the index is handed at a time. */
+        private const val PAGE = 2_000
 
         /** The longest the library answers without checking the phone, when nothing said it changed. */
         const val CHECK_EVERY_MS = 30_000L
@@ -251,7 +349,7 @@ class IndexedPhoneLibrary(
         /** The phone's library over the index in [index], reading the phone's media index. */
         fun of(
             context: Context,
-            index: LibraryIndex,
+            index: Lazy<MusicIndex>,
         ): IndexedPhoneLibrary {
             val app = context.applicationContext
             val access = MediaStoreAudio(app)

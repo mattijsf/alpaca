@@ -6,19 +6,105 @@
 //!
 //! The index's file declares its names `COLLATE NOCASE`; every [`Index`](crate::Index)
 //! gives that name this comparison ([`give`]) before it asks anything, so the tables, their
-//! indexes and every question agree.
+//! indexes and every question agree. Whether a name has a text in it (`LIKE`) is told by
+//! the same letters ([`like`]): "bjork" is in "Björk".
 
 use std::cmp::Ordering;
 
+use rusqlite::functions::{Context, FunctionFlags};
+use rusqlite::types::ValueRef;
 use rusqlite::Connection;
 
-/// Has `db` compare what is declared `NOCASE` by [`compare`].
+/// Has `db` compare what is declared `NOCASE` by [`compare`], and tell what a name is
+/// `LIKE` by [`like`].
 ///
 /// # Errors
 /// Says why SQLite did not take it.
 pub(crate) fn give(db: &Connection) -> Result<(), String> {
     db.create_collation("NOCASE", compare)
-        .map_err(|why| why.to_string())
+        .map_err(|why| why.to_string())?;
+    // SQLite asks `like` with the pattern and the text, and with what `ESCAPE` names
+    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+    for told in [2, 3] {
+        db.create_scalar_function("like", told, flags, |asked| liked(asked))
+            .map_err(|why| why.to_string())?;
+    }
+    Ok(())
+}
+
+/// SQLite's `like` by [`like`]; nothing for what is not text.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "it is the shape SQLite's functions have"
+)]
+fn liked(asked: &Context<'_>) -> rusqlite::Result<Option<bool>> {
+    let text = |at: usize| match asked.get_raw(at) {
+        ValueRef::Text(text) => std::str::from_utf8(text).ok(),
+        _ => None,
+    };
+    let (Some(pattern), Some(name)) = (text(0), text(1)) else {
+        return Ok(None);
+    };
+    let escape = (asked.len() > 2)
+        .then(|| text(2).and_then(|escape| escape.chars().next()))
+        .flatten();
+    Ok(Some(like(pattern, name, escape)))
+}
+
+/// One piece of what a name is to be like.
+enum Part {
+    /// Any letters, or none.
+    Any,
+    /// One letter, whichever.
+    One,
+    /// This letter.
+    Letter(char),
+}
+
+/// Whether `name` is like `pattern` as SQLite's `LIKE` writes one: `%` for any letters,
+/// `_` for one, and `escape` before a letter that is meant as itself. The letters are
+/// those [`folded`] gives, of both.
+pub(crate) fn like(pattern: &str, name: &str, escape: Option<char>) -> bool {
+    // any name at all, which is what a list that is not narrowed asks of every row
+    if !pattern.is_empty() && pattern.bytes().all(|byte| byte == b'%') {
+        return true;
+    }
+    let mut parts = Vec::new();
+    let mut letters = pattern.chars();
+    while let Some(letter) = letters.next() {
+        let meant = (Some(letter) == escape).then(|| letters.next()).flatten();
+        match (meant, letter) {
+            (None, '%') => parts.push(Part::Any),
+            (None, '_') => parts.push(Part::One),
+            (meant, letter) => {
+                let letter = meant.unwrap_or(letter);
+                parts.extend(folded(letter.encode_utf8(&mut [0; 4])).map(Part::Letter));
+            }
+        }
+    }
+    let name: Vec<char> = folded(name).collect();
+    // where to go on from when a letter does not fit: the part after the last `%`, tried
+    // one letter further on
+    let mut back: Option<(usize, usize)> = None;
+    let (mut at, mut part) = (0, 0);
+    while at < name.len() {
+        match parts.get(part) {
+            Some(Part::Any) => {
+                part += 1;
+                back = Some((part, at));
+            }
+            Some(Part::One) => (at, part) = (at + 1, part + 1),
+            Some(Part::Letter(letter)) if *letter == name[at] => (at, part) = (at + 1, part + 1),
+            _ => match back {
+                Some((after, from)) => {
+                    (part, at) = (after, from + 1);
+                    back = Some((after, from + 1));
+                }
+                None => return false,
+            },
+        }
+    }
+    parts[part..].iter().all(|part| matches!(part, Part::Any))
 }
 
 /// Compares two names letter by letter as [`folded`] has them. Names of plain letters,
@@ -117,5 +203,23 @@ mod tests {
         // a name in other letters is compared by them, and the same either way
         assert_eq!(compare("Кино", "кино"), Ordering::Equal);
         assert_eq!(compare("a", "Кино"), compare("A", "кино"));
+    }
+
+    #[test]
+    fn a_name_has_a_text_in_it_whatever_the_capitals_and_accents() {
+        let has = |pattern: &str, name: &str| like(pattern, name, Some('\\'));
+        assert!(has("%jor%", "Björk") && has("%JÖR%", "bjork") && has("%ö%", "Bjork"));
+        assert!(has("bj%", "Björk") && has("%rk", "BJÖRK") && has("björk", "Bjork"));
+        assert!(!has("%jar%", "Björk") && !has("jor%", "Björk") && !has("%jor", "Björk"));
+        // a letter that is two in plain writing, and an accent written apart
+        assert!(has("%aeo%", "Æon") && has("%æ%", "Aeon") && has("%fe", "Cafe\u{301}"));
+        // one letter, any letters, and nothing at all
+        assert!(has("b_ork", "Björk") && !has("b_rk", "Björk"));
+        assert!(has("%", "") && has("%%", "x") && has("", "") && !has("", "x") && !has("_", ""));
+        assert!(has("%a%b%a%", "abracadabra") && !has("%a%z%a%", "abracadabra"));
+        // the marks meant as themselves
+        assert!(has("%100\\%%", "100% Pure") && !has("%100\\%%", "1000 Pure"));
+        assert!(has("%a\\_b%", "a_b") && !has("%a\\_b%", "axb"));
+        assert!(like("%50!%", "50%", Some('!')) && like("%\\%", "a\\b", None));
     }
 }

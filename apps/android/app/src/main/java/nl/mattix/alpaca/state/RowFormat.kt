@@ -21,7 +21,7 @@ enum class TrackField(
     val onTrack: Boolean get() = this == ARTIST || this == TITLE
 }
 
-/** What the library's index knows of a track besides its artist and title; see [LibraryIndex.infoOf]. */
+/** What the library's index knows of a track besides its artist and title; see [Libraries.infoOf]. */
 data class TrackInfo(
     val album: String = "",
     val number: Int? = null,

@@ -6,7 +6,7 @@ desktop, with a real player behind them. It is built in two parts. `core/` holds
 crates that are the app, the same on every system. A shell is the part written for a
 system; `apps/desktop/` is the one shell for all three, in Rust, and `apps/mac/` holds what
 the Mac's app bundle needs besides. `apps/android/` is the Android app, which has its own
-build and notes and does not use the core yet; `apps/web/` is kept for a shell on the core
+build and notes and uses the Media Library's index of the core (`core/android`); `apps/web/` is kept for a shell on the core
 built for WebAssembly.
 
 Two things decide most questions here. Speed is the first measure: an idle player costs
@@ -119,6 +119,7 @@ desktop shell ─── app ────────┼─ audio   └─ source
 | `alpaca-skin` (`core/skin`) | The skin engine's host: skin files, the fonts under every skin, the renderer, a skin's windows as pixels | none of ours |
 | `alpaca-app` (`core/app`) | The app: commands, menus, preferences, requests, screens, settings. It ties the others together | all above |
 | `alpaca-desktop` (`apps/desktop`) | The shell | `alpaca-app`, and `alpaca-player` for the status it reads |
+| `alpaca-android` (`core/android`) | The core for the Android app: a JNI library its Kotlin asks, so far for the Media Library's index | `alpaca-library` |
 | `alpaca-scratch` (`core/scratch`) | For tests only: the folder a test writes in | none of ours; any crate may name it under its `dev-dependencies` |
 
 - **`player`, `skin` and `ui` do not know each other.** Only `app` knows all three: it hands
@@ -173,6 +174,7 @@ desktop shell ─── app ────────┼─ audio   └─ source
 | `core/dsp/src/` | `graph/` is the engine that runs a graph of primitives (`mod.rs` the graph, `compile.rs` the checks and the lowering, `program.rs` the compiled program, `prims.rs` the arithmetic, `engine.rs` the run); with the feature `lua`, Lua plug-ins (`lua.rs`) describe such a graph and may ask for a layout of their controls (`lua/ui.rs`), and `rack.rs` is the chain the audio passes through. |
 | `core/library/src/` | `schema.rs` the index's file and tables, `catalogs.rs` what a scan writes of the music sources' catalogs, `scan.rs` the walk through the listener's folders (it is handed what lists a folder and what reads a file), `guess.rs` what an untagged file is taken to be from its folders, `order.rs` every track's place worked out after a scan, `gone.rs` what a scan found gone, taken out at its end with the plays carried to a file that only moved, `ask.rs` the questions a window asks about tracks: counts, pages and what a search narrows the lists to, `kept.rs` a view in another order kept as a list of rows, `groups.rs` the lists of artists, albums, genres and folders: counted, paged, ordered as asked and one of them found by name with its row, `names.rs` how names are compared, without capitals and accents. |
 | `core/tags/src/` | `lib.rs`: `read` for a file's tags, length and format, `picture` for its cover, `collect` for the names tags go by, which the player uses on what it opens. |
+| `core/android/src/` | `index.rs` the native methods of the index, the only file that knows JNI and the only one with unsafe code; `asked.rs` each question as a packed buffer in and one out; `packed.rs` the packing. The Android app builds it (`apps/android/core/shared`) and wraps it in Kotlin there. |
 | `core/sources/src/` | `lib.rs` the contract: questions, answers, tracks, what the player needs of a source. `account.rs`: a source's account, who is signed in and what a source says while the listener signs in. `settings.rs`: what the listener can set of a source, and its lines. With the feature `program`, `program.rs` is the desktop's transport: a source that is a program, asked in lines of text and read as plain samples, with a folder to keep things in and its last words on its standard error as why it failed. `examples/tones` is a whole source in one Python file, account included. |
 | `core/*/tests/`, `core/*/examples/` | Each crate's tests, a file to an area, and the programs that measure it (`effectcost`, `drawcost`, `budget`). The app's are `start`, `menus`, `skin_windows`, `playlist`, `visualizer`, `panel`, `screens`, `settings`, `sources`, `accounts`, `failed` and `skin_player`, with what they share in `tests/common`. |
 | `core/resources/` | What comes with the app on every system: the built-in skins, the fonts, the wasabi element set and the effect plug-ins. The shell finds this folder beside the program or in the Mac's bundle and hands its path to the app; the tests read it in place. |

@@ -14,7 +14,7 @@ import nl.mattix.alpaca.core.model.Track
  * when it was last played, for the lists the library makes of it (most played, recently
  * played, not played lately).
  *
- * A song is its artist and title, folded ([ShelfBuilder.fold]), so the same song played from
+ * A song is its artist and title, folded ([LibraryNames.fold]), so the same song played from
  * the phone and from a server counts as one. The copy played last is the one kept, and the
  * one a list plays.
  *
@@ -148,7 +148,7 @@ class PlayLog(
         private const val SCHEMA = 1
 
         /** A song's key: its artist and title, folded, so two copies of it are one song. */
-        fun keyOf(track: Track): String = ShelfBuilder.fold(track.artist) + '\u001f' + ShelfBuilder.fold(track.title)
+        fun keyOf(track: Track): String = LibraryNames.fold(track.artist) + '\u001f' + LibraryNames.fold(track.title)
     }
 }
 

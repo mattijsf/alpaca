@@ -39,8 +39,9 @@ pre-push:
       run: tools/gate.sh
     android-gate:
       # `gate` is defined in apps/android/build.gradle.kts: formatting, detekt in every module,
-      # the JVM unit tests and the goldens (apps/android/ENGINEERING.md)
-      glob: "apps/android/**"
+      # the JVM unit tests and the goldens (apps/android/ENGINEERING.md). The crates of the core
+      # that the app builds into its library (apps/android/core/shared) are the app's too.
+      glob: "{apps/android/**,core/android/**,core/library/**,Cargo.toml,Cargo.lock}"
       root: "apps/android/"
       run: ./gradlew gate
     android-tools:

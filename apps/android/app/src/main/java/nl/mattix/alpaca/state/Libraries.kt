@@ -10,6 +10,8 @@ import kotlinx.coroutines.launch
 import nl.mattix.alpaca.backend.pack.PackBrowse
 import nl.mattix.alpaca.core.playback.BrowseGroups
 import nl.mattix.alpaca.core.playback.BrowseSource
+import nl.mattix.alpaca.core.shared.MusicIndex
+import java.io.File
 
 /**
  * One library per source, for the library window, which chooses the source it shows.
@@ -50,11 +52,11 @@ object Libraries {
         }
     }
 
-    /** The phone's library, over the library's own index. */
+    /** The phone's library, over the index shared with the desktop apps. */
     fun phone(context: Context): IndexedPhoneLibrary =
         synchronized(this) {
             phone ?: IndexedPhoneLibrary
-                .of(context, index(context))
+                .of(context, lazy { MusicIndex.openOrStartOver(File(context.applicationContext.noBackupFilesDir, MUSIC_FILE)) })
                 .also {
                     it.follow(context.applicationContext)
                     phone = it
@@ -81,7 +83,19 @@ object Libraries {
         if (source != MusicSource.LOCAL) background.launch { kept.clear(keyOf(source)) }
     }
 
-    /** The library's own index, one for the whole process. */
+    /**
+     * What the library knows of the tracks at [uris] besides artist and title, by their address:
+     * the phone's from its index, a source's from what is kept of it. Blocks.
+     */
+    fun infoOf(
+        context: Context,
+        uris: Collection<String>,
+    ): Map<String, TrackInfo> = index(context).infoOf(uris) + phone(context).infoOf(uris)
+
+    /** The fields the library has for at least one song, of the phone or of a source. Blocks. */
+    fun knownFields(context: Context): Set<TrackField> = index(context).knownFields() + phone(context).knownFields()
+
+    /** What is kept of the sources' libraries, one for the whole process. */
     fun index(context: Context): LibraryIndex =
         synchronized(this) { index ?: LibraryIndex(context.applicationContext).also { index = it } }
 
@@ -97,4 +111,7 @@ object Libraries {
     private val held = mutableMapOf<MusicSource, BrowseSource>()
     private var phone: IndexedPhoneLibrary? = null
     private var index: LibraryIndex? = null
+
+    /** The file of the phone's music as the shared index keeps it; nothing in it cannot be read again. */
+    private const val MUSIC_FILE = "music-index.db"
 }

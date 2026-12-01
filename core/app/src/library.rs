@@ -131,6 +131,7 @@ fn read(file: &Path) -> Option<Read> {
         track: number("track"),
         disc: number("disc"),
         length_ms: tags.length_ms,
+        added: 0,
     })
 }
 
@@ -164,6 +165,7 @@ fn page(source: &dyn MusicSource, page: u32) -> Option<Page> {
             track: track.number,
             disc: track.disc,
             length_ms: track.length_ms,
+            added: 0,
         };
         (track.id, read)
     });

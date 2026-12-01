@@ -40,6 +40,12 @@ After cloning, run `git submodule update --init --recursive`. That fetches proje
 vendored `projectm-eval`, and the separate pin of the same evaluator that AVS uses. Without
 them the native builds stop with a message that says so.
 
+The shared core (`core/` at the repository's root, in Rust) is built by `:core:shared` as
+part of every build of the app. That needs rustup with the two Android targets and cargo-ndk:
+`rustup target add aarch64-linux-android x86_64-linux-android` and
+`cargo install --locked cargo-ndk` (`tools/setup.sh` at the root does both), and NDK
+28.2.13676358 in the SDK, which the visualizers need too.
+
 Then run `lefthook install` once at the repository's root (`brew install lefthook` if you do
 not have it). The root `lefthook.yml` wires the pre-push hook, which runs `./gradlew gate`
 here when a push touches `apps/android/`. If the hook fails, fix the problem; do not push
@@ -59,8 +65,8 @@ after a toolchain upgrade.
 - `detekt` in every module that applies it
 - `verifyRoborazziDebug`, which is `:app`'s unit tests with the golden comparison on
 - the JVM unit tests of `:core:model`, `:core:playback`, `:core:player`, `:core:dsp`,
-  `:core:plugin`, `:core:packapi`, `:backend:media3` (release variant, because its
-  benchmarks measure that one), `:backend:pack`, `:pack:common`, `:androidauto`,
+  `:core:plugin`, `:core:packapi`, `:core:shared`, `:backend:media3` (release variant,
+  because its benchmarks measure that one), `:backend:pack`, `:pack:common`, `:androidauto`,
   `:visualizer:avs` and `:visualizer:projectm`
 - the JVM unit tests of `:core:skinplayer`, and the check of its API dump
   (`checkKotlinAbi`, see The skin engine's boundary)
@@ -112,7 +118,14 @@ are set once in the root build for every Android module.
   path, so a bare `**/test*/**` could match a directory above the checkout and switch the
   rule off everywhere.
 - **Native libraries are compiled with `-ffile-prefix-map`.** Without it, every assert's
-  `__FILE__` puts the absolute checkout path into the APK.
+  `__FILE__` puts the absolute checkout path into the APK. The Rust library gets the same
+  from `--remap-path-prefix`, for the checkout and for the folders of cargo and rustup.
+- **The shared core is built by cargo, from Gradle.** `:core:shared:cargoBuild` runs
+  `cargo ndk` on `core/android` for arm64-v8a and x86_64 and puts `libalpaca_android.so`
+  under the module's `build/`; `cargoBuildHost` builds the same for this machine, which the
+  module's test fixtures carry so that JVM tests run it. Both name rustup's cargo by its
+  path. They run again when a crate they build from changed; `crates` in the module's
+  build file lists those, and a crate the JNI library comes to depend on is added there.
 
 ### The source SDK
 
@@ -209,6 +222,9 @@ ui  ──▶  player domain  ◀──  backends  ──▶  dsp        skin (s
 :core:packapi        the AIDL and the parcels that a source and the player exchange
 :core:remotewindow   the AIDL through which an app has the player draw its main window
                      on a surface that app owns
+:core:shared         the core Alpaca shares with its desktop apps, built for Android
+                     (`core/android` at the repository's root, in Rust), and the Kotlin
+                     that asks it: `MusicIndex`, the Media Library's index
 :backend:media3      ExoPlayer playback. The only module that sees Media3 types.
 :backend:pack        the client side of a source: a PlaybackBackend and a BrowseSource
                      that forward over the binder, and the states for a source that is
@@ -503,18 +519,29 @@ one of them steps the clocks (`WinampState.clocksTurn`).
   mirror collector and forwards intents. Disk reads and writes belong to `PersistenceOps`,
   animation clocks to `ui/UiClocks.kt`, and the playlist's file actions to
   `PlaylistFileOps`. A feature that lands in the ViewModel usually belongs somewhere else.
-- **The library's own index.** The library window reads the phone's music from
-  `LibraryIndex`, an SQLite file under `noBackupFilesDir` that holds a copy of each
-  shelf: artists by album artist, albums, tracks in album order, and a folded text to search
-  by. `IndexedPhoneLibrary` reads the phone's media index in one pass (`PhoneShelfReader`),
-  groups it (`ShelfBuilder`) and replaces the copy whole when the phone's music changed; a
-  small stamp query tells. A `ContentObserver` on the phone's audio marks it, and it is
-  otherwise checked at most every 30 seconds. A source behind a server is kept a piece
-  at a time (`CachedSourceLibrary`): a page the index holds opens from it at once, also
-  without a network, and the source is asked again behind it when the answer is an hour
-  old or was not asked since the app started. A sign-out drops what is kept of that
-  source. The file holds nothing that cannot be read again, so a schema change empties it.
-- **Folders and genres.** The phone's come from its index. A source gives folders and
+- **The phone's music is in the shared index.** The library window reads the phone's
+  music from `MusicIndex` (`:core:shared`), the index the desktop apps have: an SQLite file
+  under `noBackupFilesDir` (`music-index.db`) that answers a page at a time and finds songs
+  by the start of words; artists and albums are found by any part of their name. A file
+  that cannot be opened is removed and listed again. To that index the phone's media index is a catalog: `IndexedPhoneLibrary`
+  reads it in one pass (`PhoneShelfReader`) and lists every file (`PhoneListing`) when the
+  phone's music changed, and the index writes what differs; a small stamp query tells
+  whether it changed. A `ContentObserver` on the phone's audio marks it, and it is otherwise
+  checked at most every 30 seconds. A track's id in the catalog is its id in the media
+  index, so its location in the index is the content URI that plays it. The index files an
+  album under its album artist; for a file that names none, `LibraryNames.albumArtists` says
+  who that is from how the phone groups the album. An artist and an album are known
+  to the window by their names (`PhoneRows`), since the index numbers them anew with each
+  scan. The file holds nothing that cannot be read again.
+- **What is kept of a source.** A source behind a server is kept a piece at a time in
+  `LibraryIndex`, an SQLite file in Kotlin (`CachedSourceLibrary`): a page it holds
+  opens from it at once, also without a network, and the source is asked again behind it
+  when the answer is an hour old or was not asked since the app started. A sign-out drops
+  what is kept of that source. The file holds nothing that cannot be read again, so a
+  schema change empties it.
+- **Folders and genres.** The phone's genres come from the shared index, its folders
+  from the phone's media index itself (`PhoneShelfReader.folders`), since the shared index
+  files folders only for music it reads from a disk. A source gives folders and
   genres when its service's meta-data says so (`PackApi.META_FOLDERS`, `META_GENRES`),
   read from the manifest like the marks; Alpaca then asks it the question kinds
   `folders`, `folderTracks`, `genres` and `genreTracks`, which a pack built before them
@@ -542,7 +569,7 @@ one of them steps the clocks (`WinampState.clocksTurn`).
   a song in one `RowFormat`, set under Preferences > Player > Song rows and stored as Winamp
   writes a title format (`%artist% - %title%`). A field a song lacks is left out with the text
   after it. Artist and title come with the track; album, number, year and genre come from the
-  library's index by the track's uri (`LibraryIndex.infoOf`), asked only when the format names
+  library by the track's uri (`Libraries.infoOf`), asked only when the format names
   one of them. The playlist keeps that lookup in `WinampState.rowInfo`; a library page keeps
   how to make itself again (`LibraryPage.restyled`), so a new format rewrites the page on show
   without asking the source. An album page of one artist shows only the titles.
@@ -713,6 +740,11 @@ cover the engine, the playlist and the GL surface. AVS components that run prese
 scripts need the native ns-eel evaluator, so their tests are in
 `:visualizer:avs`'s `androidTest` too. The binder between the player and a source also
 needs a device: real marshalling, a source that dies, a version mismatch.
+
+`MusicIndexOnDeviceTest` in `:core:shared` runs the shared core as it is packaged for the
+phone: the library loads, keeps its index in a file and asks back across JNI. Run it after a
+change to `core/android` or to how it is built
+(`./gradlew :core:shared:connectedDebugAndroidTest`).
 
 Two more need a device because they cross a process or a display.
 `PlatformBrowserOnDeviceTest` in `:backend:media3` connects the platform's media browser to

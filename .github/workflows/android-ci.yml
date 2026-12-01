@@ -28,6 +28,18 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
 
+      # The shared core is Rust, built for the phone by :core:shared with cargo ndk and for
+      # this machine for the unit tests.
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+      - name: Install cargo-ndk
+        run: cargo install --locked cargo-ndk
+      # The NDK the native modules name, which the Rust library is linked with as well.
+      - name: Install the NDK
+        run: |
+          "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager --install "ndk;28.2.13676358"
+
       # `gate` is the same task the pre-push hook runs: formatting, detekt in
       # every module, the JVM unit tests of every module that has tests, and
       # the goldens. Assembling the app is added because the toolchain here is

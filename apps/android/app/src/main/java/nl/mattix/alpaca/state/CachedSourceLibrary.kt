@@ -242,7 +242,7 @@ open class CachedSourceLibrary(
         Shelf.ShelfArtist(
             id = artist.id,
             name = artist.name,
-            key = ShelfBuilder.fold(artist.name),
+            key = LibraryNames.fold(artist.name),
             albumCount = artist.albumCount ?: UNKNOWN,
             trackCount = artist.trackCount ?: UNKNOWN,
         )
@@ -251,7 +251,7 @@ open class CachedSourceLibrary(
         Shelf.ShelfAlbum(
             id = album.id,
             title = album.title,
-            key = ShelfBuilder.fold(album.title),
+            key = LibraryNames.fold(album.title),
             artistId = "",
             artist = album.artist,
             year = album.year,

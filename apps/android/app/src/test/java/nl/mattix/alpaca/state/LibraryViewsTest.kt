@@ -14,6 +14,7 @@ import nl.mattix.alpaca.core.model.LibraryArtist
 import nl.mattix.alpaca.core.model.Track
 import nl.mattix.alpaca.core.playback.BrowseSource
 import nl.mattix.alpaca.core.player.PlayerFacade
+import nl.mattix.alpaca.core.shared.MusicIndex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -33,9 +34,9 @@ class LibraryViewsTest {
     @get:Rule
     val temp = TemporaryFolder()
 
-    private val foil = Track("t1", "Autechre", "Foil", 6_000, uri = "content://1")
-    private val montreal = Track("t2", "Autechre", "Montreal", 7_000, uri = "content://2")
-    private val roads = Track("t3", "Portishead", "Roads", 8_000, uri = "content://3")
+    private val foil = Track("media:1", "Autechre", "Foil", 6_000, uri = "content://media/external/audio/media/1")
+    private val montreal = Track("media:2", "Autechre", "Montreal", 7_000, uri = "content://media/external/audio/media/2")
+    private val roads = Track("media:3", "Portishead", "Roads", 8_000, uri = "content://media/external/audio/media/3")
 
     private object Shelf : BrowseSource {
         override val capabilities = BrowseCapabilities()
@@ -48,10 +49,10 @@ class LibraryViewsTest {
         override suspend fun tracks(albumId: String) = emptyList<Track>()
     }
 
-    private val index = LibraryIndex(ApplicationProvider.getApplicationContext<Application>(), null)
+    /** The phone's music in two folders and two genres, from the library's index of it. */
+    private val phone by lazy { phoneWithMusic() }
 
-    /** The phone's music in two folders and two genres, from the library's own index. */
-    private fun phone(): IndexedPhoneLibrary {
+    private fun phoneWithMusic(): IndexedPhoneLibrary {
         fun file(
             id: Long,
             track: Track,
@@ -85,7 +86,7 @@ class LibraryViewsTest {
                         file(3, roads, "Download/", "Trip-Hop"),
                     )
             }
-        return IndexedPhoneLibrary({ true }, reader, index, EnglishWords, io = Dispatchers.Unconfined)
+        return IndexedPhoneLibrary({ true }, reader, lazyOf(MusicIndex.inMemory()), EnglishWords, io = Dispatchers.Unconfined)
     }
 
     private val state = WinampState()
@@ -102,7 +103,7 @@ class LibraryViewsTest {
                 StationStore(File(temp.newFolder("radio"), "stations.m3u")),
                 io = Dispatchers.Unconfined,
                 words = EnglishWords,
-                infoOf = index::infoOf,
+                infoOf = phone::infoOf,
             )
         ops.open()
         return ops to facade
@@ -110,7 +111,7 @@ class LibraryViewsTest {
 
     @Test
     fun `LISTS has the phone's folders and genres, each opening its tracks`() {
-        val (ops, _) = library(phone())
+        val (ops, _) = library(phone)
 
         ops.switchCategory(LibraryOps.Category.LISTS)
         assertEquals(listOf("FOLDERS", "GENRES"), ops.rows.take(2).map { it.label })
@@ -140,7 +141,7 @@ class LibraryViewsTest {
 
     @Test
     fun `tracks picked together play and enqueue in page order, and the back gesture lets them go`() {
-        val (ops, facade) = library(phone())
+        val (ops, facade) = library(phone)
         ops.switchCategory(LibraryOps.Category.LISTS)
         ops.tapRow(0) // FOLDERS
         ops.tapRow(1) // Music/Autechre
@@ -167,7 +168,7 @@ class LibraryViewsTest {
 
     @Test
     fun `a list of songs is written in the row format, and again where it is when the format changes`() {
-        val (ops, _) = library(phone())
+        val (ops, _) = library(phone)
         ops.switchCategory(LibraryOps.Category.LISTS)
         ops.tapRow(1) // GENRES
         ops.tapRow(0) // Electronic

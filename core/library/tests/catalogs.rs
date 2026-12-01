@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use alpaca_library::scan::{scan, Artists, Done, Entry, Job, Page};
-use alpaca_library::{Catalog, Index, Read, Scope, View, FILES};
+use alpaca_library::{Catalog, Index, Read, Scope, Sort, View, FILES};
 
 /// A catalog's pages of tracks; `None` while it cannot say what it has.
 type Pages = Option<Vec<Vec<(String, Read)>>>;
@@ -213,6 +213,9 @@ fn one_source_alone_has_all_of_it() {
     let (_music, index) = shop();
     let catalogs = index.catalogs().unwrap();
     assert_eq!(names(&catalogs), [("The shop", 6)]);
+    // a catalog is found by what it is known by
+    assert_eq!(index.catalog_row("shop").unwrap(), Some(catalogs[0].id));
+    assert_eq!(index.catalog_row("elsewhere").unwrap(), None);
     assert_eq!(catalogs[0].by, "shop");
     let shop = Some(catalogs[0].id);
     let of_shop = all().within(shop);
@@ -582,4 +585,65 @@ fn a_catalog_that_could_not_say_its_artists_is_asked_for_them_alone_the_next_tim
     music.catalogs.borrow_mut()[0].0.stamp = "tuesday".to_string();
     music.scan(&index);
     assert!(index.lent(None, "Hill").unwrap().is_empty());
+}
+
+#[test]
+fn the_tracks_at_some_locations_are_found_whatever_their_source() {
+    let (_music, index) = shop();
+    let at = |locations: &[&str]| {
+        let locations: Vec<String> = locations.iter().map(|l| (*l).to_string()).collect();
+        let tracks = index.at(&locations).unwrap();
+        tracks.into_iter().map(|t| t.title).collect::<Vec<_>>()
+    };
+    // a file and a catalog's tracks, each once, a source's in its order; what is at no
+    // track's place is left out
+    assert_eq!(
+        at(&[
+            "source:shop/s2",
+            "/music/Apple/Core/02 Pip.mp3",
+            "source:shop/s1",
+            "source:shop/s2",
+            "source:shop/none",
+            "source:elsewhere/s1",
+            "/music/Apple/Core/03 Gone.mp3",
+        ]),
+        ["Pip", "Mist", "Rain"]
+    );
+    assert!(at(&[]).is_empty());
+    // the album and the number come with it, for a row that shows more than a title
+    let rain = &index.at(&["source:shop/s2".to_string()]).unwrap()[0];
+    assert_eq!((rain.album.as_str(), rain.track), ("Clouds", 2));
+}
+
+#[test]
+fn a_catalogs_track_joined_the_library_when_the_catalog_says() {
+    let music = Music::default();
+    let got = |title: &str, added: i64| Read {
+        added,
+        ..read("Sky", "Clouds", 0, title)
+    };
+    music.catalog(
+        "shop",
+        Some(vec![page(&[
+            ("old", got("Old", 1_000)),
+            ("new", got("New", 3_000)),
+            ("mid", got("Mid", 2_000)),
+        ])]),
+    );
+    let index = Index::in_memory().unwrap();
+    music.scan(&index);
+    let newest = all().sorted(Sort::Added, true);
+    assert_eq!(titles(&index, &newest), ["New", "Mid", "Old"]);
+    // listed again with another time and another title: it is the track it was, added
+    // when it was
+    music.catalog(
+        "shop",
+        Some(vec![page(&[
+            ("old", got("Old again", 9_000)),
+            ("new", got("New", 3_000)),
+            ("mid", got("Mid", 2_000)),
+        ])]),
+    );
+    music.scan(&index);
+    assert_eq!(titles(&index, &newest), ["New", "Mid", "Old again"]);
 }

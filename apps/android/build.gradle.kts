@@ -100,6 +100,7 @@ val gate =
             ":pack:common:testDebugUnitTest",
             ":visualizer:avs:testDebugUnitTest",
             ":visualizer:projectm:testDebugUnitTest",
+            ":core:shared:testDebugUnitTest",
             ":core:skinplayer:test",
             ":core:skinplayer:checkKotlinAbi",
         )

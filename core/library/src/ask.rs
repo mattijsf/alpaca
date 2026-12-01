@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use rusqlite::types::Value;
-use rusqlite::{params_from_iter, Row};
+use rusqlite::{params, params_from_iter, Row};
 
 use crate::kept::by_place;
 use crate::order::APART;
@@ -425,6 +425,46 @@ impl Index {
         let rows = asked
             .query_map(params_from_iter(values), track)
             .map_err(said)?;
+        rows.collect::<Result<_, _>>().map_err(said)
+    }
+
+    /// The tracks at `locations` that the index holds, files and catalogs' tracks alike,
+    /// each once: a source's in its order, the sources one after the other.
+    ///
+    /// # Errors
+    /// Says why the file could not be read.
+    pub fn at(&self, locations: &[String]) -> Result<Vec<Track>, String> {
+        self.run("DELETE FROM sought")?;
+        // a file by its folder and its name there, a catalog's track by what follows
+        // the catalog's place
+        let mut seek = self
+            .db
+            .prepare_cached(
+                "INSERT OR IGNORE INTO sought
+                 SELECT t.id FROM track t
+                 WHERE t.source = 0 AND t.name = ?2
+                   AND t.folder = (SELECT id FROM folder WHERE path = ?1)
+                 UNION ALL
+                 SELECT t.id FROM track t
+                 WHERE t.folder = 0 AND (t.source, t.name) IN (
+                    SELECT s.id, substr(?3, length(s.place) + 1) FROM source s
+                    WHERE substr(?3, 1, length(s.place)) = s.place)",
+            )
+            .map_err(said)?;
+        for location in locations {
+            let path = Path::new(location);
+            let part = |part: Option<&std::ffi::OsStr>| {
+                part.map(|part| part.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            };
+            let folder = part(path.parent().map(Path::as_os_str));
+            seek.execute(params![folder, part(path.file_name()), location])
+                .map_err(said)?;
+        }
+        let sql =
+            format!("{TRACK} JOIN sought o ON o.id = t.id ORDER BY ifnull(t.spot, t.pos), t.id");
+        let mut asked = self.db.prepare_cached(&sql).map_err(said)?;
+        let rows = asked.query_map([], track).map_err(said)?;
         rows.collect::<Result<_, _>>().map_err(said)
     }
 
