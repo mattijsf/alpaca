@@ -82,6 +82,11 @@ impl App {
             ON_TOP => self.set_on_top(!self.on_top),
             EFFECTS => self.show_effects(),
             LIBRARY => self.show_library(!self.library_shown()),
+            super::command::LIBRARY_PLAY
+            | super::command::LIBRARY_ENQUEUE
+            | super::command::LIBRARY_REVEAL => {
+                self.library_command(id);
+            }
             PREFERENCES => self.show_preferences(),
             VISUALIZER => self.toggle_visualizer(),
             MILKDROP_WINDOW => self.toggle_milkdrop(),

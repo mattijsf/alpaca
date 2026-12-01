@@ -6,7 +6,7 @@
 
 mod common;
 
-use alpaca_app::{command, App, Ask, Options, Request, LIBRARY_WINDOW};
+use alpaca_app::{command, App, Ask, Menu, Options, Request, LIBRARY_WINDOW};
 use alpaca_player::Player;
 use alpaca_ui::browser::{Narrow, Pane};
 use alpaca_ui::panel::Row;
@@ -473,4 +473,66 @@ fn the_albums_show_as_tiles_and_the_one_picked_shows_its_tracks() {
     app.key_in(LIBRARY_WINDOW, "escape");
     app.step();
     assert_eq!(app.library_says(), "2 tracks");
+}
+
+#[test]
+fn a_right_click_on_a_row_shows_a_menu_that_plays_or_enqueues_it() {
+    let config = scratch("library-menu");
+    let music = config.join("Music");
+    for (path, tags) in [
+        ("Zebra/Stripes/02.wav", ("Zebra", "Stripes", 2, "Hoof")),
+        ("Zebra/Stripes/01.wav", ("Zebra", "Stripes", 1, "Mane")),
+        ("Apple/Core/01.wav", ("Apple", "Core", 1, "Seed")),
+    ] {
+        tagged(&music, path, tags);
+    }
+    std::fs::remove_file(music.join("silence.wav")).unwrap();
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.start();
+    app.add_library_folders(&[music.to_string_lossy().into_owned()]);
+    scanned(&mut app);
+    app.command(command::LIBRARY);
+    app.step();
+    app.take_requests();
+    let menu = Request::Popup {
+        menu: Menu::LibraryRow,
+        at: None,
+    };
+    // on a track: it is picked, and the menu is about it
+    library_right_click(&mut app, library_row(Pane::Tracks, Narrow::Two, 1));
+    assert_eq!(app.take_requests(), std::slice::from_ref(&menu));
+    app.command(command::LIBRARY_ENQUEUE);
+    assert_eq!(titles(&app), ["Zebra - Mane"]);
+    // a file's folder can be shown
+    assert!(app.menu(Menu::LibraryRow).contains("Show in Folder"));
+    app.command(command::LIBRARY_REVEAL);
+    let shown = music.join("Zebra/Stripes/01.wav");
+    assert_eq!(app.take_requests(), [Request::Reveal(shown)]);
+    // on one of several tracks picked: they stay picked, and all of them play
+    app.key_in(LIBRARY_WINDOW, "ctrl+a");
+    library_right_click(&mut app, library_row(Pane::Tracks, Narrow::Two, 2));
+    assert_eq!(app.take_requests(), std::slice::from_ref(&menu));
+    app.command(command::LIBRARY_PLAY);
+    assert_eq!(titles(&app).len(), 3);
+    // on an artist, the second after the row for all of them: every track of it plays
+    library_right_click(&mut app, library_row(Pane::Artists, Narrow::Two, 2));
+    assert_eq!(app.take_requests(), [menu]);
+    app.command(command::LIBRARY_PLAY);
+    assert_eq!(titles(&app), ["Zebra - Mane", "Zebra - Hoof"]);
+    // and joins the playlist, whatever tracks were picked before; a row that is no
+    // track has no folder to show
+    app.command(command::LIBRARY_ENQUEUE);
+    assert_eq!(titles(&app).len(), 4);
+    app.command(command::LIBRARY_REVEAL);
+    assert_eq!(app.take_requests(), []);
+    // beside the rows there is no menu, and the click goes to nothing under the window
+    let (w, _) = (940, 620);
+    library_right_click(&mut app, (w - 100, 20));
+    assert_eq!(app.take_requests(), []);
 }

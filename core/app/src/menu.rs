@@ -208,6 +208,14 @@ impl App {
             Menu::Sort => Self::sorts(&mut m, rows > 1),
             Menu::RemoveMisc => Self::remove_misc(&mut m, some, rows > 1),
             Menu::MiscOptions => Self::misc_options(&mut m, some),
+            Menu::LibraryRow => {
+                // Return plays a track's list from the track on, which this does not
+                m.keyed(command::LIBRARY_PLAY, "Play", "", true);
+                m.keyed(command::LIBRARY_ENQUEUE, "Enqueue", "shift+return", true);
+                m.separator();
+                let file = self.library_picked_file().is_some();
+                m.keyed(command::LIBRARY_REVEAL, "Show in Folder", "", file);
+            }
         }
         m.0
     }

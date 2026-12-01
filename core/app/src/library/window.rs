@@ -159,6 +159,11 @@ pub(crate) struct Window {
     /// Whether every track that shows is to play as soon as no source is asked for them
     /// any more: a row of the lists over the tracks was pressed twice.
     pub(super) start: bool,
+    /// The same for joining the playlist: the menu's Enqueue on such a row.
+    pub(super) add: bool,
+    /// The row the menu was last asked for, by its list: what the menu's commands are
+    /// about.
+    pub(super) menu_at: Option<(Pane, usize)>,
     /// What is left of the wheel's turns, short of a row.
     pub(super) wheel: f32,
 }
@@ -263,6 +268,8 @@ impl Window {
             seen: -1,
             last_row: None,
             start: false,
+            add: false,
+            menu_at: None,
             wheel: 0.0,
         }
     }

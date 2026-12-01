@@ -303,3 +303,17 @@ pub(crate) fn library_click(app: &mut App, at: (i32, i32), twice: bool) {
         app.pointer_up(point.0 / zoom, point.1 / zoom);
     }
 }
+
+/// A click of the other mouse button at `at` of the library's window, counted from its
+/// corner.
+pub(crate) fn library_right_click(app: &mut App, at: (i32, i32)) {
+    let frame = {
+        let windows = app.windows();
+        let window = windows.iter().find(|v| v.id == alpaca_app::LIBRARY_WINDOW);
+        window.expect("the library's window").frame
+    };
+    let zoom = app.zoom();
+    let point = (frame.x + at.0, frame.y + at.1);
+    app.set_pointer_point(point.0, point.1);
+    app.right_click(point.0 / zoom, point.1 / zoom, 2);
+}

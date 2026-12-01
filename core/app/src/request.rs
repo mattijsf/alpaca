@@ -138,6 +138,13 @@ pub mod command {
     pub const BOOKMARKS_EDIT: i32 = 85;
     /// Show the Media Library's window, or close it.
     pub const LIBRARY: i32 = 86;
+    /// Play what is picked in the Media Library's window: its tracks, or every track of
+    /// the artist, album, folder, genre, playlist or place picked.
+    pub const LIBRARY_PLAY: i32 = 87;
+    /// Add the same to the playlist.
+    pub const LIBRARY_ENQUEUE: i32 = 88;
+    /// Show the folder the library's track picked lies in, where it is a file.
+    pub const LIBRARY_REVEAL: i32 = 89;
     /// Play everything the first music source has, and one more for each source after it.
     pub const SOURCE: i32 = 400;
     /// How many sources have a number.
@@ -188,11 +195,13 @@ pub enum Menu {
     RemoveMisc = 12,
     /// The playlist's other options: as a web page, and reading files again.
     MiscOptions = 13,
+    /// A right click on a row of the Media Library's window.
+    LibraryRow = 14,
 }
 
 impl Menu {
     /// Every menu, in the order of their numbers.
-    pub const ALL: [Menu; 14] = [
+    pub const ALL: [Menu; 15] = [
         Menu::Bar,
         Menu::Popup,
         Menu::Equalizer,
@@ -207,6 +216,7 @@ impl Menu {
         Menu::Sort,
         Menu::RemoveMisc,
         Menu::MiscOptions,
+        Menu::LibraryRow,
     ];
 }
 

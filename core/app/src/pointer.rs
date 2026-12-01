@@ -237,7 +237,10 @@ impl App {
     /// A click of the other mouse button at `x`, `y`: what is under it shows its menu.
     pub fn right_click(&mut self, x: i32, y: i32, touch: i32) {
         self.let_go();
-        if self.own_at(x, y) {
+        // a row of the library shows the library's menu, unless a window of the app's
+        // lies over it there
+        let over = self.dialog_at(x, y) || self.panel_at(x, y);
+        if over || self.library_right(x, y) || self.own_at(x, y) {
             return;
         }
         // the engine takes a right click as one on what a press lands on, and a press moves a

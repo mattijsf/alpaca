@@ -235,6 +235,7 @@ impl App {
             Outcome::Nothing | Outcome::Changed | Outcome::Resized
         );
         window.start = outcome == Outcome::PlayAll || (window.start && idle);
+        window.add = window.add && idle;
         if let Some(index) = index.as_ref() {
             match outcome {
                 Outcome::Picked(pane) => window.picked(index, pane),
@@ -277,19 +278,22 @@ impl App {
     }
 
     /// Plays every track the window shows, when a row of the lists over the tracks was
-    /// pressed twice: at once, or when the sources have said which tracks those are.
+    /// pressed twice, or adds them to the playlist when the menu asked for that: at
+    /// once, or when the sources have said which tracks those are.
     fn play_shown(&mut self) {
         let library = &mut self.library;
         let (Some(window), Some(index)) = (library.window.as_mut(), library.index.as_ref()) else {
             return;
         };
-        if !window.start || window.asking {
+        if !(window.start || window.add) || window.asking {
             return;
         }
-        window.start = false;
+        // from the first on, or after what the playlist has
+        let from = window.start.then_some(0);
+        (window.start, window.add) = (false, false);
         let tracks = window.tracks(index, 0, MOST);
         if !tracks.is_empty() {
-            self.play_library(&tracks, Some(0));
+            self.play_library(&tracks, from);
         }
     }
 

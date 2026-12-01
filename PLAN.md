@@ -523,6 +523,11 @@ they come back in this order (What to do next has it too):
     read as large as a tile shows them at most, and as many are kept as 12 MB hold.
     Seen on the Mac with the owner's library of a music source: twelve covers in two
     lines, one picked with its track below.
+  - [x] A right click on a row of the window shows a menu (2026-12-01): Play, Enqueue,
+    and for a file Show in Folder. The row is picked first, as by a press; on one of
+    several tracks picked the menu is about all of them. On an artist, an album, a
+    folder, a genre, a playlist or a place, Play plays every track of it. It is one of
+    the app's menus (`Menu::LibraryRow`), shown by a shell as it shows the others.
   - [ ] A list of plays by date (today there is how often and when last).
 
 ### The repository
@@ -803,6 +808,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-01, the library: a right click on a row shows Play, Enqueue and Show in
+  Folder.
 - 2026-12-01, the library has a place Albums: every album as a tile with its cover.
 - 2026-12-01, the library: every list sorts by its columns, a search narrows every
   list and keeps what is picked, names compare without accents (index version 6).

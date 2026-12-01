@@ -4,11 +4,11 @@
 
 use std::time::{Duration, Instant};
 
-use alpaca_ui::browser::{Outcome, Spot};
+use alpaca_ui::browser::{Outcome, Pane, Spot};
 use alpaca_ui::list::Hit;
 
 use super::window::LIBRARY_WINDOW;
-use crate::App;
+use crate::{command, App, Menu, Request};
 
 /// How soon a second press on a row follows the first to count as a double click.
 const TWICE: Duration = Duration::from_millis(500);
@@ -132,6 +132,87 @@ impl App {
         self.keep_library_frame();
         self.library_did(outcome);
         true
+    }
+
+    /// A click of the other button at `x`, `y`: the row under it shows its menu. The row
+    /// is picked first, as by a press, unless it is one of the tracks picked already:
+    /// the menu is then about all of those. True when the window is there.
+    pub(crate) fn library_right(&mut self, x: i32, y: i32) -> bool {
+        let Some(local) = self.library_local(x, y) else {
+            return false;
+        };
+        let Some(window) = self.library.window.as_mut() else {
+            return false;
+        };
+        let Some(Spot::In(pane, Hit::Row(row))) = window.browser.spot(local.0, local.1) else {
+            return true;
+        };
+        let list = window.browser.list(pane);
+        let among = |(first, last): &(usize, usize)| (*first..=*last).contains(&row);
+        let picked = pane == Pane::Tracks && list.picked().iter().any(among);
+        window.menu_at = Some((pane, row));
+        if !picked {
+            // not the second half of a double click, whatever was pressed just before,
+            // and alone, whatever key was held with the press before
+            window.last_row = None;
+            window.browser.held_keys = (false, false);
+            self.library_down(x, y);
+            self.library_up(x, y);
+        }
+        if let Some(window) = self.library.window.as_mut() {
+            window.last_row = None;
+            // a row of another list is all its tracks: none of them picked apart
+            if pane != Pane::Tracks {
+                window.browser.choose(Pane::Tracks, None);
+            }
+        }
+        self.focus(LIBRARY_WINDOW);
+        self.request(Request::Popup {
+            menu: Menu::LibraryRow,
+            at: None,
+        });
+        true
+    }
+
+    /// Does what the library's menu asks, of the row it was shown for: plays it, adds it
+    /// to the playlist, or shows the folder of the track.
+    pub(crate) fn library_command(&mut self, id: i32) {
+        let Some(window) = self.library.window.as_mut() else {
+            return;
+        };
+        let tracks = window.menu_at.is_none_or(|(pane, _)| pane == Pane::Tracks);
+        match id {
+            // of another list than the tracks: every track of the row, once a source
+            // that has yet to say them has
+            command::LIBRARY_PLAY if !tracks => self.library_did(Outcome::PlayAll),
+            command::LIBRARY_ENQUEUE if !tracks => {
+                window.add = true;
+                self.library_did(Outcome::Changed);
+            }
+            command::LIBRARY_PLAY => self.library_did(Outcome::Play),
+            command::LIBRARY_ENQUEUE => self.library_did(Outcome::Enqueue),
+            command::LIBRARY_REVEAL => {
+                if let Some(file) = self.library_picked_file() {
+                    self.request(Request::Reveal(file));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The file of the track the library's menu is about; `None` with no such track, and
+    /// for a music source's track.
+    pub(crate) fn library_picked_file(&self) -> Option<std::path::PathBuf> {
+        let (window, index) = (self.library.window.as_ref()?, self.library.index.as_ref()?);
+        // the track the menu was asked for, else the one chosen
+        let row = match window.menu_at {
+            Some((Pane::Tracks, row)) => row,
+            Some(_) => return None,
+            None => window.browser.list(Pane::Tracks).chosen()?,
+        };
+        let track = window.tracks(index, row, 1).pop()?;
+        let file = std::path::PathBuf::from(track.location);
+        alpaca_sources::parts(&file).is_none().then_some(file)
     }
 
     pub(crate) fn library_hover(&mut self, x: i32, y: i32) -> bool {
