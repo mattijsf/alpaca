@@ -1,0 +1,21 @@
+[package]
+name = "alpaca-shelves"
+description = "What a Media Library shows beside its index: the places to look at it from, and what it asks the music sources while it shows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["threads"]
+# `Asks::default()`, which asks each question on a thread it starts; without it a
+# host hands `Asks::new` what starts one
+threads = []
+
+[dependencies]
+alpaca-library = { workspace = true }
+alpaca-sources = { workspace = true }
+
+[lints]
+workspace = true

@@ -14,11 +14,12 @@ alpaca-dsp:
 alpaca-sources:
 alpaca-tags:
 alpaca-library:
+alpaca-shelves: alpaca-library alpaca-sources
 alpaca-player: alpaca-dsp alpaca-sources alpaca-tags
 alpaca-audio: alpaca-player
 alpaca-ui:
 alpaca-skin:
-alpaca-app: alpaca-dsp alpaca-sources alpaca-library alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
+alpaca-app: alpaca-dsp alpaca-sources alpaca-library alpaca-shelves alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
 alpaca-desktop: alpaca-app alpaca-player
 alpaca-android: alpaca-library
 # for tests only: every crate may name it under its dev-dependencies

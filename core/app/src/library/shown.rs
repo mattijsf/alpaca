@@ -426,7 +426,7 @@ impl App {
             side: &|row| {
                 vec![match side.get(row) {
                     Some(SideRow::Head(name)) => (*name).to_string(),
-                    Some(SideRow::At(_, name, _)) => name.clone(),
+                    Some(SideRow::At(_, name)) => name.clone(),
                     None => String::new(),
                 }]
             },

@@ -12,6 +12,7 @@ walkit = { workspace = true }
 alpaca-dsp = { workspace = true }
 alpaca-sources = { workspace = true }
 alpaca-library = { workspace = true }
+alpaca-shelves = { workspace = true }
 alpaca-tags = { workspace = true }
 alpaca-player = { workspace = true }
 alpaca-audio = { workspace = true }

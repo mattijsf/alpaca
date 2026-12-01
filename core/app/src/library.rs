@@ -10,7 +10,6 @@
 
 mod again;
 mod art;
-mod asks;
 mod beyond;
 mod input;
 mod kept;
@@ -84,7 +83,7 @@ pub(super) struct Library {
     covers: art::Covers,
     cover: art::Covers,
     /// What the window asked the music sources, and their answers.
-    asks: asks::Asks,
+    asks: alpaca_shelves::Asks,
     /// The file that plays, and whether its play was counted yet.
     heard: Option<(PathBuf, bool)>,
     /// Plays counted that the index did not take yet, each with when it was: a scan was

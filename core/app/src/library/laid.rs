@@ -6,66 +6,30 @@
 use std::path::{Path, PathBuf};
 
 use alpaca_library::{Index, Scope, View, FILES};
-use alpaca_sources::Group;
+use alpaca_shelves::{side_rows, Asked};
 use alpaca_ui::browser::{Head, Pane};
 use alpaca_ui::icon::Icon;
 use alpaca_ui::list::Column;
 
 use super::window::{
-    named, some, Place, Shelf, Window, ADD_FOLDER, PLAYLISTS_NAME, REFRESH, SOURCE_COLUMN,
+    named, some, Place, Shelf, SideRow, Window, ADD_FOLDER, REFRESH, SOURCE_COLUMN,
 };
 
-/// A row of the list down the side.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum SideRow {
-    /// A heading over the places after it.
-    Head(&'static str),
-    /// A place, what it is called and its icon.
-    At(Place, String, Icon),
-}
-
-/// The rows of the list down the side: the places every library has under their
-/// headings, and when there is a music source the playlists and each of `sources`. A
-/// source among `open` has those of `lists` that are its playlists under it: each is a
-/// playlist with what its source is known by.
-pub(super) fn side_rows(
-    sources: &[Shelf],
-    lists: &[(String, Group)],
-    open: &[String],
-) -> Vec<SideRow> {
-    let at = |place, name: &str, icon| SideRow::At(place, name.to_string(), icon);
-    let mut rows = vec![
-        SideRow::Head("Library"),
-        at(Place::Audio, "Music", Icon::Music),
-        at(Place::Albums, "Albums", Icon::Album),
-        at(Place::Folders, "Folders", Icon::Folder),
-        at(Place::Genres, "Genres", Icon::Genre),
-        SideRow::Head("Lists"),
-        at(Place::Added, "Recently Added", Icon::Added),
-        at(Place::MostPlayed, "Most Played", Icon::Most),
-        at(Place::LastPlayed, "Recently Played", Icon::Recent),
-        at(Place::Unplayed, "Never Played", Icon::Never),
-    ];
-    if sources.is_empty() {
-        return rows;
+/// The icon of a place down the side.
+fn icon(place: Place) -> Icon {
+    match place {
+        Place::Audio => Icon::Music,
+        Place::Albums => Icon::Album,
+        Place::Folders => Icon::Folder,
+        Place::Genres => Icon::Genre,
+        Place::Added => Icon::Added,
+        Place::MostPlayed => Icon::Most,
+        Place::LastPlayed => Icon::Recent,
+        Place::Unplayed => Icon::Never,
+        Place::Source(FILES) => Icon::Files,
+        Place::Source(_) => Icon::Source,
+        Place::Playlists | Place::List(_) => Icon::Playlist,
     }
-    rows.push(at(Place::Playlists, PLAYLISTS_NAME, Icon::Playlist));
-    rows.push(SideRow::Head("Sources"));
-    for shelf in sources {
-        let icon = if shelf.row == FILES {
-            Icon::Files
-        } else {
-            Icon::Source
-        };
-        rows.push(at(Place::Source(shelf.row), &shelf.name, icon));
-        // the files have no key, and no playlists
-        let own = lists.iter().enumerate();
-        let own = own.filter(|(_, (of, _))| !of.is_empty() && *of == shelf.key);
-        // out of sight until the listener has them shown
-        let own = own.filter(|_| open.contains(&shelf.key));
-        rows.extend(own.map(|(n, (_, list))| at(Place::List(n), &list.name, Icon::Playlist)));
-    }
-    rows
 }
 
 /// A column of the tracks.
@@ -215,22 +179,18 @@ impl Window {
             .found
             .picked()
             .and_then(|(at, _)| self.sources.get(*at));
-        let source = listed.or(found).map(|shelf| shelf.name.as_str());
         // the place of all the playlists searches the one picked, and what a search
         // found at a source is not searched again
         let searches = found.is_none() && (self.place() != Place::Playlists || list.is_some());
         let typed = searches && !self.browser.field.text().trim().is_empty();
-        match (self.asking, source, typed) {
-            (true, Some(source), _) => format!("Asking {source}…"),
-            (true, None, _) => "Asking the sources…".to_string(),
-            (false, Some(source), _) if self.unanswered => format!("{source} did not answer"),
-            (false, _, true) => "Nothing found".to_string(),
-            (false, Some(source), false) if listed.is_some() => {
-                format!("{source} gave no tracks for this playlist")
-            }
-            (false, Some(source), false) => format!("{source} gave no tracks for it"),
-            (false, None, false) => String::new(),
-        }
+        let listed = listed.map(|shelf| shelf.name.as_str());
+        let found = found.map(|shelf| shelf.name.as_str());
+        let asked = match (self.asking, self.unanswered) {
+            (true, _) => Asked::Asking,
+            (false, true) => Asked::Unanswered,
+            (false, false) => Asked::Answered,
+        };
+        alpaca_shelves::note(asked, listed, found, typed)
     }
 
     /// What the place picked is kept by for the next time the window opens: its name,
@@ -248,7 +208,7 @@ impl Window {
     pub(super) fn place_name(&self) -> &str {
         let row = self.browser.list(Pane::Side).chosen();
         match row.and_then(|row| self.side.get(row)) {
-            Some(SideRow::At(_, name, _)) => name,
+            Some(SideRow::At(_, name)) => name,
             _ => "",
         }
     }
@@ -256,7 +216,7 @@ impl Window {
     /// Whether the tracks are a playlist's: of the one picked among all of them, or of
     /// one picked down the side.
     pub(super) fn in_list(&self) -> bool {
-        matches!(self.place(), Place::Playlists | Place::List(_))
+        self.place().in_list()
     }
 
     /// Lays out the list down the side for the sources there are. The place picked
@@ -273,7 +233,7 @@ impl Window {
         let heads = self.side.iter().enumerate();
         let heads = heads.filter(|(_, row)| matches!(row, SideRow::Head(_)));
         let icons = self.side.iter().map(|row| match row {
-            SideRow::At(_, _, icon) => Some(*icon),
+            SideRow::At(place, _) => Some(icon(*place)),
             SideRow::Head(_) => None,
         });
         let (heads, icons) = (heads.map(|(at, _)| at).collect(), icons.collect());
@@ -290,8 +250,8 @@ impl Window {
                 return None;
             };
             let shelf = self.sources.iter().find(|shelf| shelf.row == *source)?;
-            let has = self.lists.iter().any(|(of, _)| *of == shelf.key);
-            (has && !shelf.key.is_empty()).then(|| (at, self.open.contains(&shelf.key)))
+            let has = shelf.lists(&self.lists).next().is_some();
+            has.then(|| (at, self.open.contains(&shelf.key)))
         });
         let folds = folds.collect();
         self.browser.set_folds(folds);

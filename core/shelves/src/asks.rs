@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Questions to the music sources that the library's window asks while it shows: a
-//! source's playlists, a playlist's tracks, what a search finds among all a source could
-//! play. A source may take its time, so each question is asked on a separate thread and
-//! its answer kept, and the window draws with what there is so far.
+//! Questions to the music sources that a library asks while it shows: a source's
+//! playlists, a playlist's tracks, what a search finds among all a source could play. A
+//! source may take its time, so each question is asked apart from the thread that draws
+//! ([`Spawn`]) and its answer kept, and the library shows what there is so far.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -32,8 +32,15 @@ enum Known {
     Failed(Instant),
 }
 
+/// What starts the work it is handed so that the thread it is called on does not wait
+/// for it: on another thread, as a rule. False when it could not be started, and then the
+/// work is not kept: a question it was for is asked again by the next look. What says
+/// true has to run the work, or the question waits for good.
+pub type Spawn = fn(Box<dyn FnOnce() + Send>) -> bool;
+
 /// The questions asked and their answers.
-pub(super) struct Asks {
+pub struct Asks {
+    spawn: Spawn,
     answering: Sender<(Key, Option<Answer>)>,
     answers: Receiver<(Key, Option<Answer>)>,
     known: HashMap<Key, Known>,
@@ -43,10 +50,23 @@ pub(super) struct Asks {
     came: u64,
 }
 
+#[cfg(feature = "threads")]
 impl Default for Asks {
+    /// Each question on a thread started for it.
     fn default() -> Asks {
+        Asks::new(|work| {
+            let thread = std::thread::Builder::new().name("library ask".into());
+            thread.spawn(work).is_ok()
+        })
+    }
+}
+
+impl Asks {
+    /// No question asked yet; `spawn` starts the asking of each.
+    pub fn new(spawn: Spawn) -> Asks {
         let (answering, answers) = channel();
         Asks {
+            spawn,
             answering,
             answers,
             known: HashMap::new(),
@@ -64,7 +84,9 @@ fn key(source: &dyn MusicSource, question: &Question) -> Key {
 impl Asks {
     /// The answer of `source` to `question`, of `most` tracks or groups at most, asked a
     /// page at a time. `None` while it is being asked, which starts with the first call.
-    pub(super) fn get(
+    /// A source that could not say has an empty answer for a while, and is asked again
+    /// by the first look after that.
+    pub fn get(
         &mut self,
         source: &Arc<dyn MusicSource>,
         question: &Question,
@@ -96,8 +118,7 @@ impl Asks {
         let work = move || {
             let _ = answering.send((asked, whole(source.as_ref(), &question, most)));
         };
-        let thread = std::thread::Builder::new().name("library ask".into());
-        if thread.spawn(work).is_ok() {
+        if (self.spawn)(Box::new(work)) {
             self.known.insert(key.clone(), Known::Waiting);
             self.order.push_back(key);
         }
@@ -105,11 +126,7 @@ impl Asks {
     }
 
     /// The answer of `source` to `question` when it came already; nothing is asked.
-    pub(super) fn known(
-        &self,
-        source: &Arc<dyn MusicSource>,
-        question: &Question,
-    ) -> Option<Arc<Answer>> {
+    pub fn known(&self, source: &Arc<dyn MusicSource>, question: &Question) -> Option<Arc<Answer>> {
         match self.known.get(&key(source.as_ref(), question)) {
             Some(Known::Answer(answer)) => Some(answer.clone()),
             _ => None,
@@ -117,7 +134,7 @@ impl Asks {
     }
 
     /// Takes the answers that came since the last look. True when one did.
-    pub(super) fn take(&mut self) -> bool {
+    pub fn take(&mut self) -> bool {
         let mut any = false;
         while let Ok((key, answer)) = self.answers.try_recv() {
             // an answer to a question that was let go meanwhile is of no use
@@ -152,27 +169,27 @@ impl Asks {
     }
 
     /// Whether a question is being asked.
-    pub(super) fn waiting(&self) -> bool {
+    pub fn waiting(&self) -> bool {
         self.known
             .values()
             .any(|known| matches!(known, Known::Waiting))
     }
 
     /// Whether a source could not answer and is to be asked again.
-    pub(super) fn failed(&self) -> bool {
+    pub fn failed(&self) -> bool {
         self.known
             .values()
             .any(|known| matches!(known, Known::Failed(_)))
     }
 
     /// How many answers came so far.
-    pub(super) fn came(&self) -> u64 {
+    pub fn came(&self) -> u64 {
         self.came
     }
 
     /// Lets go of the answer of `source` to `question`: the next look asks it again. A
     /// question that is being asked just now stays: its answer is the new one.
-    pub(super) fn forget_one(&mut self, source: &Arc<dyn MusicSource>, question: &Question) {
+    pub fn forget_one(&mut self, source: &Arc<dyn MusicSource>, question: &Question) {
         let key = key(source.as_ref(), question);
         if matches!(self.known.get(&key), Some(Known::Waiting)) {
             return;
@@ -183,7 +200,7 @@ impl Asks {
     }
 
     /// Lets go of every answer: the next look asks again.
-    pub(super) fn forget(&mut self) {
+    pub fn forget(&mut self) {
         self.known.clear();
         self.order.clear();
         self.came += 1;

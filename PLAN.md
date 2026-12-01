@@ -580,6 +580,16 @@ they come back in this order (What to do next has it too):
   looks for the system's Arial and Tahoma by path; `alpaca-ui` reads fonts with the skin
   engine's reader. An interface over the skin engine waits for a second engine to shape
   it: the app calls walkit's runtime directly in 54 places.
+  - [x] What a library shows beside its index is a crate with no window in it
+    (2026-12-02), `alpaca-shelves`: the places (`Place`, `side_rows`), which tracks of the
+    index each has, the questions to the music sources and their answers (`Asks`, with
+    what starts a question handed in, so the crate starts no thread unless its
+    `threads` feature says so; it does ask the clock, for when a source that could
+    not answer is asked again), a source's track as a list has it and what an empty
+    list says. The desktop's window lays them out and draws what it drew (the pictures
+    of a run before and after are the same bytes). The rest of what that window decides, what a pick in one list does to the
+    others and what is asked of a source when, is still in `alpaca-app`, written against
+    the window's lists.
   - [x] The Android app's library of the phone's music is the shared index (2026-12-01):
     `core/android` is a JNI library over `alpaca-library`, the app's `:core:shared` module
     builds it for arm64 and x86-64 and, for the unit tests, for the machine it builds on, and
@@ -875,6 +885,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-02, the library's places and its questions to the sources are a crate with
+  no window in it (`alpaca-shelves`). No change to what the app does.
 - 2026-12-01, Android: the phone's music is in the index the desktop has, through a JNI
   library (`core/android`). The library window is as it was but for how a search finds
   songs.

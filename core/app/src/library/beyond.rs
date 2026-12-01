@@ -15,10 +15,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use alpaca_library::{Index, Track, FILES};
+use alpaca_shelves::lent::{has, same, track};
+use alpaca_shelves::Asks;
 use alpaca_sources::{Group, Kind, MusicSource, Question};
 use alpaca_ui::browser::Pane;
 
-use super::asks::Asks;
 use super::window::{Place, Shelf, Window, BROADLY, MOST};
 
 /// How long the typing has to rest before a source is asked what it finds.
@@ -106,41 +107,10 @@ fn of<'a>(sources: &'a [Arc<dyn MusicSource>], shelf: &Shelf) -> Option<&'a Arc<
     sources.iter().find(|source| source.id() == shelf.key)
 }
 
-/// Whether the two names are one, however they are capitalized.
-fn same(one: &str, other: &str) -> bool {
-    one.to_lowercase() == other.to_lowercase()
-}
-
 /// What the tracks beyond the index were worked out for: the place, the playlist picked,
 /// what is searched, whether the typing and the picking rested, how many answers the
 /// sources gave and the index's ordering.
 pub(super) type Stamp = (Place, Option<usize>, String, (bool, bool), u64, i64);
-
-/// A source's track as the window's list has it, played from its place at the source.
-fn track(shelf: &Shelf, track: &alpaca_sources::Track) -> Track {
-    let location = alpaca_sources::address(&shelf.key, &track.id);
-    Track {
-        id: 0,
-        location: location.to_string_lossy().into_owned(),
-        source: shelf.row,
-        title: track.title.clone(),
-        artist: track.artist.clone(),
-        album: track.album.clone(),
-        genre: track.genre.clone(),
-        year: track.year,
-        track: track.number,
-        length_ms: track.length_ms,
-        plays: 0,
-        album_id: 0,
-    }
-}
-
-/// Whether every word of `typed` is in the track's title, artist or album.
-fn has(track: &alpaca_sources::Track, typed: &str) -> bool {
-    let all = format!("{} {} {}", track.title, track.artist, track.album).to_lowercase();
-    let typed = typed.to_lowercase();
-    typed.split_whitespace().all(|word| all.contains(word))
-}
 
 impl Window {
     /// Whether the typing has not rested long enough yet for the sources to be asked.

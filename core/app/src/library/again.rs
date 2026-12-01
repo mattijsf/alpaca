@@ -117,7 +117,7 @@ impl Window {
         self.sources(index);
         // the place the window was left at the last time
         let wanted = self.wanted.take().and_then(|wanted| {
-            let is = |row: &SideRow| matches!(row, SideRow::At(_, name, _) if *name == wanted);
+            let is = |row: &SideRow| matches!(row, SideRow::At(_, name) if *name == wanted);
             self.side.iter().position(is)
         });
         if let Some(row) = wanted.filter(|row| self.browser.list(Pane::Side).chosen() != Some(*row))
@@ -139,7 +139,7 @@ impl Window {
         let lends = keep != Keep::Named;
         let place = self.place();
         // the playlists are the sources' to say, and nothing of them is the index's
-        if matches!(place, Place::Playlists | Place::List(_)) {
+        if place.in_list() {
             return;
         }
         let lists = [Pane::Artists, Pane::Albums, Pane::Tracks];

@@ -9,15 +9,17 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use alpaca_library::{Group, Index, Kind, Scope, Sort, Track, View, FILES};
+use alpaca_library::{Group, Index, Kind, Sort, Track, View};
 use alpaca_ui::browser::{Browser, Narrow, Pane};
 use alpaca_ui::paint::Shape;
 use alpaca_ui::{Canvas, Rect};
 
+pub(super) use alpaca_shelves::{Place, Shelf, SideRow};
+
 use super::art::key;
 use super::beyond::Found;
+pub(super) use super::laid::Col;
 use super::laid::{album_cells, all_of, inside};
-pub(super) use super::laid::{Col, SideRow};
 
 /// The id of the library's window among the windows a shell shows.
 pub const LIBRARY_WINDOW: u32 = 0x8000_0005;
@@ -29,53 +31,11 @@ pub(super) const NARROWED_BY: usize = 2000;
 pub(super) const BROADLY: usize = 100_000;
 /// The most tracks that play or join the playlist in one go.
 pub(super) const MOST: usize = 5000;
-/// A place down the side: a way to look at the library.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Place {
-    /// All the music, with artists and albums to narrow it by.
-    Audio,
-    /// All the albums by their covers, and the tracks of the one picked.
-    Albums,
-    /// The music by the folders it lies in.
-    Folders,
-    /// The music by genre.
-    Genres,
-    /// The tracks by when they joined the library, the newest first.
-    Added,
-    /// The tracks that were played, the most played first.
-    MostPlayed,
-    /// The tracks that were played, the last played first.
-    LastPlayed,
-    /// The tracks that never were.
-    Unplayed,
-    /// One source alone, the files or a music source by its row in the index: all it
-    /// has, with its artists and albums to narrow it by.
-    Source(i64),
-    /// The playlists the music sources have, asked of them while the window shows.
-    Playlists,
-    /// One of those playlists, by its place among them: a row under its source.
-    List(usize),
-}
-
-/// A source as the window has it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Shelf {
-    /// Its row in the index: [`FILES`], or a catalog's.
-    pub(super) row: i64,
-    /// What the music source is known by; empty for the files.
-    pub(super) key: String,
-    /// What it is called.
-    pub(super) name: String,
-}
 
 /// What the button says that adds a folder to those of the library.
 pub(super) const ADD_FOLDER: &str = "Add Folder…";
 /// What the button says that asks the sources for their playlists again.
 pub(super) const REFRESH: &str = "Refresh";
-/// What the place of the sources' playlists is called.
-pub(super) const PLAYLISTS_NAME: &str = "Playlists";
-/// What the listener's files are called among the sources.
-const FILES_NAME: &str = "Files";
 /// The title of the column that says which source a track is of.
 pub(super) const SOURCE_COLUMN: &str = "Source";
 /// The setting that keeps where the window is and how large: left, top, width, height.
@@ -311,39 +271,23 @@ impl Window {
 
     /// The one source the lists are of; `None` for all the music as one.
     pub(super) fn source(&self) -> Option<i64> {
-        match self.place() {
-            Place::Source(source) => Some(source),
-            _ => None,
-        }
+        self.place().source()
     }
 
     /// Whether the place picked has artists and albums to narrow its tracks by.
     pub(super) fn by_artist(&self) -> bool {
-        matches!(self.place(), Place::Audio | Place::Source(_))
+        self.place().by_artist()
     }
 
     /// Whether the place picked has a list of albums.
     pub(super) fn has_albums(&self) -> bool {
-        self.by_artist() || self.place() == Place::Albums
+        self.place().has_albums()
     }
 
     /// The sources as the index has them now: a row each down the side, and a column
     /// that says which a track is of. With no music source there is neither.
     pub(super) fn sources(&mut self, index: &Index) {
-        let catalogs = index.catalogs().unwrap_or_default();
-        self.sources.clear();
-        if !catalogs.is_empty() {
-            self.sources.push(Shelf {
-                row: FILES,
-                key: String::new(),
-                name: FILES_NAME.to_string(),
-            });
-        }
-        self.sources.extend(catalogs.into_iter().map(|c| Shelf {
-            row: c.id,
-            key: c.by,
-            name: c.name,
-        }));
+        self.sources = alpaca_shelves::shelves(index.catalogs().unwrap_or_default());
         // a source that is no more leaves all the music picked
         if !self.lay_side() {
             self.picked(index, Pane::Side);
@@ -354,25 +298,10 @@ impl Window {
     /// album, artist or folder picked in it, searched for what the field holds, in the
     /// order a column's title asked for.
     pub(super) fn view(&self) -> View {
-        let narrowed = match (self.album, &self.artist) {
-            (Some(album), _) => Scope::Album(album),
-            (None, Some((folder, _))) if self.place() == Place::Folders => Scope::Folder(*folder),
-            (None, Some((genre, _))) if self.place() == Place::Genres => Scope::Genre(*genre),
-            (None, Some((artist, _))) => Scope::Artist(*artist),
-            (None, None) => Scope::All,
-        };
+        let place = self.place();
+        let first = self.artist.as_ref().map(|(id, _)| *id);
         // the place says which tracks and how they come until a column's title is pressed
-        let (scope, first) = match self.place() {
-            Place::Audio | Place::Albums | Place::Folders | Place::Genres | Place::Source(_) => {
-                (narrowed, (Sort::Library, false))
-            }
-            // its tracks are not the index's
-            Place::Playlists | Place::List(_) => (Scope::All, (Sort::Library, false)),
-            Place::Added => (Scope::All, (Sort::Added, true)),
-            Place::MostPlayed => (Scope::Played, (Sort::Plays, true)),
-            Place::LastPlayed => (Scope::Played, (Sort::LastPlayed, true)),
-            Place::Unplayed => (Scope::Unplayed, (Sort::Library, false)),
-        };
+        let (scope, first) = place.tracks(place.narrowed(self.album, first));
         // the number and the source are the library's own order
         let (sort, turned) = match self.sort {
             Some((Col::Title, turned)) => (Sort::Title, turned),

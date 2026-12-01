@@ -39,6 +39,7 @@ dependencies = [
  "alpaca-library",
  "alpaca-player",
  "alpaca-scratch",
+ "alpaca-shelves",
  "alpaca-skin",
  "alpaca-sources",
  "alpaca-tags",
@@ -118,6 +119,14 @@ dependencies = [
 [[package]]
 name = "alpaca-scratch"
 version = "0.1.0"
+
+[[package]]
+name = "alpaca-shelves"
+version = "0.1.0"
+dependencies = [
+ "alpaca-library",
+ "alpaca-sources",
+]
 
 [[package]]
 name = "alpaca-skin"
