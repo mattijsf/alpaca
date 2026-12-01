@@ -241,6 +241,23 @@ class IndexedPhoneLibraryTest : BrowseSourceContractTest() {
         }
 
     @Test
+    fun `the songs a search finds come as the library has them, album by album`() =
+        runTest {
+            val source = createSource(shelf()) as IndexedPhoneLibrary
+
+            // Muse before Portishead, Absolution (2003) before The Wow! Signal (2014), and
+            // that album's tracks by their numbers
+            assertEquals(
+                listOf("Stockholm Syndrome", "The Dark Forest", "Cryogen", "Hexagons", "Space Debris"),
+                source.search("muse", 10).map { it.title },
+            )
+            assertEquals(
+                listOf("Stockholm Syndrome", "The Dark Forest"),
+                source.searchSections("muse", 2).tracks.map { it.title },
+            )
+        }
+
+    @Test
     fun `a search ignores case and accents`() =
         runTest {
             val source = createSource(shelf()) as IndexedPhoneLibrary

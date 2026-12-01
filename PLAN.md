@@ -596,7 +596,14 @@ they come back in this order (What to do next has it too):
     its earliest; a row that shows a track's number shows none for a file that has none,
     where it showed its place on the album; files tagged as by "Various Artists" are
     with the compilations. Run on a Pixel 9 Pro as a device test: the packaged library
-    lists 5,000 tracks into a file and answers. Still Kotlin: what is kept of a source behind a server (`LibraryIndex`), all
+    lists 5,000 tracks into a file and answers. Measured there with made-up tracks,
+    20,000 and 100,000 of them: a first listing takes 3 s and 31 s, during which the
+    window waits; the phone listed again with nothing changed 0.3 s and 1 s; a phone
+    that did not change 4 ms; a key typed into the search 2 to 9 ms for the songs, in
+    the library's order (by title it was 40 to 270 ms, so they come in that order
+    now), and 1 to 8 ms for the artists and the albums; every album 17 and 27 ms.
+    The first listing is the cost to look at next: the window could show what the index
+    has while it is listed, as the desktop's does. Still Kotlin: what is kept of a source behind a server (`LibraryIndex`), all
     the sources as one (`AllLibrary`), the plays (`PlayLog`), and the phone's folders,
     which come from its media index since the shared index files folders for files only.
 

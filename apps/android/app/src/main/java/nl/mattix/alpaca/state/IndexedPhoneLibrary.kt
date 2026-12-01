@@ -187,15 +187,17 @@ class IndexedPhoneLibrary(
         }
 
     /**
-     * The tracks a search finds, by title. What is typed with no letter or digit in it finds
-     * none: the index searches by words, and would take it for nothing typed.
+     * The tracks a search finds, in the library's order: by album artist, album and number,
+     * which is the order the index finds them in and costs it no sorting. What is typed with no
+     * letter or digit in it finds none: the index searches by words, and would take it for
+     * nothing typed.
      */
     private fun found(
         query: String,
         limit: Int,
     ): List<Track> {
         if (query.none { it.isLetterOrDigit() }) return emptyList()
-        return index.tracks(IndexView(SOURCE, search = query, sort = IndexSort.TITLE), most = limit).map(rows::track)
+        return index.tracks(IndexView(SOURCE, search = query), most = limit).map(rows::track)
     }
 
     override suspend fun albumOf(track: Track): LibraryAlbum? = read(null) { homeOf(track)?.let(rows::album) }
