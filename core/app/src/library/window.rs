@@ -29,8 +29,9 @@ pub const LIBRARY_WINDOW: u32 = 0x8000_0005;
 /// typing rests, and then narrows them when it finds no more than [`BROADLY`].
 pub(super) const NARROWED_BY: usize = 2000;
 pub(super) const BROADLY: usize = 100_000;
-/// The most tracks that play or join the playlist in one go.
-pub(super) const MOST: usize = 5000;
+/// The most tracks that play or join the playlist in one go: as many as a source is
+/// asked for of what is picked.
+pub(super) const MOST: usize = alpaca_shelves::looks::TRACKS;
 
 /// What the button says that adds a folder to those of the library.
 pub(super) const ADD_FOLDER: &str = "Add Folder…";

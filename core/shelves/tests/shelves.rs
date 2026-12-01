@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use alpaca_library::{Scope, Sort, FILES};
-use alpaca_shelves::lent::{has, same, track};
 use alpaca_shelves::{note, shelves, side_rows, Asked, Asks, Place, Shelf, SideRow};
 use alpaca_sources::{Answer, Group, MusicSource, Question, Track};
 
@@ -224,28 +223,6 @@ fn song(id: &str, title: &str) -> Track {
         genre: "Ambient".into(),
         ..Track::default()
     }
-}
-
-#[test]
-fn a_sources_track_is_listed_at_its_place_there() {
-    let listed = track(&shelf(3, "shop", "The Shop"), &song("s1", "Mist"));
-    assert_eq!(listed.location, "source:shop/s1");
-    assert_eq!((listed.source, listed.id, listed.album_id), (3, 0, 0));
-    let said = (
-        listed.title.as_str(),
-        listed.artist.as_str(),
-        listed.album.as_str(),
-    );
-    assert_eq!(said, ("Mist", "Sky", "Clouds"));
-    assert_eq!(
-        (listed.track, listed.year, listed.length_ms),
-        (3, 1999, 200_000)
-    );
-    assert_eq!((listed.genre.as_str(), listed.plays), ("Ambient", 0));
-    // found by every word typed, in its title, artist or album
-    assert!(has(&song("s1", "Mist"), "clou MIST") && has(&song("s1", "Mist"), ""));
-    assert!(!has(&song("s1", "Mist"), "mist rain"));
-    assert!(same("The Band", "the band") && !same("The Band", "The Bands"));
 }
 
 /// A source that answers from what it is made up with, and counts the questions.

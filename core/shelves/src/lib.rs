@@ -3,7 +3,8 @@
 //! What a Media Library shows beside its index, with no window in it: the places a
 //! listener looks at the library from and the tracks each has ([`Place`], [`side_rows`]),
 //! what is asked of the music sources while a library shows and what they answered
-//! ([`Asks`]), a source's track as the library lists it ([`lent`]), and what the place of
+//! ([`Asks`]), the playlists the sources have ([`lists`]), what is asked of a source for
+//! what a listener picked and what comes of its answer ([`looks`]), and what the place of
 //! the tracks says while it is empty ([`note`]).
 //!
 //! A window lays these out and draws them, as the desktop's does in `alpaca-app`; it
@@ -22,7 +23,9 @@
 #![forbid(unsafe_code)]
 
 mod asks;
-pub mod lent;
+mod lent;
+pub mod lists;
+pub mod looks;
 mod notes;
 mod places;
 

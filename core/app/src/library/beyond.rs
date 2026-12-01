@@ -1,44 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What the library's window shows that the index does not hold, asked of the music
-//! sources while the window shows ([`Asks`]): their playlists and a playlist's tracks,
-//! and under what a search finds in the index what it finds among all a source could
-//! play: tracks, and artists and albums ([`Found`]) whose tracks are asked for when one
-//! is picked.
-//!
-//! An artist picked that a source has, one a search found there or one the source lists
-//! ([`Index::lent`]), shows more than the index holds of it: after the index's albums
-//! those the source says the artist has, and after the index's tracks what the source
-//! says the artist plays.
+//! What the library's window shows that the index does not hold: the sources'
+//! playlists and a playlist's tracks, and what a search or the artist picked has at the
+//! sources ([`Found`]). What is asked of a source and what comes of its answer is
+//! `alpaca-shelves`' to say ([`alpaca_shelves::looks`], [`alpaca_shelves::lists`]); here
+//! the window says what is picked and whether the typing and the picking rest, and puts
+//! what came into its lists: the tracks, the found artists and albums, and the playlists,
+//! with the one picked found again or its source picked when it is gone.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use alpaca_library::{Index, Track, FILES};
-use alpaca_shelves::lent::{has, same, track};
+use alpaca_library::Index;
+use alpaca_shelves::lists::{forgotten, found_again, gathered};
+use alpaca_shelves::looks::{Lent, Picked};
 use alpaca_shelves::Asks;
-use alpaca_sources::{Group, Kind, MusicSource, Question};
+use alpaca_sources::{Group, MusicSource};
 use alpaca_ui::browser::Pane;
 
-use super::window::{Place, Shelf, Window, BROADLY, MOST};
+use super::window::{Place, Shelf, Window, BROADLY};
 
 /// How long the typing has to rest before a source is asked what it finds.
 const RESTED: Duration = Duration::from_millis(300);
-/// The fewest letters a source is asked to find.
-const SHORTEST: usize = 2;
-/// The most tracks a source's search is taken to find, and the most playlists of a
-/// source.
-const FOUND: usize = 100;
-const LISTS: usize = 1000;
-/// The most artists, and the most albums, one source's search adds to the lists.
-const GROUPS: usize = 50;
-/// The most albums of an artist a source is taken to have.
-const ALBUMS: usize = 500;
 /// What stands between a found album's name and who it is by.
 const BY: &str = " · ";
-
-/// A group a source has: the place of the source among the window's, and the group.
-pub(super) type Lent = (usize, Group);
 
 /// The artists and the albums a search found at the sources that the index does not
 /// hold. They are rows of the lists of artists and of albums, after the index's.
@@ -87,26 +72,6 @@ impl Found {
     }
 }
 
-/// What a look at the sources gave: the tracks the window shows beyond the index's, the
-/// artists and the albums that end their lists, and whether a source is still asked.
-#[derive(Default)]
-struct Look {
-    beyond: Vec<Track>,
-    artists: Vec<Lent>,
-    albums: Vec<Lent>,
-    asking: bool,
-    /// Whether the source of the playlist picked could not say its tracks.
-    failed: bool,
-}
-
-/// The questions asked so far, and the music sources there are to ask.
-type Asked<'a> = (&'a mut Asks, &'a [Arc<dyn MusicSource>]);
-
-/// The music source the window has as `shelf`.
-fn of<'a>(sources: &'a [Arc<dyn MusicSource>], shelf: &Shelf) -> Option<&'a Arc<dyn MusicSource>> {
-    sources.iter().find(|source| source.id() == shelf.key)
-}
-
 /// What the tracks beyond the index were worked out for: the place, the playlist picked,
 /// what is searched, whether the typing and the picking rested, how many answers the
 /// sources gave and the index's ordering.
@@ -148,241 +113,28 @@ impl Window {
         if self.followed.as_ref() == Some(&stamp) {
             return;
         }
-        let mut look = Look::default();
         // the playlists are rows down the side wherever the window is; only the place
         // that lists them all waits for them
         let listing = self.listed(index, asks, (sources, out));
-        let place = self.place();
+        let picked = Picked {
+            place: self.place(),
+            shelves: &self.sources,
+            list: self.list.and_then(|at| self.lists.get(at)),
+            artist: self.artist.as_ref().map(|(id, name)| (*id, name.as_str())),
+            bare: self.artist_bare,
+            album: self.album,
+            found: (self.found.artist.as_ref(), self.found.album.as_ref()),
+        };
         let mut asked = (asks, sources);
-        match place {
-            Place::Playlists | Place::List(_) => {
-                look.asking = listing && place == Place::Playlists;
-                self.look_at_list(&mut asked, (&typed, settled), &mut look);
-            }
-            Place::Audio | Place::Source(_) => {
-                if typed.chars().count() >= SHORTEST {
-                    self.look_for(index, &mut asked, (&typed, rested), &mut look);
-                }
-                self.look_at_artist(index, &mut asked, (&typed, settled), &mut look);
-            }
-            _ => {}
-        }
+        let look = picked.look(index, &mut asked, &typed, (rested, settled), listing);
         (self.asking, self.unanswered) = (look.asking, look.failed);
         self.followed = Some(stamp);
-        // the tracks of an artist or an album of the library are those and no others
-        if !self.in_list() && (self.artist.is_some() || self.album.is_some()) {
-            let lent = self.found.picked().is_some();
-            let bare = self.artist.is_some() && self.album.is_none() && self.artist_bare;
-            let keeps = typed.is_empty() || lent || bare;
-            if !keeps {
-                look.beyond.clear();
-            }
-        }
         self.lend(look.artists, look.albums);
         if look.beyond != self.beyond {
             self.beyond = look.beyond;
             let tracks = self.indexed + self.beyond.len();
             self.browser.list_mut(Pane::Tracks).set_count(tracks);
         }
-    }
-
-    /// The tracks of the playlist picked, searched for `typed`, numbered as the playlist
-    /// has them.
-    fn look_at_list(
-        &mut self,
-        (asks, sources): &mut Asked,
-        (typed, settled): (&str, bool),
-        look: &mut Look,
-    ) {
-        let picked = self.list.and_then(|at| self.lists.get(at));
-        let its = |shelf: &&Shelf| picked.is_some_and(|(key, _)| shelf.key == *key);
-        let shelf = self.sources.iter().find(its);
-        let (Some((_, list)), Some(shelf)) = (picked, shelf) else {
-            return;
-        };
-        let question = Question::Tracks(list.id.clone());
-        // a playlist stepped over on the way to another is not asked for
-        let ask = |source: &Arc<dyn MusicSource>| {
-            if settled {
-                asks.get(source, &question, MOST)
-            } else {
-                asks.known(source, &question)
-            }
-        };
-        let source = of(sources, shelf);
-        match source.map(ask) {
-            Some(Some(answer)) => {
-                // an answer that is not kept stands for a source that could not say
-                let kept = |source| asks.known(source, &question).is_some();
-                look.failed = settled && !source.is_some_and(kept);
-                let tracks = answer.tracks.iter().filter(|t| has(t, typed));
-                look.beyond
-                    .extend(tracks.zip(1..).map(|(found, number)| Track {
-                        track: number,
-                        ..track(shelf, found)
-                    }));
-            }
-            Some(None) => look.asking = true,
-            None => {}
-        }
-    }
-
-    /// What a search for `typed` finds at the sources the place picked is of, once the
-    /// typing `rested`: the tracks, artists and albums the index does not hold.
-    fn look_for(
-        &self,
-        index: &Index,
-        (asks, sources): &mut Asked,
-        (typed, rested): (&str, bool),
-        look: &mut Look,
-    ) {
-        let (place, within) = (self.place(), self.source());
-        let question = Question::Search(typed.to_string());
-        for (at, shelf) in self.sources.iter().enumerate() {
-            let other = matches!(place, Place::Source(row) if row != shelf.row);
-            if shelf.row == FILES || other {
-                continue;
-            }
-            let Some(source) = of(sources, shelf).filter(|_| rested) else {
-                look.asking |= !rested;
-                continue;
-            };
-            let Some(answer) = asks.get(source, &question, FOUND) else {
-                look.asking = true;
-                continue;
-            };
-            // what the index holds shows above already
-            let found = answer.tracks.iter().map(|found| track(shelf, found));
-            let new = found.filter(|t| !index.holds(&t.location).unwrap_or(false));
-            look.beyond.extend(new);
-            let groups = |kind: Kind| {
-                let groups = answer.groups.iter().filter(move |g| g.kind == kind);
-                groups.filter(|g| !g.id.is_empty()).take(GROUPS)
-            };
-            let new = groups(Kind::Artist).filter(|group| {
-                let held = index.artists(within, &group.name, 0, GROUPS);
-                let mut held = held.unwrap_or_default().into_iter();
-                !held.any(|artist| same(&artist.name, &group.name))
-            });
-            look.artists.extend(new.map(|group| (at, group.clone())));
-            let new = groups(Kind::Album).filter(|group| {
-                let held = index.albums(within, None, &group.name, 0, GROUPS);
-                let mut held = held.unwrap_or_default().into_iter();
-                !held.any(|album| {
-                    let by = group.detail.is_empty() || same(&album.by, &group.detail);
-                    by && same(&album.name, &group.name)
-                })
-            });
-            look.albums.extend(new.map(|group| (at, group.clone())));
-        }
-    }
-
-    /// What the sources have of the artist picked: one a search found there, or with
-    /// nothing typed one the sources list. Its albums that the index does not hold end
-    /// the list of albums, which an artist picked has to itself. The tracks of an album
-    /// picked among those show in place of everything else; with no album picked, what
-    /// the source says the artist plays comes after the index's tracks. A source is
-    /// asked once the picking `settled`; until then what it said before shows.
-    fn look_at_artist(
-        &self,
-        index: &Index,
-        (asks, sources): &mut Asked,
-        (typed, settled): (&str, bool),
-        look: &mut Look,
-    ) {
-        let mut ask = |source: &Arc<dyn MusicSource>, question: &Question, most: usize| {
-            if settled {
-                asks.get(source, question, most)
-            } else {
-                asks.known(source, question)
-            }
-        };
-        let by = match (&self.found.artist, &self.artist) {
-            (Some(found), _) => vec![found.clone()],
-            (None, Some((_, name))) if typed.is_empty() || self.artist_bare => {
-                self.kept(index, name)
-            }
-            _ => Vec::new(),
-        };
-        let held = self.artist.as_ref().map(|(id, _)| *id);
-        if held.is_some() || self.found.artist.is_some() {
-            look.albums.clear();
-        }
-        for (at, artist) in &by {
-            let Some(shelf) = self.sources.get(*at) else {
-                continue;
-            };
-            let question = Question::Albums(artist.id.clone());
-            let Some(source) = of(sources, shelf) else {
-                continue;
-            };
-            let Some(answer) = ask(source, &question, ALBUMS) else {
-                look.asking = true;
-                continue;
-            };
-            let named = answer.groups.iter().filter(|g| !g.id.is_empty());
-            let new = named.filter(|group| {
-                let Some(artist) = held else {
-                    return true;
-                };
-                let has = index.albums(self.source(), Some(artist), &group.name, 0, GROUPS);
-                let mut has = has.unwrap_or_default().into_iter();
-                !has.any(|album| same(&album.name, &group.name))
-            });
-            // whose they are shows in the list of artists
-            let plain = |group: &Group| Group {
-                detail: String::new(),
-                ..group.clone()
-            };
-            look.albums.extend(new.map(|group| (*at, plain(group))));
-        }
-        let lent = self.found.picked().is_some();
-        let of_these = match &self.found.album {
-            Some(album) => vec![album.clone()],
-            None if self.album.is_none() => by,
-            None => Vec::new(),
-        };
-        // the tracks of such a group, or of an artist the library has no track of, are
-        // those and no others: not what a search found besides
-        let bare = self.artist.is_some() && self.album.is_none() && self.artist_bare;
-        if lent || bare {
-            look.beyond.clear();
-        }
-        for (at, group) in &of_these {
-            let Some(shelf) = self.sources.get(*at) else {
-                continue;
-            };
-            let question = Question::Tracks(group.id.clone());
-            let Some(source) = of(sources, shelf) else {
-                continue;
-            };
-            let Some(answer) = ask(source, &question, MOST) else {
-                look.asking = true;
-                continue;
-            };
-            let found = answer.tracks.iter().map(|found| track(shelf, found));
-            // what the index holds of the artist shows above already
-            let new = |t: &Track| lent || !index.holds(&t.location).unwrap_or(false);
-            look.beyond.extend(found.filter(new));
-        }
-    }
-
-    /// Where the sources list the artist called `name`, among the sources the place
-    /// picked is of: each as the place of its source among the window's and the artist
-    /// as that source knows it.
-    fn kept(&self, index: &Index, name: &str) -> Vec<Lent> {
-        let lent = index.lent(self.source(), name).unwrap_or_default();
-        let known = lent.into_iter().filter_map(|(row, there)| {
-            let at = self.sources.iter().position(|shelf| shelf.row == row)?;
-            let group = Group {
-                id: there,
-                name: name.to_string(),
-                kind: Kind::Artist,
-                ..Group::default()
-            };
-            Some((at, group))
-        });
-        known.collect()
     }
 
     /// Has the lists of artists and albums end in the found ones, `artists` and `albums`.
@@ -417,18 +169,7 @@ impl Window {
     pub(super) fn ask_again(&mut self, asks: &mut Asks, sources: &[Arc<dyn MusicSource>]) {
         let picked = self.list.and_then(|at| self.lists.get(at));
         let all = self.place() == Place::Playlists;
-        for shelf in &self.sources {
-            let Some(source) = of(sources, shelf) else {
-                continue;
-            };
-            let its = picked.filter(|(key, _)| *key == shelf.key);
-            if let Some((_, list)) = its {
-                asks.forget_one(source, &Question::Tracks(list.id.clone()));
-            }
-            if all || its.is_some() {
-                asks.forget_one(source, &Question::Playlists);
-            }
-        }
+        forgotten(&self.sources, &mut (asks, sources), picked, all);
         (self.followed, self.relist) = (None, true);
     }
 
@@ -447,44 +188,18 @@ impl Window {
         (sources, out): (&[Arc<dyn MusicSource>], &[String]),
     ) -> bool {
         let ask = std::mem::take(&mut self.relist) || self.in_list();
-        let mut asking = false;
-        // what each source somebody is signed in to said, by what the source is known by
-        let mut said = Vec::new();
-        for shelf in &self.sources {
-            let source = sources.iter().find(|s| s.id() == shelf.key);
-            let Some(source) = source.filter(|_| !out.contains(&shelf.key)) else {
-                continue;
-            };
-            asking |= ask && asks.get(source, &Question::Playlists, LISTS).is_none();
-            said.push((&shelf.key, asks.known(source, &Question::Playlists)));
-        }
-        // a playlist with no id has no tracks to ask for
-        let now = said.iter().flat_map(|(key, answer)| {
-            let answered = answer.iter().flat_map(|answer| answer.groups.iter());
-            let before = self.lists.iter().filter(|(of, _)| of == *key);
-            let before = before.filter(|_| answer.is_none()).map(|(_, list)| list);
-            let lists = answered.chain(before).filter(|list| !list.id.is_empty());
-            lists.map(move |list| (*key, list))
-        });
-        let same = now
-            .clone()
-            .eq(self.lists.iter().map(|(key, list)| (key, list)));
-        if same {
+        let mut asked = (asks, sources);
+        let (lists, asking) = gathered(&self.sources, &mut asked, out, ask, &self.lists);
+        let Some(lists) = lists else {
             return asking;
-        }
-        let lists: Vec<(String, Group)> =
-            now.map(|(key, list)| (key.clone(), list.clone())).collect();
+        };
         // the one picked, by its source and its id there: its name may be another
         let picked = self.list.and_then(|at| self.lists.get(at));
         let picked = picked.map(|(key, list)| (key.clone(), list.id.clone()));
         let place = self.place();
         self.lists = lists;
-        let is = |(key, list): &(String, Group), (of, id): &(String, String)| {
-            key == of && list.id == *id
-        };
-        self.list = picked
-            .as_ref()
-            .and_then(|picked| self.lists.iter().position(|list| is(list, picked)));
+        let again = |(key, id): &(String, String)| found_again(&self.lists, (key, id));
+        self.list = picked.as_ref().and_then(again);
         match (place, self.list) {
             (Place::Playlists, list) => {
                 self.lay_side_at(place);

@@ -586,10 +586,15 @@ they come back in this order (What to do next has it too):
     what starts a question handed in, so the crate starts no thread unless its
     `threads` feature says so; it does ask the clock, for when a source that could
     not answer is asked again), a source's track as a list has it and what an empty
-    list says. The desktop's window lays them out and draws what it drew (the pictures
-    of a run before and after are the same bytes). The rest of what that window decides, what a pick in one list does to the
-    others and what is asked of a source when, is still in `alpaca-app`, written against
-    the window's lists.
+    list says; then the playlists gathered from the sources (`lists`) and what is
+    asked of a source for what is picked, with what comes of its answer (`looks`: a
+    window says what is picked and whether the typing and the picking rest, and gets
+    tracks, artists and albums back). The desktop's window lays them out and draws what
+    it drew (the pictures of a run before and after are the same bytes, compared for
+    each of the two steps). Still in `alpaca-app`, written against the window's lists:
+    what a pick in one list does to the others, the lists counted again after a scan,
+    where a click on a name leads, when the typing and the picking count as rested,
+    and what the window does when the playlist picked is gone (its source is picked).
   - [x] The Android app's library of the phone's music is the shared index (2026-12-01):
     `core/android` is a JNI library over `alpaca-library`, the app's `:core:shared` module
     builds it for arm64 and x86-64 and, for the unit tests, for the machine it builds on, and
@@ -885,6 +890,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-02, what the library asks a source for what is picked is `alpaca-shelves`'
+  too. No change to what the app does.
 - 2026-12-02, the library's places and its questions to the sources are a crate with
   no window in it (`alpaca-shelves`). No change to what the app does.
 - 2026-12-01, Android: the phone's music is in the index the desktop has, through a JNI
