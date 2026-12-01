@@ -36,15 +36,18 @@
 #![forbid(unsafe_code)]
 
 mod ask;
+mod catalogs;
 mod gone;
+mod groups;
 mod guess;
 mod kept;
-mod named;
+mod names;
 mod order;
 pub mod scan;
 mod schema;
 
 pub use ask::{Group, Scope, Sort, Track, View, FILES};
+pub use groups::{By, Kind};
 pub use guess::guess;
 pub use schema::Index;
 

@@ -25,6 +25,9 @@
 //!   the orders a window offers.
 //! - `library_sorted_page_us`: a page of such a list once it is made, the first and one
 //!   near the end.
+//! - `library_arranged_ms`: a page of the albums and of the artists in another order than
+//!   their own, and an album found again by its name with the row it has then: what a
+//!   press on a title of those lists costs, and a step of scrolling them after it.
 //! - `resample_percent`: the share of a core a song at 44.1 kHz takes to convert for a device
 //!   at 48 kHz, as on Windows and Linux.
 
@@ -39,7 +42,7 @@ use alpaca_audio::resample::Resampler;
 use alpaca_dsp::graph::Engine;
 use alpaca_dsp::lua::Plugin;
 use alpaca_library::scan::{no_artists, no_page, scan, Entry, Job, Page};
-use alpaca_library::{Catalog, Index, Read, Scope, Sort, View, FILES};
+use alpaca_library::{By, Catalog, Index, Kind, Read, Scope, Sort, View, FILES};
 use alpaca_player::Player;
 
 const STEPS: u32 = 500;
@@ -197,6 +200,7 @@ fn library() {
     let (made, paged) = sorted(&index);
     println!("library_sorted_ms {:.1}", made * 1000.0);
     println!("library_sorted_page_us {:.1}", paged * 1e6);
+    println!("library_arranged_ms {:.2}", arranged(&index) * 1000.0);
 
     // a music source beside the files, with 100,000 tracks: half of them on albums the
     // files have too, which then show once
@@ -324,6 +328,42 @@ fn sorted(index: &Index) -> (f64, f64) {
         index.count(&other).expect("a count");
     }
     (made, paged)
+}
+
+/// A page of the 20,000 albums and of the 2,000 artists in another order than their
+/// own, and an album found again by its name with its row: the slowest of them.
+fn arranged(index: &Index) -> f64 {
+    let mut slowest = 0f64;
+    for (kind, by) in [
+        (Kind::Albums, By::Name),
+        (Kind::Albums, By::Year),
+        (Kind::Albums, By::Tracks),
+        (Kind::Artists, By::Tracks),
+    ] {
+        index.arrange(kind, by, false);
+        let page = quickest(&|| {
+            let albums = index
+                .albums(None, None, "", 15_000, 60)
+                .expect("the albums");
+            let artists = index.artists(None, "", 1_000, 60).expect("the artists");
+            assert_eq!((albums.len(), artists.len()), (60, 60));
+        });
+        let album = &index.albums(None, None, "", 15_000, 1).expect("an album")[0];
+        let found = quickest(&|| {
+            let named = index.album_named(None, None, (&album.name, &album.by));
+            assert!(named.expect("the album").is_some());
+        });
+        if std::env::var("ALPACA_BUDGET_EACH").is_ok() {
+            eprintln!(
+                "arranged {kind:?} {by:?}: page {:.3} ms, found {:.3} ms",
+                page * 1000.0,
+                found * 1000.0
+            );
+        }
+        slowest = slowest.max(page).max(found);
+        index.arrange(kind, By::Own, false);
+    }
+    slowest
 }
 
 /// What is typed into the search, a key at a time.

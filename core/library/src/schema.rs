@@ -8,11 +8,11 @@ use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::{said, Catalog, Read};
+use crate::{said, Read};
 
 /// The tables' version, kept in the file. A file of a version there is no way on from
 /// is emptied and filled again by the next scan.
-const VERSION: i32 = 5;
+const VERSION: i32 = 6;
 
 /// What makes a file of the version before this one's: its tracks and what was played
 /// stay.
@@ -36,6 +36,23 @@ CREATE INDEX lent_name ON lent (name);
 const FROM_4: &str = "
 DROP TABLE IF EXISTS lent;
 ALTER TABLE source ADD COLUMN lent_stamp TEXT NOT NULL DEFAULT '';
+";
+
+/// What makes a file of version 5 this one's. Names are compared without their accents
+/// from here on (`names.rs`), so what is sorted and found by a name is filed anew: the
+/// artists, albums and genres, which are worked out from the tracks, are emptied for the
+/// next scan to make again, and every index of the file is built again. The two indexes
+/// of the tracks' places say the genre and the folder too, so that what a search finds
+/// is told apart by them with no track read.
+const FROM_5: &str = "
+DELETE FROM artist; DELETE FROM album; DELETE FROM genre;
+DELETE FROM source_artist; DELETE FROM source_album;
+DROP INDEX track_pos; DROP INDEX track_spot;
+CREATE INDEX track_pos ON track (pos, artist_id, album_id, genre_id, folder, source);
+CREATE INDEX track_spot ON track (spot, artist_id, album_id, genre_id, folder, source);
+REINDEX;
+INSERT INTO said (name, value) VALUES ('unsettled', 1)
+    ON CONFLICT (name) DO UPDATE SET value = 1;
 ";
 
 /// The tables. A track of a file is known by its folder and its name there, a track of a
@@ -90,8 +107,8 @@ CREATE TABLE track (
     spot INTEGER,
     UNIQUE (source, folder, name)
 );
-CREATE INDEX track_pos ON track (pos, artist_id, album_id);
-CREATE INDEX track_spot ON track (spot, artist_id, album_id);
+CREATE INDEX track_pos ON track (pos, artist_id, album_id, genre_id, folder, source);
+CREATE INDEX track_spot ON track (spot, artist_id, album_id, genre_id, folder, source);
 CREATE INDEX track_artist ON track (artist_id, pos);
 CREATE INDEX track_album ON track (album_id, pos);
 CREATE INDEX track_genre ON track (genre_id, pos);
@@ -174,6 +191,15 @@ pub struct Index {
     /// Whether the lists of artists and albums are narrowed to what a search found
     /// ([`Index::narrow`]).
     pub(crate) narrowed: Cell<bool>,
+    /// The order each of the lists of artists, albums, folders and genres comes in
+    /// ([`Index::arrange`]).
+    pub(crate) orders: Cell<[(crate::By, bool); 4]>,
+    /// What each of those lists was last put in its order for, in the table `ranked`
+    /// (`groups.rs`); empty for never.
+    pub(crate) ranks: RefCell<[String; 4]>,
+    /// How often the lists were narrowed or made whole: a list put in order before is
+    /// another one after.
+    pub(crate) narrows: Cell<u64>,
     /// The view whose tracks the table `listed` holds row for row (`ask.rs`).
     pub(crate) kept: RefCell<Option<crate::kept::Kept>>,
 }
@@ -211,6 +237,8 @@ impl Index {
     }
 
     fn made(db: Connection) -> Result<Index, String> {
+        // names are compared the library's way, before anything is asked or changed
+        crate::names::give(&db)?;
         // four megabytes of the file kept in memory, however large the file
         db.pragma_update(None, "cache_size", -4000).map_err(said)?;
         db.busy_timeout(Duration::from_millis(100)).map_err(said)?;
@@ -223,8 +251,9 @@ impl Index {
         }
         if version != VERSION {
             let change = match version {
-                3 => format!("{FROM_3} {FROM_4} {LENT}"),
-                4 => format!("{FROM_4} {LENT}"),
+                3 => format!("{FROM_3} {FROM_4} {LENT} {FROM_5}"),
+                4 => format!("{FROM_4} {LENT} {FROM_5}"),
+                5 => FROM_5.to_string(),
                 _ => format!("{GONE} {TABLES} {LENT}"),
             };
             let fresh =
@@ -236,6 +265,13 @@ impl Index {
             "CREATE TEMP TABLE found_artist (id INTEGER PRIMARY KEY);
              CREATE TEMP TABLE found_album (id INTEGER PRIMARY KEY);
              CREATE TEMP TABLE found_place (pos INTEGER PRIMARY KEY);
+             CREATE TEMP TABLE found_genre (id INTEGER PRIMARY KEY);
+             CREATE TEMP TABLE found_folder (id INTEGER PRIMARY KEY);
+             CREATE TEMP TABLE found_of (artist INTEGER, album INTEGER, genre INTEGER,
+                                         folder INTEGER);
+             CREATE TEMP TABLE ranked (kind INTEGER, row INTEGER, id INTEGER,
+                                       PRIMARY KEY (kind, row)) WITHOUT ROWID;
+             CREATE INDEX temp.ranked_id ON ranked (kind, id);
              CREATE TEMP TABLE listed (row INTEGER PRIMARY KEY, id INTEGER NOT NULL);
              CREATE TEMP TABLE gone (id INTEGER PRIMARY KEY);
              CREATE TEMP TABLE gone_folder (id INTEGER PRIMARY KEY);",
@@ -244,6 +280,9 @@ impl Index {
         Ok(Index {
             db,
             narrowed: Cell::new(false),
+            orders: Cell::new([(crate::By::Own, false); 4]),
+            ranks: RefCell::default(),
+            narrows: Cell::new(0),
             kept: RefCell::new(None),
         })
     }
@@ -476,210 +515,6 @@ impl Index {
         rows.collect::<Result<_, _>>().map_err(said)
     }
 
-    /// The catalogs the index has, each row with its key.
-    pub(crate) fn catalog_rows(&self) -> Result<Vec<(i64, String)>, String> {
-        let mut asked = self
-            .db
-            .prepare_cached("SELECT id, key FROM source")
-            .map_err(said)?;
-        let rows = asked
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-            .map_err(said)?;
-        rows.collect::<Result<_, _>>().map_err(said)
-    }
-
-    /// The row of `catalog` when the index has it just so, as the `rank`th of them;
-    /// `None` when it is new, or has another name, place or rank.
-    pub(crate) fn catalog_as(&self, catalog: &Catalog, rank: i64) -> Result<Option<i64>, String> {
-        let sql = "SELECT id FROM source WHERE key = ?1 AND name = ?2 AND place = ?3
-                   AND rank = ?4";
-        self.db
-            .prepare_cached(sql)
-            .and_then(|mut asked| {
-                let with = params![catalog.key, catalog.name, catalog.place, rank];
-                asked.query_row(with, |row| row.get(0)).optional()
-            })
-            .map_err(said)
-    }
-
-    /// The row of `catalog`, made when there is none, as the `rank`th of them: 1 for the
-    /// first.
-    pub(crate) fn catalog(&self, catalog: &Catalog, rank: i64) -> Result<i64, String> {
-        self.db
-            .execute(
-                "INSERT INTO source (key, name, place, rank) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT (key) DO UPDATE SET name = ?2, place = ?3, rank = ?4",
-                params![catalog.key, catalog.name, catalog.place, rank],
-            )
-            .map_err(said)?;
-        self.db
-            .query_row(
-                "SELECT id FROM source WHERE key = ?1",
-                [&catalog.key],
-                |row| row.get(0),
-            )
-            .map_err(said)
-    }
-
-    /// The stamp the catalog with the row `catalog` had when it was last listed whole;
-    /// empty when it had none, or was never listed whole.
-    pub(crate) fn stamp(&self, catalog: i64) -> Result<String, String> {
-        self.db
-            .query_row("SELECT stamp FROM source WHERE id = ?1", [catalog], |row| {
-                row.get(0)
-            })
-            .map_err(said)
-    }
-
-    /// The catalog with the row `catalog` was listed whole while it had the stamp
-    /// `stamp`; with an empty one, it is listed again the next time.
-    pub(crate) fn set_stamp(&self, catalog: i64, stamp: &str) -> Result<(), String> {
-        self.db
-            .execute(
-                "UPDATE source SET stamp = ?2 WHERE id = ?1",
-                params![catalog, stamp],
-            )
-            .map(|_| ())
-            .map_err(said)
-    }
-
-    /// The stamp the catalog with the row `catalog` had when its artists were last
-    /// listed; empty when it had none, or they never were.
-    pub(crate) fn lent_stamp(&self, catalog: i64) -> Result<String, String> {
-        let sql = "SELECT lent_stamp FROM source WHERE id = ?1";
-        self.db
-            .query_row(sql, [catalog], |row| row.get(0))
-            .map_err(said)
-    }
-
-    /// The artists of the catalog with the row `catalog` were listed while it had the
-    /// stamp `stamp`.
-    pub(crate) fn set_lent_stamp(&self, catalog: i64, stamp: &str) -> Result<(), String> {
-        self.db
-            .execute(
-                "UPDATE source SET lent_stamp = ?2 WHERE id = ?1",
-                params![catalog, stamp],
-            )
-            .map(|_| ())
-            .map_err(said)
-    }
-
-    /// The tracks the index has of the catalog with the row `catalog`: each id there with
-    /// its row.
-    pub(crate) fn listed(&self, catalog: i64) -> Result<Vec<(String, i64)>, String> {
-        let mut asked = self
-            .db
-            .prepare_cached("SELECT name, id FROM track WHERE source = ?1 AND folder = 0")
-            .map_err(said)?;
-        let rows = asked
-            .query_map([catalog], |row| Ok((row.get(0)?, row.get(1)?)))
-            .map_err(said)?;
-        rows.collect::<Result<_, _>>().map_err(said)
-    }
-
-    /// Files the track `name` of the catalog with the row `catalog` as `read` has it. A
-    /// track the index had keeps when it was added and how often it was played. False
-    /// when the index had it just so.
-    pub(crate) fn list(
-        &self,
-        (catalog, name): (i64, &str),
-        read: &Read,
-        now: i64,
-    ) -> Result<bool, String> {
-        let mut put = self
-            .db
-            .prepare_cached(
-                "INSERT INTO track (source, name, title, artist, album, album_artist, genre,
-                    year, track, disc, length_ms, added)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
-                 ON CONFLICT (source, folder, name) DO UPDATE SET
-                    title = ?3, artist = ?4, album = ?5, album_artist = ?6, genre = ?7,
-                    year = ?8, track = ?9, disc = ?10, length_ms = ?11
-                 WHERE track.title IS NOT ?3 COLLATE BINARY
-                    OR track.artist IS NOT ?4 COLLATE BINARY
-                    OR track.album IS NOT ?5 COLLATE BINARY
-                    OR track.album_artist IS NOT ?6 COLLATE BINARY
-                    OR track.genre IS NOT ?7 COLLATE BINARY
-                    OR track.year <> ?8 OR track.track <> ?9 OR track.disc <> ?10
-                    OR track.length_ms <> ?11",
-            )
-            .map_err(said)?;
-        let changed = put
-            .execute(params![
-                catalog,
-                name,
-                read.title,
-                read.artist,
-                read.album,
-                read.album_artist,
-                read.genre,
-                read.year,
-                read.track,
-                read.disc,
-                read.length_ms,
-                now
-            ])
-            .map_err(said)?;
-        Ok(changed > 0)
-    }
-
-    /// The artists the catalog with the row `catalog` lists are `artists` now, each as
-    /// its id there and its name; one with no id or no name is left out. False when
-    /// they are the ones the index had.
-    pub(crate) fn lend(&self, catalog: i64, artists: &[(String, String)]) -> Result<bool, String> {
-        let mut now: Vec<(&str, &str)> = artists
-            .iter()
-            .filter(|(there, name)| !there.is_empty() && !name.is_empty())
-            .map(|(there, name)| (there.as_str(), name.as_str()))
-            .collect();
-        now.sort_unstable();
-        now.dedup_by_key(|(there, _)| *there);
-        let had: Vec<(String, String)> = {
-            let mut asked = self
-                .db
-                .prepare_cached("SELECT there, name FROM lent WHERE source = ?1 ORDER BY there")
-                .map_err(said)?;
-            let rows = asked
-                .query_map([catalog], |row| Ok((row.get(0)?, row.get(1)?)))
-                .map_err(said)?;
-            rows.collect::<Result<_, _>>().map_err(said)?
-        };
-        let same = had.len() == now.len()
-            && had
-                .iter()
-                .zip(&now)
-                .all(|(had, now)| (had.0.as_str(), had.1.as_str()) == *now);
-        if same {
-            return Ok(false);
-        }
-        self.db
-            .execute("DELETE FROM lent WHERE source = ?1", [catalog])
-            .map_err(said)?;
-        let mut put = self
-            .db
-            .prepare_cached("INSERT INTO lent (source, there, name) VALUES (?1, ?2, ?3)")
-            .map_err(said)?;
-        for (there, name) in now {
-            put.execute(params![catalog, there, name]).map_err(said)?;
-        }
-        Ok(true)
-    }
-
-    /// Takes the catalog with the row `catalog` out with its tracks; how many tracks went.
-    pub(crate) fn forget_catalog(&self, catalog: i64) -> Result<usize, String> {
-        let gone = self
-            .db
-            .execute("DELETE FROM track WHERE source = ?1", [catalog])
-            .map_err(said)?;
-        self.db
-            .execute("DELETE FROM lent WHERE source = ?1", [catalog])
-            .map_err(said)?;
-        self.db
-            .execute("DELETE FROM source WHERE id = ?1", [catalog])
-            .map_err(said)?;
-        Ok(gone)
-    }
-
     /// Whether the index has a catalog: only then are tracks filed by their source too.
     pub(crate) fn has_catalogs(&self) -> Result<bool, String> {
         self.db
@@ -736,5 +571,42 @@ mod tests {
         drop(index);
         let index = Index::open(&file).unwrap();
         assert!(index.catalog_rows().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_file_of_version_5_has_its_names_filed_anew_without_their_accents() {
+        let dir = alpaca_scratch::folder("v5");
+        let file = dir.join("Library.db");
+        drop(Index::open(&file).unwrap());
+        {
+            // as version 5 left it, which compared names letter for letter beyond a to
+            // z: the same artist spelled two ways was two
+            let db = Connection::open(&file).unwrap();
+            db.execute_batch(
+                "INSERT INTO source (key, name, place, rank) VALUES ('shop', 'Shop', 's:', 1);
+                 INSERT INTO track (source, name, title, artist, album, plays) VALUES
+                    (1, 't1', 'One', 'BJÖRK', 'Debut', 3), (1, 't2', 'Two', 'Björk', 'Debut', 0),
+                    (1, 't3', 'Three', 'Zebra', 'Stripes', 0);
+                 INSERT INTO artist (id, name, albums, tracks) VALUES
+                    (1, 'BJÖRK', 1, 1), (2, 'Björk', 1, 1), (3, 'Zebra', 1, 1);
+                 PRAGMA user_version = 5;",
+            )
+            .unwrap();
+        }
+        let index = Index::open(&file).unwrap();
+        // the next scan puts the library in order: here, by hand
+        assert_eq!(index.number(crate::scan::UNSETTLED).unwrap(), 1);
+        index.settle().unwrap();
+        let artists = index.artists(None, "", 0, 10).unwrap();
+        assert_eq!(artists.len(), 2, "{artists:?}");
+        assert_eq!((artists[0].albums, artists[0].tracks), (1, 2));
+        assert_eq!(artists[1].name, "Zebra");
+        let plays: i64 = index
+            .db
+            .query_row("SELECT plays FROM track WHERE name = 't1'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(plays, 3);
     }
 }

@@ -19,7 +19,7 @@ use alpaca_sources::{Group, Kind, MusicSource, Question};
 use alpaca_ui::browser::Pane;
 
 use super::asks::Asks;
-use super::window::{Place, Shelf, Window, MOST};
+use super::window::{Place, Shelf, Window, BROADLY, MOST};
 
 /// How long the typing has to rest before a source is asked what it finds.
 const RESTED: Duration = Duration::from_millis(300);
@@ -156,9 +156,14 @@ impl Window {
         sources: &[Arc<dyn MusicSource>],
     ) {
         asks.take();
+        let rested = !self.resting();
+        // a search that found too much to narrow the lists by with every key does so
+        // now that the typing rests
+        if self.broad && rested {
+            self.again(index, super::again::Keep::Named, BROADLY);
+        }
         let place = self.place();
         let typed = self.browser.field.text().trim().to_string();
-        let rested = !self.resting();
         let settled = self.stepped.is_none_or(|at| at.elapsed() >= RESTED);
         let stamp = (
             place,

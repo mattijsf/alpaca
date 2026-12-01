@@ -491,6 +491,27 @@ they come back in this order (What to do next has it too):
     For such checks the shell writes its pictures later when told to
     (`--dump-after <seconds>`). The example source `tones` gives a cover by an
     album's id.
+  - [x] Order and search in every list (2026-12-01). A press on a column's title sorts
+    the artists (by name, albums or tracks), the albums (by title, year or tracks), the
+    genres and the folders (by name or tracks), as it did the tracks, which now also
+    sort by artist and by album; a second press turns the order round, a third gives
+    the list its own back. Such a list is put in order once and kept (`ranked`), so a
+    page of 20,000 albums by title costs 0.15 ms (`library_arranged_ms`). What is
+    picked stays picked at its new row. A search narrows the genres and the folders
+    too, and no longer lets go of what is picked: the artist picked stays while the
+    search finds it, and still is when the search is emptied. A search that finds
+    more than 2,000 tracks narrows the lists once the typing rests (up to 100,000
+    found), where they stayed whole before. The key that selects everything picks
+    every track while nothing is typed. The window opens at the place it was left at.
+    The rows are asked of the index only when what the window shows is another than
+    at the last step, not forty times a second while a song plays.
+    Names are compared without their accents and capitals in every script the letters
+    have them in (`names.rs`): "Ólafur Arnalds" is among the O, and "BJÖRK", "Björk"
+    and "Bjork" are one artist. The index is at version 6 for it; a file of version 5,
+    4 or 3 is taken along with its plays, its artists and albums made again by the
+    next scan. A sort of 300,000 tracks by title costs 0.39 s for it, where it was
+    0.22 s (`library_sorted_ms` raised to 600).
+    Left: "The" is not passed over in the alphabet; "10cc" comes before "2Pac".
   - [ ] A list of plays by date (today there is how often and when last).
 
 ### The repository
@@ -771,6 +792,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-01, the library: every list sorts by its columns, a search narrows every
+  list and keeps what is picked, names compare without accents (index version 6).
 - 2026-12-01, the library shows covers for albums and tracks only a music source has,
   and finds an artist a source lists by name.
 - 2026-12-01, the library's window: places under headings with icons, an album's

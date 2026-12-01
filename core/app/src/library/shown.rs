@@ -17,7 +17,9 @@ use alpaca_ui::paint::{damage, draw, Picture};
 use alpaca_ui::{Canvas, Rect};
 
 use super::art::{Covers, From};
-use super::window::{Pages, Place, SideRow, Window, ADD_FOLDER, FRAME, LIBRARY_WINDOW, MOST};
+use super::window::{
+    Pages, Place, SideRow, Window, ADD_FOLDER, FRAME, LIBRARY_WINDOW, MOST, PLACE,
+};
 use crate::screens::Area;
 use crate::{App, Ask, Request};
 
@@ -175,7 +177,10 @@ impl App {
                 view.y + (view.h - h).max(0) / 3,
             )
         };
-        self.library.window = Some(Window::new(browser, at));
+        let mut window = Window::new(browser, at);
+        // the place it was left at, picked again once the sources are known
+        window.wanted = self.settings.get(PLACE).map(str::to_string);
+        self.library.window = Some(window);
         // a cover as large as the card over the tracks has it: one shows at a time
         self.library.cover = Covers::few(4);
         // what the sources said the last time the window was open may be old
@@ -192,7 +197,9 @@ impl App {
         if let Some(window) = self.library.window.as_ref() {
             let (w, h) = window.browser.size();
             let kept = format!("{},{},{w},{h}", window.at.0, window.at.1);
+            let place = window.place_name().to_string();
             self.settings.set(FRAME, Some(&kept));
+            self.settings.set(PLACE, Some(&place));
         }
     }
 
@@ -214,8 +221,9 @@ impl App {
             match outcome {
                 Outcome::Picked(pane) => window.picked(index, pane),
                 Outcome::Typed => window.searched(index),
-                // the tracks come in another order
-                Outcome::Sorted => window.sorted(index),
+                // the tracks come in another order, or one of the lists over them
+                Outcome::Sorted(Pane::Tracks) => window.sorted(index),
+                Outcome::Sorted(pane) => window.arranged(index, pane),
                 Outcome::Play | Outcome::Enqueue => tracks = window.chosen(index),
                 // one track: the list it is in, from it on; else as the button
                 Outcome::Start => match window.list_from(index) {
@@ -276,6 +284,12 @@ impl App {
         })
     }
 
+    /// What the place picked down the window's side is called; empty with no window.
+    pub fn library_place(&self) -> String {
+        let window = self.library.window.as_ref();
+        window.map_or(String::new(), |window| window.place_name().to_string())
+    }
+
     /// What the card over the window's tracks says: the album picked, and more of it in
     /// a line. `None` with no album picked.
     pub fn library_head(&self) -> Option<(String, String)> {
@@ -331,9 +345,22 @@ impl App {
         };
         let mut large = std::mem::take(&mut self.library.cover);
         large.keep_in(self.config.as_deref());
+        let mut stamped = None;
         let (pages, art) = match index.as_ref() {
             Some(index) => {
-                let pages = window.pages(index, &roots, playing.as_deref());
+                // the rows are asked of the index when what the window shows is another
+                // than at the last step, not with every step
+                let generation = index.generation().unwrap_or(0);
+                // a scan that goes on changes what a track says before it changes the order
+                let done = self.library.done;
+                let changes = self.library.counted + (done.read + done.gone) as u64;
+                let beside = (generation, changes, playing.as_deref(), &roots[..]);
+                let stamp = window.stamp(beside);
+                let pages = match window.shown.take() {
+                    Some((was, pages)) if was == stamp => pages,
+                    _ => window.pages(index, &roots, playing.as_deref()),
+                };
+                stamped = Some(stamp);
                 let art = pictures(
                     (&window, index, &pages),
                     (&mut covers, &mut large),
@@ -399,6 +426,7 @@ impl App {
             flags |= skin::DRAWN;
         }
         self.ui_fonts = Some(fonts);
+        window.shown = stamped.map(|stamp| (stamp, pages));
         (self.library.window, self.library.index) = (Some(window), index);
         self.library.covers = covers;
         self.library.cover = large;

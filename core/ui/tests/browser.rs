@@ -275,17 +275,32 @@ fn a_title_of_the_tracks_sorts_and_turns_the_order() {
     let mut browser = browser();
     let at = browser.rect(Pane::Tracks);
     let title = (at.left + 20, at.top + 8);
-    assert_eq!(click(&mut browser, title, false).1, Outcome::Sorted);
+    assert_eq!(
+        click(&mut browser, title, false).1,
+        Outcome::Sorted(Pane::Tracks)
+    );
     assert_eq!(browser.list(Pane::Tracks).sorted, Some((0, false)));
-    assert_eq!(click(&mut browser, title, false).1, Outcome::Sorted);
+    assert_eq!(
+        click(&mut browser, title, false).1,
+        Outcome::Sorted(Pane::Tracks)
+    );
     assert_eq!(browser.list(Pane::Tracks).sorted, Some((0, true)));
     let length = (at.right() - 40, at.top + 8);
     click(&mut browser, length, false);
     assert_eq!(browser.list(Pane::Tracks).sorted, Some((1, false)));
-    // a title of the artists is not a way to sort
+    // a title of the artists sorts that list
     let artists = browser.rect(Pane::Artists);
     let outcome = click(&mut browser, (artists.left + 20, artists.top + 8), false).1;
-    assert_eq!(outcome, Outcome::Changed);
+    assert_eq!(outcome, Outcome::Sorted(Pane::Artists));
+    assert_eq!(browser.list(Pane::Artists).sorted, Some((0, false)));
+    assert_eq!(browser.list(Pane::Tracks).sorted, Some((1, false)));
+    // the key that selects everything picks every track while nothing is typed
+    browser.list_mut(Pane::Tracks).reset(5);
+    assert_eq!(browser.key("ctrl+a"), Outcome::Picked(Pane::Tracks));
+    assert_eq!(browser.list(Pane::Tracks).picked(), [(0, 4)]);
+    browser.typed("x");
+    assert_eq!(browser.key("ctrl+a"), Outcome::Changed, "the field's text");
+    assert_eq!(browser.list(Pane::Tracks).picked(), [(0, 4)]);
 }
 
 #[test]
@@ -584,7 +599,7 @@ fn a_third_press_on_a_columns_title_gives_the_list_its_own_order_back() {
         browser.release(at.left + 20, at.top + 5, false)
     };
     for sorted in [Some((0, false)), Some((0, true)), None, Some((0, false))] {
-        assert_eq!(press(&mut browser), Outcome::Sorted);
+        assert_eq!(press(&mut browser), Outcome::Sorted(Pane::Tracks));
         assert_eq!(browser.list(Pane::Tracks).sorted, sorted);
     }
 }

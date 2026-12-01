@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use alpaca_library::{Group, Index, Scope, Sort, Track, View, FILES};
+use alpaca_library::{Group, Index, Kind, Scope, Sort, Track, View, FILES};
 use alpaca_ui::browser::{Browser, Narrow, Pane};
 use alpaca_ui::paint::Shape;
 use alpaca_ui::{Canvas, Rect};
@@ -21,9 +21,11 @@ pub(super) use super::laid::{Col, SideRow};
 /// The id of the library's window among the windows a shell shows.
 pub const LIBRARY_WINDOW: u32 = 0x8000_0005;
 
-/// The most tracks a search may find for the artists and the albums to be narrowed to
-/// them: a search that finds more leaves those lists whole.
-const NARROWED_BY: usize = 2000;
+/// The most tracks a search may find for the lists over the tracks to be narrowed to them
+/// with every key typed: a search that finds more leaves those lists whole until the
+/// typing rests, and then narrows them when it finds no more than [`BROADLY`].
+pub(super) const NARROWED_BY: usize = 2000;
+pub(super) const BROADLY: usize = 100_000;
 /// The most tracks that play or join the playlist in one go.
 pub(super) const MOST: usize = 5000;
 /// A place down the side: a way to look at the library.
@@ -71,6 +73,8 @@ const FILES_NAME: &str = "Files";
 pub(super) const SOURCE_COLUMN: &str = "Source";
 /// The setting that keeps where the window is and how large: left, top, width, height.
 pub(super) const FRAME: &str = "library.frame";
+/// The setting that keeps the place the window was left at, by what it is called.
+pub(super) const PLACE: &str = "library.place";
 
 /// The window as the app shows it.
 pub(crate) struct Window {
@@ -105,8 +109,23 @@ pub(crate) struct Window {
     pub(super) sort: Option<(Col, bool)>,
     /// While the lists are counted again after the index was put in order anew: the
     /// tracks stay where they are, and are counted once, when all is picked again.
-    keeping: bool,
-    putting_off: bool,
+    pub(super) keeping: bool,
+    pub(super) putting_off: bool,
+    /// Whether what is searched for finds too much for the lists over the tracks to be
+    /// narrowed with every key: they are once the typing rests.
+    pub(super) broad: bool,
+    /// The most tracks the search could find for the lists to be narrowed, as they
+    /// were last: the same holds when they are counted again for another reason.
+    pub(super) narrowed_by: usize,
+    /// The column each of the lists of artists, albums, folders and genres is ordered
+    /// by, as its title shows it, and whether turned round; `None` for its own order.
+    pub(super) marks: [Option<(usize, bool)>; 4],
+    /// The place to pick when the window first learns which places there are: the one
+    /// it was left at.
+    pub(super) wanted: Option<String>,
+    /// The rows last asked of the index, and what the window showed then: while that
+    /// is the same, they are not asked again.
+    pub(super) shown: Option<(u64, Pages)>,
     /// The sources: the files first, then the music sources in their order. Empty while
     /// the files are all the library has.
     pub(super) sources: Vec<Shelf>,
@@ -224,6 +243,11 @@ impl Window {
             sort: None,
             keeping: false,
             putting_off: false,
+            broad: false,
+            narrowed_by: NARROWED_BY,
+            marks: [None; 4],
+            wanted: None,
+            shown: None,
             sources: Vec::new(),
             indexed: 0,
             beyond: Vec::new(),
@@ -309,9 +333,11 @@ impl Window {
             Place::LastPlayed => (Scope::Played, (Sort::LastPlayed, true)),
             Place::Unplayed => (Scope::Unplayed, (Sort::Library, false)),
         };
-        // the number, the artist and the album are the library's own order
+        // the number and the source are the library's own order
         let (sort, turned) = match self.sort {
             Some((Col::Title, turned)) => (Sort::Title, turned),
+            Some((Col::Artist, turned)) => (Sort::Artist, turned),
+            Some((Col::Album, turned)) => (Sort::Album, turned),
             Some((Col::Length, turned)) => (Sort::Length, turned),
             Some((Col::Year, turned)) => (Sort::Year, turned),
             // the most played first
@@ -436,7 +462,11 @@ impl Window {
                 }
                 (self.artist, self.album) = (None, None);
                 self.sort = None;
-                self.narrow(index);
+                // each list in the order it was last given
+                let first = self.kind().and_then(|kind| self.marks[kind as usize]);
+                self.browser.list_mut(Pane::Artists).sorted = first;
+                self.browser.list_mut(Pane::Albums).sorted = self.marks[Kind::Albums as usize];
+                self.narrow(index, NARROWED_BY);
             }
             Pane::Artists if place == Place::Playlists => {
                 self.list = Some(row).filter(|row| *row < self.lists.len());
@@ -481,100 +511,35 @@ impl Window {
         self.count(index, pane);
     }
 
-    /// Narrows the artists and the albums to what the search finds, in the place that has
-    /// them; anywhere else they are whole.
-    pub(super) fn narrow(&self, index: &Index) {
-        let typed = if self.by_artist() {
-            self.browser.field.text()
-        } else {
-            ""
-        };
-        let _ = index.narrow(self.source(), typed, NARROWED_BY);
-    }
-
-    /// What is searched for changed. Among all the music, and in one source, the artists
-    /// and the albums are those it finds, and none of them is picked any more; elsewhere
-    /// what is picked stays, and its tracks are searched.
-    pub(super) fn searched(&mut self, index: &Index) {
-        self.typed = Some(Instant::now());
-        if self.by_artist() {
-            self.narrow(index);
-            (self.artist, self.album) = (None, None);
-            self.count(index, Pane::Side);
-        } else if self.place() != Place::Playlists {
-            // a playlist's tracks are searched where they are kept
-            self.count(index, Pane::Tracks);
+    /// A number that is the same while the window would ask the index for the same rows
+    /// ([`Window::pages`]): made of what is picked, searched and scrolled to, of what the
+    /// sources answered so far, and of what the caller knows changes the rows besides,
+    /// `beside`: the index's order, the plays counted, the track that plays, the folders.
+    pub(super) fn stamp(&self, beside: (i64, u64, Option<&Path>, &[PathBuf])) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        beside.hash(&mut hash);
+        self.browser.list(Pane::Side).chosen().hash(&mut hash);
+        (&self.artist, self.album, self.indexed, self.beyond.len()).hash(&mut hash);
+        (self.list, self.lists.len(), self.sources.len(), self.broad).hash(&mut hash);
+        self.browser.field.text().hash(&mut hash);
+        format!(
+            "{:?}{:?}{:?}{:?}",
+            self.followed, self.sort, self.marks, self.cols
+        )
+        .hash(&mut hash);
+        let found = &self.found;
+        (found.artists.len(), found.albums.len(), found.held).hash(&mut hash);
+        for picked in [&found.artist, &found.album] {
+            picked
+                .as_ref()
+                .map(|(at, group)| (at, &group.id))
+                .hash(&mut hash);
         }
-    }
-
-    /// The index was put in order again since the lists were counted: ids are other ones
-    /// now, and rows may be. What was picked is found again by its name, an artist, a
-    /// folder or a genre and an album, and the lists stay where they were scrolled to.
-    /// The tracks picked stay picked while there are as many tracks as before.
-    pub(super) fn refresh(&mut self, index: &Index) {
-        let generation = index.generation().unwrap_or(0);
-        if generation == self.seen {
-            return;
+        for pane in [Pane::Artists, Pane::Albums, Pane::Tracks] {
+            (self.browser.shown(pane), self.browser.list(pane).count()).hash(&mut hash);
         }
-        self.seen = generation;
-        self.sources(index);
-        let place = self.place();
-        // the playlists are the sources' to say, and nothing of them is the index's
-        if place == Place::Playlists {
-            return;
-        }
-        let lists = [Pane::Artists, Pane::Albums, Pane::Tracks];
-        let firsts = lists.map(|pane| self.browser.list(pane).first());
-        let tracks = self.indexed;
-        let artist = self.artist.take().map(|(_, name)| name);
-        let album = self.album.take().and(self.album_of.take());
-        let lent = (self.found.artist.take(), self.found.album.take());
-        (self.keeping, self.putting_off) = (true, true);
-        self.narrow(index);
-        self.count(index, Pane::Side);
-        let again = artist.and_then(|name| {
-            let found = match place {
-                Place::Folders => index.folder_named(&name),
-                Place::Genres => index.genre_named(&name),
-                _ => index.artist_named(self.source(), &name),
-            };
-            found.ok().flatten()
-        });
-        if let Some((row, group)) = again {
-            // after the row for all of them
-            self.browser.choose(Pane::Artists, Some(row + 1));
-            self.artist_bare = group.tracks == 0 && self.by_artist();
-            self.artist = Some((group.id, group.name));
-            self.count(index, Pane::Artists);
-        } else if lent.0.is_some() {
-            // an artist found at a source is picked again when the source says it again
-            self.found.artist = lent.0;
-            self.count(index, Pane::Artists);
-        }
-        let artist = self.artist.as_ref().map(|(id, _)| *id);
-        let again = album.filter(|_| self.by_artist()).and_then(|album| {
-            let found = index.album_named(self.source(), artist, (&album.name, &album.by));
-            found.ok().flatten()
-        });
-        if let Some((row, group)) = again {
-            self.browser.choose(Pane::Albums, Some(row + 1));
-            self.album = Some(group.id);
-            self.album_of = Some(group);
-            self.count(index, Pane::Albums);
-        } else if lent.1.is_some() {
-            self.found.album = lent.1;
-        }
-        // the tracks, once: of what is picked now
-        self.putting_off = false;
-        self.count(index, Pane::Tracks);
-        self.keeping = false;
-        // other tracks than before: the rows picked would be other tracks
-        if self.indexed != tracks {
-            self.browser.choose(Pane::Tracks, None);
-        }
-        for (pane, first) in lists.into_iter().zip(firsts) {
-            self.browser.list_mut(pane).set_first(first);
-        }
+        hash.finish()
     }
 
     /// The rows that show, asked of the index. `roots` are the folders the listener

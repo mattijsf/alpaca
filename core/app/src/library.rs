@@ -8,6 +8,7 @@
 //! scan opens the same file again on its thread, reads tags with [`alpaca_tags`], and the
 //! two do not wait for each other.
 
+mod again;
 mod art;
 mod asks;
 mod beyond;
@@ -77,6 +78,9 @@ pub(super) struct Library {
     owed: Vec<(PathBuf, i64)>,
     /// When the index was last told of a play.
     told: Option<std::time::Instant>,
+    /// How many plays the index took so far: what a window shows of the plays is out
+    /// of date when it is another.
+    counted: u64,
     /// Set when the window came, went or moved: the next step says so.
     moved: bool,
 }
@@ -495,6 +499,7 @@ impl App {
             .retain(|(file, at)| index.played(file, *at).is_err());
         let _ = index.set_patience(ASKED_PATIENCE);
         if library.owed.len() < before {
+            library.counted += 1;
             if let Some(window) = library.window.as_mut() {
                 window.played(index);
             }

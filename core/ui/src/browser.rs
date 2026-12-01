@@ -112,9 +112,9 @@ pub enum Outcome {
     Typed,
     /// Another row of a list is chosen.
     Picked(Pane),
-    /// A column's title of the tracks was pressed: [`List::sorted`] of the tracks says
-    /// the order asked for now.
-    Sorted,
+    /// A column's title of a list was pressed: [`List::sorted`] of that list says the
+    /// order asked for now, or with `None` that the list's own order is back.
+    Sorted(Pane),
     /// What is chosen is to play: the button.
     Play,
     /// The track chosen is to play, and the list it is in to go on after it: Return, or
@@ -529,15 +529,16 @@ impl Browser {
             Some(Spot::Extra) => Outcome::Extra,
             Some(Spot::In(Pane::Tracks, Hit::Row(_))) if again => Outcome::Start,
             Some(Spot::In(_, Hit::Row(_))) if again => Outcome::PlayAll,
-            Some(Spot::In(Pane::Tracks, Hit::Head(column))) => {
+            Some(Spot::In(pane, Hit::Head(column))) => {
                 // the same column again turns the order round, and once more gives the
                 // list the order it has when no column is asked for
-                self.tracks.sorted = match self.tracks.sorted {
+                let list = self.list_mut(pane);
+                list.sorted = match list.sorted {
                     Some((at, false)) if at == column => Some((column, true)),
                     Some((at, true)) if at == column => None,
                     _ => Some((column, false)),
                 };
-                Outcome::Sorted
+                Outcome::Sorted(pane)
             }
             Some(_) => Outcome::Changed,
             None => Outcome::Nothing,
@@ -555,6 +556,9 @@ impl Browser {
         })
     }
 
+    /// The key that selects everything (`ctrl+a`) picks every track while the field is
+    /// empty, and the field's text otherwise.
+    ///
     /// Answers a key by its name. The arrows up and down, the page keys, Home and End
     /// choose in the list the keys go to, and Tab hands the keys to the next list; Return
     /// plays the track chosen with its list and with Shift adds what is chosen to the
@@ -570,6 +574,17 @@ impl Browser {
             "escape" => {
                 self.field = Field::default();
                 return Outcome::Typed;
+            }
+            // every track, while nothing is typed that the key could mean
+            "ctrl+a" if self.field.text().is_empty() => {
+                let before = self.tracks.picked().to_vec();
+                self.tracks.pick_all();
+                self.focus = Pane::Tracks;
+                return if self.tracks.picked() == before {
+                    Outcome::Changed
+                } else {
+                    Outcome::Picked(Pane::Tracks)
+                };
             }
             "tab" | "shift+tab" => {
                 let panes = self.panes();

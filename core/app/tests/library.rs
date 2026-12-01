@@ -98,8 +98,11 @@ fn the_library_scans_its_folders_and_plays_what_is_picked_in_its_window() {
     // Escape empties the search, then closes the window
     app.key_in(LIBRARY_WINDOW, "escape");
     assert!(app.library_shown());
-    // Return on one track plays the whole list from that track on
-    for key in ["home", "down", "return"] {
+    // the artist picked while it was searched stays picked. Back to the row for all the
+    // artists, two lists before the tracks; then Return on one track plays the whole
+    // list from that track on
+    let keys = ["shift+tab", "shift+tab", "home", "tab", "tab"];
+    for key in keys.into_iter().chain(["home", "down", "return"]) {
         app.key_in(LIBRARY_WINDOW, key);
     }
     assert_eq!(
@@ -351,4 +354,71 @@ fn what_is_picked_stays_when_the_library_is_put_in_order_again() {
     app.command(command::LIBRARY);
     app.step();
     assert_eq!(app.library_says(), "5 tracks");
+}
+
+#[test]
+fn a_list_over_the_tracks_sorts_by_a_title_and_the_place_is_kept() {
+    let config = scratch("library-arranged");
+    let music = config.join("Music");
+    for (path, tags) in [
+        ("Zebra/Stripes/02.wav", ("Zebra", "Stripes", 2, "Hoof")),
+        ("Zebra/Stripes/01.wav", ("Zebra", "Stripes", 1, "Mane")),
+        ("Apple/Core/01.wav", ("Apple", "Core", 1, "Seed")),
+    ] {
+        tagged(&music, path, tags);
+    }
+    std::fs::remove_file(music.join("silence.wav")).unwrap();
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.start();
+    app.add_library_folders(&[music.to_string_lossy().into_owned()]);
+    scanned(&mut app);
+    app.command(command::LIBRARY);
+    app.step();
+    assert_eq!(app.library_place(), "Music");
+    // a press on the artists' title for their tracks: the one with the most first,
+    // which is Zebra. Its row, pressed twice, plays its two tracks
+    let tracks_title = {
+        use alpaca_ui::browser::Browser;
+        let browser = Browser::new("", Vec::new(), alpaca_ui::panel::Palette::default());
+        let at = browser.rect(Pane::Artists);
+        (at.right() - 12 - 20, at.top + 8)
+    };
+    library_click(&mut app, tracks_title, false);
+    library_click(&mut app, library_row(Pane::Artists, Narrow::Two, 1), true);
+    assert_eq!(titles(&app), ["Zebra - Mane", "Zebra - Hoof"]);
+    // the artist stays picked when the order is turned round, at its new row: the last
+    library_click(&mut app, tracks_title, false);
+    app.step();
+    assert_eq!(app.library_says(), "2 tracks");
+    for key in ["end", "return"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    assert_eq!(titles(&app), ["Zebra - Mane", "Zebra - Hoof"]);
+    // a search that finds the artist leaves it picked, and so does emptying the search
+    app.type_text(LIBRARY_WINDOW, "hoo");
+    app.step();
+    assert_eq!(app.library_says(), "1 track");
+    app.key_in(LIBRARY_WINDOW, "escape");
+    app.step();
+    assert_eq!(app.library_says(), "2 tracks");
+    // the key that selects everything picks every track that shows
+    app.key_in(LIBRARY_WINDOW, "ctrl+a");
+    app.key_in(LIBRARY_WINDOW, "shift+return");
+    assert_eq!(titles(&app).len(), 4);
+
+    // the place picked is the one the window opens at the next time
+    library_click(&mut app, library_row(Pane::Side, Narrow::Two, 3), false);
+    assert_eq!(app.library_place(), "Genres");
+    app.key_in(LIBRARY_WINDOW, "escape");
+    app.step();
+    assert!(!app.library_shown());
+    app.command(command::LIBRARY);
+    app.step();
+    assert_eq!(app.library_place(), "Genres");
 }

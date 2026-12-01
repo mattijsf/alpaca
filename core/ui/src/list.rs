@@ -275,6 +275,15 @@ impl List {
         &self.picked
     }
 
+    /// Picks every row, in a list that lets more than one be picked.
+    pub fn pick_all(&mut self) {
+        if self.many && self.count > 0 {
+            self.picked = vec![(0, self.count - 1)];
+            self.anchor = Some(0);
+            self.chosen = self.chosen.or(Some(0));
+        }
+    }
+
     /// How many rows are picked.
     pub fn picked_count(&self) -> usize {
         self.picked

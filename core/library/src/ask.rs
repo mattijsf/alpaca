@@ -41,6 +41,10 @@ pub enum Sort {
     Library,
     /// By title.
     Title,
+    /// By who plays them.
+    Artist,
+    /// By the title of the album they are on.
+    Album,
     /// By the year they came out.
     Year,
     /// By length.
@@ -210,7 +214,7 @@ pub(crate) struct Part {
     /// The column with the place.
     pub(crate) place: &'static str,
     /// The source, for one alone.
-    source: Option<i64>,
+    pub(crate) source: Option<i64>,
     /// The places are above this, by no more than [`APART`].
     low: i64,
 }
@@ -292,6 +296,8 @@ pub(crate) fn order(view: &View, place: &str) -> String {
     let by = match view.sort {
         Sort::Library => place,
         Sort::Title => "+t.title",
+        Sort::Artist => "+t.artist",
+        Sort::Album => "+t.album",
         Sort::Year => "+t.year",
         Sort::Length => "+t.length_ms",
         Sort::Added => "+t.added",
@@ -425,6 +431,8 @@ impl Index {
     /// An artist a catalog lists is among the artists found when every word typed starts
     /// a word of its name, whether or not a track of it is found.
     ///
+    /// The lists of genres and of folders are narrowed likewise.
+    ///
     /// Narrows the lists of artists and albums to those with a track that `typed` finds
     /// in `source`, as [`View::searched`] finds tracks, until it is called again. With
     /// nothing typed the lists are whole again; and they stay whole when more than `most`
@@ -434,8 +442,14 @@ impl Index {
     /// # Errors
     /// Says why the file could not be read.
     pub fn narrow(&self, source: Option<i64>, typed: &str, most: usize) -> Result<bool, String> {
-        self.narrowed.set(false);
-        self.run("DELETE FROM found_artist; DELETE FROM found_album; DELETE FROM found_place;")?;
+        // the lists are others than they were when they were narrowed, or are now
+        if self.narrowed.replace(false) {
+            self.narrows.set(self.narrows.get() + 1);
+        }
+        self.run(
+            "DELETE FROM found_artist; DELETE FROM found_album; DELETE FROM found_place;
+             DELETE FROM found_genre; DELETE FROM found_folder; DELETE FROM found_of;",
+        )?;
         let words = words(typed);
         if words.is_empty() {
             return Ok(false);
@@ -455,11 +469,17 @@ impl Index {
             return Ok(false);
         }
         let place = part.place;
+        // each track found is looked at once: what it is of, then each list from that
         self.run(&format!(
-            "INSERT OR IGNORE INTO found_artist
-                 SELECT DISTINCT t.artist_id FROM found_place f CROSS JOIN track t ON {place} = f.pos;
-             INSERT OR IGNORE INTO found_album
-                 SELECT DISTINCT t.album_id FROM found_place f CROSS JOIN track t ON {place} = f.pos;",
+            "INSERT INTO found_of
+                 SELECT t.artist_id, t.album_id, t.genre_id,
+                        CASE WHEN t.source = 0 THEN t.folder END
+                 FROM found_place f CROSS JOIN track t ON {place} = f.pos;
+             INSERT OR IGNORE INTO found_artist SELECT artist FROM found_of;
+             INSERT OR IGNORE INTO found_album SELECT album FROM found_of;
+             INSERT OR IGNORE INTO found_genre SELECT genre FROM found_of;
+             INSERT OR IGNORE INTO found_folder SELECT folder FROM found_of
+                 WHERE folder NOT NULL;",
         ))?;
         // an artist a catalog lists is found by its name, also with no track to find
         // it by: every word typed starts a word of the name, as it would of a track
@@ -489,272 +509,13 @@ impl Index {
                 .map_err(said)?;
         }
         self.narrowed.set(true);
+        self.narrows.set(self.narrows.get() + 1);
         Ok(true)
-    }
-
-    /// A condition that keeps the rows of `table`, artists or albums by their `id`, to
-    /// what a search found; nothing while the lists are whole.
-    fn found(&self, table: &str, id: &str) -> String {
-        if self.narrowed.get() {
-            format!("AND {id} IN (SELECT id FROM {table})")
-        } else {
-            String::new()
-        }
-    }
-
-    /// The artists of `source` whose name has `named` in it, as what follows `SELECT …
-    /// FROM` with what it is asked with: all the music's, or those one source has a track
-    /// of.
-    pub(crate) fn artists_of(
-        &self,
-        source: Option<i64>,
-        named: &str,
-    ) -> Result<(String, Vec<Value>), String> {
-        let found = self.found("found_artist", "a.id");
-        let like = "a.name LIKE ? ESCAPE '\\'";
-        Ok(match self.part(source)?.source {
-            None => (
-                format!("a.albums, a.tracks FROM artist a WHERE {like} {found}"),
-                vec![Value::Text(having(named))],
-            ),
-            Some(source) => (
-                format!(
-                    "i.albums, i.tracks FROM source_artist i JOIN artist a ON a.id = i.artist
-                     WHERE i.source = ? AND {like} {found}"
-                ),
-                vec![Value::Integer(source), Value::Text(having(named))],
-            ),
-        })
-    }
-
-    /// How many artists `source` has whose name has `named` in it; all of them for an
-    /// empty `named`.
-    ///
-    /// # Errors
-    /// Says why the file could not be read.
-    pub fn artist_count(&self, source: Option<i64>, named: &str) -> Result<usize, String> {
-        let (of, values) = self.artists_of(source, named)?;
-        self.counted(&format!("SELECT count(*) FROM (SELECT {of})"), values)
-    }
-
-    /// The artists that the albums of `source` are by, in the alphabet, from row `from`:
-    /// those whose name has `named` in it, all of them for an empty `named`. They count
-    /// the albums and the tracks `source` has of them.
-    ///
-    /// # Errors
-    /// Says why the file could not be read.
-    pub fn artists(
-        &self,
-        source: Option<i64>,
-        named: &str,
-        from: usize,
-        most: usize,
-    ) -> Result<Vec<Group>, String> {
-        let (of, values) = self.artists_of(source, named)?;
-        // a source's artists come in the order of the list kept of them
-        let order = if of.starts_with("i.") {
-            "i.artist"
-        } else {
-            "a.id"
-        };
-        let sql = format!("SELECT a.id, a.name, '', 0, {of} ORDER BY {order} LIMIT ? OFFSET ?");
-        self.groups(&sql, values, from, most)
-    }
-
-    /// The albums of `source`, by `artist` or by anyone, whose title has `named` in it,
-    /// as [`Index::artists_of`] says the artists.
-    pub(crate) fn albums_of(
-        &self,
-        (source, artist): (Option<i64>, Option<i64>),
-        named: &str,
-    ) -> Result<(String, Vec<Value>), String> {
-        let found = self.found("found_album", "b.id");
-        let like = "b.title LIKE ? ESCAPE '\\'";
-        let (sql, mut values) = match self.part(source)?.source {
-            None => {
-                let by = if artist.is_some() {
-                    "b.artist = ? AND"
-                } else {
-                    ""
-                };
-                let sql = format!(
-                    "b.tracks FROM album b JOIN artist a ON a.id = b.artist
-                     WHERE {by} {like} {found}"
-                );
-                (sql, vec![])
-            }
-            Some(source) => {
-                let by = if artist.is_some() {
-                    "i.artist = ? AND"
-                } else {
-                    ""
-                };
-                let sql = format!(
-                    "i.tracks FROM source_album i JOIN album b ON b.id = i.album
-                     JOIN artist a ON a.id = b.artist
-                     WHERE i.source = ? AND {by} {like} {found}"
-                );
-                (sql, vec![Value::Integer(source)])
-            }
-        };
-        values.extend(artist.map(Value::Integer));
-        values.push(Value::Text(having(named)));
-        Ok((sql, values))
-    }
-
-    /// How many albums `source` has, by `artist` or by anyone, whose title has `named`
-    /// in it.
-    ///
-    /// # Errors
-    /// Says why the file could not be read.
-    pub fn album_count(
-        &self,
-        source: Option<i64>,
-        artist: Option<i64>,
-        named: &str,
-    ) -> Result<usize, String> {
-        let (of, values) = self.albums_of((source, artist), named)?;
-        self.counted(&format!("SELECT count(*) FROM (SELECT {of})"), values)
-    }
-
-    /// The albums of `source`, by `artist` or by anyone, whose title has `named` in it,
-    /// from row `from`: an artist's by year, artists in the alphabet. They count the
-    /// tracks `source` has of them.
-    ///
-    /// # Errors
-    /// Says why the file could not be read.
-    pub fn albums(
-        &self,
-        source: Option<i64>,
-        artist: Option<i64>,
-        named: &str,
-        from: usize,
-        most: usize,
-    ) -> Result<Vec<Group>, String> {
-        let (of, values) = self.albums_of((source, artist), named)?;
-        // albums are numbered artist after artist, which is how a source's list has them
-        let order = if of.starts_with("i.") {
-            "i.artist, i.album"
-        } else {
-            "b.id"
-        };
-        let sql = format!(
-            "SELECT b.id, b.title, a.name, b.year, 0, {of} ORDER BY {order} LIMIT ? OFFSET ?"
-        );
-        self.groups(&sql, values, from, most)
-    }
-
-    /// Where the artist called `name` is listed by a catalog ([`scan::Job::artists`]):
-    /// the catalog's row and the artist's id there, the catalogs in their order. Those
-    /// of `source` alone, or with `None` of every catalog.
-    ///
-    /// # Errors
-    /// Says why the file could not be read.
-    ///
-    /// [`scan::Job::artists`]: crate::scan::Job::artists
-    pub fn lent(&self, source: Option<i64>, name: &str) -> Result<Vec<(i64, String)>, String> {
-        let sql = "SELECT l.source, l.there FROM lent l JOIN source s ON s.id = l.source
-                   WHERE l.name = ?1 AND (?2 IS NULL OR l.source = ?2) ORDER BY s.rank";
-        let mut asked = self.db.prepare_cached(sql).map_err(said)?;
-        let rows = asked
-            .query_map(rusqlite::params![name, source], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
-            .map_err(said)?;
-        rows.collect::<Result<_, _>>().map_err(said)
-    }
-
-    /// How many folders hold tracks whose path has `named` in it.
-    ///
-    /// # Errors
-    /// Says why the file could not be read.
-    pub fn folder_count(&self, named: &str) -> Result<usize, String> {
-        let sql = "SELECT count(*) FROM folder f WHERE f.path LIKE ? ESCAPE '\\'
-                   AND EXISTS (SELECT 1 FROM track t WHERE t.source = 0 AND t.folder = f.id)";
-        self.counted(sql, vec![Value::Text(having(named))])
-    }
-
-    /// The folders that hold tracks, by their paths in the alphabet, from row `from`: each
-    /// with its path as its name and how many tracks are in it.
-    ///
-    /// # Errors
-    /// Says why the file could not be read.
-    pub fn folders(&self, named: &str, from: usize, most: usize) -> Result<Vec<Group>, String> {
-        let sql = "SELECT f.id, f.path, '', 0, 0,
-                          (SELECT count(*) FROM track t WHERE t.source = 0 AND t.folder = f.id)
-                   FROM folder f WHERE f.path LIKE ? ESCAPE '\\'
-                   AND EXISTS (SELECT 1 FROM track t WHERE t.source = 0 AND t.folder = f.id)
-                   ORDER BY f.path LIMIT ? OFFSET ?";
-        self.groups(sql, vec![Value::Text(having(named))], from, most)
-    }
-
-    /// The genres of all the music, in the alphabet, from row `from`.
-    ///
-    /// # Errors
-    /// Says why the file could not be read.
-    pub fn genres(&self, from: usize, most: usize) -> Result<Vec<Group>, String> {
-        let sql = "SELECT id, name, '', 0, 0, tracks FROM genre WHERE tracks > 0
-                   ORDER BY id LIMIT ? OFFSET ?";
-        self.groups(sql, vec![], from, most)
-    }
-
-    /// How many genres all the music has.
-    ///
-    /// # Errors
-    /// Says why the file could not be read.
-    pub fn genre_count(&self) -> Result<usize, String> {
-        self.counted("SELECT count(*) FROM genre WHERE tracks > 0", vec![])
-    }
-
-    /// The catalogs the index has, in their order: each with its row as its id, for
-    /// [`View::within`], its key and how many tracks it has. The listener's files are not
-    /// among them.
-    ///
-    /// # Errors
-    /// Says why the file could not be read.
-    pub fn catalogs(&self) -> Result<Vec<Group>, String> {
-        let sql = "SELECT s.id, s.name, s.key, 0, 0,
-                          (SELECT count(*) FROM track t WHERE t.source = s.id)
-                   FROM source s ORDER BY s.rank LIMIT ? OFFSET ?";
-        self.groups(sql, vec![], 0, usize::MAX >> 1)
-    }
-
-    pub(crate) fn counted(&self, sql: &str, values: Vec<Value>) -> Result<usize, String> {
-        let mut asked = self.db.prepare_cached(sql).map_err(said)?;
-        let count: i64 = asked
-            .query_row(params_from_iter(values), |row| row.get(0))
-            .map_err(said)?;
-        Ok(count.max(0) as usize)
-    }
-
-    /// The groups `sql` finds, asked with `values` and then how many and from where.
-    pub(crate) fn groups(
-        &self,
-        sql: &str,
-        mut values: Vec<Value>,
-        from: usize,
-        most: usize,
-    ) -> Result<Vec<Group>, String> {
-        values.extend([Value::Integer(most as i64), Value::Integer(from as i64)]);
-        let mut asked = self.db.prepare_cached(sql).map_err(said)?;
-        let rows = asked
-            .query_map(params_from_iter(values), |row| {
-                Ok(Group {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    by: row.get(2)?,
-                    year: row.get(3)?,
-                    albums: row.get(4)?,
-                    tracks: row.get(5)?,
-                })
-            })
-            .map_err(said)?;
-        rows.collect::<Result<_, _>>().map_err(said)
     }
 }
 
 /// What a name has to be like to have `named` in it, whatever `named` holds.
-fn having(named: &str) -> String {
+pub(crate) fn having(named: &str) -> String {
     let mut like = String::from("%");
     for c in named.chars() {
         if matches!(c, '%' | '_' | '\\') {

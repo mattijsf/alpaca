@@ -156,6 +156,11 @@ pub fn scan(index: &Index, job: &Job, told: &mut dyn FnMut(Done)) -> Result<Done
         settling: Duration::ZERO,
     };
     index.run(GONE)?;
+    // what a scan before this one left to put in order is put in order first, not after
+    // every folder was looked at: until then the lists of artists and albums lack it
+    if index.number(UNSETTLED)? != 0 && index.generation()? > 0 {
+        index.settle()?;
+    }
     let walked = run.all(told).and_then(|()| run.let_go());
     // what was done stays, also when it ended early or badly
     let kept = run.rest();
