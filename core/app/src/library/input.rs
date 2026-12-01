@@ -174,13 +174,17 @@ impl App {
         let Some(window) = self.library.window.as_mut() else {
             return false;
         };
-        let on = match window.browser.spot(local.0, local.1) {
+        // the mark at a row's end is the row for this button
+        let spot = window.browser.spot(local.0, local.1);
+        let on = match spot {
+            Some(Spot::In(pane, Hit::Fold(row))) => Some((pane, row)),
             Some(Spot::In(pane, hit)) => hit.row().map(|row| (pane, row)),
             _ => None,
         };
         let Some((pane, row)) = on else {
             return true;
         };
+        let on_mark = matches!(spot, Some(Spot::In(_, Hit::Fold(_))));
         let list = window.browser.list(pane);
         let among = |(first, last): &(usize, usize)| (*first..=*last).contains(&row);
         let picked = pane == Pane::Tracks && list.picked().iter().any(among);
@@ -191,7 +195,14 @@ impl App {
             window.last_row = None;
             window.browser.held_keys = (false, false);
             window.led_at = None;
-            self.library_down(x, y);
+            if on_mark {
+                // a press there picks nothing: the row is picked as it is
+                window.browser.choose(pane, Some(row));
+                self.focus(LIBRARY_WINDOW);
+                self.library_did(Outcome::Picked(pane));
+            } else {
+                self.library_down(x, y);
+            }
             // let go with nothing done: a name under the click is not followed
             if let Some(window) = self.library.window.as_mut() {
                 (window.pressed, window.grab) = (false, None);

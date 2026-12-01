@@ -23,10 +23,14 @@ pub(super) enum SideRow {
 }
 
 /// The rows of the list down the side: the places every library has under their
-/// headings, and when there is a music source the playlists and each of `sources`, with
-/// those of `lists` that are a source's under it: each is a playlist with what its
-/// source is known by.
-pub(super) fn side_rows(sources: &[Shelf], lists: &[(String, Group)]) -> Vec<SideRow> {
+/// headings, and when there is a music source the playlists and each of `sources`. A
+/// source among `open` has those of `lists` that are its playlists under it: each is a
+/// playlist with what its source is known by.
+pub(super) fn side_rows(
+    sources: &[Shelf],
+    lists: &[(String, Group)],
+    open: &[String],
+) -> Vec<SideRow> {
     let at = |place, name: &str, icon| SideRow::At(place, name.to_string(), icon);
     let mut rows = vec![
         SideRow::Head("Library"),
@@ -55,6 +59,8 @@ pub(super) fn side_rows(sources: &[Shelf], lists: &[(String, Group)]) -> Vec<Sid
         // the files have no key, and no playlists
         let own = lists.iter().enumerate();
         let own = own.filter(|(_, (of, _))| !of.is_empty() && *of == shelf.key);
+        // out of sight until the listener has them shown
+        let own = own.filter(|_| open.contains(&shelf.key));
         rows.extend(own.map(|(n, (_, list))| at(Place::List(n), &list.name, Icon::Playlist)));
     }
     rows
@@ -142,6 +148,40 @@ pub(super) fn inside(path: &str, roots: &[PathBuf]) -> String {
 }
 
 impl Window {
+    /// The playlists of the source at `row` down the side show under it, or no more:
+    /// the mark at the end of its row was pressed, or the arrow key that does the same.
+    /// The list stays where it was scrolled to. A playlist of the source that was
+    /// picked goes out of sight, and the source is picked in its place; nothing waits
+    /// to play then.
+    pub(super) fn fold(&mut self, index: &Index, row: usize) {
+        let Some(SideRow::At(Place::Source(source), ..)) = self.side.get(row) else {
+            return;
+        };
+        let source = *source;
+        let shelf = self.sources.iter().find(|shelf| shelf.row == source);
+        let Some(key) = shelf.map(|shelf| shelf.key.clone()) else {
+            return;
+        };
+        let place = self.place();
+        let first = self.browser.list(Pane::Side).first();
+        let Some(at) = self.open.iter().position(|open| *open == key) else {
+            self.open.push(key);
+            self.lay_side_at(place);
+            self.browser.list_mut(Pane::Side).set_first(first);
+            return;
+        };
+        self.open.remove(at);
+        let of = |at: usize| self.lists.get(at).is_some_and(|(of, _)| *of == key);
+        if matches!(place, Place::List(at) if of(at)) {
+            (self.start, self.add) = (false, false);
+            self.lay_side_at(Place::Source(source));
+            self.picked(index, Pane::Side);
+        } else {
+            self.lay_side_at(place);
+            self.browser.list_mut(Pane::Side).set_first(first);
+        }
+    }
+
     /// What the place picked is kept by for the next time the window opens: its name,
     /// and for a playlist its source's, which is there when the window opens.
     pub(super) fn kept_place(&self) -> &str {
@@ -178,7 +218,7 @@ impl Window {
     /// picks `picked` in it: true when it is there, and the list was laid out before.
     pub(super) fn lay_side_at(&mut self, picked: Place) -> bool {
         let first = self.side.is_empty();
-        self.side = side_rows(&self.sources, &self.lists);
+        self.side = side_rows(&self.sources, &self.lists, &self.open);
         let heads = self.side.iter().enumerate();
         let heads = heads.filter(|(_, row)| matches!(row, SideRow::Head(_)));
         let icons = self.side.iter().map(|row| match row {
@@ -193,6 +233,17 @@ impl Window {
         self.browser.list_mut(Pane::Side).set_count(self.side.len());
         self.browser.set_places(heads, icons);
         self.browser.set_nested(nested);
+        // a source that has playlists ends with the mark that shows or hides them
+        let folds = self.side.iter().enumerate().filter_map(|(at, row)| {
+            let SideRow::At(Place::Source(source), ..) = row else {
+                return None;
+            };
+            let shelf = self.sources.iter().find(|shelf| shelf.row == *source)?;
+            let has = self.lists.iter().any(|(of, _)| *of == shelf.key);
+            (has && !shelf.key.is_empty()).then(|| (at, self.open.contains(&shelf.key)))
+        });
+        let folds = folds.collect();
+        self.browser.set_folds(folds);
         let at = |place| {
             let is = |row: &SideRow| matches!(row, SideRow::At(at, ..) if *at == place);
             self.side.iter().position(is)

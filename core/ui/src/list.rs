@@ -38,6 +38,9 @@ pub const HEAD_H: i32 = 24;
 const INSET: i32 = 8;
 /// How much further in a row starts that stands under another ([`List::set_nested`]).
 pub const NEST: i32 = 14;
+/// How much of a row's end the mark takes that shows or hides the rows under it
+/// ([`List::set_folds`]).
+pub const FOLD_W: i32 = 22;
 /// The strip at the right the list is scrolled by, and the least its handle is high.
 const BAR_W: i32 = 12;
 const HANDLE_LEAST: i32 = 24;
@@ -120,6 +123,10 @@ pub enum Hit {
     /// What a row says in a column whose cells lead somewhere ([`Column::link`]): the
     /// row, and the column's place. It is on its row as well.
     Link(usize, usize),
+    /// The mark at the end of a row that shows or hides the rows under it
+    /// ([`List::set_folds`]), by the row. It is not on its row: a press on it picks
+    /// nothing.
+    Fold(usize),
     /// The strip the list is scrolled by.
     Bar,
 }
@@ -129,7 +136,7 @@ impl Hit {
     pub fn row(self) -> Option<usize> {
         match self {
             Hit::Row(row) | Hit::Link(row, _) => Some(row),
-            Hit::Head(_) | Hit::Bar => None,
+            Hit::Head(_) | Hit::Fold(_) | Hit::Bar => None,
         }
     }
 }
@@ -165,6 +172,9 @@ pub struct List {
     icons: Vec<Option<Icon>>,
     /// The rows that stand under a row before them, in order: they start further in.
     nested: Vec<usize>,
+    /// The rows that have rows under them to show or hide, in order, each with whether
+    /// they show: a mark at the row's end says which.
+    folds: Vec<(usize, bool)>,
     /// Whether the rows are tiles, side by side as many as the list's width holds, each
     /// a picture over two lines.
     tiles: bool,
@@ -204,6 +214,7 @@ impl List {
             heads: Vec::new(),
             icons: Vec::new(),
             nested: Vec::new(),
+            folds: Vec::new(),
             tiles: false,
             wide: 0,
             turned: 0,
@@ -256,6 +267,25 @@ impl List {
     pub fn set_nested(&mut self, mut rows: Vec<usize>) {
         rows.sort_unstable();
         self.nested = rows;
+    }
+
+    /// Has the rows `rows` end with a mark that shows or hides the rows under them:
+    /// each with whether those show now. The list hides nothing itself: a press on the
+    /// mark is told ([`Hit::Fold`]), and whoever lays the list out leaves the rows out.
+    /// For a list whose rows start with icons ([`List::set_marks`]): only there the
+    /// mark is drawn.
+    pub fn set_folds(&mut self, mut rows: Vec<(usize, bool)>) {
+        rows.sort_unstable();
+        self.folds = rows;
+    }
+
+    /// Whether the rows under `row` show; `None` for a row with no such mark.
+    pub fn fold(&self, row: usize) -> Option<bool> {
+        let at = self
+            .folds
+            .binary_search_by_key(&row, |(row, _)| *row)
+            .ok()?;
+        Some(self.folds[at].1)
     }
 
     /// How much further in `row` starts than the others.
@@ -609,6 +639,10 @@ impl List {
         let row = first + ((y - rows.top) / self.row_height()) as usize * across + beside;
         if row >= self.count || self.is_head(row) {
             return None;
+        }
+        // the mark at a row's end that shows or hides the rows under it
+        if self.fold(row).is_some() && x >= at.right() - BAR_W - FOLD_W {
+            return Some(Hit::Fold(row));
         }
         // on what the row says in a column that leads somewhere
         let across = x - at.left;

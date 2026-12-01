@@ -716,3 +716,48 @@ fn a_row_that_stands_under_another_starts_further_in() {
         Some(Spot::In(Pane::Side, Hit::Row(3)))
     );
 }
+
+#[test]
+fn a_mark_at_a_rows_end_shows_and_hides_the_rows_under_it() {
+    use alpaca_ui::icon::Icon;
+    use alpaca_ui::list::{FOLD_W, ICON_H};
+    let mut browser = browser();
+    let icons = vec![
+        Some(Icon::Music),
+        Some(Icon::Source),
+        Some(Icon::Playlist),
+        None,
+    ];
+    browser.set_places(Vec::new(), icons);
+    // the second place has rows under it, out of sight
+    browser.set_folds(vec![(1, false)]);
+    let side = browser.rect(Pane::Side);
+    let row = |row: i32| side.top + row * ICON_H + ICON_H / 2;
+    let mark = side.right() - 12 - FOLD_W / 2;
+    let fold = Some(Spot::In(Pane::Side, Hit::Fold(1)));
+    assert_eq!(browser.spot(mark, row(1)), fold);
+    // the row before the mark is the row, and a row with no mark is a row to its end
+    let place = |row: usize| Some(Spot::In(Pane::Side, Hit::Row(row)));
+    assert_eq!(browser.spot(side.left + 20, row(1)), place(1));
+    assert_eq!(browser.spot(mark, row(0)), place(0));
+    // a press on the mark picks nothing, and the release says which row it is of
+    browser.choose(Pane::Side, Some(0));
+    let pressed = click(&mut browser, (mark, row(1)), false);
+    assert_eq!(pressed, (Outcome::Changed, Outcome::Folded(Pane::Side, 1)));
+    assert_eq!(browser.list(Pane::Side).chosen(), Some(0));
+    // twice in a row it is two presses on the mark, not a row pressed twice
+    let twice = click(&mut browser, (mark, row(1)), true);
+    assert_eq!(twice.1, Outcome::Folded(Pane::Side, 1));
+    // with the keys in that list on that row, the arrow right shows the rows under
+    // it; the arrow left does once they show
+    click(&mut browser, (side.left + 20, row(1)), false);
+    assert_eq!(browser.key("right"), Outcome::Folded(Pane::Side, 1));
+    assert_ne!(browser.key("left"), Outcome::Folded(Pane::Side, 1));
+    browser.set_folds(vec![(1, true)]);
+    assert_eq!(browser.key("left"), Outcome::Folded(Pane::Side, 1));
+    assert_ne!(browser.key("right"), Outcome::Folded(Pane::Side, 1));
+    // with something typed the arrows are the field's: they move in what is typed
+    browser.typed("ab");
+    assert_eq!(browser.key("left"), Outcome::Changed);
+    assert_eq!(browser.field.caret(), 1);
+}

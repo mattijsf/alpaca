@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use super::{Hit, Link, List, BAR_W, HEAD_H, INSET, SMALL, TEXT, THUMB, TILE_PAD};
+use super::{Hit, Link, List, BAR_W, FOLD_W, HEAD_H, INSET, SMALL, TEXT, THUMB, TILE_PAD};
 use crate::icon::{self, Icon};
 use crate::paint::{Color, Picture};
 use crate::panel::Palette;
@@ -93,15 +93,10 @@ impl List {
                 shown.flatten(),
                 blank,
             );
-            // or the icon
+            // or the icon, and the mark at the row's end
             if !self.icons.is_empty() {
-                let ink = if bright { p.knob } else { p.dim };
-                let edge = (high as f32 - icon::SIDE) / 2.0;
-                let from = x + (INSET + self.nest(index)) as f32 + 2.0;
-                match self.icons.get(index).copied().flatten().filter(|_| there) {
-                    Some(icon) => icon.draw(out, from, top + edge, ink),
-                    None => Icon::blank(out),
-                }
+                let row = (x, top, w, high as f32);
+                self.draw_marks(out, p, row, (index, there, bright), over);
             }
             let marked = there && self.marked.contains(&index);
             for (place, (column, (left, wide))) in self.columns.iter().zip(&spans).enumerate() {
@@ -126,7 +121,13 @@ impl List {
                 } else {
                     0
                 };
-                let room = (*wide - 2 * INSET - taken).max(0) as f32;
+                // what names a row ends before the mark at the row's end
+                let mark = if names && self.fold(index).is_some() {
+                    FOLD_W - INSET
+                } else {
+                    0
+                };
+                let room = (*wide - 2 * INSET - taken - mark).max(0) as f32;
                 let from = x + (*left + INSET + taken) as f32;
                 // a column that is left out says nothing
                 let said = if *wide > 0 { said } else { "" };
@@ -162,6 +163,43 @@ impl List {
         }
         self.links = links;
         self.draw_bar(out, at, p, over);
+    }
+
+    /// What a row of a list with icons starts and ends with: its icon, and the mark that
+    /// shows or hides the rows under it, an arrow head that points down while they show.
+    /// `row` is the row's left edge, its top, the list's width and the row's height.
+    /// Always as many shapes.
+    fn draw_marks(
+        &self,
+        out: &mut Pen,
+        p: &Palette,
+        (x, top, w, high): (f32, f32, f32, f32),
+        (index, there, bright): (usize, bool, bool),
+        over: Option<Hit>,
+    ) {
+        let ink = if bright { p.knob } else { p.dim };
+        let edge = (high - icon::SIDE) / 2.0;
+        let from = x + (INSET + self.nest(index)) as f32 + 2.0;
+        match self.icons.get(index).copied().flatten().filter(|_| there) {
+            Some(icon) => icon.draw(out, from, top + edge, ink),
+            None => Icon::blank(out),
+        }
+        let fold = self.fold(index).filter(|_| there);
+        let lit = over == Some(Hit::Fold(index));
+        let ink = match (fold, bright, lit) {
+            (None, ..) => Color(0),
+            (_, true, _) => p.knob,
+            (_, false, true) => p.text,
+            (_, false, false) => p.dim,
+        };
+        let mx = x + w - (BAR_W + FOLD_W / 2) as f32;
+        let my = top + high / 2.0;
+        let points = if fold == Some(true) {
+            [(mx - 3.5, my - 1.5), (mx, my + 2.0), (mx + 3.5, my - 1.5)]
+        } else {
+            [(mx - 1.5, my - 3.5), (mx + 2.0, my), (mx - 1.5, my + 3.5)]
+        };
+        out.line(&points, 1.3, ink);
     }
 
     /// Where the rows shown are in the whole list: the handle it is scrolled by.

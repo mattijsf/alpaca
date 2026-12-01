@@ -557,8 +557,10 @@ they come back in this order (What to do next has it too):
     that cannot say them just now keeps the rows it had. A playlist stepped over with
     the keys is not asked for its tracks. The place of all the playlists stays. The
     list widget has rows that stand under another (`List::set_nested`). Left at a
-    playlist, the window opens again at the playlist's source. Not there: rows that
-    fold away under a source with very many playlists.
+    playlist, the window opens again at the playlist's source. The playlists are out of
+    sight until asked for: a source that has any ends with an arrow head, and a press
+    on it, or the arrow keys right and left on the source's row, shows and hides them
+    (`List::set_folds`, `Hit::Fold`). Which sources show theirs is kept between runs.
   - [ ] A list of plays by date (today there is how often and when last).
 
 ### The repository
@@ -839,6 +841,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-01, the library: a source's playlists fold away under it, and are out of sight
+  until asked for.
 - 2026-12-01, the library: a music source's playlists are rows under the source.
 - 2026-12-01, the library: with shuffle on, a list it plays starts with any of its
   tracks.

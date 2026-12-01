@@ -134,6 +134,9 @@ pub enum Outcome {
     /// What a row of a list says in a column that leads somewhere was pressed: the
     /// list, the row and the column's place ([`Hit::Link`]).
     Follow(Pane, usize, usize),
+    /// The rows under a row of a list are to show, or to show no more: the mark at the
+    /// row's end was pressed, or the arrow key that opens or closes it ([`Hit::Fold`]).
+    Folded(Pane, usize),
     /// The window has another size.
     Resized,
     /// The window is to close.
@@ -256,6 +259,12 @@ impl Browser {
     /// the playlists of a music source under the source: they start further in.
     pub fn set_nested(&mut self, rows: Vec<usize>) {
         self.side.set_nested(rows);
+    }
+
+    /// The rows `rows` of the list down the side have rows under them that show or not,
+    /// as each says: a mark at the row's end shows or hides them ([`Outcome::Folded`]).
+    pub fn set_folds(&mut self, rows: Vec<(usize, bool)>) {
+        self.side.set_folds(rows);
     }
 
     /// Where the card over the tracks is; nowhere without one.
@@ -582,6 +591,7 @@ impl Browser {
                 self.hover = None;
                 Outcome::Follow(pane, row, column)
             }
+            Some(Spot::In(pane, Hit::Fold(row))) => Outcome::Folded(pane, row),
             Some(Spot::In(pane, Hit::Head(column))) => {
                 // the same column again turns the order round, and once more gives the
                 // list the order it has when no column is asked for
@@ -626,8 +636,9 @@ impl Browser {
     /// plays the track chosen with its list and with Shift adds what is chosen to the
     /// playlist; Shift with a key that
     /// chooses a track picks every track from the one picked before to it; Escape empties the
-    /// field, and closes the window when the field is empty. The rest is the field's
-    /// ([`Field::key`]).
+    /// field, and closes the window when the field is empty. With nothing typed, the
+    /// arrows right and left show and hide the rows under the row chosen, where it has
+    /// any ([`Outcome::Folded`]). The rest is the field's ([`Field::key`]).
     pub fn key(&mut self, key: &str) -> Outcome {
         match key {
             "return" => return Outcome::Start,
@@ -661,6 +672,19 @@ impl Browser {
             _ => {}
         }
         let pane = self.focus;
+        // the arrows right and left show and hide the rows under the row chosen, while
+        // nothing is typed that they could move in
+        let chosen = self
+            .list(pane)
+            .chosen()
+            .filter(|_| self.field.text().is_empty());
+        let fold = chosen.and_then(|row| Some((row, self.list(pane).fold(row)?)));
+        match (key, fold) {
+            ("right", Some((row, false))) | ("left", Some((row, true))) => {
+                return Outcome::Folded(pane, row);
+            }
+            _ => {}
+        }
         let (height, before) = (self.rect(pane).height, self.list(pane).picked().to_vec());
         if self.list_mut(pane).key(key, height) {
             return if self.list(pane).picked() == before {

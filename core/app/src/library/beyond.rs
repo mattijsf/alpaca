@@ -436,7 +436,7 @@ impl Window {
     }
 
     /// The playlists of every source as they answered so far: rows down the side under
-    /// their sources, and in the place of all of them the first list. A source that has
+    /// the sources that show theirs, and in the place of all of them the first list. A source that has
     /// not said them, or could not just now, keeps those it had. The playlist picked stays
     /// picked while it is there; down the side its source is picked when it is gone.
     ///

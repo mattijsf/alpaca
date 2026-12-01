@@ -80,6 +80,9 @@ pub(super) const SOURCE_COLUMN: &str = "Source";
 pub(super) const FRAME: &str = "library.frame";
 /// The setting that keeps the place the window was left at, by what it is called.
 pub(super) const PLACE: &str = "library.place";
+/// The setting that keeps the sources whose playlists show under them, by what each is
+/// known by, a line each.
+pub(super) const OPEN: &str = "library.open";
 
 /// The window as the app shows it.
 pub(crate) struct Window {
@@ -145,6 +148,9 @@ pub(crate) struct Window {
     pub(super) list: Option<usize>,
     /// Whether the sources are still to be asked for their playlists where none shows.
     pub(super) relist: bool,
+    /// The sources whose playlists show under them down the side, by what each is known
+    /// by: the others keep theirs out of sight.
+    pub(super) open: Vec<String>,
     /// The artists and albums a search found at the sources, after the index's in their
     /// lists, and the ones picked.
     pub(super) found: Found,
@@ -271,6 +277,7 @@ impl Window {
             beyond: Vec::new(),
             lists: Vec::new(),
             relist: true,
+            open: Vec::new(),
             list: None,
             found: Found::default(),
             typed: None,

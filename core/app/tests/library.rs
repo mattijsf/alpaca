@@ -561,7 +561,8 @@ fn a_tracks_artist_and_album_lead_to_them_when_pressed() {
     app.add_library_folders(&[music.to_string_lossy().into_owned()]);
     scanned(&mut app);
     app.command(command::LIBRARY);
-    app.step();
+    // a look at the folders that still goes on is over first
+    scanned(&mut app);
     app.step();
     assert_eq!(app.library_says(), "4 tracks");
     // all the music: Apple's track, then Zebra's. A track says its artist and its album

@@ -21,6 +21,14 @@ fn side(app: &mut App, row: i32) {
     answered(app);
 }
 
+/// A press on the mark at the end of the shop's row, which shows or hides its playlists.
+fn fold(app: &mut App) {
+    let (_, y) = library_row(Pane::Side, Narrow::Two, SHOP);
+    // the list down the side ends at 194; the mark is before the strip it scrolls by
+    library_click(app, (194 - 12 - 11, y), false);
+    answered(app);
+}
+
 /// How many tracks the window says it shows: the end of the line at its bottom, which
 /// may start by saying that a track of the shop could not be played.
 fn tracks(app: &App) -> String {
@@ -33,6 +41,13 @@ fn a_sources_playlists_are_rows_under_the_source() {
     let mut app = with_shop("library-lists");
     app.command(command::LIBRARY);
     answered(&mut app);
+    // the shop's playlists are out of sight until the mark at the end of its row is
+    // pressed: under the shop there is no row to press
+    side(&mut app, MIX);
+    assert_eq!(app.library_place(), "Music");
+    // the mark shows them, and picks nothing
+    fold(&mut app);
+    assert_eq!(app.library_place(), "Music");
     // the shop's one playlist, under the shop: picked, it shows what is on it, under
     // its name and what the shop says of it
     side(&mut app, MIX);
@@ -71,6 +86,39 @@ fn a_sources_playlists_are_rows_under_the_source() {
         (app.library_place().as_str(), tracks(&app).as_str()),
         ("A Mix", "2 tracks")
     );
+    // hidden again while one of them is picked, the shop itself is picked
+    fold(&mut app);
+    assert_eq!(
+        (app.library_place().as_str(), tracks(&app).as_str()),
+        ("The Shop", "3 tracks")
+    );
+    side(&mut app, MIX);
+    assert_eq!(app.library_place(), "The Shop", "no row under the shop");
+    // with the keys on the shop's row, the arrow right shows them and the arrow left
+    // hides them
+    side(&mut app, SHOP);
+    app.key_in(LIBRARY_WINDOW, "right");
+    app.key_in(LIBRARY_WINDOW, "end");
+    answered(&mut app);
+    assert_eq!(app.library_place(), "A Mix");
+    side(&mut app, SHOP);
+    app.key_in(LIBRARY_WINDOW, "left");
+    app.key_in(LIBRARY_WINDOW, "end");
+    answered(&mut app);
+    assert_eq!(
+        app.library_place(),
+        "The Shop",
+        "the shop is the last row again"
+    );
+    fold(&mut app);
+    // a right click on the mark is one on the shop's row: the shop is picked, and
+    // the menu is about it
+    side(&mut app, 1);
+    app.take_requests();
+    let (_, y) = library_row(Pane::Side, Narrow::Two, SHOP);
+    library_right_click(&mut app, (194 - 12 - 11, y));
+    assert_eq!(app.take_requests().len(), 1, "the row's menu");
+    assert_eq!(app.library_place(), "The Shop");
     // the place of all the playlists has it as before
     side(&mut app, 10);
     assert_eq!(tracks(&app), "1 playlist");
@@ -83,7 +131,7 @@ fn a_sources_playlists_are_rows_under_the_source() {
     app.command(command::LIBRARY);
     answered(&mut app);
     assert_eq!(app.library_place(), "The Shop");
-    // and the playlist is under it again
+    // and the playlist is under it again: what showed under a source is kept
     side(&mut app, MIX);
     assert_eq!(app.library_place(), "A Mix");
 }
