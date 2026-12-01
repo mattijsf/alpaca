@@ -321,7 +321,7 @@ fn a_sources_playlists_show_and_play_in_its_order() {
     app.step();
     // Playlists is down the side after the seven places every library has
     app.key_in(LIBRARY_WINDOW, "tab");
-    for _ in 0..7 {
+    for _ in 0..8 {
         app.key_in(LIBRARY_WINDOW, "down");
     }
     answered(&mut app);
@@ -355,7 +355,7 @@ fn a_playlist_pressed_twice_plays_when_its_source_has_said_what_is_in_it() {
     app.command(command::LIBRARY);
     app.step();
     app.key_in(LIBRARY_WINDOW, "tab");
-    for _ in 0..7 {
+    for _ in 0..8 {
         app.key_in(LIBRARY_WINDOW, "down");
     }
     answered(&mut app);
@@ -619,7 +619,7 @@ fn a_place_down_the_side_is_picked_with_the_mouse() {
     let mut app = with_shop("library-mouse");
     app.command(command::LIBRARY);
     app.step();
-    // the playlists down the side: the tenth row, with the two headings before it
+    // the playlists down the side: the eleventh row, with the two headings before it
     let frame = {
         let windows = app.windows();
         windows
@@ -629,7 +629,7 @@ fn a_place_down_the_side_is_picked_with_the_mouse() {
             .frame
     };
     let zoom = app.zoom();
-    let row = library_row(Pane::Side, Narrow::Two, 9);
+    let row = library_row(Pane::Side, Narrow::Two, 10);
     let point = (frame.x + row.0, frame.y + row.1);
     app.set_pointer_point(point.0, point.1);
     app.pointer_down(point.0 / zoom, point.1 / zoom, 1);

@@ -144,7 +144,15 @@ impl Icon {
 
     /// The icon as shapes, its box's top left corner at `x`, `y` in units, in `color`.
     pub(crate) fn draw(self, out: &mut Pen, x: f32, y: f32, color: Color) {
-        let s = out.scale;
+        self.draw_sized(out, (x, y), SIDE, color);
+    }
+
+    /// The icon in a box of `side` by `side` units with its top left corner at `at`:
+    /// larger than it is in a row, its lines as much wider.
+    pub(crate) fn draw_sized(self, out: &mut Pen, (x, y): (f32, f32), side: f32, color: Color) {
+        // the parts are given for a box of SIDE: a unit of theirs is this many pixels
+        let s = out.scale * side / SIDE;
+        let (x, y) = (x * SIDE / side, y * SIDE / side);
         let parts = self.parts();
         for part in parts {
             out.shapes.push(match part {

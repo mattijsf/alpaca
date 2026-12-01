@@ -9,10 +9,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use alpaca_ui::browser::{Browser, Head, Pane, Rows, HEAD_PICTURE};
+use alpaca_ui::browser::{Browser, Head, Narrow, Pane, Rows, HEAD_PICTURE};
 use alpaca_ui::dialog::{Dialog, Entry};
 use alpaca_ui::icon::Icon;
-use alpaca_ui::list::{Column, PICTURE, THUMB};
+use alpaca_ui::list::{Column, PICTURE, THUMB, TILE_PICTURE};
 use alpaca_ui::menu::{self, Sheet};
 use alpaca_ui::paint::{draw, Picture};
 use alpaca_ui::panel::{Kind, Page, Palette, Panel, Row};
@@ -185,6 +185,12 @@ fn two_colors(side: i32) -> Arc<Picture> {
 /// the side every icon under three headings; over the tracks the card that says what
 /// they are of, with its picture; some tracks with a small picture.
 fn check_browser(name: &str, palette: Palette, scale: f32) {
+    check_browser_as(name, palette, scale, false);
+}
+
+/// The same with its albums as tiles across the window, with `tiles`: some with a
+/// cover, some with none, one chosen, and no card over the tracks.
+fn check_browser_as(name: &str, palette: Palette, scale: f32, tiles: bool) {
     let columns = vec![
         Column::new("Title", 0).wide(3),
         Column::new("Artist", 0).wide(2),
@@ -215,10 +221,11 @@ fn check_browser(name: &str, palette: Palette, scale: f32) {
         ("Files", Some(Icon::Files)),
         ("A Music Source", Some(Icon::Source)),
     ];
+    let albums = if tiles { 30 } else { 3 };
     for (pane, count) in [
         (Pane::Side, side.len()),
         (Pane::Artists, 40),
-        (Pane::Albums, 3),
+        (Pane::Albums, albums),
         (Pane::Tracks, 1204),
     ] {
         browser.list_mut(pane).reset(count);
@@ -236,13 +243,17 @@ fn check_browser(name: &str, palette: Palette, scale: f32) {
     // the albums have pictures: one has a cover, a square of two colors, the other none
     browser.list_mut(Pane::Albums).set_pictured(true);
     browser.list_mut(Pane::Tracks).set_thumbs(true);
-    browser.head = Some(Head {
+    browser.head = (!tiles).then(|| Head {
         title: "An Album of Some Length 1".into(),
         detail: "Artist Number 2  ·  1991  ·  11 tracks  ·  43 minutes".into(),
         pictured: true,
     });
+    if tiles {
+        browser.set_panes(Narrow::Tiles);
+        browser.choose(Pane::Albums, Some(4));
+    }
     let px = |units: i32| (units as f32 * scale).round() as i32;
-    let cover = two_colors(px(PICTURE));
+    let cover = two_colors(px(if tiles { TILE_PICTURE } else { PICTURE }));
     let thumb = two_colors(px(THUMB));
     let rows = Rows {
         side: &|row| vec![side[row].0.to_string()],
@@ -255,6 +266,11 @@ fn check_browser(name: &str, palette: Palette, scale: f32) {
             ],
         },
         albums: &|row| match row {
+            0 if tiles => vec!["All Albums".into(), "29 albums".into()],
+            _ if tiles => vec![
+                format!("An Album of Some Length {row}"),
+                format!("Artist Number {} · {}", row % 5, 1990 + row),
+            ],
             0 => vec!["All (2 albums)".into(), String::new(), "23".into()],
             _ => vec![
                 format!("An Album of Some Length {row}"),
@@ -262,7 +278,7 @@ fn check_browser(name: &str, palette: Palette, scale: f32) {
                 "11".into(),
             ],
         },
-        covers: &|row| (row == 1).then(|| cover.clone()),
+        covers: &|row| (row % 3 == 1).then(|| cover.clone()),
         tracks: &|row| {
             vec![
                 format!("A Song with the Number {row} and a Long Name"),
@@ -345,4 +361,5 @@ fn a_dialog_is_drawn_as_kept() {
 fn a_browser_is_drawn_as_kept() {
     check_browser("browser-dark-1x", Palette::dark(), 1.0);
     check_browser("browser-light-2x", Palette::light(), 2.0);
+    check_browser_as("browser-tiles-dark-1x", Palette::dark(), 1.0, true);
 }

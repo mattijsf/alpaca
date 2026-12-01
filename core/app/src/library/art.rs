@@ -20,8 +20,10 @@ use alpaca_ui::paint::Picture;
 
 use super::kept::Store;
 
-/// How many covers are kept: those last asked for.
+/// How many covers are kept at most: those last asked for.
 const KEPT: usize = 240;
+/// The memory the covers kept may take, in bytes: of large ones fewer are kept.
+const MEMORY: usize = 12 * 1024 * 1024;
 /// How many covers wait to be read at most: a list scrolled fast asks for more than it
 /// goes on to show, and the oldest of them are let go.
 const WAITING: usize = 32;
@@ -90,6 +92,9 @@ enum Read {
 struct Answer {
     album: i64,
     generation: i64,
+    /// The side the cover was asked at: one asked at another than is wanted now is of
+    /// no use.
+    side: i32,
     read: Read,
 }
 
@@ -111,13 +116,15 @@ pub(crate) struct Covers {
     order: VecDeque<i64>,
     /// The albums asked for and not answered yet.
     waiting: Vec<i64>,
-    /// Covers made smaller than they were read, by album: for a row that shows them
-    /// small.
-    small: HashMap<i64, Arc<Picture>>,
+    /// Covers made smaller than they were read, by album and by the side they are made
+    /// to: for a row or a tile that shows them smaller.
+    small: HashMap<(i64, i32), Arc<Picture>>,
     /// How many covers are kept, when fewer than [`KEPT`] are wanted; 0 for that many.
     most: usize,
     /// The album last asked for: its cover is the one that shows, and stays.
     last: Option<i64>,
+    /// Whether `most` follows the size of the covers, not what the maker said.
+    sized: bool,
 }
 
 impl Covers {
@@ -126,6 +133,11 @@ impl Covers {
     pub(crate) fn fresh(&mut self, generation: i64, side: i32) {
         if (generation, side) != (self.generation, self.side) {
             (self.generation, self.side) = (generation, side);
+            // as many as some megabytes hold: fewer of large ones
+            if self.most == 0 || self.sized {
+                let each = (side.max(1) as usize).pow(2) * 4;
+                (self.most, self.sized) = ((MEMORY / each).clamp(24, KEPT), true);
+            }
             self.have.clear();
             self.order.clear();
             self.waiting.clear();
@@ -145,7 +157,11 @@ impl Covers {
     /// read; `None` when that was not read yet, or there is none.
     pub(crate) fn small(&mut self, album: i64, side: i32) -> Option<Arc<Picture>> {
         let cover = self.have.get(&album).cloned().flatten()?;
-        if let Some(small) = self.small.get(&album).filter(|small| small.w == side) {
+        // as it is, when it is no larger than asked for
+        if cover.w <= side {
+            return Some(cover);
+        }
+        if let Some(small) = self.small.get(&(album, side)) {
             return Some(small.clone());
         }
         // those of covers that are let go meanwhile go in one sweep
@@ -153,8 +169,16 @@ impl Covers {
             self.small.clear();
         }
         let small = Arc::new(cover.square(side)?);
-        self.small.insert(album, small.clone());
+        self.small.insert((album, side), small.clone());
         Some(small)
+    }
+
+    /// As many covers are kept as show at once, `shown`, however large they are: fewer
+    /// and each that came would push out one that shows.
+    pub(crate) fn at_least(&mut self, shown: usize) {
+        if self.sized {
+            self.most = self.most.max(shown + shown / 4);
+        }
     }
 
     /// The cover of `album`, when it was read and there is one.
@@ -229,7 +253,12 @@ impl Covers {
                     not_kept.push((answer.album, from));
                     continue;
                 }
-                // it is asked for again when its row is still in sight
+                // it is asked for again when its row is still in sight; so is one that
+                // was read as large as covers were wanted before
+                Read::LetGo | Read::None | Read::Cover(_) if answer.side != self.side => {
+                    self.waiting.retain(|album| *album != answer.album);
+                    continue;
+                }
                 Read::LetGo => {
                     self.waiting.retain(|album| *album != answer.album);
                     continue;
@@ -292,6 +321,7 @@ fn read_all(asked: &Receiver<Ask>, answers: &Sender<Answer>, store: Option<&Stor
                 let unread = Answer {
                     album,
                     generation,
+                    side: -1,
                     read: Read::LetGo,
                 };
                 if answers.send(unread).is_err() {
@@ -306,6 +336,7 @@ fn read_all(asked: &Receiver<Ask>, answers: &Sender<Answer>, store: Option<&Stor
         let answer = Answer {
             album: ask.album,
             generation: ask.generation,
+            side: ask.side,
             read: read(ask.from, ask.side, ask.kept, store),
         };
         if answers.send(answer).is_err() {

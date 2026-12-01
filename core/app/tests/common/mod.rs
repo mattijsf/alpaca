@@ -275,7 +275,7 @@ pub(crate) fn library_row(
     use alpaca_ui::browser::{Browser, Pane};
     use alpaca_ui::list::{HEAD_H, ICON_H, PICTURED_H, THUMB_H};
     let mut browser = Browser::new("", Vec::new(), alpaca_ui::panel::Palette::default());
-    browser.panes = panes;
+    browser.set_panes(panes);
     let at = browser.rect(pane);
     let (head, high) = match pane {
         Pane::Side => (0, ICON_H),

@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A list as shapes: its rows in their columns under the titles, or its tiles side by
+//! side, and the handle it is scrolled by.
+
+use std::sync::Arc;
+
+use super::{Hit, List, BAR_W, HEAD_H, INSET, SMALL, TEXT, THUMB, TILE_PAD};
+use crate::icon::{self, Icon};
+use crate::paint::{Color, Picture};
+use crate::panel::Palette;
+use crate::pen::{Cut, Pen};
+use crate::Rect;
+
+impl List {
+    /// The list as shapes in its box `at`. `lit` says whether the keys go to it, which
+    /// shows in the color of the row chosen, `over` what the mouse is on, and `row` gives
+    /// a row's cells, one for each column; `picture` gives a row's picture, where rows
+    /// have one. A list of one size always gives as many shapes.
+    pub(crate) fn draw(
+        &self,
+        out: &mut Pen,
+        at: Rect,
+        p: &Palette,
+        (lit, over): (bool, Option<Hit>),
+        row: &dyn Fn(usize) -> Vec<String>,
+        picture: &dyn Fn(usize) -> Option<Arc<Picture>>,
+    ) {
+        let high = self.row_height();
+        let (x, y) = (at.left as f32, at.top as f32);
+        let (w, h) = (at.width as f32, at.height as f32);
+        out.fill(x, y, w, h, 6.0, p.card);
+        let spans = self.spans(at.width);
+        if self.header {
+            self.draw_head(out, at, p, over, &spans);
+        }
+        let rows = self.rows_rect(at);
+        let (first, showing) = self.shown(at.height);
+        if self.tiles {
+            self.draw_tiles(out, at, p, (lit, over), row, picture);
+            self.draw_bar(out, at, p, over);
+            return;
+        }
+        // the column that shares what is left is the one that names the row
+        let sharing = self.columns.iter().position(|column| column.width == 0);
+        let main = sharing.unwrap_or(0);
+        for n in 0..self.fit(at.height) {
+            let (index, there) = (first + n, n < showing);
+            let cells = if there { row(index) } else { Vec::new() };
+            let top = (rows.top + n as i32 * high) as f32;
+            let head = there && self.is_head(index);
+            let chosen = there && self.is_picked(index);
+            let under = there && over == Some(Hit::Row(index));
+            let back = match (chosen, lit, under) {
+                (true, true, _) => p.accent,
+                (true, false, _) => p.select,
+                (false, _, true) => p.hover,
+                (false, _, false) => Color(0),
+            };
+            out.fill(
+                x + 3.0,
+                top + 1.0,
+                w - 6.0 - BAR_W as f32,
+                high as f32 - 2.0,
+                4.0,
+                back,
+            );
+            let bright = chosen && lit;
+            // the picture, or the place of one
+            let shown = (self.pictured() && there).then(|| picture(index));
+            let blank = if shown.is_some() { p.control } else { Color(0) };
+            let side = self.picture as f32;
+            let edge = (high as f32 - side) / 2.0;
+            let round = if self.picture > THUMB { 4.0 } else { 3.0 };
+            out.image(
+                x + INSET as f32,
+                top + edge,
+                side,
+                side,
+                round,
+                shown.flatten(),
+                blank,
+            );
+            // or the icon
+            if !self.icons.is_empty() {
+                let ink = if bright { p.knob } else { p.dim };
+                let edge = (high as f32 - icon::SIDE) / 2.0;
+                match self.icons.get(index).copied().flatten().filter(|_| there) {
+                    Some(icon) => icon.draw(out, x + INSET as f32 + 2.0, top + edge, ink),
+                    None => Icon::blank(out),
+                }
+            }
+            let marked = there && self.marked.contains(&index);
+            for (place, (column, (left, wide))) in self.columns.iter().zip(&spans).enumerate() {
+                let said = cells.get(place).map_or("", String::as_str);
+                // one column says what the row is; the others say more of it
+                let names = place == main;
+                let ink = match (bright, names) {
+                    _ if head => p.dim,
+                    (true, _) => p.knob,
+                    (false, true) if marked => p.accent,
+                    (false, true) => p.text,
+                    (false, false) => p.dim,
+                };
+                let cy = top + high as f32 / 2.0;
+                // the first column starts after the picture or the icon; a heading
+                // has neither
+                let taken = if place == 0 && !head { self.lead() } else { 0 };
+                let room = (*wide - 2 * INSET - taken).max(0) as f32;
+                let from = x + (*left + INSET + taken) as f32;
+                // a column that is left out says nothing
+                let said = if *wide > 0 { said } else { "" };
+                if head {
+                    // lower in its row, over the rows it names
+                    out.text(said, from + 2.0, cy + 3.0, SMALL, true, ink, room, Cut::End);
+                } else if column.right {
+                    out.text_right(said, from + room, cy, TEXT, ink, room);
+                } else {
+                    let bold = marked && names;
+                    out.text(said, from, cy, TEXT, bold, ink, room, Cut::End);
+                }
+            }
+        }
+        self.draw_bar(out, at, p, over);
+    }
+
+    /// Where the rows shown are in the whole list: the handle it is scrolled by.
+    fn draw_bar(&self, out: &mut Pen, at: Rect, p: &Palette, over: Option<Hit>) {
+        let rows = self.rows_rect(at);
+        let (top, tall) = self.handle(at).unwrap_or((rows.top, 0));
+        let held = self.held.is_some() || over == Some(Hit::Bar);
+        let bar = match (tall > 0, held) {
+            (false, _) => Color(0),
+            (true, true) => p.dim.alpha(190),
+            (true, false) => p.dim.alpha(110),
+        };
+        let right = (at.left + at.width) as f32;
+        out.fill(right - 8.0, top as f32, 4.0, tall as f32, 2.0, bar);
+    }
+
+    /// The rows as tiles: each a picture, or the place of one, with the row's first cell
+    /// under it and its second under that. A list of one size always gives as many
+    /// shapes.
+    fn draw_tiles(
+        &self,
+        out: &mut Pen,
+        at: Rect,
+        p: &Palette,
+        (lit, over): (bool, Option<Hit>),
+        row: &dyn Fn(usize) -> Vec<String>,
+        picture: &dyn Fn(usize) -> Option<Arc<Picture>>,
+    ) {
+        let rows = self.rows_rect(at);
+        let (first, showing) = self.shown(at.height);
+        let (across, wide, high) = (self.across(), self.tile_width(), self.row_height());
+        let side = self.tile_picture() as f32;
+        for n in 0..self.fit(at.height) {
+            let (index, there) = (first + n, n < showing);
+            let cells = if there { row(index) } else { Vec::new() };
+            let left = (rows.left + (n % across) as i32 * wide) as f32;
+            let top = (rows.top + (n / across) as i32 * high) as f32;
+            let chosen = there && self.is_picked(index);
+            let under = there && over == Some(Hit::Row(index));
+            let back = match (chosen, lit, under) {
+                (true, true, _) => p.accent,
+                (true, false, _) => p.select,
+                (false, _, true) => p.hover,
+                (false, _, false) => Color(0),
+            };
+            let (w, h) = (wide as f32 - 4.0, high as f32 - 4.0);
+            out.fill(left + 2.0, top + 2.0, w, h, 6.0, back);
+            let shown = there.then(|| picture(index));
+            let blank = if shown.is_some() { p.control } else { Color(0) };
+            let pad = TILE_PAD as f32;
+            // a tile with no picture, or none yet, has a record in its place
+            let bare = shown.as_ref().is_some_and(Option::is_none);
+            out.image(
+                left + pad,
+                top + pad,
+                side,
+                side,
+                5.0,
+                shown.flatten(),
+                blank,
+            );
+            let mark = (side * 0.34).round();
+            let middle = (side - mark) / 2.0;
+            if bare {
+                let ink = p.dim.alpha(120);
+                Icon::Album.draw_sized(out, (left + pad + middle, top + pad + middle), mark, ink);
+            } else {
+                Icon::blank(out);
+            }
+            let bright = chosen && lit;
+            let said = |cell: usize| cells.get(cell).map_or("", String::as_str);
+            let (ink, dim) = if bright {
+                (p.knob, p.knob)
+            } else {
+                (p.text, p.dim)
+            };
+            let under_it = top + pad + side;
+            out.text(
+                said(0),
+                left + pad,
+                under_it + 12.0,
+                TEXT,
+                false,
+                ink,
+                side,
+                Cut::End,
+            );
+            out.text(
+                said(1),
+                left + pad,
+                under_it + 27.0,
+                SMALL,
+                false,
+                dim,
+                side,
+                Cut::End,
+            );
+        }
+    }
+
+    /// The titles of the columns, with a mark at the one the rows are sorted by.
+    fn draw_head(
+        &self,
+        out: &mut Pen,
+        at: Rect,
+        p: &Palette,
+        over: Option<Hit>,
+        spans: &[(i32, i32)],
+    ) {
+        let (x, y) = (at.left as f32, at.top as f32);
+        let cy = y + HEAD_H as f32 / 2.0 + 1.0;
+        for (place, (column, (left, wide))) in self.columns.iter().zip(spans).enumerate() {
+            let ink = if over == Some(Hit::Head(place)) {
+                p.text
+            } else {
+                p.dim
+            };
+            // the mark takes room only in the column that has it
+            let marked = matches!(self.sorted, Some((sorted, _)) if sorted == place);
+            let marked = marked && *wide > 0;
+            let whole = (*wide - 2 * INSET).max(0) as f32;
+            let room = whole - if marked { 10.0 } else { 0.0 };
+            let from = x + (*left + INSET) as f32;
+            let said = out.width(&column.title, SMALL, true).min(room);
+            let start = if column.right {
+                from + whole - said
+            } else {
+                from
+            };
+            out.text(&column.title, start, cy, SMALL, true, ink, room, Cut::End);
+            // the mark: a small arrow head, up for the usual order
+            let mark = if marked { p.dim } else { Color(0) };
+            let turned = self.sorted.is_some_and(|(_, turned)| turned);
+            let tip = if turned { 2.0 } else { -2.0 };
+            let mx = if column.right {
+                start - 8.0
+            } else {
+                start + said + 7.0
+            };
+            let points = [(mx - 3.0, cy - tip), (mx, cy + tip), (mx + 3.0, cy - tip)];
+            out.line(&points, 1.2, mark);
+        }
+        out.hair(
+            x + 6.0,
+            y + HEAD_H as f32 - 1.0,
+            at.width as f32 - 12.0,
+            0.0,
+            p.line,
+        );
+    }
+}

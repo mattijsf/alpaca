@@ -512,6 +512,17 @@ they come back in this order (What to do next has it too):
     next scan. A sort of 300,000 tracks by title costs 0.39 s for it, where it was
     0.22 s (`library_sorted_ms` raised to 600).
     Left: "The" is not passed over in the alphabet; "10cc" comes before "2Pac".
+  - [x] The albums by their covers (2026-12-01). A place Albums, after Music: every
+    album a tile, its cover with the title and who it is by and the year under it, as
+    many side by side as the window's width holds and as many lines as fit whole. The
+    one picked shows its tracks under the tiles; a tile pressed twice plays the album.
+    The arrows go all four ways, the titles over the tiles sort them, a search narrows
+    them. The tile for all the albums, and an album with no cover, shows a record. It
+    is the list widget with its rows laid out as tiles (`List::set_tiles`), so it
+    pages, scrolls and picks as the lists do, for any number of albums. Covers are
+    read as large as a tile shows them at most, and as many are kept as 12 MB hold.
+    Seen on the Mac with the owner's library of a music source: twelve covers in two
+    lines, one picked with its track below.
   - [ ] A list of plays by date (today there is how often and when last).
 
 ### The repository
@@ -792,6 +803,7 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-01, the library has a place Albums: every album as a tile with its cover.
 - 2026-12-01, the library: every list sorts by its columns, a search narrows every
   list and keeps what is picked, names compare without accents (index version 6).
 - 2026-12-01, the library shows covers for albums and tracks only a music source has,

@@ -4,7 +4,7 @@
 //! the keys do. Nothing is drawn here; `golden.rs` has the pictures.
 
 use alpaca_ui::browser::{Browser, Narrow, Outcome, Pane, Spot};
-use alpaca_ui::list::{Column, Hit, List, HEAD_H, PICTURED_H, ROW_H};
+use alpaca_ui::list::{Column, Hit, List, HEAD_H, PICTURED_H, ROW_H, TILE};
 use alpaca_ui::panel::Palette;
 use alpaca_ui::text::UiFonts;
 use alpaca_ui::Rect;
@@ -602,4 +602,59 @@ fn a_third_press_on_a_columns_title_gives_the_list_its_own_order_back() {
         assert_eq!(press(&mut browser), Outcome::Sorted(Pane::Tracks));
         assert_eq!(browser.list(Pane::Tracks).sorted, sorted);
     }
+}
+
+#[test]
+fn a_list_of_tiles_lays_them_side_by_side_and_the_arrows_go_all_four_ways() {
+    let mut list = List::new(vec![Column::new("Album", 0)], true);
+    list.reset(20);
+    list.set_tiles(true);
+    // room for three tiles and the strip the list is scrolled by, and a little more
+    let wide = 3 * TILE + 12 + 5;
+    list.set_wide(wide);
+    assert_eq!(list.across(), 3);
+    let line = list.row_height();
+    let at = Rect::new(0, 0, wide, HEAD_H + 2 * line + 4);
+    let h = at.height;
+    assert_eq!((list.fit(h), list.shown(h)), (6, (0, 6)));
+    for (key, tile, first) in [
+        ("down", 0, 0),
+        ("right", 1, 0),
+        ("down", 4, 0),
+        ("left", 3, 0),
+        // a line further down than shows: the list goes on a line
+        ("down", 6, 3),
+        // the last line has two tiles of three
+        ("end", 19, 15),
+        // nothing is under a tile of the last line
+        ("down", 19, 15),
+        ("up", 16, 15),
+        ("up", 13, 12),
+        ("home", 0, 0),
+        ("up", 0, 0),
+    ] {
+        assert!(list.key(key, h), "{key}");
+        assert_eq!(
+            (list.chosen(), list.shown(h).0),
+            (Some(tile), first),
+            "after {key}"
+        );
+    }
+    list.key("end", h);
+    assert_eq!(list.shown(h), (15, 5));
+    list.key("home", h);
+    // the mouse: the second tile of the first line, and the first of the second
+    let tile = line - 40;
+    assert_eq!(list.hit(at, tile + 10, HEAD_H + 10), Some(Hit::Row(1)));
+    assert_eq!(list.hit(at, 10, HEAD_H + line + 10), Some(Hit::Row(3)));
+    // the wheel moves tiles as far as it moves rows: a line once it has turned by as
+    // many rows as a line is high
+    assert!(!list.wheel(1, h));
+    let rows = line / ROW_H;
+    assert!(list.wheel(rows, h));
+    assert_eq!(list.shown(h).0, 3);
+    // as rows again, left and right are not the list's keys
+    list.set_tiles(false);
+    assert_eq!(list.across(), 1);
+    assert!(!list.key("left", h));
 }

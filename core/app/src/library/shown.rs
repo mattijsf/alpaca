@@ -12,7 +12,7 @@ use alpaca_library::{Index, Scope, View, FILES};
 use alpaca_skin as skin;
 use alpaca_sources::MusicSource;
 use alpaca_ui::browser::{Browser, Outcome, Pane, Rows, HEAD_PICTURE};
-use alpaca_ui::list::{PICTURE, THUMB};
+use alpaca_ui::list::{PICTURE, THUMB, TILE_PICTURE};
 use alpaca_ui::paint::{damage, draw, Picture};
 use alpaca_ui::{Canvas, Rect};
 
@@ -37,6 +37,9 @@ struct Art {
     thumbs: Vec<Option<Arc<Picture>>>,
     /// The cover of the album picked, for the card over its tracks.
     cover: Option<Arc<Picture>>,
+    /// The cover of each album that shows, row for row, made as large as its tile shows
+    /// it; empty for albums in rows, whose covers show as they were read.
+    tiles: Vec<Option<Arc<Picture>>>,
 }
 
 /// Asks for the covers the `window` shows on `pages` where they are not known yet, of
@@ -67,7 +70,16 @@ fn pictures(
     };
     let px = |units: i32| (units as f32 * scale).round() as i32;
     let generation = index.generation().unwrap_or(0);
-    covers.fresh(generation, px(PICTURE));
+    // albums as tiles show their covers larger
+    let tiles = window.browser.list(Pane::Albums).tiles();
+    // no larger than a sharp screen shows them: on a sharper one they are drawn up
+    let side = if tiles {
+        px(TILE_PICTURE).min(2 * TILE_PICTURE)
+    } else {
+        px(PICTURE)
+    };
+    covers.fresh(generation, side);
+    covers.at_least(pages.ids.len() + pages.of.len());
     covers.take();
     large.fresh(generation, px(HEAD_PICTURE));
     large.take();
@@ -91,8 +103,14 @@ fn pictures(
             covers.ask(*album, from);
         }
     }
-    // the albums the tracks in sight are on, small at each track's start
     let mut art = Art::default();
+    // a tile's cover as large as the tile shows it
+    if tiles {
+        let side = px(window.browser.list(Pane::Albums).tile_picture());
+        let made = pages.ids.iter().map(|album| covers.small((*album)?, side));
+        art.tiles = made.collect();
+    }
+    // the albums the tracks in sight are on, small at each track's start
     if window.browser.list(Pane::Tracks).pictured() {
         for (album, location) in &pages.of {
             if *album != 0 && !covers.asked(*album) {
@@ -348,18 +366,10 @@ impl App {
         let mut stamped = None;
         let (pages, art) = match index.as_ref() {
             Some(index) => {
-                // the rows are asked of the index when what the window shows is another
-                // than at the last step, not with every step
-                let generation = index.generation().unwrap_or(0);
                 // a scan that goes on changes what a track says before it changes the order
                 let done = self.library.done;
                 let changes = self.library.counted + (done.read + done.gone) as u64;
-                let beside = (generation, changes, playing.as_deref(), &roots[..]);
-                let stamp = window.stamp(beside);
-                let pages = match window.shown.take() {
-                    Some((was, pages)) if was == stamp => pages,
-                    _ => window.pages(index, &roots, playing.as_deref()),
-                };
+                let (stamp, pages) = window.rows(index, (changes, playing.as_deref(), &roots));
                 stamped = Some(stamp);
                 let art = pictures(
                     (&window, index, &pages),
@@ -371,7 +381,11 @@ impl App {
             }
             None => (Pages::default(), Art::default()),
         };
-        let Art { thumbs, cover } = art;
+        let Art {
+            thumbs,
+            cover,
+            tiles,
+        } = art;
         window.browser.list_mut(Pane::Tracks).mark(&pages.playing);
         let active = self.active && window.focused;
         let mut fonts = match self.ui_fonts.take() {
@@ -393,7 +407,10 @@ impl App {
             tracks: &|row| cells(&pages.tracks, row),
             covers: &|row| {
                 let at = row.checked_sub(pages.albums.0)?;
-                covers.of((*pages.ids.get(at)?)?)
+                match tiles.get(at) {
+                    Some(tile) => tile.clone(),
+                    None => covers.of((*pages.ids.get(at)?)?),
+                }
             },
             thumbs: &|row| {
                 let at = row.checked_sub(pages.tracks.0)?;

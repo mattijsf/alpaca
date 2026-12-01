@@ -33,6 +33,8 @@ pub(super) const MOST: usize = 5000;
 pub(super) enum Place {
     /// All the music, with artists and albums to narrow it by.
     Audio,
+    /// All the albums by their covers, and the tracks of the one picked.
+    Albums,
     /// The music by the folders it lies in.
     Folders,
     /// The music by genre.
@@ -287,6 +289,11 @@ impl Window {
         matches!(self.place(), Place::Audio | Place::Source(_))
     }
 
+    /// Whether the place picked has a list of albums.
+    pub(super) fn has_albums(&self) -> bool {
+        self.by_artist() || self.place() == Place::Albums
+    }
+
     /// The sources as the index has them now: a row each down the side, and a column
     /// that says which a track is of. With no music source there is neither.
     pub(super) fn sources(&mut self, index: &Index) {
@@ -323,7 +330,7 @@ impl Window {
         };
         // the place says which tracks and how they come until a column's title is pressed
         let (scope, first) = match self.place() {
-            Place::Audio | Place::Folders | Place::Genres | Place::Source(_) => {
+            Place::Audio | Place::Albums | Place::Folders | Place::Genres | Place::Source(_) => {
                 (narrowed, (Sort::Library, false))
             }
             // its tracks are not the index's
@@ -374,7 +381,7 @@ impl Window {
                 // an artist found at a source has the albums to itself: the index has
                 // none of it
                 Place::Audio | Place::Source(_) if self.found.artist.is_some() => 1,
-                Place::Audio | Place::Source(_) => {
+                Place::Audio | Place::Source(_) | Place::Albums => {
                     index.album_count(self.source(), artist, "").unwrap_or(0) + 1
                 }
                 _ => 0,
@@ -445,11 +452,12 @@ impl Window {
         }
         match pane {
             Pane::Side => {
-                self.browser.panes = match place {
+                self.browser.set_panes(match place {
                     Place::Audio | Place::Source(_) => Narrow::Two,
+                    Place::Albums => Narrow::Tiles,
                     Place::Folders | Place::Genres | Place::Playlists => Narrow::One,
                     _ => Narrow::None,
-                };
+                });
                 let first = &mut self.browser.list_mut(Pane::Artists).columns;
                 let titles = match place {
                     Place::Folders => ["Folder", "", "Tracks"],
@@ -542,6 +550,24 @@ impl Window {
         hash.finish()
     }
 
+    /// The rows that show, with the number they are good for ([`Window::stamp`]): asked
+    /// of the index when what the window shows is another than at the last step, not
+    /// with every step. `beside` is how much changed that the window does not know of,
+    /// the track that plays and the folders the listener picked.
+    pub(super) fn rows(
+        &mut self,
+        index: &Index,
+        (changes, playing, roots): (u64, Option<&Path>, &[PathBuf]),
+    ) -> (u64, Pages) {
+        let generation = index.generation().unwrap_or(0);
+        let stamp = self.stamp((generation, changes, playing, roots));
+        let pages = match self.shown.take() {
+            Some((was, pages)) if was == stamp => pages,
+            _ => self.pages(index, roots, playing),
+        };
+        (stamp, pages)
+    }
+
     /// The rows that show, asked of the index. `roots` are the folders the listener
     /// picked: a folder shows by its path from the one it lies in. `playing` is where the
     /// track that plays is played from.
@@ -549,15 +575,11 @@ impl Window {
         let artist = self.artist.as_ref().map(|(id, _)| *id);
         let (place, source) = (self.place(), self.source());
         let folders = place == Place::Folders;
+        // albums as tiles say who they are by and the year under their title
+        let tiles = self.browser.list(Pane::Albums).tiles();
         let all = |list: Pane, of: &str| {
             let count = self.browser.list(list).count().saturating_sub(1);
-            // one of them is "1 artist", not "1 artists"
-            let of = if count == 1 {
-                of.strip_suffix('s').unwrap_or(of)
-            } else {
-                of
-            };
-            vec![format!("All ({count} {of})"), String::new(), String::new()]
+            all_of(count, of, tiles && list == Pane::Albums)
         };
         let ids = std::cell::RefCell::new(Vec::new());
         let asks = std::cell::RefCell::new(Vec::new());
@@ -632,10 +654,7 @@ impl Window {
                 vec![name, some(group.albums), some(group.tracks)]
             })
         };
-        let albums = groups(Pane::Albums, "albums", &|group| {
-            let name = named(&group.name, "(no album)");
-            vec![name, some(i64::from(group.year)), some(group.tracks)]
-        });
+        let albums = groups(Pane::Albums, "albums", &|group| album_cells(group, tiles));
         let (first, showing) = self.browser.shown(Pane::Tracks);
         let found = self.tracks(index, first, showing);
         let cell = |track: &Track, col: &Col| match col {
@@ -716,6 +735,33 @@ impl Window {
         let first = if list.count() > MOST { *row } else { 0 };
         Some((self.tracks(index, first, MOST), row - first))
     }
+}
+
+/// What the row for all of a list says: how many `of` them there are, `count`. As a tile
+/// it says so in its two lines.
+fn all_of(count: usize, of: &str, tile: bool) -> Vec<String> {
+    // one of them is "1 artist", not "1 artists"
+    let of = if count == 1 {
+        of.strip_suffix('s').unwrap_or(of)
+    } else {
+        of
+    };
+    if tile {
+        return vec!["All Albums".to_string(), format!("{count} {of}")];
+    }
+    vec![format!("All ({count} {of})"), String::new(), String::new()]
+}
+
+/// What an album's row says: its title, year and tracks; as a tile its title, and under
+/// it who it is by and the year.
+fn album_cells(group: &Group, tile: bool) -> Vec<String> {
+    let name = named(&group.name, "(no album)");
+    if tile {
+        let parts = [group.by.clone(), some(i64::from(group.year))];
+        let parts: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+        return vec![name, parts.join(" · ")];
+    }
+    vec![name, some(i64::from(group.year)), some(group.tracks)]
 }
 
 /// The folder `path` as the list of folders shows it: from the folder the listener picked

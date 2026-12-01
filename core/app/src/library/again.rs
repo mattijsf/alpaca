@@ -31,6 +31,7 @@ impl Window {
     pub(super) fn kind(&self) -> Option<Kind> {
         match self.place() {
             Place::Audio | Place::Source(_) => Some(Kind::Artists),
+            Place::Albums => Some(Kind::Albums),
             Place::Folders => Some(Kind::Folders),
             Place::Genres => Some(Kind::Genres),
             _ => None,
@@ -68,7 +69,7 @@ impl Window {
     pub(super) fn arranged(&mut self, index: &Index, pane: Pane) {
         let kind = match pane {
             Pane::Artists => self.kind(),
-            Pane::Albums if self.by_artist() => Some(Kind::Albums),
+            Pane::Albums if self.has_albums() => Some(Kind::Albums),
             _ => None,
         };
         // the playlists stay in the order their sources have them
@@ -168,7 +169,7 @@ impl Window {
             self.count(index, Pane::Artists);
         }
         let artist = self.artist.as_ref().map(|(id, _)| *id);
-        let again = album.filter(|_| self.by_artist()).and_then(|album| {
+        let again = album.filter(|_| self.has_albums()).and_then(|album| {
             let found = index.album_named(self.source(), artist, (&album.name, &album.by));
             found.ok().flatten()
         });

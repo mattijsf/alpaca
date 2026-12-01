@@ -26,6 +26,7 @@ pub(super) fn side_rows(sources: &[Shelf]) -> Vec<SideRow> {
     let mut rows = vec![
         SideRow::Head("Library"),
         at(Place::Audio, "Music", Icon::Music),
+        at(Place::Albums, "Albums", Icon::Album),
         at(Place::Folders, "Folders", Icon::Folder),
         at(Place::Genres, "Genres", Icon::Genre),
         SideRow::Head("Lists"),
@@ -151,7 +152,9 @@ impl Window {
             Some((at, turned))
         });
         tracks.sorted = sorted;
-        self.browser.head = self.head(index);
+        // albums as tiles say all that the card would
+        let tiles = self.browser.list(Pane::Albums).tiles();
+        self.browser.head = self.head(index).filter(|_| !tiles);
         self.browser.placeholder = match self.place_name() {
             "" => "Search".to_string(),
             name => format!("Search {name}"),

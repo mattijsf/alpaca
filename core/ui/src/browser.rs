@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use crate::field::Field;
 use crate::icon::Icon;
-use crate::list::{Column, Hit, List};
+use crate::list::{Column, Hit, List, HEAD_H};
 use crate::paint::Picture;
 use crate::panel::Palette;
 use crate::parts::{self, CLOSE_DOT};
@@ -55,6 +55,8 @@ const CLOSE: i32 = 28;
 /// The part of the height the two lists to narrow by take, and the least they are high.
 const PANES_PART: f32 = 0.42;
 const PANES_LEAST: i32 = 112;
+/// The part tiles take: more, a tile being as high as several rows.
+const TILES_PART: f32 = 0.66;
 
 /// One of the window's four lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +80,8 @@ pub enum Narrow {
     One,
     /// Both, side by side.
     Two,
+    /// The second alone, across the window, its rows as tiles: albums by their covers.
+    Tiles,
 }
 
 /// A part of the window that answers the mouse.
@@ -268,6 +272,22 @@ impl Browser {
     /// Gives the window the size `w` by `h`, or the least it can have.
     pub fn set_size(&mut self, w: i32, h: i32) {
         self.size = (w.max(LEAST.0), h.max(LEAST.1));
+        self.lay();
+    }
+
+    /// Shows as many of the two lists to narrow by as `panes` says, laid out for it:
+    /// setting the field alone leaves tiles as they were.
+    pub fn set_panes(&mut self, panes: Narrow) {
+        self.panes = panes;
+        self.lay();
+    }
+
+    /// Tells the second list to narrow by how it shows: as tiles or as rows, and how
+    /// wide, which is what tiles are laid out by.
+    fn lay(&mut self) {
+        let wide = self.rect(Pane::Albums).width;
+        self.albums.set_wide(wide);
+        self.albums.set_tiles(self.panes == Narrow::Tiles);
     }
 
     /// The window's size in pixels where a unit is `scale` pixels.
@@ -323,17 +343,26 @@ impl Browser {
         let high = h - TOP - BOTTOM;
         let panes = match self.panes {
             Narrow::None => 0,
+            // as many whole lines of tiles as that part holds, and no more room than
+            // they take
+            Narrow::Tiles => {
+                let line = self.albums.row_height().max(1);
+                let lines = (((high as f32 * TILES_PART) as i32 - HEAD_H) / line).max(1);
+                HEAD_H + lines * line + 4
+            }
             _ => ((high as f32 * PANES_PART) as i32).max(PANES_LEAST),
         };
         // one list has the width of both
         let half = match self.panes {
-            Narrow::One => wide,
+            Narrow::One | Narrow::Tiles => wide,
             _ => (wide - GAP) / 2,
         };
         // the card over the tracks takes its room from them
         let head = if self.head.is_some() { HEAD + GAP } else { 0 };
         match pane {
             Pane::Side => Rect::new(PAD, TOP, SIDE_W, h - TOP - PAD),
+            Pane::Artists if self.panes == Narrow::Tiles => Rect::new(left, TOP, 0, 0),
+            Pane::Albums if self.panes == Narrow::Tiles => Rect::new(left, TOP, half, panes),
             Pane::Artists => Rect::new(left, TOP, half, panes),
             Pane::Albums if self.panes == Narrow::One => Rect::new(left, TOP, 0, 0),
             Pane::Albums => Rect::new(left + half + GAP, TOP, wide - half - GAP, panes),
@@ -352,6 +381,7 @@ impl Browser {
         match self.panes {
             Narrow::Two => &[Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks],
             Narrow::One => &[Pane::Side, Pane::Artists, Pane::Tracks],
+            Narrow::Tiles => &[Pane::Side, Pane::Albums, Pane::Tracks],
             Narrow::None => &[Pane::Side, Pane::Tracks],
         }
     }

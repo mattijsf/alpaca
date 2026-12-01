@@ -118,9 +118,9 @@ fn the_library_scans_its_folders_and_plays_what_is_picked_in_its_window() {
     // Return with several picked plays those, not the list
     app.key_in(LIBRARY_WINDOW, "return");
     assert_eq!(titles(&app), ["Apple - Seed", "Zebra - Mane"]);
-    // down the side: by folder. Tab goes to the side list, the arrow to Folders, Tab on to
-    // the folders, and the second row there is the first folder
-    for key in ["tab", "down", "tab", "down", "down"] {
+    // down the side: by folder. Tab goes to the side list, the arrow past the albums to
+    // Folders, Tab on to the folders, and the second row there is the first folder
+    for key in ["tab", "down", "down", "tab", "down", "down"] {
         app.key_in(LIBRARY_WINDOW, key);
     }
     app.step();
@@ -194,8 +194,8 @@ fn a_folder_is_added_from_the_window_where_the_files_are() {
     scanned(&mut app);
     // with music, not among all of it: files may be the lesser part of a library
     assert_eq!(press(&mut app), []);
-    // but under Folders, the second place down the side
-    for key in ["tab", "down"] {
+    // but under Folders, the third place down the side
+    for key in ["tab", "down", "down"] {
         app.key_in(LIBRARY_WINDOW, key);
     }
     app.step();
@@ -251,8 +251,8 @@ fn a_row_pressed_twice_plays_what_it_names_and_the_track_that_plays_stands_out()
     app.player.borrow_mut().pause();
     app.step();
     assert_eq!(app.library_playing(), [0]);
-    // a place down the side pressed twice plays all it has: the third row is the folders
-    library_click(&mut app, library_row(Pane::Side, Narrow::Two, 2), true);
+    // a place down the side pressed twice plays all it has: the fourth row is the folders
+    library_click(&mut app, library_row(Pane::Side, Narrow::Two, 3), true);
     assert_eq!(titles(&app).len(), 3);
     app.player.borrow_mut().pause();
     // a search that leaves the track that plays out of sight marks nothing
@@ -413,7 +413,7 @@ fn a_list_over_the_tracks_sorts_by_a_title_and_the_place_is_kept() {
     assert_eq!(titles(&app).len(), 4);
 
     // the place picked is the one the window opens at the next time
-    library_click(&mut app, library_row(Pane::Side, Narrow::Two, 3), false);
+    library_click(&mut app, library_row(Pane::Side, Narrow::Two, 4), false);
     assert_eq!(app.library_place(), "Genres");
     app.key_in(LIBRARY_WINDOW, "escape");
     app.step();
@@ -421,4 +421,56 @@ fn a_list_over_the_tracks_sorts_by_a_title_and_the_place_is_kept() {
     app.command(command::LIBRARY);
     app.step();
     assert_eq!(app.library_place(), "Genres");
+}
+
+#[test]
+fn the_albums_show_as_tiles_and_the_one_picked_shows_its_tracks() {
+    let config = scratch("library-tiles");
+    let music = config.join("Music");
+    for (path, tags) in [
+        ("Zebra/Stripes/02.wav", ("Zebra", "Stripes", 2, "Hoof")),
+        ("Zebra/Stripes/01.wav", ("Zebra", "Stripes", 1, "Mane")),
+        ("Apple/Core/01.wav", ("Apple", "Core", 1, "Seed")),
+    ] {
+        tagged(&music, path, tags);
+    }
+    std::fs::remove_file(music.join("silence.wav")).unwrap();
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.start();
+    app.add_library_folders(&[music.to_string_lossy().into_owned()]);
+    scanned(&mut app);
+    app.command(command::LIBRARY);
+    app.step();
+    // the place after all the music: every album, a tile each after the one for all
+    library_click(&mut app, library_row(Pane::Side, Narrow::Two, 2), false);
+    app.step();
+    assert_eq!(
+        (app.library_place().as_str(), app.library_says().as_str()),
+        ("Albums", "3 tracks")
+    );
+    // Tab hands the keys to the tiles; the arrows go from the tile for all to the first
+    // album, Apple's, and on to Zebra's
+    for key in ["tab", "down", "right"] {
+        app.key_in(LIBRARY_WINDOW, key);
+    }
+    app.step();
+    assert_eq!(app.library_says(), "1 track");
+    // a tile says what the card over the tracks would: there is none
+    assert_eq!(app.library_head(), None);
+    app.key_in(LIBRARY_WINDOW, "right");
+    app.key_in(LIBRARY_WINDOW, "return");
+    assert_eq!(titles(&app), ["Zebra - Mane", "Zebra - Hoof"]);
+    // a search narrows the tiles to the albums it finds, and the one picked stays
+    app.type_text(LIBRARY_WINDOW, "hoo");
+    app.step();
+    assert_eq!(app.library_says(), "1 track");
+    app.key_in(LIBRARY_WINDOW, "escape");
+    app.step();
+    assert_eq!(app.library_says(), "2 tracks");
 }
