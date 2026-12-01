@@ -76,6 +76,8 @@ impl Player {
         self.stop();
         self.playlist.clear();
         self.index = 0;
+        // the songs shuffle went through were this list's
+        self.shuffled.clear();
     }
 
     /// The playlist, in order.

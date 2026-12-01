@@ -37,6 +37,19 @@ use super::{App, Ask, Request};
 
 pub use window::LIBRARY_WINDOW;
 
+/// How tracks of the library go into the playlist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Put {
+    /// In its place, and the one at this place among them plays: the track the listener
+    /// asked for.
+    From(usize),
+    /// In its place, played as a list no track of was asked for: from the first, or
+    /// with shuffle on from any.
+    Whole,
+    /// After what it holds.
+    After,
+}
+
 /// The index's file, beside the settings.
 const FILE: &str = "Library.db";
 /// The setting that keeps the folders: their paths, a line each.
@@ -348,11 +361,11 @@ impl App {
         !self.library_folders().is_empty() || !self.player.borrow().sources().is_empty()
     }
 
-    /// Puts `tracks` of the library in place of the playlist and plays from the one at
-    /// `from` on, or with `None` adds them to the playlist. A source's track joins the
-    /// list as the library has it, with no question to its source. Tracks of a source
-    /// that nobody is signed in to stay out, and the listener is told why.
-    pub(super) fn play_library(&mut self, tracks: &[Track], from: Option<usize>) {
+    /// Puts `tracks` of the library in the playlist as `put` says: in its place and
+    /// played, or after what it holds. A source's track joins the list as the library
+    /// has it, with no question to its source. Tracks of a source that nobody is signed
+    /// in to stay out, and the listener is told why.
+    pub(super) fn play_library(&mut self, tracks: &[Track], put: Put) {
         let source = |track: &Track| alpaca_sources::parts(Path::new(&track.location));
         let refused = |track: &Track| source(track).filter(|(id, _)| self.accounts.out(id));
         if let Some((id, _)) = tracks.iter().find_map(refused) {
@@ -362,7 +375,8 @@ impl App {
                 return;
             }
         }
-        if from.is_some() {
+        let plays = put != Put::After;
+        if plays {
             self.change_list(|player| player.clear());
         }
         // where the track to start with came to lie: a file that is gone joins nothing
@@ -370,7 +384,7 @@ impl App {
         {
             let mut player = self.player.borrow_mut();
             for (at, track) in tracks.iter().enumerate() {
-                if Some(at) == from {
+                if Put::From(at) == put {
                     start = added;
                 }
                 let location = Path::new(&track.location);
@@ -387,8 +401,13 @@ impl App {
             }
         }
         self.refresh_skin();
-        if from.is_some() && added > 0 {
-            self.player.borrow_mut().play_index(start.min(added - 1));
+        if plays && added > 0 {
+            let mut player = self.player.borrow_mut();
+            match put {
+                Put::From(_) => player.play_index(start.min(added - 1)),
+                // no track of them was asked for: with shuffle on, any starts
+                _ => player.play_from_start(crate::commands::any_number()),
+            }
         }
     }
 

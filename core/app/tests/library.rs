@@ -647,3 +647,58 @@ fn a_tracks_artist_and_album_lead_to_them_when_pressed() {
     app.key_in(LIBRARY_WINDOW, "escape");
     assert!(!app.library_shown());
 }
+
+#[test]
+fn with_shuffle_on_what_is_pressed_twice_starts_with_any_of_its_tracks() {
+    let config = scratch("library-shuffle");
+    let music = config.join("Music");
+    for number in 1..=6 {
+        let (file, title) = (
+            format!("Zebra/Herd/0{number}.wav"),
+            format!("Song {number}"),
+        );
+        tagged(&music, &file, ("Zebra", "Herd", number, &title));
+    }
+    std::fs::remove_file(music.join("silence.wav")).unwrap();
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.start();
+    app.add_library_folders(&[music.to_string_lossy().into_owned()]);
+    scanned(&mut app);
+    app.command(command::LIBRARY);
+    app.step();
+    // the artist, after the row for all of them, pressed twice: all six play, from
+    // the first on
+    let artist = library_row(Pane::Artists, Narrow::Two, 1);
+    // read before the app steps: with no sound to wait for, a second of silence is over
+    // at once, and the song after it would be the one that plays
+    let started = |app: &mut App| {
+        library_click(app, artist, true);
+        let (songs, index) = (titles(app).len(), app.player.borrow().index());
+        app.step();
+        assert_eq!(songs, 6);
+        index
+    };
+    assert_eq!(started(&mut app), 0);
+    // with shuffle on, from any of them: not the same one every time
+    app.player.borrow_mut().set_shuffle(true);
+    let starts: std::collections::BTreeSet<usize> = (0..24).map(|_| started(&mut app)).collect();
+    assert!(starts.len() > 1, "always the song at {starts:?}");
+    // so does Play with no one track picked
+    let starts: std::collections::BTreeSet<usize> = (0..24)
+        .map(|_| {
+            app.command(command::LIBRARY_PLAY);
+            app.player.borrow().index()
+        })
+        .collect();
+    assert!(starts.len() > 1, "always the song at {starts:?}");
+    // a track pressed twice is the one that plays, the list around it
+    library_click(&mut app, library_row(Pane::Tracks, Narrow::Two, 3), true);
+    assert_eq!(app.player.borrow().index(), 3);
+    assert_eq!(titles(&app).len(), 6);
+}

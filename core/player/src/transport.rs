@@ -336,6 +336,34 @@ impl Player {
         }
     }
 
+    /// Stirs `number` into what picks the songs with shuffle on, so that they are not
+    /// the same ones in the same order at every run: any number does, as the clock's.
+    pub fn stir(&mut self, number: u64) {
+        self.stirred(number);
+    }
+
+    /// Stirs `number` in, and gives it with every bit of it mixed through the others: a
+    /// clock's last digits are often the same.
+    fn stirred(&mut self, number: u64) -> u64 {
+        let mut mixed = number.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        mixed ^= mixed >> 31;
+        // never 0, where the generator would stay
+        self.seed = (self.seed ^ (mixed >> 32) as u32).max(1);
+        mixed
+    }
+
+    /// Plays the list as one just put there, with no entry of it asked for: from its
+    /// first entry, or with shuffle on from any. `pick` picks which, and is stirred into
+    /// what picks the songs after it ([`Player::stir`]).
+    pub fn play_from_start(&mut self, pick: u64) {
+        let mixed = self.stirred(pick);
+        let n = self.playlist.len() as u64;
+        let first = if self.shuffle && n > 1 { mixed % n } else { 0 };
+        self.play_index(first as usize);
+    }
+
     /// Makes entry `index` current without playing it, when nothing plays.
     pub fn select(&mut self, index: usize) {
         if index < self.playlist.len() && self.status == Status::Stopped {

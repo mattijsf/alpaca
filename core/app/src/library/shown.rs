@@ -20,6 +20,7 @@ use super::art::{Covers, From};
 use super::window::{
     Pages, Place, SideRow, Window, ADD_FOLDER, FRAME, LIBRARY_WINDOW, MOST, PLACE,
 };
+use super::Put;
 use crate::screens::Area;
 use crate::{App, Ask, Request};
 
@@ -228,7 +229,7 @@ impl App {
             return;
         };
         let index = self.library.index.take();
-        let (mut tracks, mut from) = (Vec::new(), 0);
+        let (mut tracks, mut from) = (Vec::new(), None);
         // what waits for a source to play is let go by anything else that is asked for
         let idle = matches!(
             outcome,
@@ -248,7 +249,7 @@ impl App {
                 Outcome::Play | Outcome::Enqueue => tracks = window.chosen(index),
                 // one track: the list it is in, from it on; else as the button
                 Outcome::Start => match window.list_from(index) {
-                    Some(list) => (tracks, from) = list,
+                    Some((list, at)) => (tracks, from) = (list, Some(at)),
                     None => tracks = window.chosen(index),
                 },
                 _ => {}
@@ -261,9 +262,9 @@ impl App {
             Outcome::Close => self.show_library(false),
             Outcome::Extra => self.request(Request::Ask(Ask::LibraryFolders)),
             Outcome::Play | Outcome::Start if !tracks.is_empty() => {
-                self.play_library(&tracks, Some(from));
+                self.play_library(&tracks, from.map_or(Put::Whole, Put::From));
             }
-            Outcome::Enqueue if !tracks.is_empty() => self.play_library(&tracks, None),
+            Outcome::Enqueue if !tracks.is_empty() => self.play_library(&tracks, Put::After),
             _ => {}
         }
     }
@@ -290,12 +291,12 @@ impl App {
         if !(window.start || window.add) || window.asking {
             return;
         }
-        // from the first on, or after what the playlist has
-        let from = window.start.then_some(0);
+        // in place of the playlist, or after what it has
+        let put = if window.start { Put::Whole } else { Put::After };
         (window.start, window.add) = (false, false);
         let tracks = window.tracks(index, 0, MOST);
         if !tracks.is_empty() {
-            self.play_library(&tracks, from);
+            self.play_library(&tracks, put);
         }
     }
 

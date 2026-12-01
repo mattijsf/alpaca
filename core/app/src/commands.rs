@@ -160,10 +160,7 @@ impl App {
             SORT_PATH => self.change_list(|player| player.sort_by_path()),
             REVERSE => self.change_list(|player| player.reverse()),
             RANDOMIZE => {
-                // any number will do: the clock's is never the same twice
-                let seed = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(1, |d| d.as_nanos() as u64);
+                let seed = any_number();
                 self.change_list(|player| player.randomize(seed));
             }
             SELECT_ALL => {
@@ -368,4 +365,11 @@ impl App {
             self.player.borrow_mut().play_index(0);
         }
     }
+}
+
+/// A number to pick at random by. Any will do: the clock's is never the same twice.
+pub(crate) fn any_number() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
 }

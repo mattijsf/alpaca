@@ -82,7 +82,8 @@ impl App {
             for track in tracks.iter().take(MOST_TRACKS) {
                 player.add_track(source.id(), track);
             }
-            player.play_index(0);
+            // no track of them was asked for: with shuffle on, any starts
+            player.play_from_start(crate::commands::any_number());
         }
         self.refresh_skin();
     }

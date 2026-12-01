@@ -540,6 +540,13 @@ they come back in this order (What to do next has it too):
     row's menu. The list keeps where each name was drawn (`Hit::Link`), so
     only the name answers, not the room after it. Not there: a way back to where the
     window was, and the same from the keys or the menu.
+  - [x] With shuffle on, a list the library plays starts with any of its tracks
+    (2026-12-01): an artist, an album, a folder, a genre or a playlist pressed twice,
+    and Play with no one track picked; so does all a music source has, from its menu.
+    A track pressed twice plays that track. The player's `play_from_start` picks by a
+    number of the clock's, and the app stirs one into what shuffle picks by when it
+    starts (`Player::stir`): every run picked the same songs in the same order. Files
+    opened, a playlist loaded and a bookmark still start with their first.
   - [ ] A list of plays by date (today there is how often and when last).
 
 ### The repository
@@ -820,6 +827,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-01, the library: with shuffle on, a list it plays starts with any of its
+  tracks.
 - 2026-12-01, the library: a track's artist, album and source lead there when pressed.
   Check runs take `--then-click` and `--then-hover`, after the keys.
 - 2026-12-01, the library: a right click on a row shows Play, Enqueue and Show in

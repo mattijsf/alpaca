@@ -345,6 +345,8 @@ impl App {
     /// Wears the first skin. The playlist comes back at the second [`App::step`] after it, so
     /// the skin shows before the songs are read.
     pub fn start(&mut self) {
+        // shuffle picks other songs than at the last run
+        self.player.borrow_mut().stir(commands::any_number());
         self.find_sources();
         let builtin = self.builtin(if self.options.modern {
             MODERN_SKIN

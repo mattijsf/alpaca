@@ -326,3 +326,46 @@ fn a_radio_stream_plays_and_says_what_it_is() {
     player.play();
     wait(&mut player, |p| p.status() == Status::Stopped);
 }
+
+#[test]
+fn a_list_just_put_there_starts_with_any_song_when_shuffle_is_on() {
+    let mut player = Player::silent();
+    for name in ["s1.wav", "s2.wav", "s3.wav", "s4.wav", "s5.wav"] {
+        player.add(&tone_file(name, 440.0, 0.2, 44100)).unwrap();
+    }
+    // in the list's order it is the first, whatever the number
+    player.play_from_start(123_456_000);
+    assert_eq!((player.index(), player.status()), (0, Status::Playing));
+    // with shuffle on the number picks: numbers as a clock gives them, a thousand
+    // apart, start every song of the five
+    player.set_shuffle(true);
+    let mut starts = std::collections::BTreeSet::new();
+    for tick in 0..40_u64 {
+        player.play_from_start(1_700_000_000_000_000_000 + tick * 1000);
+        assert_eq!(player.status(), Status::Playing);
+        starts.insert(player.index());
+    }
+    assert_eq!(starts.into_iter().collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
+    // the same number, the same song; and a list of one has one song to start with
+    player.play_from_start(7);
+    let first = player.index();
+    player.play_from_start(7);
+    assert_eq!(player.index(), first);
+    player.crop(&[2]);
+    player.play_from_start(99);
+    assert_eq!(player.index(), 0);
+    // another list has none of the songs shuffle went through: the one before the
+    // first played of it is the one before it in the list
+    for _ in 0..3 {
+        player.add(&tone_file("s1.wav", 440.0, 0.2, 44100)).unwrap();
+        player.next();
+    }
+    player.clear();
+    for name in ["s1.wav", "s2.wav", "s3.wav", "s4.wav", "s5.wav", "s6.wav"] {
+        player.add(&tone_file(name, 440.0, 0.2, 44100)).unwrap();
+    }
+    // the last of six: the list before had four songs to go through
+    player.play_index(5);
+    player.previous();
+    assert_eq!(player.index(), 4);
+}
