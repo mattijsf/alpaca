@@ -25,7 +25,9 @@ use alpaca_player::{location_kind, LocationKind};
 /// Songs named on the command line play at once. The rest is for checking and measuring, and
 /// the shell does it: `--click x,y` and `--press-pref <id>` (each may be given more than once),
 /// `--hover x,y`, `--cycle <times>`, `--key <name>` and `--type <text>` (a key pressed
-/// in the window that has the keys, and text typed there),
+/// in the window that has the keys, and text typed there), `--then-click x,y` (more than
+/// once) and `--then-hover x,y` (as the two without `then-`, after the keys and the text:
+/// in a window a key opened),
 /// `--key-window <id>`, `--quit-after <seconds>`, `--dump <folder>` (after two seconds, or
 /// after `--dump-after <seconds>`), `--bench <seconds>`, `--then-skin <file>` and `--hidden`.
 #[derive(Debug, Default, Clone)]
@@ -71,6 +73,11 @@ pub struct Options {
     pub clicks: Vec<String>,
     /// `--hover`: the place the shell moves the mouse to, `x,y` in layout pixels.
     pub hover: Option<String>,
+    /// `--then-click`: places the shell clicks at after the keys are pressed and the
+    /// text is typed, each `x,y` in layout pixels.
+    pub late_clicks: Vec<String>,
+    /// `--then-hover`: the place the shell moves the mouse to after those clicks.
+    pub late_hover: Option<String>,
     /// `--cycle`: how many times the shell goes on to the next of the app's windows.
     pub cycle: Option<String>,
     /// `--key`: keys the shell presses in the window that has the keys, by their names.
@@ -105,6 +112,8 @@ impl Options {
                 "--wasabi" => options.wasabi = value().map(|v| whole(&v)),
                 "--click" => options.clicks.extend(value()),
                 "--hover" => options.hover = value(),
+                "--then-click" => options.late_clicks.extend(value()),
+                "--then-hover" => options.late_hover = value(),
                 "--cycle" => options.cycle = value(),
                 "--key" => options.keys.extend(value()),
                 "--type" => options.typed = value(),
@@ -143,6 +152,8 @@ impl Options {
             && self.bench.is_none()
             && self.clicks.is_empty()
             && self.hover.is_none()
+            && self.late_clicks.is_empty()
+            && self.late_hover.is_none()
             && self.cycle.is_none()
             && self.keys.is_empty()
             && self.typed.is_none()

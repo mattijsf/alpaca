@@ -470,6 +470,23 @@ impl Index {
         self.find_in(list, "a.name = ? AND b.title = ?", with)
     }
 
+    /// The album with the id `id` among those [`Index::albums`] gives of `source`, by
+    /// anyone; `None` when it is not among them.
+    ///
+    /// # Errors
+    /// Says why the file could not be read.
+    pub fn album_with_id(&self, source: Option<i64>, id: i64) -> Result<Option<Group>, String> {
+        let list = self.albums_list((source, None), "")?;
+        let sql = format!(
+            "SELECT {} {} AND b.id = ? LIMIT 1",
+            Index::read(&list),
+            list.from
+        );
+        let mut values = list.values;
+        values.push(Value::Integer(id));
+        Ok(self.groups(&sql, values)?.pop())
+    }
+
     /// Where the artist called `name` is listed by a catalog ([`scan::Job::artists`]):
     /// the catalog's row and the artist's id there, the catalogs in their order. Those
     /// of `source` alone, or with `None` of every catalog.

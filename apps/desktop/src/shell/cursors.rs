@@ -57,6 +57,7 @@ impl Cursors {
         self.moving = None;
         let icon = match cursor {
             Cursor::Arrow => CursorIcon::Default,
+            Cursor::Hand => CursorIcon::Pointer,
             Cursor::LeftRight => CursorIcon::EwResize,
             Cursor::UpDown => CursorIcon::NsResize,
             Cursor::Diagonal => CursorIcon::NwseResize,

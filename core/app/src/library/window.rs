@@ -156,6 +156,11 @@ pub(crate) struct Window {
     pub(super) seen: i64,
     /// The row last pressed, by its list, and when.
     pub(super) last_row: Option<((Pane, usize), Instant)>,
+    /// When a name was last followed ([`Window::led`]), and where in the window the
+    /// mouse was: the second press of a double click on it is passed over, with `passed`
+    /// set while that press is held.
+    pub(super) led_at: Option<(Instant, (i32, i32))>,
+    pub(super) passed: bool,
     /// Whether every track that shows is to play as soon as no source is asked for them
     /// any more: a row of the lists over the tracks was pressed twice.
     pub(super) start: bool,
@@ -267,6 +272,8 @@ impl Window {
             asking: false,
             seen: -1,
             last_row: None,
+            led_at: None,
+            passed: false,
             start: false,
             add: false,
             menu_at: None,

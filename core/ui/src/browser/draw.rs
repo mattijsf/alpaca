@@ -103,7 +103,7 @@ impl Browser {
                 _ => none,
             };
             let at = self.rect(pane);
-            self.list(pane)
+            self.list_mut(pane)
                 .draw(&mut out, at, &p, (lit, over), row, pictures);
             // the list the keys go to has a line around it, also with no row chosen
             let ring = if lit { p.accent.alpha(150) } else { Color(0) };

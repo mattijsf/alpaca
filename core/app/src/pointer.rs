@@ -28,6 +28,8 @@ pub(super) struct Release {
 pub enum Cursor {
     /// The plain arrow.
     Arrow,
+    /// The hand that points: over a name that leads somewhere when pressed.
+    Hand,
     /// Dragged left and right: a divider between panes side by side, a window's side.
     LeftRight,
     /// Dragged up and down: a divider between panes one over the other, a window's top or
@@ -73,11 +75,17 @@ impl App {
         self.dialog_at(x, y) || self.panel_at(x, y) || self.library_at(x, y)
     }
 
-    /// The cursor for the mouse at `x`, `y` on the viewport, in layout pixels. A classic skin
+    /// The cursor for the mouse at `x`, `y` on the viewport, in layout pixels. Over a name
+    /// in the library's window that leads somewhere it is the hand. A classic skin
     /// that brings a cursor for the place shows it; without one, and on a modern skin, it is
     /// the system's for what a press there sizes, else the arrow. While a divider or a
     /// window's edge is dragged it stays that drag's, wherever the mouse is.
     pub fn cursor_at(&mut self, x: i32, y: i32) -> Cursor {
+        if self.panel_pressed.is_none() && self.library_link_at(x, y) {
+            // not under a dialog or a panel that lies over the library
+            let over = self.dialog_at(x, y) || self.panel_at(x, y);
+            return if over { Cursor::Arrow } else { Cursor::Hand };
+        }
         if self.panel_pressed.is_some() || self.own_at(x, y) {
             return Cursor::Arrow;
         }

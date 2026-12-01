@@ -317,3 +317,31 @@ pub(crate) fn library_right_click(app: &mut App, at: (i32, i32)) {
     app.set_pointer_point(point.0, point.1);
     app.right_click(point.0 / zoom, point.1 / zoom, 2);
 }
+
+/// The names that lead somewhere in the row of the library's window at the height `y`,
+/// counted from the window's corner: the middle of each, left to right, as the window was
+/// last drawn. The mouse shows a hand over them.
+pub(crate) fn library_links(app: &mut App, y: i32) -> Vec<(i32, i32)> {
+    let frame = {
+        let windows = app.windows();
+        let window = windows.iter().find(|v| v.id == alpaca_app::LIBRARY_WINDOW);
+        window.expect("the library's window").frame
+    };
+    let zoom = app.zoom();
+    let mut runs: Vec<(i32, i32)> = Vec::new();
+    for x in 0..frame.w {
+        let point = (frame.x + x, frame.y + y);
+        app.set_pointer_point(point.0, point.1);
+        if app.cursor_at(point.0 / zoom, point.1 / zoom) != alpaca_app::Cursor::Hand {
+            continue;
+        }
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == x => *last = x,
+            _ => runs.push((x, x)),
+        }
+    }
+    let middles = runs
+        .into_iter()
+        .map(|(first, last)| (i32::midpoint(first, last), y));
+    middles.collect()
+}

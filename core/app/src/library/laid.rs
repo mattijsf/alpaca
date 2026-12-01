@@ -73,12 +73,13 @@ impl Col {
         match self {
             Col::Number => Column::new("#", 36).right(),
             Col::Title => Column::new("Title", 0).wide(3),
-            Col::Artist => Column::new("Artist", 0).wide(2),
-            Col::Album => Column::new("Album", 0).wide(2),
+            // a name that leads to what it names
+            Col::Artist => Column::new("Artist", 0).wide(2).link(),
+            Col::Album => Column::new("Album", 0).wide(2).link(),
             Col::Length => Column::new("Length", 54).right(),
             Col::Year => Column::new("Year", 46).right().spare(2),
             Col::Plays => Column::new("Plays", 46).right().spare(1),
-            Col::Source => Column::new(SOURCE_COLUMN, 86).spare(3),
+            Col::Source => Column::new(SOURCE_COLUMN, 86).spare(3).link(),
         }
     }
 }

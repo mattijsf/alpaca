@@ -536,3 +536,114 @@ fn a_right_click_on_a_row_shows_a_menu_that_plays_or_enqueues_it() {
     library_right_click(&mut app, (w - 100, 20));
     assert_eq!(app.take_requests(), []);
 }
+
+#[test]
+fn a_tracks_artist_and_album_lead_to_them_when_pressed() {
+    let config = scratch("library-leads");
+    let music = config.join("Music");
+    for (path, tags) in [
+        ("Zebra/Stripes/02.wav", ("Zebra", "Stripes", 2, "Hoof")),
+        ("Zebra/Stripes/01.wav", ("Zebra", "Stripes", 1, "Mane")),
+        ("Zebra/Herd/01.wav", ("Zebra", "Herd", 1, "Dust")),
+        ("Apple/Core/01.wav", ("Apple", "Core", 1, "Seed")),
+    ] {
+        tagged(&music, path, tags);
+    }
+    std::fs::remove_file(music.join("silence.wav")).unwrap();
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.start();
+    app.add_library_folders(&[music.to_string_lossy().into_owned()]);
+    scanned(&mut app);
+    app.command(command::LIBRARY);
+    app.step();
+    app.step();
+    assert_eq!(app.library_says(), "4 tracks");
+    // all the music: Apple's track, then Zebra's. A track says its artist and its album
+    // as names that lead there; its title is the track itself
+    let (_, second) = library_row(Pane::Tracks, Narrow::Two, 1);
+    let links = library_links(&mut app, second);
+    assert_eq!(links.len(), 2, "{links:?}");
+    // a right click on a name shows the row's menu, and leads nowhere
+    app.take_requests();
+    library_right_click(&mut app, links[0]);
+    let menu = Request::Popup {
+        menu: Menu::LibraryRow,
+        at: None,
+    };
+    assert_eq!(app.take_requests(), [menu]);
+    app.step();
+    assert_eq!(app.library_says(), "4 tracks");
+    // the artist: picked among the artists, with all of it
+    library_click(&mut app, links[0], false);
+    app.step();
+    assert_eq!(app.library_says(), "3 tracks");
+    assert_eq!(
+        (app.library_place().as_str(), app.library_head()),
+        ("Music", None)
+    );
+    assert!(titles(&app).is_empty(), "nothing plays for it");
+    // the album of one of its tracks, the last: the album picked under its artist
+    let (_, third) = library_row(Pane::Tracks, Narrow::Two, 2);
+    let links = library_links(&mut app, third);
+    library_click(&mut app, links[1], false);
+    app.step();
+    let head = app.library_head().expect("the album's card");
+    assert_eq!(
+        (head.0.as_str(), app.library_says().as_str()),
+        ("Stripes", "2 tracks")
+    );
+    // an album's tracks say no album; the artist still leads to all of the artist
+    let (_, first) = library_row(Pane::Tracks, Narrow::Two, 0);
+    let first = first + 82;
+    let links = library_links(&mut app, first);
+    assert_eq!(links.len(), 1, "{links:?}");
+    // pressed twice it leads there, and plays nothing
+    library_click(&mut app, links[0], true);
+    app.step();
+    assert_eq!(
+        (app.library_says().as_str(), app.library_head()),
+        ("3 tracks", None)
+    );
+    assert!(titles(&app).is_empty());
+    // with the key held that picks one more row, a press on a name picks the row
+    app.set_modifiers(true, false);
+    let links = library_links(&mut app, second);
+    library_click(&mut app, links[1], false);
+    app.set_modifiers(false, false);
+    app.step();
+    assert_eq!(app.library_head(), None);
+
+    // from a place with no artists to pick, and with something searched: the window goes
+    // to all the music, the search is emptied, and the album shows whole
+    library_click(&mut app, library_row(Pane::Side, Narrow::Two, 6), false);
+    app.type_text(LIBRARY_WINDOW, "seed");
+    app.step();
+    assert_eq!(
+        (app.library_place().as_str(), app.library_says().as_str()),
+        ("Recently Added", "1 track")
+    );
+    let (_, only) = library_row(Pane::Tracks, Narrow::None, 0);
+    let links = library_links(&mut app, only);
+    assert_eq!(links.len(), 2, "{links:?}");
+    // pressed twice, as by a double click: the second press finds the list of artists
+    // under the mouse, drawn by then, and does nothing to it
+    library_click(&mut app, links[1], false);
+    app.step();
+    library_click(&mut app, links[1], false);
+    app.step();
+    let head = app.library_head().expect("the album's card");
+    assert_eq!(
+        (app.library_place().as_str(), head.0.as_str()),
+        ("Music", "Core")
+    );
+    assert_eq!(app.library_says(), "1 track");
+    // nothing is searched for: Escape closes the window
+    app.key_in(LIBRARY_WINDOW, "escape");
+    assert!(!app.library_shown());
+}

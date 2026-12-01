@@ -68,7 +68,8 @@ impl Bench {
 
 /// What the command line asks the shell to do by itself, with the moment for each, counted
 /// from `start`: a second in, the clicks, a fifth of a second apart, the mouse moved, the
-/// rows of the Preferences pressed, keys pressed and text typed a little later, the keys given to a window, a second skin worn and the
+/// rows of the Preferences pressed, keys pressed and text typed a little later, the clicks and
+/// the move that come after those, the keys given to a window, a second skin worn and the
 /// app hidden; the pictures after two seconds, or when `--dump-after` says; the stretch to measure after one; the quit
 /// when it says.
 pub(super) fn planned(app: &App, start: Instant) -> Vec<(Instant, Check)> {
@@ -96,6 +97,20 @@ pub(super) fn planned(app: &App, start: Instant) -> Vec<(Instant, Check)> {
     }
     if let Some(text) = &app.options.typed {
         checks.push((after(1.6), Check::Type(text.clone())));
+    }
+    // what is clicked and moved over in a window a key opened: after the last key and
+    // the text
+    let keys = app.options.keys.len() as f64;
+    let late_from = (1.2 + keys * 0.1 + 0.2).max(1.8);
+    let late = app.options.late_clicks.iter().enumerate();
+    for (n, click) in late {
+        if let Some((x, y)) = place(click) {
+            checks.push((after(late_from + n as f64 * 0.2), Check::Click(x, y)));
+        }
+    }
+    if let Some((x, y)) = app.options.late_hover.as_deref().and_then(place) {
+        let clicks = app.options.late_clicks.len() as f64;
+        checks.push((after(late_from + clicks * 0.2), Check::Hover(x, y)));
     }
     for id in &app.options.pref_presses {
         checks.push((after(1.0), Check::Pref(id.clone())));

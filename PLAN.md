@@ -528,6 +528,18 @@ they come back in this order (What to do next has it too):
     several tracks picked the menu is about all of them. On an artist, an album, a
     folder, a genre, a playlist or a place, Play plays every track of it. It is one of
     the app's menus (`Menu::LibraryRow`), shown by a shell as it shows the others.
+  - [x] A track's artist, album and source are names that lead there (2026-12-01): under
+    the mouse the name has a line under it and the mouse is a hand, and a press on it
+    shows the artist picked among the artists, the album picked under who it is by, or
+    the source's place. From a place without artists the window goes to all the music;
+    what was searched for is emptied, so that all of it shows. A name the library does
+    not list, as of a playlist's track, is searched for instead, which asks the sources
+    for it too. A press twice on a name leads there once, and the second press does
+    nothing to what shows then; twice beside the name plays the track. With a key held
+    that picks more rows a press on a name picks the row, and a right click shows the
+    row's menu. The list keeps where each name was drawn (`Hit::Link`), so
+    only the name answers, not the room after it. Not there: a way back to where the
+    window was, and the same from the keys or the menu.
   - [ ] A list of plays by date (today there is how often and when last).
 
 ### The repository
@@ -808,6 +820,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-01, the library: a track's artist, album and source lead there when pressed.
+  Check runs take `--then-click` and `--then-hover`, after the keys.
 - 2026-12-01, the library: a right click on a row shows Play, Enqueue and Show in
   Folder.
 - 2026-12-01, the library has a place Albums: every album as a tile with its cover.

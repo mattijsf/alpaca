@@ -5,20 +5,29 @@
 
 use std::sync::Arc;
 
-use super::{Hit, List, BAR_W, HEAD_H, INSET, SMALL, TEXT, THUMB, TILE_PAD};
+use super::{Hit, Link, List, BAR_W, HEAD_H, INSET, SMALL, TEXT, THUMB, TILE_PAD};
 use crate::icon::{self, Icon};
 use crate::paint::{Color, Picture};
 use crate::panel::Palette;
 use crate::pen::{Cut, Pen};
 use crate::Rect;
 
+/// How far under the middle of a row's text the line of what leads somewhere is.
+const UNDER: f32 = 7.0;
+
 impl List {
     /// The list as shapes in its box `at`. `lit` says whether the keys go to it, which
     /// shows in the color of the row chosen, `over` what the mouse is on, and `row` gives
     /// a row's cells, one for each column; `picture` gives a row's picture, where rows
     /// have one. A list of one size always gives as many shapes.
+    ///
+    /// What a row says in a column that leads somewhere ([`Column::link`]) is kept with
+    /// where it was drawn: the mouse is on it there ([`Hit::Link`]), and under the mouse
+    /// it shows with a line under it.
+    ///
+    /// [`Column::link`]: super::Column::link
     pub(crate) fn draw(
-        &self,
+        &mut self,
         out: &mut Pen,
         at: Rect,
         p: &Palette,
@@ -39,8 +48,11 @@ impl List {
         if self.tiles {
             self.draw_tiles(out, at, p, (lit, over), row, picture);
             self.draw_bar(out, at, p, over);
+            // a tile is pressed whole
+            self.links.clear();
             return;
         }
+        let mut links = Vec::new();
         // the column that shares what is left is the one that names the row
         let sharing = self.columns.iter().position(|column| column.width == 0);
         let main = sharing.unwrap_or(0);
@@ -50,7 +62,7 @@ impl List {
             let top = (rows.top + n as i32 * high) as f32;
             let head = there && self.is_head(index);
             let chosen = there && self.is_picked(index);
-            let under = there && over == Some(Hit::Row(index));
+            let under = there && over.and_then(Hit::row) == Some(index);
             let back = match (chosen, lit, under) {
                 (true, true, _) => p.accent,
                 (true, false, _) => p.select,
@@ -95,11 +107,14 @@ impl List {
                 let said = cells.get(place).map_or("", String::as_str);
                 // one column says what the row is; the others say more of it
                 let names = place == main;
+                // what leads somewhere, under the mouse
+                let leads = there && over == Some(Hit::Link(index, place));
                 let ink = match (bright, names) {
                     _ if head => p.dim,
                     (true, _) => p.knob,
                     (false, true) if marked => p.accent,
                     (false, true) => p.text,
+                    (false, false) if leads => p.text,
                     (false, false) => p.dim,
                 };
                 let cy = top + high as f32 / 2.0;
@@ -110,17 +125,37 @@ impl List {
                 let from = x + (*left + INSET + taken) as f32;
                 // a column that is left out says nothing
                 let said = if *wide > 0 { said } else { "" };
-                if head {
+                let (start, drawn) = if head {
                     // lower in its row, over the rows it names
-                    out.text(said, from + 2.0, cy + 3.0, SMALL, true, ink, room, Cut::End);
+                    let drawn =
+                        out.text(said, from + 2.0, cy + 3.0, SMALL, true, ink, room, Cut::End);
+                    (from + 2.0, drawn)
                 } else if column.right {
-                    out.text_right(said, from + room, cy, TEXT, ink, room);
+                    let drawn = out.text_right(said, from + room, cy, TEXT, ink, room);
+                    (from + room - drawn, drawn)
                 } else {
                     let bold = marked && names;
-                    out.text(said, from, cy, TEXT, bold, ink, room, Cut::End);
+                    let drawn = out.text(said, from, cy, TEXT, bold, ink, room, Cut::End);
+                    (from, drawn)
+                };
+                if !column.link {
+                    continue;
+                }
+                // the line under it, and where the mouse finds it
+                let line = if leads { ink } else { Color(0) };
+                out.hair(start, cy + UNDER, drawn, 0.0, line);
+                if there && !head && drawn > 0.0 {
+                    let left = (start - x).floor() as i32;
+                    links.push(Link {
+                        row: index,
+                        column: place,
+                        left,
+                        right: (start - x + drawn).ceil() as i32,
+                    });
                 }
             }
         }
+        self.links = links;
         self.draw_bar(out, at, p, over);
     }
 
@@ -160,7 +195,7 @@ impl List {
             let left = (rows.left + (n % across) as i32 * wide) as f32;
             let top = (rows.top + (n / across) as i32 * high) as f32;
             let chosen = there && self.is_picked(index);
-            let under = there && over == Some(Hit::Row(index));
+            let under = there && over.and_then(Hit::row) == Some(index);
             let back = match (chosen, lit, under) {
                 (true, true, _) => p.accent,
                 (true, false, _) => p.select,

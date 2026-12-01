@@ -137,6 +137,7 @@ impl Pen<'_> {
     }
 
     /// `text` from `x` to the right, the middle of its capitals at `cy`, in at most `room`.
+    /// Gives how wide it is as drawn, in units.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn text(
         &mut self,
@@ -148,11 +149,12 @@ impl Pen<'_> {
         color: Color,
         room: f32,
         cut: Cut,
-    ) {
-        self.write(text, x, cy, size, bold, color, room, cut, false);
+    ) -> f32 {
+        self.write(text, x, cy, size, bold, color, room, cut, false)
     }
 
     /// `text` ending at `x`, in at most `room`; what does not fit is cut from its start.
+    /// Gives how wide it is as drawn, in units.
     pub(crate) fn text_right(
         &mut self,
         text: &str,
@@ -161,8 +163,8 @@ impl Pen<'_> {
         size: f32,
         color: Color,
         room: f32,
-    ) {
-        self.write(text, x, cy, size, false, color, room, Cut::Start, true);
+    ) -> f32 {
+        self.write(text, x, cy, size, false, color, room, Cut::Start, true)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -177,7 +179,7 @@ impl Pen<'_> {
         room: f32,
         cut: Cut,
         right: bool,
-    ) {
+    ) -> f32 {
         let px = size * self.scale;
         let room = (room * self.scale).max(0.0) as i32;
         let (text, width) = fitted(self.fonts, text, px, bold, room, cut);
@@ -195,6 +197,7 @@ impl Pen<'_> {
             color,
             clip: Rect::new(x - 1, baseline - over, width + 3, over + under),
         });
+        width as f32 / self.scale
     }
 }
 

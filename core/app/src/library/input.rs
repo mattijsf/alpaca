@@ -12,6 +12,9 @@ use crate::{command, App, Menu, Request};
 
 /// How soon a second press on a row follows the first to count as a double click.
 const TWICE: Duration = Duration::from_millis(500);
+/// How far from the first press, in the window's units, the second of a double click
+/// may be.
+const NEAR: i32 = 4;
 /// How many rows the wheel moves a list a notch, and the points of a trackpad that are a
 /// row.
 const ROWS_A_NOTCH: f32 = 3.0;
@@ -33,6 +36,17 @@ impl App {
     /// Whether the window is at `x`, `y` on the viewport, in layout pixels.
     pub(crate) fn library_at(&self, x: i32, y: i32) -> bool {
         self.library_local(x, y).is_some()
+    }
+
+    /// Whether the mouse at `x`, `y` is on a name in the window that leads somewhere: a
+    /// track's artist, album or source.
+    pub(crate) fn library_link_at(&self, x: i32, y: i32) -> bool {
+        let spot = self.library_local(x, y).and_then(|(x, y)| {
+            // not while the mouse holds something of the window, as a list's handle
+            let window = self.library.window.as_ref().filter(|w| !w.pressed)?;
+            window.browser.spot(x, y)
+        });
+        matches!(spot, Some(Spot::In(_, Hit::Link(..))))
     }
 
     /// The units of the window the mouse is at while it is held down in it, also outside.
@@ -65,6 +79,16 @@ impl App {
         let mut outcome = Outcome::Nothing;
         if let Some(window) = self.library.window.as_mut() {
             window.pressed = true;
+            // the second press of a double click on a name that was followed at the first:
+            // what is under the mouse now is not what was pressed
+            let led = window.led_at.take();
+            window.passed = led.is_some_and(|(when, at)| {
+                let near = (at.0 - local.0).abs() <= NEAR && (at.1 - local.1).abs() <= NEAR;
+                near && when.elapsed() <= TWICE
+            });
+        }
+        let passed = |window: &super::window::Window| window.passed;
+        if let Some(window) = self.library.window.as_mut().filter(|w| !passed(w)) {
             if window.browser.spot(local.0, local.1) == Some(Spot::Title) {
                 window.grab = Some((point.0 - window.at.0, point.1 - window.at.1));
             }
@@ -116,9 +140,12 @@ impl App {
         };
         window.pressed = false;
         window.grab = None;
+        if std::mem::take(&mut window.passed) {
+            return true;
+        }
         // a row pressed twice in a short while plays, as by a double click
         let row = match window.browser.spot(local.0, local.1) {
-            Some(Spot::In(pane, Hit::Row(row))) => Some((pane, row)),
+            Some(Spot::In(pane, hit)) => hit.row().map(|row| (pane, row)),
             _ => None,
         };
         // not with a key held that picks more rows: that is picking, twice
@@ -129,6 +156,9 @@ impl App {
         };
         window.last_row = row.filter(|_| !again).map(|row| (row, Instant::now()));
         let outcome = window.browser.release(local.0, local.1, again);
+        if matches!(outcome, Outcome::Follow(..)) {
+            window.led_at = Some((Instant::now(), local));
+        }
         self.keep_library_frame();
         self.library_did(outcome);
         true
@@ -144,7 +174,11 @@ impl App {
         let Some(window) = self.library.window.as_mut() else {
             return false;
         };
-        let Some(Spot::In(pane, Hit::Row(row))) = window.browser.spot(local.0, local.1) else {
+        let on = match window.browser.spot(local.0, local.1) {
+            Some(Spot::In(pane, hit)) => hit.row().map(|row| (pane, row)),
+            _ => None,
+        };
+        let Some((pane, row)) = on else {
             return true;
         };
         let list = window.browser.list(pane);
@@ -156,8 +190,13 @@ impl App {
             // and alone, whatever key was held with the press before
             window.last_row = None;
             window.browser.held_keys = (false, false);
+            window.led_at = None;
             self.library_down(x, y);
-            self.library_up(x, y);
+            // let go with nothing done: a name under the click is not followed
+            if let Some(window) = self.library.window.as_mut() {
+                (window.pressed, window.grab) = (false, None);
+                window.browser.let_go();
+            }
         }
         if let Some(window) = self.library.window.as_mut() {
             window.last_row = None;

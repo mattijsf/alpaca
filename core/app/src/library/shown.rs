@@ -243,6 +243,8 @@ impl App {
                 // the tracks come in another order, or one of the lists over them
                 Outcome::Sorted(Pane::Tracks) => window.sorted(index),
                 Outcome::Sorted(pane) => window.arranged(index, pane),
+                // a track's artist, album or source: the window goes there
+                Outcome::Follow(Pane::Tracks, row, column) => window.led(index, row, column),
                 Outcome::Play | Outcome::Enqueue => tracks = window.chosen(index),
                 // one track: the list it is in, from it on; else as the button
                 Outcome::Start => match window.list_from(index) {

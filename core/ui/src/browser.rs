@@ -131,6 +131,9 @@ pub enum Outcome {
     Enqueue,
     /// The button the place picked brings was pressed ([`Browser::extra`]).
     Extra,
+    /// What a row of a list says in a column that leads somewhere was pressed: the
+    /// list, the row and the column's place ([`Hit::Link`]).
+    Follow(Pane, usize, usize),
     /// The window has another size.
     Resized,
     /// The window is to close.
@@ -495,7 +498,7 @@ impl Browser {
                     (false, false)
                 };
                 self.list_mut(pane).press_with(rect, x, y, held);
-                if matches!(hit, Hit::Row(_)) {
+                if hit.row().is_some() {
                     self.focus = pane;
                 }
                 if self.list(pane).picked() == before {
@@ -541,8 +544,9 @@ impl Browser {
     }
 
     /// The mouse came up at `x`, `y`: a button pressed is done when the mouse is still on
-    /// it. `again` says the press was the second of two in a row, as a double click is: on
-    /// a track it plays, and on a row of another list all the tracks of that row play.
+    /// it, and so is what a row says in a column that leads somewhere. `again` says the
+    /// press was the second of two in a row, as a double click is: on a track it plays,
+    /// and on a row of another list all the tracks of that row play.
     pub fn release(&mut self, x: i32, y: i32, again: bool) -> Outcome {
         let pressed = self.pressed.take();
         for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
@@ -550,15 +554,28 @@ impl Browser {
         }
         let on = self.spot(x, y);
         self.hover = on;
+        // a row is pressed twice wherever on it, on a name that leads somewhere or beside it
+        let same_row = match (pressed, on) {
+            (Some(Spot::In(pane, hit)), Some(Spot::In(at, up))) => {
+                pane == at && hit.row().is_some() && hit.row() == up.row()
+            }
+            _ => false,
+        };
         match pressed {
             Some(Spot::Grip | Spot::In(_, Hit::Bar)) => Outcome::Changed,
+            Some(Spot::In(Pane::Tracks, _)) if again && same_row => Outcome::Start,
+            Some(Spot::In(..)) if again && same_row => Outcome::PlayAll,
             Some(spot) if on != Some(spot) => Outcome::Changed,
             Some(Spot::Close) => Outcome::Close,
             Some(Spot::Play) => Outcome::Play,
             Some(Spot::Enqueue) => Outcome::Enqueue,
             Some(Spot::Extra) => Outcome::Extra,
-            Some(Spot::In(Pane::Tracks, Hit::Row(_))) if again => Outcome::Start,
-            Some(Spot::In(_, Hit::Row(_))) if again => Outcome::PlayAll,
+            // not with a key held that picks more rows: that press was a pick
+            Some(Spot::In(pane, Hit::Link(row, column))) if self.held_keys == (false, false) => {
+                // what shows there next is not what the mouse was on
+                self.hover = None;
+                Outcome::Follow(pane, row, column)
+            }
             Some(Spot::In(pane, Hit::Head(column))) => {
                 // the same column again turns the order round, and once more gives the
                 // list the order it has when no column is asked for
@@ -572,6 +589,15 @@ impl Browser {
             }
             Some(_) => Outcome::Changed,
             None => Outcome::Nothing,
+        }
+    }
+
+    /// Lets go of what the mouse holds with nothing done, as when the press was only to
+    /// pick a row: no button is done, and no name followed.
+    pub fn let_go(&mut self) {
+        self.pressed = None;
+        for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
+            self.list_mut(pane).release();
         }
     }
 

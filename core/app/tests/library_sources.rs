@@ -749,3 +749,48 @@ fn an_album_only_the_source_has_shows_its_cover_and_a_listed_artist_is_found_by_
     let says = app.library_says();
     assert!(says.ends_with("1 track at The Shop"), "{says}");
 }
+
+#[test]
+fn a_tracks_source_leads_to_the_source_and_a_playlists_track_to_its_album() {
+    let mut app = with_shop("library-source-leads");
+    app.command(command::LIBRARY);
+    answered(&mut app);
+    // all the music says which source a track is of: the name leads to that source
+    let (_, first) = library_row(Pane::Tracks, Narrow::Two, 0);
+    let links = library_links(&mut app, first);
+    assert_eq!(links.len(), 3, "artist, album and source: {links:?}");
+    library_click(&mut app, links[2], false);
+    answered(&mut app);
+    let source = app.library_place();
+    assert!(["Files", "The Shop"].contains(&source.as_str()), "{source}");
+    // a playlist's tracks are the shop's to say: `row` of them, its album pressed
+    let album_of = |app: &mut App, row: i32| {
+        library_click(app, library_row(Pane::Side, Narrow::Two, 10), false);
+        answered(app);
+        assert_eq!(app.library_place(), "Playlists");
+        library_click(app, library_row(Pane::Artists, Narrow::One, 0), false);
+        answered(app);
+        assert_eq!(app.library_says(), "2 tracks");
+        let (_, at) = library_row(Pane::Tracks, Narrow::One, row);
+        let links = library_links(app, at);
+        assert_eq!(links.len(), 2, "{links:?}");
+        library_click(app, links[1], false);
+        answered(app);
+    };
+    // the album of the one the library holds too is picked among all the music
+    album_of(&mut app, 1);
+    let head = app.library_head().expect("the album's card");
+    assert_eq!(
+        (app.library_place().as_str(), head.0.as_str()),
+        ("Music", "Clouds")
+    );
+    // the album of the other the library does not list: it is searched for, which asks
+    // the shop as well. Escape empties the search, and the window stays
+    album_of(&mut app, 0);
+    assert_eq!(
+        (app.library_place().as_str(), app.library_head()),
+        ("Music", None)
+    );
+    app.key_in(LIBRARY_WINDOW, "escape");
+    assert!(app.library_shown());
+}

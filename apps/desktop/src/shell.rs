@@ -708,6 +708,8 @@ impl ApplicationHandler<Wake> for Shell {
                     app.guarded((), |app| app.wheel(at, delta, precise));
                 }
                 self.pump(event_loop, true);
+                // other rows are under the mouse now
+                self.show_cursor(event_loop, window);
             }
             // a key that was down when the window got the keys is told again by some
             // systems: it was another window's

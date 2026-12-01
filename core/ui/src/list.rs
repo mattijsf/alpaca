@@ -60,6 +60,9 @@ pub struct Column {
     /// 0 for a column that always shows. Any other is left out when the list is too
     /// narrow for all of them, the highest first.
     pub spare: u8,
+    /// Whether what a row says in it leads somewhere: the text then answers the mouse
+    /// apart from its row ([`Hit::Link`]).
+    pub link: bool,
 }
 
 impl Column {
@@ -71,7 +74,15 @@ impl Column {
             right: false,
             weight: 1,
             spare: 0,
+            link: false,
         }
+    }
+
+    /// The same column with what a row says in it leading somewhere.
+    #[must_use]
+    pub fn link(mut self) -> Column {
+        self.link = true;
+        self
     }
 
     /// The same column taking `weight` parts of what is shared.
@@ -104,8 +115,31 @@ pub enum Hit {
     Head(usize),
     /// A row, counted from the first there is.
     Row(usize),
+    /// What a row says in a column whose cells lead somewhere ([`Column::link`]): the
+    /// row, and the column's place. It is on its row as well.
+    Link(usize, usize),
     /// The strip the list is scrolled by.
     Bar,
+}
+
+impl Hit {
+    /// The row it is on, also for what the row says in a column that leads somewhere.
+    pub fn row(self) -> Option<usize> {
+        match self {
+            Hit::Row(row) | Hit::Link(row, _) => Some(row),
+            Hit::Head(_) | Hit::Bar => None,
+        }
+    }
+}
+
+/// What a row says in a column that leads somewhere, as it was last drawn: where its
+/// text is, from the list's left edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Link {
+    row: usize,
+    column: usize,
+    left: i32,
+    right: i32,
 }
 
 /// A list: its columns, how many rows it has, the one chosen and the first in sight.
@@ -149,6 +183,9 @@ pub struct List {
     marked: Vec<usize>,
     /// While the handle is dragged: how far under the handle's top the mouse took it.
     held: Option<i32>,
+    /// The cells in sight that lead somewhere, as they were last drawn: only what the
+    /// listener sees a name in answers as one.
+    links: Vec<Link>,
 }
 
 impl List {
@@ -173,6 +210,7 @@ impl List {
             anchor: None,
             marked: Vec::new(),
             held: None,
+            links: Vec::new(),
         }
     }
 
@@ -276,6 +314,8 @@ impl List {
         (self.count, self.first, self.chosen) = (count, 0, None);
         self.picked.clear();
         self.anchor = None;
+        // other rows say other names
+        self.links.clear();
     }
 
     /// The same list has `count` rows now: the row chosen stays chosen while there is such
@@ -290,6 +330,8 @@ impl List {
         });
         self.first = self.first.min(count.saturating_sub(1));
         self.first -= self.first % self.across();
+        // the rows may say other names now
+        self.links.clear();
     }
 
     /// Has `rows` stand out from the others, in place of those that did: what names
@@ -544,7 +586,16 @@ impl List {
             0
         };
         let row = first + ((y - rows.top) / self.row_height()) as usize * across + beside;
-        (row < self.count && !self.is_head(row)).then_some(Hit::Row(row))
+        if row >= self.count || self.is_head(row) {
+            return None;
+        }
+        // on what the row says in a column that leads somewhere
+        let across = x - at.left;
+        let link = self.links.iter().find(|link| {
+            let leads = self.columns.get(link.column).is_some_and(|c| c.link);
+            leads && link.row == row && (link.left..link.right).contains(&across)
+        });
+        Some(link.map_or(Hit::Row(row), |link| Hit::Link(row, link.column)))
     }
 
     /// The mouse went down at `x`, `y` in the list's box `at`: a row is chosen, and the
@@ -559,7 +610,7 @@ impl List {
     pub fn press_with(&mut self, at: Rect, x: i32, y: i32, held: (bool, bool)) -> Option<Hit> {
         let hit = self.hit(at, x, y);
         match hit {
-            Some(Hit::Row(row)) => self.pick(row, held),
+            Some(Hit::Row(row) | Hit::Link(row, _)) => self.pick(row, held),
             Some(Hit::Bar) => {
                 let (top, tall) = self.handle(at).unwrap_or((0, 0));
                 // on the handle it is held where it was taken; beside it, by its middle
