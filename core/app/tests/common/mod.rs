@@ -5,6 +5,8 @@
 
 #![allow(dead_code)]
 
+pub(crate) mod shop;
+
 use std::path::{Path, PathBuf};
 
 use alpaca_app::{App, Ask, Menu, MenuItem, Options};

@@ -36,6 +36,8 @@ const TILE_LINES: i32 = 40;
 pub const HEAD_H: i32 = 24;
 /// The room left and right of a cell's text.
 const INSET: i32 = 8;
+/// How much further in a row starts that stands under another ([`List::set_nested`]).
+pub const NEST: i32 = 14;
 /// The strip at the right the list is scrolled by, and the least its handle is high.
 const BAR_W: i32 = 12;
 const HANDLE_LEAST: i32 = 24;
@@ -161,6 +163,8 @@ pub struct List {
     /// What each row starts with, for a list whose rows start with an icon; empty for a
     /// list with none.
     icons: Vec<Option<Icon>>,
+    /// The rows that stand under a row before them, in order: they start further in.
+    nested: Vec<usize>,
     /// Whether the rows are tiles, side by side as many as the list's width holds, each
     /// a picture over two lines.
     tiles: bool,
@@ -199,6 +203,7 @@ impl List {
             row_h: ROW_H,
             heads: Vec::new(),
             icons: Vec::new(),
+            nested: Vec::new(),
             tiles: false,
             wide: 0,
             turned: 0,
@@ -244,6 +249,22 @@ impl List {
     /// Whether `row` is a heading.
     pub fn is_head(&self, row: usize) -> bool {
         self.heads.contains(&row)
+    }
+
+    /// Has the rows `rows` stand under a row before them, as what a place holds stands
+    /// under the place: they start further in. For a list that is known whole.
+    pub fn set_nested(&mut self, mut rows: Vec<usize>) {
+        rows.sort_unstable();
+        self.nested = rows;
+    }
+
+    /// How much further in `row` starts than the others.
+    fn nest(&self, row: usize) -> i32 {
+        if self.nested.binary_search(&row).is_ok() {
+            NEST
+        } else {
+            0
+        }
     }
 
     /// Shows the rows as tiles, or as rows again. A tile is a picture with the row's

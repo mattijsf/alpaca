@@ -252,6 +252,12 @@ impl Browser {
         self.side.set_marks(heads, icons);
     }
 
+    /// The rows `rows` of the list down the side stand under a place before them, as
+    /// the playlists of a music source under the source: they start further in.
+    pub fn set_nested(&mut self, rows: Vec<usize>) {
+        self.side.set_nested(rows);
+    }
+
     /// Where the card over the tracks is; nowhere without one.
     pub(crate) fn head_rect(&self) -> Rect {
         let tracks = self.rect(Pane::Tracks);

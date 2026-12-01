@@ -57,7 +57,7 @@ impl Window {
         self.typed = Some(Instant::now());
         match self.place() {
             // a playlist's tracks are searched where they are kept
-            Place::Playlists => {}
+            Place::Playlists | Place::List(_) => {}
             _ if self.kind().is_some() => self.again(index, Keep::Named, NARROWED_BY),
             _ => self.count(index, Pane::Tracks),
         }
@@ -112,6 +112,8 @@ impl Window {
             }
         }
         self.seen = generation;
+        // a source that was listed anew may have other playlists
+        self.relist = true;
         self.sources(index);
         // the place the window was left at the last time
         let wanted = self.wanted.take().and_then(|wanted| {
@@ -137,7 +139,7 @@ impl Window {
         let lends = keep != Keep::Named;
         let place = self.place();
         // the playlists are the sources' to say, and nothing of them is the index's
-        if place == Place::Playlists {
+        if matches!(place, Place::Playlists | Place::List(_)) {
             return;
         }
         let lists = [Pane::Artists, Pane::Albums, Pane::Tracks];

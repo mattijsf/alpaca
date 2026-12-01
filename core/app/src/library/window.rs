@@ -16,6 +16,7 @@ use alpaca_ui::{Canvas, Rect};
 
 use super::art::key;
 use super::beyond::Found;
+use super::laid::{album_cells, all_of, inside};
 pub(super) use super::laid::{Col, SideRow};
 
 /// The id of the library's window among the windows a shell shows.
@@ -52,6 +53,8 @@ pub(super) enum Place {
     Source(i64),
     /// The playlists the music sources have, asked of them while the window shows.
     Playlists,
+    /// One of those playlists, by its place among them: a row under its source.
+    List(usize),
 }
 
 /// A source as the window has it.
@@ -136,16 +139,19 @@ pub(crate) struct Window {
     /// The tracks the window shows that the index does not hold: a playlist's, or what a
     /// search found at the sources ([`Window::follow`]).
     pub(super) beyond: Vec<Track>,
-    /// The playlists the sources have, each with the place of its source among
-    /// `sources`, and the one picked.
-    pub(super) lists: Vec<(usize, alpaca_sources::Group)>,
+    /// The playlists the sources have, each with what its source is known by, and the
+    /// one picked.
+    pub(super) lists: Vec<(String, alpaca_sources::Group)>,
     pub(super) list: Option<usize>,
+    /// Whether the sources are still to be asked for their playlists where none shows.
+    pub(super) relist: bool,
     /// The artists and albums a search found at the sources, after the index's in their
     /// lists, and the ones picked.
     pub(super) found: Found,
     /// When the search was last typed into.
     pub(super) typed: Option<Instant>,
-    /// When a row of the artists or of the albums was last picked: a source is asked
+    /// When a row of the artists or of the albums was last picked, or a playlist down
+    /// the side: a source is asked
     /// about it once the picking rests, so the rows stepped over cost it nothing.
     pub(super) stepped: Option<Instant>,
     /// What `beyond` was last worked out for; `None` to work it out again.
@@ -264,6 +270,7 @@ impl Window {
             indexed: 0,
             beyond: Vec::new(),
             lists: Vec::new(),
+            relist: true,
             list: None,
             found: Found::default(),
             typed: None,
@@ -348,7 +355,7 @@ impl Window {
                 (narrowed, (Sort::Library, false))
             }
             // its tracks are not the index's
-            Place::Playlists => (Scope::All, (Sort::Library, false)),
+            Place::Playlists | Place::List(_) => (Scope::All, (Sort::Library, false)),
             Place::Added => (Scope::All, (Sort::Added, true)),
             Place::MostPlayed => (Scope::Played, (Sort::Plays, true)),
             Place::LastPlayed => (Scope::Played, (Sort::LastPlayed, true)),
@@ -384,7 +391,11 @@ impl Window {
                 _ => 0,
             };
             self.browser.list_mut(Pane::Artists).reset(first);
-            self.list = None;
+            // a playlist down the side is the one whose tracks show
+            self.list = match place {
+                Place::List(at) => Some(at),
+                _ => None,
+            };
             // what the sources found comes again with the next look at them
             self.found = Found::default();
             self.found.held.0 = first;
@@ -411,7 +422,7 @@ impl Window {
         // a playlist's tracks are the source's to say, and come with the next look at it;
         // so do those of an artist or an album found at a source
         self.indexed = match place {
-            Place::Playlists => 0,
+            Place::Playlists | Place::List(_) => 0,
             _ if self.found.picked().is_some() => 0,
             _ => index.count(&self.view()).unwrap_or(0),
         };
@@ -461,7 +472,9 @@ impl Window {
     pub(super) fn picked(&mut self, index: &Index, pane: Pane) {
         let row = self.browser.list(pane).chosen().unwrap_or(0);
         let place = self.place();
-        if matches!(pane, Pane::Artists | Pane::Albums) {
+        // a playlist stepped over down the side is not asked for either
+        let list = pane == Pane::Side && matches!(place, Place::List(_));
+        if matches!(pane, Pane::Artists | Pane::Albums) || list {
             self.stepped = Some(Instant::now());
         }
         match pane {
@@ -645,7 +658,8 @@ impl Window {
             let (first, showing) = self.browser.shown(Pane::Artists);
             let lists = self.lists.iter().skip(first).take(showing);
             let rows = lists.map(|(source, list)| {
-                let of = self.sources.get(*source).map(|shelf| shelf.name.clone());
+                let of = self.sources.iter().find(|shelf| shelf.key == *source);
+                let of = of.map(|shelf| shelf.name.clone());
                 vec![list.name.clone(), String::new(), of.unwrap_or_default()]
             });
             (first, rows.collect())
@@ -749,42 +763,4 @@ impl Window {
         let first = if list.count() > MOST { *row } else { 0 };
         Some((self.tracks(index, first, MOST), row - first))
     }
-}
-
-/// What the row for all of a list says: how many `of` them there are, `count`. As a tile
-/// it says so in its two lines.
-fn all_of(count: usize, of: &str, tile: bool) -> Vec<String> {
-    // one of them is "1 artist", not "1 artists"
-    let of = if count == 1 {
-        of.strip_suffix('s').unwrap_or(of)
-    } else {
-        of
-    };
-    if tile {
-        return vec!["All Albums".to_string(), format!("{count} {of}")];
-    }
-    vec![format!("All ({count} {of})"), String::new(), String::new()]
-}
-
-/// What an album's row says: its title, year and tracks; as a tile its title, and under
-/// it who it is by and the year.
-fn album_cells(group: &Group, tile: bool) -> Vec<String> {
-    let name = named(&group.name, "(no album)");
-    if tile {
-        let parts = [group.by.clone(), some(i64::from(group.year))];
-        let parts: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();
-        return vec![name, parts.join(" · ")];
-    }
-    vec![name, some(i64::from(group.year)), some(group.tracks)]
-}
-
-/// The folder `path` as the list of folders shows it: from the folder the listener picked
-/// that it lies in, that folder's own name first.
-fn inside(path: &str, roots: &[PathBuf]) -> String {
-    let path = Path::new(path);
-    let within = roots.iter().find_map(|root| {
-        let rest = path.strip_prefix(root.parent()?).ok()?;
-        Some(rest.to_string_lossy().into_owned())
-    });
-    within.unwrap_or_else(|| path.to_string_lossy().into_owned())
 }

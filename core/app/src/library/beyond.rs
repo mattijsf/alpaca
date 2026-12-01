@@ -148,12 +148,12 @@ impl Window {
 
     /// Brings what the window shows beyond the index up to date with what the sources
     /// said so far, and asks them what it lacks. `sources` are the music sources there
-    /// are.
+    /// are, and `out` those of them, by their ids, that nobody is signed in to.
     pub(super) fn follow(
         &mut self,
         index: &Index,
         asks: &mut Asks,
-        sources: &[Arc<dyn MusicSource>],
+        (sources, out): (&[Arc<dyn MusicSource>], &[String]),
     ) {
         asks.take();
         let rested = !self.resting();
@@ -177,9 +177,16 @@ impl Window {
             return;
         }
         let mut look = Look::default();
+        // the playlists are rows down the side wherever the window is; only the place
+        // that lists them all waits for them
+        let listing = self.listed(index, asks, (sources, out));
+        let place = self.place();
         let mut asked = (asks, sources);
         match place {
-            Place::Playlists => self.look_at_list(&mut asked, (&typed, settled), &mut look),
+            Place::Playlists | Place::List(_) => {
+                look.asking = listing && place == Place::Playlists;
+                self.look_at_list(&mut asked, (&typed, settled), &mut look);
+            }
             Place::Audio | Place::Source(_) => {
                 if typed.chars().count() >= SHORTEST {
                     self.look_for(index, &mut asked, (&typed, rested), &mut look);
@@ -191,7 +198,7 @@ impl Window {
         self.asking = look.asking;
         self.followed = Some(stamp);
         // the tracks of an artist or an album of the library are those and no others
-        if place != Place::Playlists && (self.artist.is_some() || self.album.is_some()) {
+        if !self.in_list() && (self.artist.is_some() || self.album.is_some()) {
             let lent = self.found.picked().is_some();
             let bare = self.artist.is_some() && self.album.is_none() && self.artist_bare;
             let keeps = typed.is_empty() || lent || bare;
@@ -215,9 +222,9 @@ impl Window {
         (typed, settled): (&str, bool),
         look: &mut Look,
     ) {
-        look.asking = self.listed(asks, sources);
         let picked = self.list.and_then(|at| self.lists.get(at));
-        let shelf = picked.and_then(|(at, _)| self.sources.get(*at));
+        let its = |shelf: &&Shelf| picked.is_some_and(|(key, _)| shelf.key == *key);
+        let shelf = self.sources.iter().find(its);
         let (Some((_, list)), Some(shelf)) = (picked, shelf) else {
             return;
         };
@@ -428,32 +435,83 @@ impl Window {
         }
     }
 
-    /// The playlists of every source as they answered so far, in the first list. The one
-    /// picked stays picked while it is there. True while a source is still being asked.
-    fn listed(&mut self, asks: &mut Asks, sources: &[Arc<dyn MusicSource>]) -> bool {
-        let (mut lists, mut asking) = (Vec::new(), false);
-        for (at, shelf) in self.sources.iter().enumerate() {
-            let Some(source) = sources.iter().find(|s| s.id() == shelf.key) else {
+    /// The playlists of every source as they answered so far: rows down the side under
+    /// their sources, and in the place of all of them the first list. A source that has
+    /// not said them, or could not just now, keeps those it had. The playlist picked stays
+    /// picked while it is there; down the side its source is picked when it is gone.
+    ///
+    /// Where a playlist shows, the sources are asked whenever their answer is not
+    /// there; elsewhere once, when the window opens and when the library was put in
+    /// order anew. True while a source is being asked.
+    fn listed(
+        &mut self,
+        index: &Index,
+        asks: &mut Asks,
+        (sources, out): (&[Arc<dyn MusicSource>], &[String]),
+    ) -> bool {
+        let ask = std::mem::take(&mut self.relist) || self.in_list();
+        let mut asking = false;
+        // what each source somebody is signed in to said, by what the source is known by
+        let mut said = Vec::new();
+        for shelf in &self.sources {
+            let source = sources.iter().find(|s| s.id() == shelf.key);
+            let Some(source) = source.filter(|_| !out.contains(&shelf.key)) else {
                 continue;
             };
-            match asks.get(source, &Question::Playlists, LISTS) {
-                // a playlist with no id has no tracks to ask for
-                Some(answer) => {
-                    let named = answer.groups.iter().filter(|list| !list.id.is_empty());
-                    lists.extend(named.map(|list| (at, list.clone())));
-                }
-                None => asking = true,
-            }
+            asking |= ask && asks.get(source, &Question::Playlists, LISTS).is_none();
+            said.push((&shelf.key, asks.known(source, &Question::Playlists)));
         }
-        // while a source is asked again, the lists it gave before stay
-        if lists != self.lists && (!asking || self.lists.is_empty()) {
-            let picked = self.list.and_then(|at| self.lists.get(at)).cloned();
-            self.lists = lists;
-            self.list = picked.and_then(|picked| self.lists.iter().position(|l| *l == picked));
-            let first = self.browser.list_mut(Pane::Artists);
-            first.set_count(self.lists.len());
-            if self.list.is_none() {
-                self.browser.choose(Pane::Artists, None);
+        // a playlist with no id has no tracks to ask for
+        let now = said.iter().flat_map(|(key, answer)| {
+            let answered = answer.iter().flat_map(|answer| answer.groups.iter());
+            let before = self.lists.iter().filter(|(of, _)| of == *key);
+            let before = before.filter(|_| answer.is_none()).map(|(_, list)| list);
+            let lists = answered.chain(before).filter(|list| !list.id.is_empty());
+            lists.map(move |list| (*key, list))
+        });
+        let same = now
+            .clone()
+            .eq(self.lists.iter().map(|(key, list)| (key, list)));
+        if same {
+            return asking;
+        }
+        let lists: Vec<(String, Group)> =
+            now.map(|(key, list)| (key.clone(), list.clone())).collect();
+        // the one picked, by its source and its id there: its name may be another
+        let picked = self.list.and_then(|at| self.lists.get(at));
+        let picked = picked.map(|(key, list)| (key.clone(), list.id.clone()));
+        let place = self.place();
+        self.lists = lists;
+        let is = |(key, list): &(String, Group), (of, id): &(String, String)| {
+            key == of && list.id == *id
+        };
+        self.list = picked
+            .as_ref()
+            .and_then(|picked| self.lists.iter().position(|list| is(list, picked)));
+        match (place, self.list) {
+            (Place::Playlists, list) => {
+                self.lay_side_at(place);
+                let first = self.browser.list_mut(Pane::Artists);
+                first.set_count(self.lists.len());
+                if list.is_none() {
+                    self.browser.choose(Pane::Artists, None);
+                }
+            }
+            // the same playlist, at the row it has now, called what it is called now
+            (Place::List(_), Some(at)) => {
+                self.lay_side_at(Place::List(at));
+                self.lay_tracks(index);
+            }
+            // the playlist is no more: its source, or all the music
+            (Place::List(_), None) => {
+                let of = |shelf: &&Shelf| picked.as_ref().is_some_and(|(key, _)| shelf.key == *key);
+                let shelf = self.sources.iter().find(of);
+                let source = shelf.map_or(Place::Audio, |shelf| Place::Source(shelf.row));
+                self.lay_side_at(source);
+                self.picked(index, Pane::Side);
+            }
+            _ => {
+                self.lay_side_at(place);
             }
         }
         asking

@@ -97,8 +97,9 @@ impl List {
             if !self.icons.is_empty() {
                 let ink = if bright { p.knob } else { p.dim };
                 let edge = (high as f32 - icon::SIDE) / 2.0;
+                let from = x + (INSET + self.nest(index)) as f32 + 2.0;
                 match self.icons.get(index).copied().flatten().filter(|_| there) {
-                    Some(icon) => icon.draw(out, x + INSET as f32 + 2.0, top + edge, ink),
+                    Some(icon) => icon.draw(out, from, top + edge, ink),
                     None => Icon::blank(out),
                 }
             }
@@ -120,7 +121,11 @@ impl List {
                 let cy = top + high as f32 / 2.0;
                 // the first column starts after the picture or the icon; a heading
                 // has neither
-                let taken = if place == 0 && !head { self.lead() } else { 0 };
+                let taken = if place == 0 && !head {
+                    self.lead() + self.nest(index)
+                } else {
+                    0
+                };
                 let room = (*wide - 2 * INSET - taken).max(0) as f32;
                 let from = x + (*left + INSET + taken) as f32;
                 // a column that is left out says nothing

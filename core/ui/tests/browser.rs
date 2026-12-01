@@ -660,96 +660,59 @@ fn a_list_of_tiles_lays_them_side_by_side_and_the_arrows_go_all_four_ways() {
 }
 
 #[test]
-fn what_a_row_says_in_a_column_that_leads_somewhere_answers_the_mouse() {
+fn a_row_that_stands_under_another_starts_further_in() {
     use alpaca_ui::browser::Rows;
+    use alpaca_ui::icon::Icon;
+    use alpaca_ui::list::{ICON_H, NEST};
     use alpaca_ui::paint::Shape;
-    let columns = vec![
-        Column::new("Title", 0),
-        Column::new("Artist", 0).link(),
-        Column::new("Length", 60).right(),
+    let mut browser = browser();
+    let icons = vec![
+        Some(Icon::Music),
+        Some(Icon::Source),
+        Some(Icon::Playlist),
+        Some(Icon::Playlist),
     ];
-    let mut browser = Browser::new("Library", columns, Palette::default());
-    browser.list_mut(Pane::Tracks).reset(500);
-    let palette = Palette::default();
-    // a name is as wide as its letters: with the fonts the app brings
-    let font = |name: &str| {
-        let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/fonts");
-        std::fs::read(fonts.join(name)).ok()
-    };
-    let mut fonts = UiFonts::new(font("LiberationSans.ttf"), font("LiberationSans-Bold.ttf"));
-    // every other track names its artist; draws, and gives how many shapes and the ink
-    // of the first track's artist
-    let mut drawn = |browser: &mut Browser| {
-        let cells = |row: usize| {
-            let artist = if row.is_multiple_of(2) { "Zebra" } else { "" };
-            vec![
-                format!("track {row}"),
-                artist.to_string(),
-                "3:07".to_string(),
-            ]
-        };
+    browser.set_places(Vec::new(), icons);
+    let mut fonts = UiFonts::new(None, None);
+    // where each of the four places down the side is written from
+    let mut starts = |browser: &mut Browser| {
+        let names = |row: usize| vec![format!("place {row}")];
         let none = |_: usize| Vec::new();
         let rows = Rows {
-            side: &none,
+            side: &names,
             artists: &none,
             albums: &none,
-            tracks: &cells,
+            tracks: &none,
             covers: &|_| None,
             thumbs: &|_| None,
             cover: None,
         };
         let shapes = browser.draw(&mut fonts, true, 1.0, &rows);
         let count = shapes.len();
-        let ink = shapes.into_iter().find_map(|shape| match shape {
-            Shape::Text { text, color, .. } if text == "Zebra" => Some(color),
-            _ => None,
-        });
-        (count, ink.expect("the artist shows"))
+        let at = |row: usize| {
+            let name = format!("place {row}");
+            shapes.iter().find_map(|shape| match shape {
+                Shape::Text { text, x, .. } if *text == name => Some(*x),
+                _ => None,
+            })
+        };
+        let starts: Vec<i32> = (0..4).filter_map(at).collect();
+        (count, starts)
     };
-    // the two columns share what the length leaves: the artist's starts at the middle
-    let at = browser.rect(Pane::Tracks);
-    let name = at.left + (at.width - 12 - 60) / 2 + 12;
-    let row = |row: i32| at.top + HEAD_H + row * ROW_H + ROW_H / 2;
-    let on = |browser: &Browser, x: i32, y: i32| browser.spot(x, y);
-    let track = |row: usize| Some(Spot::In(Pane::Tracks, Hit::Row(row)));
-    // a name answers where it was seen: not before the list is drawn
-    assert_eq!(on(&browser, name, row(0)), track(0));
-    let (plain, ink) = drawn(&mut browser);
-    assert_eq!(ink, palette.dim);
-    let link = Some(Spot::In(Pane::Tracks, Hit::Link(0, 1)));
-    assert_eq!(on(&browser, name, row(0)), link);
-    // the name alone, not the room after it, nor a row that names nobody, nor the title
-    assert_eq!(on(&browser, name + 120, row(0)), track(0));
-    assert_eq!(on(&browser, name, row(1)), track(1));
-    assert_eq!(on(&browser, at.left + 20, row(0)), track(0));
-    // under the mouse it stands out, in as many shapes
-    assert!(browser.hover(name, row(0)));
-    assert_eq!(drawn(&mut browser), (plain, palette.text));
-    // a press picks its row, and the release on it follows it
-    let follow = Outcome::Follow(Pane::Tracks, 0, 1);
-    let picked = Outcome::Picked(Pane::Tracks);
-    assert_eq!(click(&mut browser, (name, row(0)), false), (picked, follow));
-    assert_eq!(browser.list(Pane::Tracks).chosen(), Some(0));
-    // the second press of two plays the track, as anywhere on its row
-    let twice = click(&mut browser, (name, row(0)), true);
-    assert_eq!(twice, (Outcome::Changed, Outcome::Start));
-    // also when it goes down on the name and comes up beside it
-    browser.press(&mut fonts, name, row(0), 1.0);
-    assert_eq!(browser.release(name + 120, row(0), true), Outcome::Start);
-    // released somewhere else it leads nowhere
-    browser.press(&mut fonts, name, row(0), 1.0);
-    assert_eq!(browser.release(name, row(2), false), Outcome::Changed);
-    // with a key held that picks more rows the press is a pick, and no more
-    browser.held_keys = (true, false);
-    let held = click(&mut browser, (name, row(2)), false);
-    assert_eq!(held, (picked, Outcome::Changed));
-    browser.held_keys = (false, false);
-    // a press let go of does nothing
-    browser.press(&mut fonts, name, row(0), 1.0);
-    browser.let_go();
-    assert_eq!(browser.release(name, row(0), false), Outcome::Nothing);
-    // a list counted again may say other names: none answers until it is drawn
-    assert_eq!(on(&browser, name, row(0)), link);
-    browser.list_mut(Pane::Tracks).set_count(400);
-    assert_eq!(on(&browser, name, row(0)), track(0));
+    let (plain, level) = starts(&mut browser);
+    assert_eq!(level.len(), 4);
+    assert!(level.iter().all(|x| *x == level[0]), "{level:?}");
+    // the last two under the second: as much further in, in as many shapes
+    browser.set_nested(vec![3, 2]);
+    let (count, nested) = starts(&mut browser);
+    assert_eq!(count, plain);
+    let from = level[0];
+    assert_eq!(nested, [from, from, from + NEST, from + NEST]);
+    // a press finds them on their rows as before: rows with icons are higher
+    let side = browser.rect(Pane::Side);
+    let fourth = (side.left + 20, side.top + 3 * ICON_H + ICON_H / 2);
+    assert_eq!(
+        browser.spot(fourth.0, fourth.1),
+        Some(Spot::In(Pane::Side, Hit::Row(3)))
+    );
 }

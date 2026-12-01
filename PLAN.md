@@ -547,6 +547,18 @@ they come back in this order (What to do next has it too):
     number of the clock's, and the app stirs one into what shuffle picks by when it
     starts (`Player::stir`): every run picked the same songs in the same order. Files
     opened, a playlist loaded and a bookmark still start with their first.
+  - [x] A music source's playlists are rows under the source down the side
+    (2026-12-01): each with the playlist's icon, further in than the source. Picked, a
+    playlist shows its tracks in its order under a card with its name and what the
+    source says of it; what is typed searches it, a press twice plays it, and the menu
+    of a right click plays or enqueues it. The playlists are asked for once when the
+    window opens and when the library was put in order anew, not of a source that says
+    nobody is signed in, so that the rows are there wherever the window is; a source
+    that cannot say them just now keeps the rows it had. A playlist stepped over with
+    the keys is not asked for its tracks. The place of all the playlists stays. The
+    list widget has rows that stand under another (`List::set_nested`). Left at a
+    playlist, the window opens again at the playlist's source. Not there: rows that
+    fold away under a source with very many playlists.
   - [ ] A list of plays by date (today there is how often and when last).
 
 ### The repository
@@ -827,6 +839,7 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-01, the library: a music source's playlists are rows under the source.
 - 2026-12-01, the library: with shuffle on, a list it plays starts with any of its
   tracks.
 - 2026-12-01, the library: a track's artist, album and source lead there when pressed.

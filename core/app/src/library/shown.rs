@@ -216,7 +216,7 @@ impl App {
         if let Some(window) = self.library.window.as_ref() {
             let (w, h) = window.browser.size();
             let kept = format!("{},{},{w},{h}", window.at.0, window.at.1);
-            let place = window.place_name().to_string();
+            let place = window.kept_place().to_string();
             self.settings.set(FRAME, Some(&kept));
             self.settings.set(PLACE, Some(&place));
         }
@@ -273,10 +273,12 @@ impl App {
     /// ([`Window::refresh`]) and with what the sources answered ([`Window::follow`]).
     fn follow_library(&mut self) {
         let sources = self.player.borrow().sources().to_vec();
+        let out = sources.iter().filter(|s| self.accounts.out(s.id()));
+        let out: Vec<String> = out.map(|source| source.id().to_string()).collect();
         let library = &mut self.library;
         if let (Some(window), Some(index)) = (library.window.as_mut(), library.index.as_ref()) {
             window.refresh(index);
-            window.follow(index, &mut library.asks, &sources);
+            window.follow(index, &mut library.asks, (&sources, &out));
         }
     }
 
@@ -315,8 +317,8 @@ impl App {
         window.map_or(String::new(), |window| window.place_name().to_string())
     }
 
-    /// What the card over the window's tracks says: the album picked, and more of it in
-    /// a line. `None` with no album picked.
+    /// What the card over the window's tracks says: the album picked, or the playlist
+    /// picked down the side, and more of it in a line. `None` with neither picked.
     pub fn library_head(&self) -> Option<(String, String)> {
         let head = self.library.window.as_ref()?.browser.head.as_ref()?;
         Some((head.title.clone(), head.detail.clone()))
@@ -486,7 +488,11 @@ impl App {
             format!("  ·  not signed in to {}", out.join(", "))
         };
         if window.place() == Place::Playlists && window.list.is_none() {
-            return format!("{} playlists{asking}{out}", window.lists.len());
+            let lists = match window.lists.len() {
+                1 => "1 playlist".to_string(),
+                lists => format!("{lists} playlists"),
+            };
+            return format!("{lists}{asking}{out}");
         }
         let tracks = match (list.picked_count(), list.count()) {
             (0 | 1, 1) => "1 track".to_string(),
@@ -501,7 +507,7 @@ impl App {
                 of.map(|shelf| format!(" at {}", shelf.name))
                     .unwrap_or_default()
             }
-            (None, more) if more > 0 && window.place() != Place::Playlists => {
+            (None, more) if more > 0 && !window.in_list() => {
                 let typed = !window.browser.field.text().trim().is_empty();
                 if !typed || window.artist.is_some() {
                     // what the sources have of the artist picked, after the library's
