@@ -526,6 +526,10 @@ impl App {
             self.playlist_due = 1;
         }
         self.follow_the_song();
+        // files of the playlist that were not read show what they are once they are
+        if self.player.borrow_mut().take_filled() {
+            self.refresh_skin();
+        }
         // a few songs in a row could not be played: the player stopped, and the listener
         // is told why
         if self.player.borrow_mut().take_gave_up() {
@@ -570,6 +574,8 @@ impl App {
             self.rest_due_ms(),
             self.scan_due_ms(),
             self.accounts_due_ms(),
+            // files read on a thread are taken over as they come
+            self.player.borrow().reading().then_some(100),
             // what is said of a song that could not be played goes again by itself
             self.player
                 .borrow()

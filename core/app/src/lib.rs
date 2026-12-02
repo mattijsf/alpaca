@@ -73,9 +73,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use crate::playlist::{kept_line, KEPT_FILES};
 use crate::settings::Settings;
 use crate::vis::Presets;
-use alpaca_player::{location_kind, LocationKind, Player, Status};
+use alpaca_player::{location_kind, Entry, LocationKind, Player, Status};
 use alpaca_skin::fonts::Fonts;
 use alpaca_skin::Skin;
 
@@ -391,17 +392,29 @@ impl App {
         } else {
             let songs = self.settings.get("songs").unwrap_or("").to_string();
             let kept_tracks = self.kept_source_tracks();
+            let kept_files = self.kept_files();
+            let mut unknown = Vec::new();
             let mut player = self.player.borrow_mut();
             for song in songs.lines() {
                 let location = Path::new(song);
-                if is_url(song) || location.exists() {
-                    player.add_location(location);
-                } else if let Some(entry) = kept_tracks.get(song) {
+                if let Some(entry) = kept_tracks.get(song) {
                     // a source's track, as the list had it
                     player.add_entry(entry.clone());
+                } else if is_url(song) {
+                    player.add_location(location);
+                } else if alpaca_sources::parts(location).is_none() {
+                    // no file is opened here, where a slow disk or the system asking may
+                    // hold the start: it shows what the list showed of it, and one the
+                    // list kept nothing of is read on a thread
+                    let entry = kept_files.get(song).cloned().unwrap_or_else(|| {
+                        unknown.push(location.to_path_buf());
+                        Entry::unread(location, &Entry::name_of(location), 0)
+                    });
+                    player.add_entry(entry);
                 }
             }
             player.select(number_of(&self.settings, "song").unwrap_or(0).max(0) as usize);
+            player.read_later(unknown);
         }
         // what changed in the library's folders and at the sources since the last run is
         // found now
@@ -606,17 +619,20 @@ impl App {
                 .entries()
                 .iter()
                 .filter(|e| alpaca_sources::parts(&e.path).is_some())
-                .map(|e| {
-                    let plain = e.title.replace(['\t', '\n'], " ");
-                    format!(
-                        "{}\t{}\t{plain}",
-                        e.path.to_string_lossy(),
-                        e.info.length_ms
-                    )
-                })
+                .map(|e| kept_line(&e.path, e.info.length_ms, &e.title))
                 .collect();
             self.settings
                 .set("sources.tracks", Some(&tracks.join("\n")));
+            // and a file what the list shows of it, so that no file is opened at a start
+            let files: Vec<String> = player
+                .entries()
+                .iter()
+                .filter(|e| !is_url(&e.path.to_string_lossy()))
+                .filter(|e| alpaca_sources::parts(&e.path).is_none())
+                .filter(|e| e.read || e.info.length_ms > 0)
+                .map(|e| kept_line(&e.path, e.info.length_ms, &e.title))
+                .collect();
+            self.settings.set(KEPT_FILES, Some(&files.join("\n")));
             self.settings.set("song", Some(&player.index().to_string()));
             self.settings.set("player", Some(&player.state()));
         }

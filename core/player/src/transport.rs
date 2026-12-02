@@ -69,8 +69,9 @@ impl Player {
             self.status = Status::Stopped;
             return;
         };
-        // a radio stream says its sample rate once its first bytes are read
-        let rate = if decode::is_url(&entry.path) {
+        // a radio stream says its sample rate once its first bytes are read, and a file not
+        // read yet once it is opened
+        let rate = if decode::is_url(&entry.path) || !entry.read {
             0
         } else {
             entry.info.sample_rate.max(8000)
@@ -246,7 +247,8 @@ impl Player {
             return;
         };
         let entry = &self.playlist[index];
-        let same_rate = !decode::is_url(&entry.path) && entry.info.sample_rate.max(8000) == rate;
+        let same_rate =
+            !decode::is_url(&entry.path) && entry.read && entry.info.sample_rate.max(8000) == rate;
         if !same_rate {
             self.next = Some(Next {
                 index,
@@ -450,16 +452,28 @@ impl Player {
             output.collect();
         }
         self.rack.collect();
-        self.hear_news();
         self.attach();
+        // after the output was opened: what a stream said of itself comes with its rate
+        self.hear_news();
         // a stream that ended before it said what it is could not be opened
-        let failed = self
-            .playing
-            .as_ref()
-            .is_some_and(|p| p.waiting.is_some() && p.stream.decoded_all.load(Ordering::Acquire));
+        let failed = self.playing.as_ref().is_some_and(|p| {
+            p.waiting.is_some()
+                && p.stream.decoded_all.load(Ordering::Acquire)
+                && p.stream.sample_rate.load(Ordering::Acquire) == 0
+        });
         if failed {
-            self.note_end();
-            self.stop();
+            // a file that could not be opened is passed over, as one that broke off
+            let file = self.entry().is_some_and(|e| !decode::is_url(&e.path));
+            match (&mut self.playing, self.status) {
+                (Some(playing), Status::Playing) if file => {
+                    playing.waiting = None;
+                    playing.stream.ended.store(true, Ordering::Release);
+                }
+                _ => {
+                    self.note_end();
+                    self.stop();
+                }
+            }
         }
         // with no output the player takes what the decoder made, and the song is over when
         // the decoder is done and the ring is empty
@@ -574,6 +588,11 @@ impl Player {
             return;
         };
         if let Some(info) = info {
+            if !entry.read && !decode::is_url(&entry.path) {
+                entry.title = Entry::title_of(&entry.path, &info);
+                entry.read = true;
+                self.filled = true;
+            }
             entry.info = info;
         }
         if let Some(station) = station {

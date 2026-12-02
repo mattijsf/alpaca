@@ -229,6 +229,63 @@ impl Player {
         }
     }
 
+    /// Reads `files` on a thread of their own: the entries for them that were not read, as
+    /// those put back from a kept list that kept nothing of them, show what each file is
+    /// once [`Player::take_filled`] took it over. A file that cannot be read stays as it is.
+    pub fn read_later(&mut self, mut files: Vec<PathBuf>) {
+        files.sort();
+        files.dedup();
+        if files.is_empty() {
+            return;
+        }
+        let (send, read) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("alpaca-read".into())
+            .spawn(move || {
+                for path in files {
+                    let Ok(entry) = Entry::read(&path) else {
+                        continue;
+                    };
+                    if send.send(entry).is_err() {
+                        return;
+                    }
+                }
+            });
+        if spawned.is_ok() {
+            self.reading = Some(read);
+        }
+    }
+
+    /// Whether files of the playlist are being read on a thread.
+    pub fn reading(&self) -> bool {
+        self.reading.is_some()
+    }
+
+    /// Takes over the files read since this was last asked, and says whether an entry
+    /// shows something else now: a file read on the thread, or one that was opened to play.
+    pub fn take_filled(&mut self) -> bool {
+        if let Some(reading) = &self.reading {
+            loop {
+                match reading.try_recv() {
+                    Ok(read) => {
+                        for entry in &mut self.playlist {
+                            if !entry.read && entry.path == read.path {
+                                *entry = read.clone();
+                                self.filled = true;
+                            }
+                        }
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.reading = None;
+                        break;
+                    }
+                }
+            }
+        }
+        std::mem::take(&mut self.filled)
+    }
+
     /// Whether the next song is picked at random.
     pub fn shuffle(&self) -> bool {
         self.shuffle

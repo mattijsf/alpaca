@@ -49,7 +49,8 @@ pub struct Stream {
     pub ended: AtomicBool,
     /// Set to make the decoder stop.
     pub cancel: AtomicBool,
-    /// Samples a second; 0 for a radio stream until its first bytes say.
+    /// Samples a second; 0 for a radio stream until its first bytes say, and for a file not
+    /// read yet until it is opened.
     pub sample_rate: AtomicU32,
     /// What a radio stream told since it was last asked: what it is, and the song it plays.
     /// And for any stream, why it broke off, when it did.
@@ -73,7 +74,8 @@ impl Stream {
 /// What a radio stream says of itself as it plays.
 #[derive(Debug, Default)]
 pub struct News {
-    /// The stream's format, once its first bytes are read.
+    /// The stream's format, once its first bytes are read; a file's format and tags, once
+    /// it is opened, when the playlist had not read it.
     pub info: Option<FileInfo>,
     /// The station's name, from the answer's `icy-name`.
     pub station: Option<String>,
@@ -326,8 +328,8 @@ pub fn probe(path: &Path) -> Result<FileInfo, String> {
 
 /// Starts decoding the file or radio stream at `location` from `start_ms` on a thread of its
 /// own. Gives the stream and the end of the ring the output reads: stereo, 32-bit float, left
-/// and right in turn. `sample_rate` is the file's, or 0 for a radio stream, whose rate the
-/// stream says once it is known.
+/// and right in turn. `sample_rate` is the file's, or 0 for a radio stream or a file not read
+/// yet, whose format the stream says once it is known.
 pub fn spawn(
     location: PathBuf,
     start_ms: i32,
@@ -477,6 +479,15 @@ fn decode(
                     .map(|d| d.short_name.to_string())
                     .unwrap_or_default(),
             });
+        }
+        stream.sample_rate.store(rate, Ordering::Release);
+    } else if stream.sample_rate.load(Ordering::Acquire) == 0 {
+        // a file the playlist had not read: what it is is read here, off the main thread
+        let rate = params.sample_rate.unwrap_or(44_100);
+        let mut info = probe(location).unwrap_or_default();
+        info.sample_rate = rate;
+        if let Ok(mut news) = stream.news.lock() {
+            news.info = Some(info);
         }
         stream.sample_rate.store(rate, Ordering::Release);
     }

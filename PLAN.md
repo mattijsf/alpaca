@@ -709,6 +709,14 @@ they come back in this order (What to do next has it too):
   too short to see, as a tap on a trackpad, still shows the button pressed for a moment. On
   the Mac the skin's windows are one group around the main one, which Mission Control shows
   as one, and the app has Alpaca's icon.
+- [x] A kept playlist comes back at the start without its files being opened (2026-12-02).
+  The settings keep each file's title and length beside the list (`songs.shown`), as
+  Winamp's list keeps them; a file is read when it plays, on the decoder's thread, or when
+  its file info is asked. A list kept before that is read on a thread after the start. A
+  file no longer there stays in the list, as in Winamp, and is passed over when its turn
+  comes. Before, every file was opened on the main thread at the start: one in a folder
+  the system guards held the start until the system's question was answered, and a long
+  list made the start slow.
 - [x] The Mac's shell tells the app where its screens are, and again when one comes, goes or
   changes (`alpaca_app_set_screens`).
 - [ ] A shell for Windows and Linux (`apps/desktop`, Rust, on `alpaca_core::app::App` as a
@@ -903,6 +911,10 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-02, the start opens no file of the playlist: what each file showed is kept in
+  the settings, and a file is read as it plays (the decoder says its format, as a radio
+  stream's does) or on a thread for a list kept before. Covered by tests of the player and
+  the app; not seen in the app on a screen.
 - 2026-12-02, an album with no cover shows two soft colors its name picks (`alpaca_ui::tint`),
   the same on every system: its tile with a faint record over them, its row, the tracks
   on it and the card over them. Picked by the owner over a record with a colored label,

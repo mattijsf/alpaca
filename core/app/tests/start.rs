@@ -145,6 +145,64 @@ fn the_next_run_starts_from_what_this_one_left() {
 }
 
 #[test]
+fn a_kept_playlist_comes_back_without_its_files_being_opened() {
+    let dir = scratch("kept-unread");
+    let tagged_song = tagged(&dir, "tagged.mp3", ("Band", "Record", 1, "Tune"));
+    let tagged_song = tagged_song.to_string_lossy().into_owned();
+    let (plain, gone) = (song(&dir, "plain.wav"), song(&dir, "gone.wav"));
+    let mut app = start("", &dir);
+    app.picked(
+        Ask::AddSongs,
+        &[tagged_song.clone(), plain.clone(), gone.clone()],
+    );
+    app.step();
+    let shown = titles(&app);
+    assert_eq!(shown, ["Band - Tune", "plain", "gone"]);
+    app.save();
+    drop(app);
+
+    // the files change and one goes before the next run: what the list showed comes back
+    tagged(&dir, "tagged.mp3", ("Other", "Record", 1, "Song"));
+    std::fs::remove_file(&gone).unwrap();
+    let again = start("", &dir);
+    assert_eq!(titles(&again), shown, "nothing was opened");
+    {
+        let player = again.player.borrow();
+        let entries = player.entries();
+        assert!(entries.iter().all(|e| !e.read));
+        assert_eq!(entries[1].info.length_ms, 1000);
+        assert!(!player.reading(), "nothing to read on a thread");
+    }
+    // a file is read when it plays, and when what it is is asked
+    assert!(again.file_info(0).unwrap().starts_with("Other - Song"));
+    assert_eq!(titles(&again)[0], "Other - Song");
+
+    // a list kept before the titles were: its files are read on a thread
+    let settings = dir.join("settings.txt");
+    let text = std::fs::read_to_string(&settings).unwrap();
+    let older: String = text
+        .lines()
+        .filter(|line| !line.starts_with("songs.shown\t"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert!(older.len() < text.len());
+    drop(again);
+    std::fs::write(&settings, older).unwrap();
+    let mut older = start("", &dir);
+    assert_eq!(titles(&older).len(), 3);
+    let began = std::time::Instant::now();
+    while titles(&older) != ["Other - Song", "plain", "gone"] {
+        assert!(began.elapsed() < std::time::Duration::from_secs(5));
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        older.step();
+    }
+    assert!(
+        !older.player.borrow().entries()[2].read,
+        "not there: as it was"
+    );
+}
+
+#[test]
 fn what_the_system_opens_before_the_start_waits_for_it() {
     let dir = scratch("waiting");
     let a = song(&dir, "a.wav");
