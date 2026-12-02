@@ -197,17 +197,17 @@ class LibraryOps(
         private set
 
     /**
-     * A fetch is in flight: the previous rows stay visible and taps on them are ignored. A tab
-     * can still be picked, which lets the fetch go.
+     * A fetch is in flight: the previous rows stay visible and taps on them are ignored. Another
+     * tab can still be picked, which lets the fetch go.
      */
     var loading: Boolean by mutableStateOf(false)
         private set
 
     /**
-     * The fetch in flight is of a tab's root, picked from another tab or as the window opened:
-     * the page on screen is not that tab's.
+     * The fetch in flight replaces the page on screen, with a tab's root or with the same page
+     * read again, so that page is no place to keep. A row being opened leaves it one.
      */
-    private var arriving = false
+    private var replacing = false
 
     /** The library cannot be read; the window offers the permission prompt. */
     var needsAccess: Boolean by mutableStateOf(false)
@@ -261,9 +261,9 @@ class LibraryOps(
     fun switchCategory(target: Category) {
         if (target == category && home && target != Category.FIND) return
         val leaving = category
-        // the active tab while deep goes back to its root, so its place is not kept; a tab
-        // whose own page never came has no place to keep
-        if (target == leaving || arriving) stashes.remove(leaving) else stash(leaving)
+        // the active tab while deep goes back to its root, so its place is not kept; nor is
+        // a page that a fetch is about to replace
+        if (target == leaving || replacing) stashes.remove(leaving) else stash(leaving)
         val kept = stashes.remove(target)
         dropSearch()
         category = target
@@ -281,7 +281,6 @@ class LibraryOps(
                 label(target),
                 scroll = kept?.rootScroll ?: 0,
                 selection = kept?.rootSelection ?: -1,
-                another = true,
             ) { shelves.root(target, source) }
         }
     }
@@ -486,7 +485,7 @@ class LibraryOps(
         // the tab it was left on may be one the new source does not have (the phone has no
         // FIND tab)
         if (category !in visibleCategories) category = visibleCategories.first()
-        if (category == Category.FIND) enterFind() else load(label(category), another = true) { shelves.root(category, source) }
+        if (category == Category.FIND) enterFind() else load(label(category)) { shelves.root(category, source) }
     }
 
     /**
@@ -912,6 +911,7 @@ class LibraryOps(
                 // the opened page is not a search result, so the search is closed
                 dropSearch()
             },
+            opens = true,
             fetch = fetch,
         )
     }
@@ -938,20 +938,20 @@ class LibraryOps(
      * failed page in place.
      *
      * The page lands scrolled to [scroll] and with [selection], each kept within its rows.
-     * [another] says the page is the root of another tab than the one on screen, or the
-     * window's first.
+     * [opens] says the page is a row of the one on screen being opened, which stays a place
+     * to come back to until the new page lands.
      */
     private fun load(
         header: String,
         onLanding: () -> Unit = {},
         scroll: Int = 0,
         selection: Int = -1,
-        another: Boolean = false,
+        opens: Boolean = false,
         fetch: suspend () -> LibraryPage,
     ) {
         val stamp = abandonLoad()
         loading = true
-        arriving = another
+        replacing = !opens
         loadJob =
             scope.launch {
                 val next =
@@ -978,7 +978,7 @@ class LibraryOps(
         loadJob?.cancel()
         loadJob = null
         loading = false
-        arriving = false
+        replacing = false
         return ++loads
     }
 
@@ -994,7 +994,7 @@ class LibraryOps(
         chosen = emptySet()
         revision++
         loading = false
-        arriving = false
+        replacing = false
     }
 
     /** A page swap that is not navigation: search results landing under the field. */

@@ -33,6 +33,10 @@ import java.io.File
  * the loading of the page still on its way. A page's rows keep asking the
  * source that listed them; this guards against a source being asked to open
  * an id that another source handed out.
+ *
+ * A tab can be picked while a page is on its way too: the tab opens, the page that was
+ * asked for before does not land, and a page that was about to be replaced is not kept
+ * as the place of its tab.
  */
 class LibraryLoadTest {
     @get:Rule
@@ -214,7 +218,7 @@ class LibraryLoadTest {
             assertEquals(LibraryOps.Category.ARTISTS, ops.category)
             assertFalse(ops.loading)
             assertEquals(listOf("Autechre"), ops.rows.map { it.label })
-            // the albums that come late do not land, and their tab opens on its own page
+            // the albums that come late do not land, and their tab opens on the albums
             library.albumsGate.complete(Unit)
             runCurrent()
             assertEquals("1 ARTIST", ops.status)
@@ -240,5 +244,81 @@ class LibraryLoadTest {
             library.albumsGate.complete(Unit)
             runCurrent()
             assertEquals("1 ALBUM", ops.status)
+        }
+
+    @Test
+    fun `a page read again in another order is not kept when its tab is left meanwhile`() =
+        runTest {
+            val library = Gated().apply { artistsGate.complete(Unit) }.apply { albumsGate.complete(Unit) }
+            val ops = ops { library }
+            ops.open()
+            runCurrent()
+            ops.switchCategory(LibraryOps.Category.ALBUMS)
+            runCurrent()
+            assertEquals("1 ALBUM", ops.status)
+
+            // the albums are asked for in the next order, and take their time over it
+            library.albumsGate = CompletableDeferred()
+            ops.nextOrder()
+            runCurrent()
+            ops.switchCategory(LibraryOps.Category.ARTISTS)
+            runCurrent()
+            assertEquals(listOf("Autechre"), ops.rows.map { it.label })
+
+            library.albumsGate.complete(Unit)
+            ops.switchCategory(LibraryOps.Category.ALBUMS)
+            assertTrue("the albums are fetched in the order asked for, not shown as they were", ops.loading)
+            runCurrent()
+            assertEquals("1 ALBUM", ops.status)
+        }
+
+    @Test
+    fun `a shelf read again after the library changed is not kept when its tab is left meanwhile`() =
+        runTest {
+            val library = Gated().apply { artistsGate.complete(Unit) }.apply { albumsGate.complete(Unit) }
+            val ops = ops { library }
+            ops.open()
+            runCurrent()
+
+            library.artistsGate = CompletableDeferred()
+            ops.shelfChanged()
+            runCurrent()
+            assertTrue(ops.loading)
+            ops.switchCategory(LibraryOps.Category.ALBUMS)
+            runCurrent()
+            assertEquals("1 ALBUM", ops.status)
+
+            library.artistsGate.complete(Unit)
+            ops.switchCategory(LibraryOps.Category.ARTISTS)
+            assertTrue("the artists are fetched as the library has them now", ops.loading)
+            runCurrent()
+            assertEquals(listOf("Autechre"), ops.rows.map { it.label })
+        }
+
+    @Test
+    fun `a tab picked while a row is being opened keeps the page the row is on`() =
+        runTest {
+            val library = Gated().apply { artistsGate.complete(Unit) }
+            val ops = ops { library }
+            ops.open()
+            runCurrent()
+
+            // the artist's albums take their time; another tab is picked meanwhile
+            ops.tapRow(0)
+            runCurrent()
+            assertTrue(ops.loading)
+            ops.switchCategory(LibraryOps.Category.LISTS)
+            runCurrent()
+            assertEquals(LibraryOps.Category.LISTS, ops.category)
+            assertFalse(ops.loading)
+
+            // the albums come late: they open nothing, and the artists are where they were
+            library.albumsGate.complete(Unit)
+            runCurrent()
+            assertEquals(0, ops.depth)
+            ops.switchCategory(LibraryOps.Category.ARTISTS)
+            assertFalse("the artists are shown as they were left, with nothing to wait for", ops.loading)
+            assertEquals(listOf("Autechre"), ops.rows.map { it.label })
+            assertEquals(0, ops.depth)
         }
 }
