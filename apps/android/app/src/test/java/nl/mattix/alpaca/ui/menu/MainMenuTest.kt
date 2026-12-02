@@ -367,44 +367,39 @@ class MainMenuTest {
         val windows = menu.items.indexOfFirst { labelOf(it) == "Equalizer" }
         assertTrue("the library is listed after Equalizer", listed == windows + 1)
 
-        val phone = listOf(MusicSource.LOCAL)
-        assertEquals(
-            false,
-            (libraryItem(LIBRARY, phone, showing = null, onToggle = {}, onSource = {}) as AmpMenuItem.Action).checked,
-        )
-        val open = libraryItem(LIBRARY, phone, showing = MusicSource.LOCAL, onToggle = {}, onSource = {})
-        assertEquals(true, (open as AmpMenuItem.Action).checked)
+        assertEquals(false, (libraryItem(LIBRARY, open = false, onToggle = {}) as AmpMenuItem.Action).checked)
+        assertEquals(true, (libraryItem(LIBRARY, open = true, onToggle = {}) as AmpMenuItem.Action).checked)
     }
 
     @Test
     fun `the library entry calls its toggle`() {
         var toggled = 0
 
-        val entry =
-            libraryItem(LIBRARY, listOf(MusicSource.LOCAL), showing = MusicSource.LOCAL, onToggle = { toggled++ }, onSource = {})
+        val entry = libraryItem(LIBRARY, open = true, onToggle = { toggled++ })
 
         (entry as AmpMenuItem.Action).onClick()
         assertEquals(1, toggled)
     }
 
     @Test
-    fun `each source in the library's submenu carries its mark, every source together none`() {
+    fun `each source in the library's choice carries its mark, every source together none`() {
         val example = MusicSource("EXAMPLE", "Example")
         val marks = mapOf(MusicSource.LOCAL.id to SourceMark.PHONE, example.id to SourceMark.letter("Example"))
 
-        val item =
-            libraryItem(
-                LIBRARY,
+        val entries =
+            sourceItems(
                 listOf(MusicSource.LOCAL, example),
-                showing = null,
-                onToggle = {},
+                showing = example,
                 onSource = {},
+                named = { it.label },
                 all = "All Sources",
+                showingAll = false,
+                onAll = {},
                 markOf = { marks[it.id] },
             )
 
-        val entries = actions((item as AmpMenuItem.Submenu).items)
-        assertEquals(listOf(null, SourceMark.PHONE, SourceMark.letter("Example")), entries.map { it.mark })
+        assertEquals(listOf(null, SourceMark.PHONE, SourceMark.letter("Example")), actions(entries).map { it.mark })
+        assertEquals("the source on screen is ticked", listOf(false, false, true), actions(entries).map { it.checked })
     }
 
     /** What an entry is called, whichever kind of entry it is. */
@@ -414,40 +409,6 @@ class MainMenuTest {
             is AmpMenuItem.Submenu -> item.label
             else -> null
         }
-
-    @Test
-    fun `with more than one source the library asks which, and ticks the one on screen`() {
-        val picked = mutableListOf<MusicSource>()
-        val example = MusicSource("EXAMPLE", "Example")
-        val both = listOf(MusicSource.LOCAL, example)
-
-        val closed = libraryItem(LIBRARY, both, showing = null, onToggle = {}, onSource = { picked += it })
-        val open = libraryItem(LIBRARY, both, showing = example, onToggle = {}, onSource = { picked += it })
-
-        assertTrue("with two sources the library is a submenu", closed is AmpMenuItem.Submenu)
-        val entries = actions((open as AmpMenuItem.Submenu).items)
-        assertEquals(listOf("This Phone", "Example"), entries.map { it.label })
-        assertEquals("the source on screen is ticked", listOf(false, true), entries.map { it.checked })
-        assertEquals(
-            "no source is ticked while the library is closed",
-            listOf(false, false),
-            actions((closed as AmpMenuItem.Submenu).items).map { it.checked },
-        )
-
-        entries.first().onClick()
-        assertEquals(listOf(MusicSource.LOCAL), picked)
-    }
-
-    @Test
-    fun `with one source the library is one entry`() {
-        var toggled = 0
-
-        val item = libraryItem(LIBRARY, listOf(MusicSource.LOCAL), showing = null, onToggle = { toggled++ }, onSource = {})
-
-        assertEquals("Media Library", (item as AmpMenuItem.Action).label)
-        item.onClick()
-        assertEquals(1, toggled)
-    }
 
     @Test
     fun `the skins submenu is Winamp's, with the museum where more skins were`() {

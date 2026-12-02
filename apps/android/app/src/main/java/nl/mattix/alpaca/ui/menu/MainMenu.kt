@@ -11,7 +11,6 @@ import nl.mattix.alpaca.state.SkinEntry
 import nl.mattix.alpaca.state.SourceMark
 import nl.mattix.alpaca.state.WinampViewModel
 import nl.mattix.alpaca.state.WindowStore
-import nl.mattix.alpaca.state.shown
 import nl.mattix.alpaca.ui.prefs.SUPPORT_PAGE
 import nl.mattix.alpaca.wal.WalFilled
 import nl.mattix.alpaca.wal.WalSurface
@@ -95,23 +94,12 @@ internal fun mainMenu(
                 vm.state.setWindowOpen(WindowStore.EQ, !vm.state.eqVisible) { vm.state.eqVisible = it }
             },
             // a window, ticked while it is on screen like the others here
-            libraryItem(
-                label = vm.words.get(R.string.menu_media_library),
-                sources = vm.librarySources.present,
-                showing = vm.librarySources.showing.takeIf { vm.state.libraryOpen && !vm.librarySources.showingAll },
-                onToggle = {
-                    // open() raises on its own; this keeps both directions in one shape
-                    vm.state.setWindowOpen(WindowStore.LIBRARY, !vm.state.libraryOpen) { on ->
-                        if (on) vm.libraryOps.open() else vm.state.libraryOpen = false
-                    }
-                },
-                onSource = { source -> vm.sourceOps.libraryFrom(source, onSignIn = onPreferences) },
-                named = { it.shown(vm.words) },
-                all = vm.words.get(R.string.source_all).takeIf { vm.librarySources.usable.size > 1 },
-                showingAll = vm.state.libraryOpen && vm.librarySources.showingAll,
-                onAll = vm.sourceOps::libraryAll,
-                markOf = { vm.state.sourceMarks[it.id] },
-            ),
+            libraryItem(vm.words.get(R.string.menu_media_library), open = vm.state.libraryOpen) {
+                // open() raises on its own; this keeps both directions in one shape
+                vm.state.setWindowOpen(WindowStore.LIBRARY, !vm.state.libraryOpen) { on ->
+                    if (on) vm.libraryOps.open() else vm.state.libraryOpen = false
+                }
+            },
             AmpMenuItem.Divider,
             AmpMenuItem.Submenu(vm.words.get(R.string.menu_options), options),
             AmpMenuItem.Submenu(vm.words.get(R.string.menu_playback), playback),
@@ -175,44 +163,17 @@ internal fun visualizationItems(
 }
 
 /**
- * Media Library, as one entry or as one per source.
- *
- * With one source it is a single entry. With more, each source is an entry in a submenu, the way
- * Winamp 5 lists its sources in the library's tree, under an entry for every source together
- * when [all] names it.
- *
- * [showing] is the source on screen, or null with the window closed or showing every source,
- * so the tick marks the open library; [showingAll] ticks the entry for every source. [label] is
- * what the entry is called.
+ * Media Library: one entry, ticked while the library is open, [label] what it is called. Which
+ * source the library shows is picked in the library, which lists them all.
  */
-@Suppress("LongParameterList") // the entries, what is ticked, and what each does
 internal fun libraryItem(
     label: String,
-    sources: List<MusicSource>,
-    showing: MusicSource?,
+    open: Boolean,
     onToggle: () -> Unit,
-    onSource: (MusicSource) -> Unit,
-    /** What a source is called in the submenu. */
-    named: (MusicSource) -> String = { it.label },
-    /** The entry for every source together, or null when it is not offered. */
-    all: String? = null,
-    showingAll: Boolean = false,
-    onAll: () -> Unit = {},
-    /** Each source's mark, beside its name in the submenu. */
-    markOf: (MusicSource) -> SourceMark? = { null },
-): AmpMenuItem {
-    if (sources.size < 2) {
-        return AmpMenuItem.Action(label, checked = showing != null, needsTheApp = true, onClick = onToggle)
-    }
-    return AmpMenuItem.Submenu(
-        label,
-        sourceItems(sources, showing, onSource, named, all, showingAll, onAll, markOf),
-        needsTheApp = true,
-    )
-}
+): AmpMenuItem = AmpMenuItem.Action(label, checked = open, needsTheApp = true, onClick = onToggle)
 
-/** One entry per source, under one for every source together when [all] names it; see [libraryItem]. */
-@Suppress("LongParameterList") // see libraryItem
+/** One entry per source, under one for every source together when [all] names it: the library's choice of source. */
+@Suppress("LongParameterList") // the entries, what is ticked, and what each does
 internal fun sourceItems(
     sources: List<MusicSource>,
     showing: MusicSource?,

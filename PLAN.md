@@ -903,6 +903,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-02, Android: the main menu has one Media Library entry; which source it shows is
+  picked in the library, which lists them all.
 - 2026-12-02, a phone's library lists follow the finger by part of a row, and a list let
   go of while it moves goes on, slower and slower, until it stops or reaches its end; a
   finger on it stops it. On the Pixel a frame of a scrolled list took 3.8 ms in the
