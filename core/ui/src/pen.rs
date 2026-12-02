@@ -52,6 +52,22 @@ impl Pen<'_> {
         self.shapes.push(Shape::Clip { at });
     }
 
+    /// A box with corners round by `radius`, of `from` at its top left going over into `to`
+    /// at its bottom right.
+    pub(crate) fn gradient(
+        &mut self,
+        (x, y, w, h): (f32, f32, f32, f32),
+        radius: f32,
+        (from, to): (Color, Color),
+    ) {
+        self.shapes.push(Shape::Gradient {
+            at: self.bounds(x, y, w, h),
+            radius: radius * self.scale,
+            from,
+            to,
+        });
+    }
+
     /// A line of one pixel along the inside of a box's edge.
     pub(crate) fn ring(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, color: Color) {
         self.shapes.push(Shape::Ring {

@@ -169,6 +169,9 @@ pub struct List {
     header: bool,
     /// The side of the picture a row starts with; 0 for none.
     picture: i32,
+    /// The column whose text picks the colors of what stands for a picture a row does not
+    /// have ([`crate::tint`]); with none it is gray. Tiles go by their name.
+    tint_by: Option<usize>,
     /// How high a row is.
     row_h: i32,
     /// Whether the rows are for a finger: higher, with larger pictures and text.
@@ -221,6 +224,7 @@ impl List {
             sorted: None,
             header,
             picture: 0,
+            tint_by: None,
             row_h: ROW_H,
             touch: false,
             heads: Vec::new(),
@@ -241,6 +245,12 @@ impl List {
             held: None,
             links: Vec::new(),
         }
+    }
+
+    /// Has a row with no picture show two soft colors picked by its text in the column
+    /// `tint_by` in its place, or with none a gray square.
+    pub fn set_tint_by(&mut self, tint_by: Option<usize>) {
+        self.tint_by = tint_by;
     }
 
     /// Gives every row a picture at its start, or none: rows with one are higher.
