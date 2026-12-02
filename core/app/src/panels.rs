@@ -104,6 +104,11 @@ impl Look {
         (pixels as f32 / self.density).ceil() as i32
     }
 
+    /// The points that `units` units of a panel take.
+    pub(super) fn points_of(self, units: i32) -> i32 {
+        (units as f32 * self.scale / self.density).round() as i32
+    }
+
     /// The unit of a panel that is `points` points from its corner.
     pub(super) fn units(self, points: i32) -> i32 {
         ((points as f32 + 0.5) * self.density / self.scale).floor() as i32

@@ -5,7 +5,9 @@
 
 use std::time::{Duration, Instant};
 
-use alpaca_ui::browser::{Browser, Narrow, Outcome, Pane, Spot};
+use alpaca_ui::browser::{
+    Browser, Narrow, Outcome, Pane, Spot, BY_BOTTOM, BY_LEFT, BY_RIGHT, BY_TOP,
+};
 use alpaca_ui::list::{Column, Hit, List, HEAD_H, PICTURED_H, ROW_H, TILE};
 use alpaca_ui::panel::Palette;
 use alpaca_ui::text::UiFonts;
@@ -1097,4 +1099,60 @@ fn on_a_phone_the_field_asks_for_the_keyboard_and_the_buttons_share_the_bottom()
     browser.set_compact(false);
     assert!(!browser.compact());
     assert_eq!(browser.list(Pane::Tracks).row_height(), ROW_H);
+}
+
+#[test]
+fn every_edge_and_corner_sizes_the_window_and_the_left_and_top_move_it() {
+    let mut browser = browser();
+    browser.set_size(860, 600);
+    let mut fonts = UiFonts::new(None, None);
+    let (w, h) = browser.size();
+    assert_eq!(browser.spot(1, 300), Some(Spot::Edge(BY_LEFT)));
+    assert_eq!(browser.spot(w - 2, 300), Some(Spot::Edge(BY_RIGHT)));
+    assert_eq!(browser.spot(400, 1), Some(Spot::Edge(BY_TOP)));
+    assert_eq!(browser.spot(400, h - 1), Some(Spot::Edge(BY_BOTTOM)));
+    assert_eq!(browser.spot(1, 5), Some(Spot::Edge(BY_LEFT | BY_TOP)));
+    assert_eq!(
+        browser.spot(5, h - 2),
+        Some(Spot::Edge(BY_LEFT | BY_BOTTOM))
+    );
+    assert_eq!(browser.spot(w - 6, 1), Some(Spot::Edge(BY_RIGHT | BY_TOP)));
+    assert_eq!(
+        browser.edge(w - 4, h - 4),
+        Some(BY_RIGHT | BY_BOTTOM),
+        "the grip"
+    );
+    assert_eq!(
+        browser.spot(400, 20),
+        Some(Spot::Title),
+        "further in, the title"
+    );
+    // the left edge, taken 50 to the left: wider by 50, moved 50 to the left
+    browser.press(&mut fonts, 1, 300, 1.0);
+    assert_eq!(browser.drag(&mut fonts, -49, 300, 1.0), Outcome::Resized);
+    assert_eq!(browser.size(), (w + 50, h));
+    assert_eq!(browser.take_moved(), (-50, 0));
+    // the host moved the window, so the mouse is where it was in it: no further change
+    assert_eq!(browser.drag(&mut fonts, 1, 300, 1.0), Outcome::Nothing);
+    assert_eq!(browser.take_moved(), (0, 0));
+    // back to the right, past the least it can be: it moves only as far as it shrank
+    browser.drag(&mut fonts, 2000, 300, 1.0);
+    let least = browser.size().0;
+    assert_eq!(browser.take_moved(), (w + 50 - least, 0));
+    browser.release(2000, 300, false);
+    // the top left corner sizes both ways
+    browser.set_size(860, 600);
+    browser.press(&mut fonts, 1, 1, 1.0);
+    browser.drag(&mut fonts, -9, -19, 1.0);
+    assert_eq!(browser.size(), (870, 620));
+    assert_eq!(browser.take_moved(), (-10, -20));
+    browser.release(-9, -19, false);
+}
+
+#[test]
+fn on_a_phone_the_edges_size_nothing() {
+    let browser = phone();
+    let (_, h) = browser.size();
+    assert!(!matches!(browser.spot(1, h / 2), Some(Spot::Edge(_))));
+    assert_eq!(browser.edge(1, h / 2), None);
 }

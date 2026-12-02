@@ -6,7 +6,7 @@
 
 mod common;
 
-use alpaca_app::{command, App, Ask, Menu, Options, Request, LIBRARY_WINDOW};
+use alpaca_app::{command, App, Area, Ask, Menu, Options, Request, LIBRARY_WINDOW};
 use alpaca_player::Player;
 use alpaca_ui::browser::{Narrow, Pane};
 use alpaca_ui::panel::Row;
@@ -702,4 +702,50 @@ fn with_shuffle_on_what_is_pressed_twice_starts_with_any_of_its_tracks() {
     library_click(&mut app, library_row(Pane::Tracks, Narrow::Two, 3), true);
     assert_eq!(app.player.borrow().index(), 3);
     assert_eq!(titles(&app).len(), 6);
+}
+
+#[test]
+fn the_window_opens_inside_a_small_screen_and_its_left_edge_sizes_it() {
+    let config = common::scratch("library-small-screen");
+    // a laptop's screen, less the taskbar along its bottom
+    let small = Area::new(0, 0, 800, 560);
+    let mut app = App::with(
+        Options::parse(&common::args("--volume 0")),
+        &common::resources(),
+        (800, 600),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.set_screens(&[small]);
+    app.start();
+    app.step();
+    app.command(command::LIBRARY);
+    app.step();
+    let frame = |app: &App| {
+        let view = app.windows().into_iter().find(|v| v.id == LIBRARY_WINDOW);
+        view.expect("the library's window").frame
+    };
+    let at = frame(&app);
+    let inside =
+        |a: Area| a.x >= small.x && a.y >= small.y && a.x + a.w <= small.w && a.y + a.h <= small.h;
+    assert!(inside(at), "{at:?} on {small:?}");
+    // its left edge, taken 30 points to the left: as much wider, its right edge stays
+    let zoom = app.zoom();
+    let (x, y) = (at.x + 1, at.y + at.h / 2);
+    let at_point = |app: &mut App, x: i32| {
+        app.set_pointer_point(x, y);
+        (x / zoom, y / zoom)
+    };
+    let down = at_point(&mut app, x);
+    app.pointer_down(down.0, down.1, 1);
+    let moved = at_point(&mut app, x - 30);
+    app.pointer_move(moved.0, moved.1);
+    app.pointer_up(moved.0, moved.1);
+    app.step();
+    let now = frame(&app);
+    assert_eq!(
+        (now.x, now.x + now.w),
+        (at.x - 30, at.x + at.w),
+        "{now:?} from {at:?}"
+    );
 }
