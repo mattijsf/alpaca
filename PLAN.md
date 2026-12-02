@@ -911,6 +911,12 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-02, the brand: the icon is an alpaca in headphones on a deep green plate, redrawn
+  from the owner's pick: cream head and wool, tan ears and muzzle, an orange
+  headband and cups with dark pads. The themed icon is its silhouette with eyes and nose cut
+  out and a gap round the head. Android, Android Auto (headphones in the wheel's dark, meeting
+  the spokes), Play graphics, the Mac and Windows icons and `core/resources/icon.png` are
+  regenerated from it; the skins' 13-pixel logo is the same alpaca in headphones.
 - 2026-12-02, with one album in sight the row of all albums shows that album's cover, or
   its colors, in place of its own (`List::set_stand_in`): owner's wish.
 - 2026-12-02, the library's window opens inside the screen it opens on, less what a
