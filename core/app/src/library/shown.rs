@@ -8,28 +8,21 @@ use std::path::PathBuf;
 
 use std::sync::Arc;
 
+use alpaca_browse::{Asked, Pages, Pictures, Window, FRAME, OPEN, PLACE};
 use alpaca_library::{Index, Scope, View};
+use alpaca_shelves::Place;
 use alpaca_skin as skin;
 use alpaca_sources::MusicSource;
-use alpaca_ui::browser::{Browser, Outcome, Pane, Rows, HEAD_PICTURE};
+use alpaca_ui::browser::{Browser, Outcome, Pane, HEAD_PICTURE};
 use alpaca_ui::list::{PICTURE, THUMB, TILE_PICTURE};
-use alpaca_ui::paint::{damage, draw, Picture};
-use alpaca_ui::{Canvas, Rect};
+use alpaca_ui::paint::Picture;
 
 use super::art::{Covers, From};
 use super::Put;
 use crate::screens::Area;
 use crate::{App, Ask, Request};
-use alpaca_browse::{Pages, Window, FRAME, MOST, OPEN, PLACE, REFRESH};
-use alpaca_shelves::{Place, SideRow};
 
 use super::LIBRARY_WINDOW;
-
-/// A page's row at `row` of its list; empty cells for a row the page does not hold.
-fn cells(page: &(usize, Vec<Vec<String>>), row: usize) -> Vec<String> {
-    let at = row.checked_sub(page.0).and_then(|at| page.1.get(at));
-    at.cloned().unwrap_or_default()
-}
 
 /// The pictures the window shows beside the covers in its list of albums.
 #[derive(Default)]
@@ -236,86 +229,41 @@ impl App {
             return;
         };
         let index = self.library.index.take();
-        let (mut tracks, mut from) = (Vec::new(), None);
-        // what waits for a source to play is let go by anything else that is asked for
-        // rows shown or hidden down the side change nothing of what is to play
-        let idle = matches!(
-            outcome,
-            Outcome::Nothing | Outcome::Changed | Outcome::Resized | Outcome::Folded(..)
-        );
-        window.start = outcome == Outcome::PlayAll || (window.start && idle);
-        window.add = window.add && idle;
-        if let Some(index) = index.as_ref() {
-            match outcome {
-                Outcome::Picked(pane) => window.picked(index, pane),
-                Outcome::Typed => window.searched(index),
-                // the tracks come in another order, or one of the lists over them
-                Outcome::Sorted(Pane::Tracks) => window.sorted(index),
-                Outcome::Sorted(pane) => window.arranged(index, pane),
-                // a track's artist, album or source: the window goes there
-                Outcome::Follow(Pane::Tracks, row, column) => window.led(index, row, column),
-                // a source's playlists show under it, or no more
-                Outcome::Folded(Pane::Side, row) => window.fold(index, row),
-                Outcome::Play | Outcome::Enqueue => tracks = window.chosen(index),
-                // one track: the list it is in, from it on; else as the button
-                Outcome::Start => match window.list_from(index) {
-                    Some((list, at)) => (tracks, from) = (list, Some(at)),
-                    None => tracks = window.chosen(index),
-                },
-                _ => {}
-            }
-        }
-        // the button before Play, where it asks the sources again
-        let again = outcome == Outcome::Extra && window.browser.extra.as_deref() == Some(REFRESH);
-        if again {
-            let sources = self.player.borrow().sources().to_vec();
-            window.ask_again(&mut self.library.asks, &sources);
-        }
+        let sources = self.player.borrow().sources().to_vec();
+        let asked = window.act(outcome, index.as_ref(), (&mut self.library.asks, &sources));
         (self.library.window, self.library.index) = (Some(window), index);
         self.follow_library();
-        self.play_shown();
-        match outcome {
-            Outcome::Close => self.show_library(false),
-            Outcome::Extra if !again => self.request(Request::Ask(Ask::LibraryFolders)),
-            Outcome::Play | Outcome::Start if !tracks.is_empty() => {
+        match asked {
+            Asked::Close => self.show_library(false),
+            Asked::Folders => self.request(Request::Ask(Ask::LibraryFolders)),
+            asked => self.play_asked(asked),
+        }
+    }
+
+    /// Plays what the window asked to play, or adds it to the playlist.
+    fn play_asked(&mut self, asked: Asked) {
+        match asked {
+            Asked::Play(tracks, from) => {
                 self.play_library(&tracks, from.map_or(Put::Whole, Put::From));
             }
-            Outcome::Enqueue if !tracks.is_empty() => self.play_library(&tracks, Put::After),
+            Asked::Enqueue(tracks) => self.play_library(&tracks, Put::After),
             _ => {}
         }
     }
 
-    /// Brings what the window shows up to date with the index as it is ordered now
-    /// ([`Window::refresh`]) and with what the sources answered ([`Window::follow`]).
+    /// Brings what the window shows up to date with the index as it is ordered now and
+    /// with what the sources answered ([`Window::ready`]), and plays what waited for
+    /// them.
     fn follow_library(&mut self) {
         let sources = self.player.borrow().sources().to_vec();
         let out = sources.iter().filter(|s| self.accounts.out(s.id()));
         let out: Vec<String> = out.map(|source| source.id().to_string()).collect();
         let library = &mut self.library;
-        if let (Some(window), Some(index)) = (library.window.as_mut(), library.index.as_ref()) {
-            window.refresh(index);
-            window.follow(index, &mut library.asks, (&sources, &out));
-        }
-    }
-
-    /// Plays every track the window shows, when a row of the lists over the tracks was
-    /// pressed twice, or adds them to the playlist when the menu asked for that: at
-    /// once, or when the sources have said which tracks those are.
-    fn play_shown(&mut self) {
-        let library = &mut self.library;
         let (Some(window), Some(index)) = (library.window.as_mut(), library.index.as_ref()) else {
             return;
         };
-        if !(window.start || window.add) || window.asking {
-            return;
-        }
-        // in place of the playlist, or after what it has
-        let put = if window.start { Put::Whole } else { Put::After };
-        (window.start, window.add) = (false, false);
-        let tracks = window.tracks(index, 0, MOST);
-        if !tracks.is_empty() {
-            self.play_library(&tracks, put);
-        }
+        let asked = window.ready(index, &mut library.asks, (&sources, &out));
+        self.play_asked(asked);
     }
 
     /// The rows of the window's tracks that show the track that plays: they stand out
@@ -369,7 +317,6 @@ impl App {
         }
         self.library_index();
         self.follow_library();
-        self.play_shown();
         let says = self.library_says();
         let Some(mut window) = self.library.window.take() else {
             return flags;
@@ -392,87 +339,38 @@ impl App {
         };
         let mut large = std::mem::take(&mut self.library.cover);
         large.keep_in(self.config.as_deref());
-        let mut stamped = None;
-        let (pages, art) = match index.as_ref() {
-            Some(index) => {
-                // a scan that goes on changes what a track says before it changes the order
-                let done = self.library.done;
-                let changes = self.library.counted + (done.read + done.gone) as u64;
-                let (stamp, pages) = window.rows(index, (changes, playing.as_deref(), &roots));
-                stamped = Some(stamp);
-                let art = pictures(
-                    (&window, index, &pages),
-                    (&mut covers, &mut large),
-                    &sources,
-                    scale,
-                );
-                (pages, art)
-            }
-            None => (Pages::default(), Art::default()),
+        // a scan that goes on changes what a track says before it changes the order
+        let done = self.library.done;
+        let changes = self.library.counted + (done.read + done.gone) as u64;
+        let (stamp, pages) = window.shows(index.as_ref(), (changes, playing.as_deref(), &roots));
+        let art = match index.as_ref() {
+            Some(index) => pictures(
+                (&window, index, &pages),
+                (&mut covers, &mut large),
+                &sources,
+                scale,
+            ),
+            None => Art::default(),
         };
-        let Art {
-            thumbs,
-            cover,
-            tiles,
-        } = art;
-        window.browser.list_mut(Pane::Tracks).mark(&pages.playing);
         let active = self.active && window.focused;
         let mut fonts = match self.ui_fonts.take() {
             Some(fonts) => fonts,
             None => self.ui_fonts(),
         };
-        let (w, h) = window.browser.pixels(scale);
-        let side = &window.side;
-        let rows = Rows {
-            side: &|row| {
-                vec![match side.get(row) {
-                    Some(SideRow::Head(name)) => (*name).to_string(),
-                    Some(SideRow::At(_, name)) => name.clone(),
-                    None => String::new(),
-                }]
-            },
-            artists: &|row| cells(&pages.artists, row),
-            albums: &|row| cells(&pages.albums, row),
-            tracks: &|row| cells(&pages.tracks, row),
-            covers: &|row| {
-                let at = row.checked_sub(pages.albums.0)?;
-                match tiles.get(at) {
-                    Some(tile) => tile.clone(),
-                    None => covers.of((*pages.ids.get(at)?)?),
-                }
-            },
-            thumbs: &|row| {
-                let at = row.checked_sub(pages.tracks.0)?;
-                thumbs.get(at).cloned().flatten()
-            },
-            cover,
+        let shown = Pictures {
+            covers: &|album| covers.of(album),
+            thumbs: art.thumbs,
+            cover: art.cover,
+            tiles: art.tiles,
         };
-        let shapes = window.browser.draw(&mut fonts, active, scale, &rows);
-        let whole = window.canvas.w != w || window.canvas.h != h || window.generation == 0;
-        if whole {
-            window.canvas = Canvas::new(w, h);
+        let painted = window.paint(&mut fonts, (active, scale), (stamp, pages), &shown);
+        if painted.whole {
             flags |= skin::MOVED;
         }
-        let part = if whole {
-            None
-        } else {
-            damage(&window.shapes, &shapes)
-        };
-        let all = Rect::new(0, 0, w, h);
-        let changed = match part {
-            Some(part) if part.width <= 0 || part.height <= 0 => None,
-            Some(part) => Some(part.cut_to(&all)),
-            None => Some(all),
-        };
-        if let Some(changed) = changed {
-            draw(&mut window.canvas, &mut fonts, &shapes, Some(changed));
-            window.shapes = shapes;
-            window.generation += 1;
-            window.changed = changed;
+        if painted.changed.is_some() {
             flags |= skin::DRAWN;
         }
         self.ui_fonts = Some(fonts);
-        window.shown = stamped.map(|stamp| (stamp, pages));
         (self.library.window, self.library.index) = (Some(window), index);
         self.library.covers = covers;
         self.library.cover = large;
@@ -494,12 +392,7 @@ impl App {
         if !self.library_has_music() {
             return "No music yet".into();
         }
-        let list = window.browser.list(Pane::Tracks);
-        let asking = if window.asking {
-            "  ·  asking the sources…"
-        } else {
-            ""
-        };
+        let says = window.says();
         // a source nobody is signed in to lists and plays nothing
         let out = self.signed_out();
         let out = if out.is_empty() {
@@ -508,44 +401,8 @@ impl App {
             format!("  ·  not signed in to {}", out.join(", "))
         };
         if window.place() == Place::Playlists && window.list.is_none() {
-            let lists = match window.lists.len() {
-                1 => "1 playlist".to_string(),
-                lists => format!("{lists} playlists"),
-            };
-            return format!("{lists}{asking}{out}");
+            return format!("{says}{out}");
         }
-        let tracks = match (list.picked_count(), list.count()) {
-            (0 | 1, 1) => "1 track".to_string(),
-            (0 | 1, count) => format!("{count} tracks"),
-            (picked, count) => format!("{picked} picked of {count} tracks"),
-        };
-        // what a search found at the sources, under what the library holds of it
-        let found = match (window.found.picked(), window.beyond.len()) {
-            // an album or an artist a source found: all of them are that source's
-            (Some((at, _)), _) => {
-                let of = window.sources.get(*at);
-                of.map(|shelf| format!(" at {}", shelf.name))
-                    .unwrap_or_default()
-            }
-            (None, more) if more > 0 && !window.in_list() => {
-                let typed = !window.browser.field.text().trim().is_empty();
-                if !typed || window.artist.is_some() {
-                    // what the sources have of the artist picked, after the library's
-                    let mut rows = window.beyond.iter().map(|track| track.source);
-                    let one = rows.next().filter(|first| rows.all(|row| row == *first));
-                    let of = one.and_then(|row| window.sources.iter().find(|s| s.row == row));
-                    let at = of.map_or("the sources", |shelf| shelf.name.as_str());
-                    if more == list.count() {
-                        format!(" at {at}")
-                    } else {
-                        format!(", {more} of them at {at}")
-                    }
-                } else {
-                    format!(", {more} of them found at the sources")
-                }
-            }
-            _ => String::new(),
-        };
         let scan = if self.library_scanning() || !self.library.failed.is_empty() {
             format!("  ·  {}", self.scan_says())
         } else {
@@ -555,7 +412,7 @@ impl App {
         let trouble = self.player.borrow().trouble(crate::TROUBLE_SHOWS);
         let trouble = trouble.map_or(String::new(), |trouble| format!("{trouble}  ·  "));
         // the trouble first: the end of the line is what goes when there is no room
-        format!("{trouble}{tracks}{found}{asking}{scan}{out}")
+        format!("{trouble}{says}{scan}{out}")
     }
 
     /// The window for the shell: its id, its frame, its pixels.

@@ -602,7 +602,10 @@ they come back in this order (What to do next has it too):
     at a time across the screen, a pick going one list on and Back one back, Back and
     the field on top, the buttons sharing the bottom, rows for a finger that say what
     their columns would in two lines, a tap that plays a track, a finger that drags a
-    list along a row at a time. To do: the window hosted by `core/android`
+    list along a row at a time. What any host does with the window is the window's too
+    (`act`, `ready`, `says`, `paint`): the desktop's app hands over the index, the sources,
+    the covers and the fonts, and plays what it is asked to. To do: the window hosted by
+    `core/android`
     with its pixels shown in a view of the Android app and its touches sent back, then
     the same for iOS. The Android app's sources reach it once a pack is a `MusicSource`.
   - [x] The Android app's library of the phone's music is the shared index (2026-12-01):
@@ -900,6 +903,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-02, what a host does with the library's window (a press acted on, its line,
+  its drawing) is the window's, for a phone to host it as the desktop does.
 - 2026-12-02, the library's browser has a layout for a phone's screen.
 - 2026-12-02, the library's window is a crate a shell hosts (`alpaca-browse`), for the
   phones to show the same library the desktop does. No change to what the app does.
