@@ -911,6 +911,14 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-03, a source's program is found on Windows: `run` in `source.txt` names the
+  program without `.exe`, and the contract now looks for it with the system's suffix too,
+  so one `source.txt` serves every system. Before, the player on Windows started no
+  plugin, and the Sources page showed the source with no account. A source's program now
+  starts with no console window on Windows, where one opened over the player before. A
+  plugin request that panics is now answered as failed instead of left waiting. Seen in
+  the Windows VM with a plugin installed in `%APPDATA%\Alpaca\Sources`.
+
 - 2026-12-03, a music source can be a plugin: a program that stays running (`kind plugin` in
   its `source.txt`), started the first time it is asked and asked in frames over its
   standard input and output, many requests at once, sound pulled a chunk at a time with
