@@ -54,6 +54,9 @@ pub struct Entry {
     pub title: String,
     /// What the file is: its length, its format, its tags.
     pub info: FileInfo,
+    /// Whether the file was read. One put back from a kept list is not: it shows what the
+    /// list kept of it, and its format and tags come when it plays or is read later.
+    pub read: bool,
 }
 
 impl Entry {
@@ -77,6 +80,38 @@ impl Entry {
                 tags: BTreeMap::new(),
                 codec: "PCM".into(),
             },
+            read: true,
+        }
+    }
+
+    /// A file the playlist names before it is read, with what a kept list says of it: its
+    /// title and its length, 0 when not known. Nothing is opened.
+    pub fn unread(path: &Path, title: &str, length_ms: i32) -> Entry {
+        Entry {
+            path: path.to_path_buf(),
+            title: title.to_string(),
+            info: FileInfo {
+                length_ms,
+                ..FileInfo::default()
+            },
+            read: false,
+        }
+    }
+
+    /// A file's name without its ending, the title of a file whose tags give none.
+    pub fn name_of(path: &Path) -> String {
+        path.file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    /// The title shown for the file at `path` that `info` says is what it is: "artist -
+    /// title" from its tags, else its name.
+    pub fn title_of(path: &Path, info: &FileInfo) -> String {
+        match (info.tags.get("artist"), info.tags.get("title")) {
+            (Some(artist), Some(title)) => format!("{artist} - {title}"),
+            (None, Some(title)) => title.clone(),
+            _ => Entry::name_of(path),
         }
     }
 
@@ -91,22 +126,15 @@ impl Entry {
                 path: path.to_path_buf(),
                 title: path.to_string_lossy().into_owned(),
                 info: FileInfo::default(),
+                read: true,
             });
         }
         let info = decode::probe(path)?;
-        let name = path
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let title = match (info.tags.get("artist"), info.tags.get("title")) {
-            (Some(artist), Some(title)) => format!("{artist} - {title}"),
-            (None, Some(title)) => title.clone(),
-            _ => name,
-        };
         Ok(Entry {
             path: path.to_path_buf(),
-            title,
+            title: Entry::title_of(path, &info),
             info,
+            read: true,
         })
     }
 }

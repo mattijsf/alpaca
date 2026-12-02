@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use super::playlist::kept_lines;
 use super::{App, Request};
 use alpaca_player::Entry;
 use alpaca_sources::{self as sources, Question};
@@ -92,13 +93,11 @@ impl App {
     /// the list showed of each.
     pub(super) fn kept_source_tracks(&self) -> BTreeMap<String, Entry> {
         let kept = self.settings.get("sources.tracks").unwrap_or("");
-        kept.lines()
-            .filter_map(|line| {
-                let mut parts = line.splitn(3, '\t');
-                let (address, ms, title) = (parts.next()?, parts.next()?, parts.next()?);
-                sources::parts(Path::new(address))?;
-                let entry = Entry::of_source(Path::new(address), title, "", ms.parse().ok()?);
-                Some((address.to_string(), entry))
+        kept_lines(kept)
+            .filter(|(address, _, _)| sources::parts(Path::new(address)).is_some())
+            .map(|(address, ms, title)| {
+                let entry = Entry::of_source(Path::new(address), title, "", ms);
+                (address.to_string(), entry)
             })
             .collect()
     }

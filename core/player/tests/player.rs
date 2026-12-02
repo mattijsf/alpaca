@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use alpaca_player::output::Equalizer;
-use alpaca_player::{spectrum, Player, Status};
+use alpaca_player::{spectrum, Entry, Player, Status};
 use rustfft::FftPlanner;
 
 /// Writes `seconds` of a `hz` tone as a 16-bit stereo WAV file and gives its path.
@@ -93,6 +93,63 @@ fn a_song_plays_to_its_end_and_the_next_one_starts() {
     wait(&mut player, |p| p.status() == Status::Stopped);
     assert_eq!(player.index(), 0);
     assert_eq!(player.position_ms(), 0);
+}
+
+#[test]
+fn a_file_not_read_is_read_as_it_plays_and_one_not_there_is_passed_over() {
+    let kept = tone_file("unread.wav", 440.0, 0.5, 48000);
+    let after = tone_file("after.wav", 880.0, 0.25, 44100);
+    let gone = kept.with_file_name("gone.wav");
+    let mut player = Player::silent();
+    // as a kept list puts them back: what the list showed, nothing opened
+    player.add_entry(Entry::unread(&gone, "gone", 1000));
+    player.add_entry(Entry::unread(&kept, "as it was kept", 0));
+    player.add(&after).unwrap();
+    assert!(!player.entries()[1].read);
+    assert_eq!(player.entries()[1].info.sample_rate, 0);
+    player.play();
+    // the file that is not there is passed over, as one that broke off, and the list
+    // plays on to its end
+    wait(&mut player, |p| p.status() == Status::Stopped);
+    assert!(player.failure().is_some_and(|f| f.title == "gone"));
+    let entry = &player.entries()[1];
+    assert!(entry.read);
+    assert_eq!(
+        entry.title, "unread",
+        "the file's own title, once it is read"
+    );
+    assert_eq!(entry.info.sample_rate, 48000);
+    assert_eq!(entry.info.length_ms, 500);
+    assert!(player.take_filled() && !player.take_filled());
+}
+
+#[test]
+fn files_not_read_are_read_on_a_thread() {
+    let path = tone_file("later.wav", 440.0, 0.25, 44100);
+    let gone = path.with_file_name("not-there.wav");
+    let mut player = Player::silent();
+    for _ in 0..2 {
+        player.add_entry(Entry::unread(&path, "later", 0));
+    }
+    player.add_entry(Entry::unread(&gone, "not-there", 0));
+    assert!(!player.take_filled());
+    player.read_later(vec![path.clone(), gone.clone(), path.clone()]);
+    assert!(player.reading());
+    let mut filled = false;
+    let began = Instant::now();
+    while player.reading() || !filled {
+        filled |= player.take_filled();
+        assert!(began.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let entries = player.entries();
+    assert!(entries[0].read && entries[1].read, "both rows of the file");
+    assert_eq!(entries[0].info.length_ms, 250);
+    assert!(
+        !entries[2].read,
+        "a file that cannot be read stays as it was"
+    );
+    assert_eq!(entries[2].title, "not-there");
 }
 
 #[test]

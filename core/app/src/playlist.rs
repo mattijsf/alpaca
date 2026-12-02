@@ -3,11 +3,15 @@
 //! The playlist as the app's commands see it: the rows selected in the skin's playlist
 //! window, what is known of a file, and the list as a web page.
 
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use super::{App, Menu};
-use alpaca_player::{decode, Player};
+use alpaca_player::{decode, Entry, Player};
 use alpaca_skin::Skin;
+
+/// The settings' key for what the playlist showed of each of its files.
+pub(super) const KEPT_FILES: &str = "songs.shown";
 
 /// Rows a playlist scrolls for a notch of a mouse wheel, as Winamp's does.
 const ROWS_A_NOTCH: f32 = 3.0;
@@ -319,6 +323,16 @@ impl App {
     /// What is known of the playlist's entry at `row`, for a shell to show: its title on the
     /// first line, then a line for each thing known, a name and a value with a colon between.
     pub fn file_info(&self, row: usize) -> Option<String> {
+        // a file not read yet is read now: the listener asked what it is
+        let unread = self
+            .player
+            .borrow()
+            .entries()
+            .get(row)
+            .is_some_and(|e| !e.read);
+        if unread {
+            self.player.borrow_mut().reread(&[row]);
+        }
         let player = self.player.borrow();
         let entry = player.entries().get(row)?;
         let info = &entry.info;
@@ -426,5 +440,36 @@ fn time(ms: i32) -> String {
         format!("{h}:{m:02}:{s:02}")
     } else {
         format!("{m}:{s:02}")
+    }
+}
+
+/// A line of a kept list: an entry's place, its length and its title, between tabs.
+pub(super) fn kept_line(place: &Path, length_ms: i32, title: &str) -> String {
+    let plain = title.replace(['\t', '\n'], " ");
+    format!("{}\t{length_ms}\t{plain}", place.to_string_lossy())
+}
+
+/// The lines of a kept list: each entry's place, length and title.
+pub(super) fn kept_lines(text: &str) -> impl Iterator<Item = (&str, i32, &str)> {
+    text.lines().filter_map(|line| {
+        let mut parts = line.splitn(3, '\t');
+        let (place, ms, title) = (parts.next()?, parts.next()?, parts.next()?);
+        Some((place, ms.parse().ok()?, title))
+    })
+}
+
+impl App {
+    /// The files the last run left in the playlist, by their places: what the list showed
+    /// of each, as entries not read.
+    pub(super) fn kept_files(&self) -> BTreeMap<String, Entry> {
+        let kept = self.settings.get(KEPT_FILES).unwrap_or("");
+        kept_lines(kept)
+            .map(|(place, ms, title)| {
+                (
+                    place.to_string(),
+                    Entry::unread(Path::new(place), title, ms),
+                )
+            })
+            .collect()
     }
 }
