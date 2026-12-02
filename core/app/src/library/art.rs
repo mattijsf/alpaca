@@ -19,6 +19,7 @@ use alpaca_sources::MusicSource;
 use alpaca_ui::paint::Picture;
 
 use super::kept::Store;
+pub(crate) use alpaca_browse::key;
 
 /// How many covers are kept at most: those last asked for.
 const KEPT: usize = 240;
@@ -43,18 +44,6 @@ const AGED: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 /// The threads: the one that reads files, and the one that asks sources.
 const FILES: usize = 0;
 const SOURCES: usize = 1;
-
-/// What the cover of something the index does not hold is kept by: an album or a track
-/// a source named, by the source's id and the name it gave. Less than 0, where the
-/// index's albums count from 1.
-pub(crate) fn key(source: &str, what: &str) -> i64 {
-    // FNV-1a over both, a line end between them
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in source.bytes().chain(*b"\n").chain(what.bytes()) {
-        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    -((hash >> 1) as i64) - 1
-}
 
 /// Where an album's cover is read from: one of its tracks.
 pub(crate) enum From {

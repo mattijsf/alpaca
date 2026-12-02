@@ -18,7 +18,7 @@ use alpaca_shelves::Asks;
 use alpaca_sources::{Group, MusicSource};
 use alpaca_ui::browser::Pane;
 
-use super::window::{Place, Shelf, Window, BROADLY};
+use crate::window::{Place, Shelf, Window, BROADLY};
 
 /// How long the typing has to rest before a source is asked what it finds.
 const RESTED: Duration = Duration::from_millis(300);
@@ -28,24 +28,27 @@ const BY: &str = " · ";
 /// The artists and the albums a search found at the sources that the index does not
 /// hold. They are rows of the lists of artists and of albums, after the index's.
 #[derive(Default)]
-pub(super) struct Found {
-    pub(super) artists: Vec<Lent>,
-    pub(super) albums: Vec<Lent>,
+pub struct Found {
+    /// The artists found.
+    pub artists: Vec<Lent>,
+    /// The albums found.
+    pub albums: Vec<Lent>,
     /// How many rows of the two lists are the index's, the row for all of them counted.
-    pub(super) held: (usize, usize),
-    /// The one of the artists that is picked, and the one of the albums.
-    pub(super) artist: Option<Lent>,
-    pub(super) album: Option<Lent>,
+    pub held: (usize, usize),
+    /// The one of the artists that is picked.
+    pub artist: Option<Lent>,
+    /// The one of the albums that is picked.
+    pub album: Option<Lent>,
 }
 
 impl Found {
     /// The group whose tracks show: the album picked, else the artist.
-    pub(super) fn picked(&self) -> Option<&Lent> {
+    pub fn picked(&self) -> Option<&Lent> {
         self.album.as_ref().or(self.artist.as_ref())
     }
 
     /// The found groups of `pane`, and how many of its rows are the index's.
-    pub(super) fn of(&self, pane: Pane) -> (&[Lent], usize) {
+    pub fn of(&self, pane: Pane) -> (&[Lent], usize) {
         match pane {
             Pane::Artists => (&self.artists, self.held.0),
             Pane::Albums => (&self.albums, self.held.1),
@@ -54,14 +57,14 @@ impl Found {
     }
 
     /// The found group at `row` of `pane`; `None` for a row of the index's.
-    pub(super) fn at(&self, pane: Pane, row: usize) -> Option<Lent> {
+    pub fn at(&self, pane: Pane, row: usize) -> Option<Lent> {
         let (lent, held) = self.of(pane);
         lent.get(row.checked_sub(held)?).cloned()
     }
 
     /// What the row of a found group says in `pane`: its name, an album's with who it
     /// is by.
-    pub(super) fn cells(pane: Pane, group: &Group) -> Vec<String> {
+    pub fn cells(pane: Pane, group: &Group) -> Vec<String> {
         let name = match pane {
             Pane::Albums if !group.detail.is_empty() => {
                 format!("{}{BY}{}", group.name, group.detail)
@@ -75,18 +78,18 @@ impl Found {
 /// What the tracks beyond the index were worked out for: the place, the playlist picked,
 /// what is searched, whether the typing and the picking rested, how many answers the
 /// sources gave and the index's ordering.
-pub(super) type Stamp = (Place, Option<usize>, String, (bool, bool), u64, i64);
+pub(crate) type Stamp = (Place, Option<usize>, String, (bool, bool), u64, i64);
 
 impl Window {
     /// Whether the typing has not rested long enough yet for the sources to be asked.
-    pub(super) fn resting(&self) -> bool {
+    pub fn resting(&self) -> bool {
         self.typed.is_some_and(|at| at.elapsed() < RESTED)
     }
 
     /// Brings what the window shows beyond the index up to date with what the sources
     /// said so far, and asks them what it lacks. `sources` are the music sources there
     /// are, and `out` those of them, by their ids, that nobody is signed in to.
-    pub(super) fn follow(
+    pub fn follow(
         &mut self,
         index: &Index,
         asks: &mut Asks,
@@ -97,7 +100,7 @@ impl Window {
         // a search that found too much to narrow the lists by with every key does so
         // now that the typing rests
         if self.broad && rested {
-            self.again(index, super::again::Keep::Named, BROADLY);
+            self.again(index, crate::again::Keep::Named, BROADLY);
         }
         let place = self.place();
         let typed = self.browser.field.text().trim().to_string();
@@ -166,7 +169,7 @@ impl Window {
     /// Lets go of what the sources said of the playlists that show, so that they are
     /// asked again: the tracks of the playlist picked, and the playlists of its source;
     /// in the place of all the playlists, those of every source.
-    pub(super) fn ask_again(&mut self, asks: &mut Asks, sources: &[Arc<dyn MusicSource>]) {
+    pub fn ask_again(&mut self, asks: &mut Asks, sources: &[Arc<dyn MusicSource>]) {
         let picked = self.list.and_then(|at| self.lists.get(at));
         let all = self.place() == Place::Playlists;
         forgotten(&self.sources, &mut (asks, sources), picked, all);

@@ -17,12 +17,13 @@ use alpaca_ui::paint::{damage, draw, Picture};
 use alpaca_ui::{Canvas, Rect};
 
 use super::art::{Covers, From};
-use super::window::{
-    Pages, Place, SideRow, Window, FRAME, LIBRARY_WINDOW, MOST, OPEN, PLACE, REFRESH,
-};
 use super::Put;
 use crate::screens::Area;
 use crate::{App, Ask, Request};
+use alpaca_browse::{Pages, Window, FRAME, MOST, OPEN, PLACE, REFRESH};
+use alpaca_shelves::{Place, SideRow};
+
+use super::LIBRARY_WINDOW;
 
 /// A page's row at `row` of its list; empty cells for a row the page does not hold.
 fn cells(page: &(usize, Vec<Vec<String>>), row: usize) -> Vec<String> {

@@ -8,15 +8,10 @@
 //! scan opens the same file again on its thread, reads tags with [`alpaca_tags`], and the
 //! two do not wait for each other.
 
-mod again;
 mod art;
-mod beyond;
 mod input;
 mod kept;
-mod laid;
-mod leads;
 mod shown;
-mod window;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -34,7 +29,8 @@ use alpaca_ui::panel::{Kind, Row};
 use super::accounts::News;
 use super::{App, Ask, Request};
 
-pub use window::LIBRARY_WINDOW;
+/// The id of the library's window among the windows a shell shows.
+pub const LIBRARY_WINDOW: u32 = 0x8000_0005;
 
 /// How tracks of the library go into the playlist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,7 +74,7 @@ pub(super) struct Library {
     done: Done,
     /// Why the last scan ended badly; empty when it did not.
     failed: String,
-    window: Option<window::Window>,
+    window: Option<alpaca_browse::Window>,
     /// The covers of the albums the window shows, and the large one of the album picked.
     covers: art::Covers,
     cover: art::Covers,

@@ -595,6 +595,13 @@ they come back in this order (What to do next has it too):
     what a pick in one list does to the others, the lists counted again after a scan,
     where a click on a name leads, when the typing and the picking count as rested,
     and what the window does when the playlist picked is gone (its source is picked).
+  - [ ] The phones show the library the core draws (owner, 2026-12-02: "core-draw
+    please, I'd like to keep android / ios close"), not one of their own. Done: the
+    window is a crate a shell hosts, `alpaca-browse`, with no app in it; the desktop's
+    app hosts it as before. To do: a layout for a phone's screen in `alpaca-ui`'s browser
+    (one list at a time, back, scrolling by touch), the window hosted by `core/android`
+    with its pixels shown in a view of the Android app and its touches sent back, then
+    the same for iOS. The Android app's sources reach it once a pack is a `MusicSource`.
   - [x] The Android app's library of the phone's music is the shared index (2026-12-01):
     `core/android` is a JNI library over `alpaca-library`, the app's `:core:shared` module
     builds it for arm64 and x86-64 and, for the unit tests, for the machine it builds on, and
@@ -890,6 +897,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-02, the library's window is a crate a shell hosts (`alpaca-browse`), for the
+  phones to show the same library the desktop does. No change to what the app does.
 - 2026-12-02, what the library asks a source for what is picked is `alpaca-shelves`'
   too. No change to what the app does.
 - 2026-12-02, the library's places and its questions to the sources are a crate with

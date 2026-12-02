@@ -10,13 +10,13 @@ use alpaca_library::{Index, Track};
 use alpaca_ui::browser::Pane;
 use alpaca_ui::field::Field;
 
-use super::again::Keep;
-use super::window::{Col, Place, SideRow, Window, NARROWED_BY};
+use crate::again::Keep;
+use crate::window::{Col, Place, SideRow, Window, NARROWED_BY};
 
 impl Window {
     /// What the track at `row` says in the column at `column` was pressed: the window
     /// shows what it names. Nothing for a column that leads nowhere.
-    pub(super) fn led(&mut self, index: &Index, row: usize, column: usize) {
+    pub fn led(&mut self, index: &Index, row: usize, column: usize) {
         let Some(track) = self.tracks(index, row, 1).pop() else {
             return;
         };

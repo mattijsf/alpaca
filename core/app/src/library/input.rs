@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use alpaca_ui::browser::{Outcome, Pane, Spot};
 use alpaca_ui::list::Hit;
 
-use super::window::LIBRARY_WINDOW;
+use super::LIBRARY_WINDOW;
 use crate::{command, App, Menu, Request};
 
 /// How soon a second press on a row follows the first to count as a double click.
@@ -87,7 +87,7 @@ impl App {
                 near && when.elapsed() <= TWICE
             });
         }
-        let passed = |window: &super::window::Window| window.passed;
+        let passed = |window: &alpaca_browse::Window| window.passed;
         if let Some(window) = self.library.window.as_mut().filter(|w| !passed(w)) {
             if window.browser.spot(local.0, local.1) == Some(Spot::Title) {
                 window.grab = Some((point.0 - window.at.0, point.1 - window.at.1));

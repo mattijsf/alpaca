@@ -11,7 +11,7 @@ use alpaca_ui::browser::{Head, Pane};
 use alpaca_ui::icon::Icon;
 use alpaca_ui::list::Column;
 
-use super::window::{
+use crate::window::{
     named, some, Place, Shelf, SideRow, Window, ADD_FOLDER, REFRESH, SOURCE_COLUMN,
 };
 
@@ -34,14 +34,20 @@ fn icon(place: Place) -> Icon {
 
 /// A column of the tracks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Col {
+pub enum Col {
     /// The track's number on its album, or its place in a playlist.
     Number,
+    /// The track's title.
     Title,
+    /// Who plays it.
     Artist,
+    /// The album it is on.
     Album,
+    /// How long it is.
     Length,
+    /// The year it came out.
     Year,
+    /// How often it was played.
     Plays,
     /// The source the track is of.
     Source,
@@ -77,7 +83,7 @@ fn lasting(ms: i64) -> String {
 
 /// What the row for all of a list says: how many `of` them there are, `count`. As a tile
 /// it says so in its two lines.
-pub(super) fn all_of(count: usize, of: &str, tile: bool) -> Vec<String> {
+pub(crate) fn all_of(count: usize, of: &str, tile: bool) -> Vec<String> {
     // one of them is "1 artist", not "1 artists"
     let of = if count == 1 {
         of.strip_suffix('s').unwrap_or(of)
@@ -92,7 +98,7 @@ pub(super) fn all_of(count: usize, of: &str, tile: bool) -> Vec<String> {
 
 /// What an album's row says: its title, year and tracks; as a tile its title, and under
 /// it who it is by and the year.
-pub(super) fn album_cells(group: &alpaca_library::Group, tile: bool) -> Vec<String> {
+pub(crate) fn album_cells(group: &alpaca_library::Group, tile: bool) -> Vec<String> {
     let name = named(&group.name, "(no album)");
     if tile {
         let parts = [group.by.clone(), some(i64::from(group.year))];
@@ -104,7 +110,7 @@ pub(super) fn album_cells(group: &alpaca_library::Group, tile: bool) -> Vec<Stri
 
 /// The folder `path` as the list of folders shows it: from the folder the listener picked
 /// that it lies in, that folder's own name first.
-pub(super) fn inside(path: &str, roots: &[PathBuf]) -> String {
+pub(crate) fn inside(path: &str, roots: &[PathBuf]) -> String {
     let path = Path::new(path);
     let within = roots.iter().find_map(|root| {
         let rest = path.strip_prefix(root.parent()?).ok()?;
@@ -119,7 +125,7 @@ impl Window {
     /// The list stays where it was scrolled to. A playlist of the source that was
     /// picked goes out of sight, and the source is picked in its place; nothing waits
     /// to play then.
-    pub(super) fn fold(&mut self, index: &Index, row: usize) {
+    pub fn fold(&mut self, index: &Index, row: usize) {
         let Some(SideRow::At(Place::Source(source), ..)) = self.side.get(row) else {
             return;
         };
@@ -152,7 +158,7 @@ impl Window {
     /// What the button before Play says for what shows, if anything: folders are added
     /// where the files are looked at, and while the library has no `music`; where a
     /// source's playlists show, they are asked for again.
-    pub(super) fn offer(&self, music: bool) -> Option<String> {
+    pub fn offer(&self, music: bool) -> Option<String> {
         let files = matches!(self.place(), Place::Folders | Place::Source(FILES));
         let says = match (files || !music, self.in_list()) {
             (true, _) => ADD_FOLDER,
@@ -166,7 +172,7 @@ impl Window {
     /// asked for them, that it did not answer, that a search found nothing, or that
     /// the source gave no tracks for the playlist, the artist or the album picked.
     /// Empty where nothing is to be said.
-    pub(super) fn note(&self) -> String {
+    pub fn note(&self) -> String {
         if self.browser.list(Pane::Tracks).count() > 0 {
             return String::new();
         }
@@ -195,7 +201,7 @@ impl Window {
 
     /// What the place picked is kept by for the next time the window opens: its name,
     /// and for a playlist its source's, which is there when the window opens.
-    pub(super) fn kept_place(&self) -> &str {
+    pub fn kept_place(&self) -> &str {
         let Place::List(at) = self.place() else {
             return self.place_name();
         };
@@ -205,7 +211,7 @@ impl Window {
     }
 
     /// What the place picked is called.
-    pub(super) fn place_name(&self) -> &str {
+    pub fn place_name(&self) -> &str {
         let row = self.browser.list(Pane::Side).chosen();
         match row.and_then(|row| self.side.get(row)) {
             Some(SideRow::At(_, name)) => name,
@@ -215,19 +221,19 @@ impl Window {
 
     /// Whether the tracks are a playlist's: of the one picked among all of them, or of
     /// one picked down the side.
-    pub(super) fn in_list(&self) -> bool {
+    pub fn in_list(&self) -> bool {
         self.place().in_list()
     }
 
     /// Lays out the list down the side for the sources there are. The place picked
     /// stays picked where it is still there; else all the music is.
-    pub(super) fn lay_side(&mut self) -> bool {
+    pub fn lay_side(&mut self) -> bool {
         self.lay_side_at(self.place())
     }
 
     /// Lays out the list down the side for the sources and the playlists there are, and
     /// picks `picked` in it: true when it is there, and the list was laid out before.
-    pub(super) fn lay_side_at(&mut self, picked: Place) -> bool {
+    pub fn lay_side_at(&mut self, picked: Place) -> bool {
         let first = self.side.is_empty();
         self.side = side_rows(&self.sources, &self.lists, &self.open);
         let heads = self.side.iter().enumerate();
@@ -273,7 +279,7 @@ impl Window {
     /// the card over them. An album's tracks have their numbers and need no picture
     /// each: the card has the cover. A playlist's have their places in it. Any other
     /// list is of many albums: each track starts with its album's cover.
-    pub(super) fn lay_tracks(&mut self, index: &Index) {
+    pub fn lay_tracks(&mut self, index: &Index) {
         let cols = self.columns();
         let album = self.album.is_some() || self.found.album.is_some();
         let thumbs = !album;
@@ -300,7 +306,7 @@ impl Window {
 
     /// An order asked for by a column that what shows now does not have is let go: the
     /// tracks would come in an order nothing on the window says.
-    pub(super) fn sort_by_what_shows(&mut self) {
+    pub fn sort_by_what_shows(&mut self) {
         let cols = self.columns();
         self.sort = self.sort.filter(|(by, _)| cols.contains(by));
     }
@@ -378,7 +384,7 @@ impl Window {
 
     /// The order a press on a column's title asked for: the list says which column and
     /// whether turned round, or that the place's own order is back.
-    pub(super) fn sorted(&mut self, index: &Index) {
+    pub fn sorted(&mut self, index: &Index) {
         let asked = self.browser.list(Pane::Tracks).sorted;
         self.sort = asked.and_then(|(at, turned)| Some((*self.cols.get(at)?, turned)));
         // a playlist keeps the order its source gave it, and its tracks stay as they are

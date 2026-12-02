@@ -9,11 +9,11 @@ use std::time::Instant;
 use alpaca_library::{By, Index, Kind};
 use alpaca_ui::browser::Pane;
 
-use super::window::{Place, SideRow, Window, BROADLY, NARROWED_BY};
+use crate::window::{Place, SideRow, Window, BROADLY, NARROWED_BY};
 
 /// How much of what the window shows stays when its lists are counted again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Keep {
+pub enum Keep {
     /// The lists are the same but for what a scan changed: they stay where they were
     /// scrolled to, the tracks picked stay picked while there are as many, and so does
     /// an artist or an album of a source.
@@ -28,7 +28,7 @@ pub(super) enum Keep {
 impl Window {
     /// What the first list over the tracks is a list of; `None` where there is none, or
     /// it is the sources' to say.
-    pub(super) fn kind(&self) -> Option<Kind> {
+    pub fn kind(&self) -> Option<Kind> {
         match self.place() {
             Place::Audio | Place::Source(_) => Some(Kind::Artists),
             Place::Albums => Some(Kind::Albums),
@@ -40,7 +40,7 @@ impl Window {
 
     /// Narrows the lists over the tracks to what the search finds, when it finds no
     /// more than `most` tracks; in a place with no such list they are whole.
-    pub(super) fn narrow(&mut self, index: &Index, most: usize) {
+    pub fn narrow(&mut self, index: &Index, most: usize) {
         let typed = match self.kind() {
             Some(_) => self.browser.field.text().to_string(),
             None => String::new(),
@@ -53,7 +53,7 @@ impl Window {
     /// What is searched for changed. The lists over the tracks are those it finds, and
     /// what is picked in them stays picked while it is among them; in a place without
     /// such lists the tracks are searched.
-    pub(super) fn searched(&mut self, index: &Index) {
+    pub fn searched(&mut self, index: &Index) {
         self.typed = Some(Instant::now());
         match self.place() {
             // a playlist's tracks are searched where they are kept
@@ -66,7 +66,7 @@ impl Window {
     /// A press on a column's title of one of the lists over the tracks asked for
     /// another order: the list says which column and whether turned round, or that its
     /// own order is back. What is picked stays picked, at its new row.
-    pub(super) fn arranged(&mut self, index: &Index, pane: Pane) {
+    pub fn arranged(&mut self, index: &Index, pane: Pane) {
         let kind = match pane {
             Pane::Artists => self.kind(),
             Pane::Albums if self.has_albums() => Some(Kind::Albums),
@@ -99,7 +99,7 @@ impl Window {
     /// The index was put in order again since the lists were counted: ids are other ones
     /// now, and rows may be. What was picked is found again by its name, and the lists
     /// stay where they were scrolled to ([`Window::again`]).
-    pub(super) fn refresh(&mut self, index: &Index) {
+    pub fn refresh(&mut self, index: &Index) {
         let generation = index.generation().unwrap_or(0);
         if generation == self.seen {
             return;
@@ -134,7 +134,7 @@ impl Window {
     /// finds, and picks what was picked again by its name: an artist, a folder or a genre
     /// and an album, each at the row it has now. `keep` says what else stays; unless it
     /// is all, each list shows what is picked in it, and the tracks from their start.
-    pub(super) fn again(&mut self, index: &Index, keep: Keep, most: usize) {
+    pub fn again(&mut self, index: &Index, keep: Keep, most: usize) {
         let kept = keep == Keep::All;
         let lends = keep != Keep::Named;
         let place = self.place();

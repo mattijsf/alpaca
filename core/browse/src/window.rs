@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The window the library is browsed in ([`alpaca_ui::browser`]): what its lists hold and
-//! what a pick in one of them leads to. The app's part of it is in `shown.rs`.
+//! what a pick in one of them leads to.
 //!
 //! The lists hold nothing: the window keeps which artist and which album are picked, and
 //! every drawing asks the index for the rows that show.
@@ -14,163 +14,175 @@ use alpaca_ui::browser::{Browser, Narrow, Pane};
 use alpaca_ui::paint::Shape;
 use alpaca_ui::{Canvas, Rect};
 
-pub(super) use alpaca_shelves::{Place, Shelf, SideRow};
+pub(crate) use alpaca_shelves::{Place, Shelf, SideRow};
 
-use super::art::key;
-use super::beyond::Found;
-pub(super) use super::laid::Col;
-use super::laid::{album_cells, all_of, inside};
-
-/// The id of the library's window among the windows a shell shows.
-pub const LIBRARY_WINDOW: u32 = 0x8000_0005;
+use crate::beyond::Found;
+use crate::key;
+pub(crate) use crate::laid::Col;
+use crate::laid::{album_cells, all_of, inside};
 
 /// The most tracks a search may find for the lists over the tracks to be narrowed to them
 /// with every key typed: a search that finds more leaves those lists whole until the
 /// typing rests, and then narrows them when it finds no more than [`BROADLY`].
-pub(super) const NARROWED_BY: usize = 2000;
-pub(super) const BROADLY: usize = 100_000;
+pub const NARROWED_BY: usize = 2000;
+/// The most tracks a search may find for the lists to be narrowed once the typing rests.
+pub const BROADLY: usize = 100_000;
 /// The most tracks that play or join the playlist in one go: as many as a source is
 /// asked for of what is picked.
-pub(super) const MOST: usize = alpaca_shelves::looks::TRACKS;
+pub const MOST: usize = alpaca_shelves::looks::TRACKS;
 
 /// What the button says that adds a folder to those of the library.
-pub(super) const ADD_FOLDER: &str = "Add Folder…";
+pub const ADD_FOLDER: &str = "Add Folder…";
 /// What the button says that asks the sources for their playlists again.
-pub(super) const REFRESH: &str = "Refresh";
+pub const REFRESH: &str = "Refresh";
 /// The title of the column that says which source a track is of.
-pub(super) const SOURCE_COLUMN: &str = "Source";
+pub(crate) const SOURCE_COLUMN: &str = "Source";
 /// The setting that keeps where the window is and how large: left, top, width, height.
-pub(super) const FRAME: &str = "library.frame";
+pub const FRAME: &str = "library.frame";
 /// The setting that keeps the place the window was left at, by what it is called.
-pub(super) const PLACE: &str = "library.place";
+pub const PLACE: &str = "library.place";
 /// The setting that keeps the sources whose playlists show under them, by what each is
 /// known by, a line each.
-pub(super) const OPEN: &str = "library.open";
+pub const OPEN: &str = "library.open";
 
 /// The window as the app shows it.
-pub(crate) struct Window {
-    pub(super) browser: Browser,
+pub struct Window {
+    /// The window's lists, field and buttons.
+    pub browser: Browser,
     /// Its top left corner on the desktop, in points.
-    pub(super) at: (i32, i32),
-    pub(super) canvas: Canvas,
-    pub(super) shapes: Vec<Shape>,
-    pub(super) generation: u64,
-    pub(super) changed: Rect,
+    pub at: (i32, i32),
+    /// Its pixels as last drawn.
+    pub canvas: Canvas,
+    /// What was drawn into them.
+    pub shapes: Vec<Shape>,
+    /// How many times it was drawn; 0 for never.
+    pub generation: u64,
+    /// The part of the pixels the last drawing changed.
+    pub changed: Rect,
     /// While it is dragged by its title: where in it the mouse took hold, in points.
-    pub(super) grab: Option<(i32, i32)>,
+    pub grab: Option<(i32, i32)>,
     /// Whether the mouse went down in it and is still down.
-    pub(super) pressed: bool,
+    pub pressed: bool,
     /// Whether the keys go to it.
-    pub(super) focused: bool,
+    pub focused: bool,
     /// What is picked in the first list to narrow by, an artist or a folder, by its id in
     /// the index and its name; and the album picked.
-    pub(super) artist: Option<(i64, String)>,
+    pub artist: Option<(i64, String)>,
     /// Whether the library holds no track of the artist picked: one a source lists.
     /// What the source has of it then shows also while something is searched for.
-    pub(super) artist_bare: bool,
-    pub(super) album: Option<i64>,
+    pub artist_bare: bool,
+    /// The album picked, by its id in the index.
+    pub album: Option<i64>,
     /// The album picked as the index gave it: its title and who it is by find it again
     /// when the index was put in order anew, and the card over the tracks says them.
-    pub(super) album_of: Option<Group>,
+    pub album_of: Option<Group>,
     /// The rows of the list down the side.
-    pub(super) side: Vec<SideRow>,
+    pub side: Vec<SideRow>,
     /// The columns the tracks have now, and the one a press on its title sorts them by,
     /// with whether the order is turned round.
-    pub(super) cols: Vec<Col>,
-    pub(super) sort: Option<(Col, bool)>,
+    pub cols: Vec<Col>,
+    /// The column the tracks are sorted by, and whether turned round.
+    pub sort: Option<(Col, bool)>,
     /// While the lists are counted again after the index was put in order anew: the
     /// tracks stay where they are, and are counted once, when all is picked again.
-    pub(super) keeping: bool,
-    pub(super) putting_off: bool,
+    pub keeping: bool,
+    /// While the lists are counted again: the counting of the tracks waits for it to end.
+    pub putting_off: bool,
     /// Whether what is searched for finds too much for the lists over the tracks to be
     /// narrowed with every key: they are once the typing rests.
-    pub(super) broad: bool,
+    pub broad: bool,
     /// The most tracks the search could find for the lists to be narrowed, as they
     /// were last: the same holds when they are counted again for another reason.
-    pub(super) narrowed_by: usize,
+    pub narrowed_by: usize,
     /// The column each of the lists of artists, albums, folders and genres is ordered
     /// by, as its title shows it, and whether turned round; `None` for its own order.
-    pub(super) marks: [Option<(usize, bool)>; 4],
+    pub marks: [Option<(usize, bool)>; 4],
     /// The place to pick when the window first learns which places there are: the one
     /// it was left at.
-    pub(super) wanted: Option<String>,
+    pub wanted: Option<String>,
     /// The rows last asked of the index, and what the window showed then: while that
     /// is the same, they are not asked again.
-    pub(super) shown: Option<(u64, Pages)>,
+    pub shown: Option<(u64, Pages)>,
     /// The sources: the files first, then the music sources in their order. Empty while
     /// the files are all the library has.
-    pub(super) sources: Vec<Shelf>,
+    pub sources: Vec<Shelf>,
     /// How many of the tracks' rows are the index's: those after them are `beyond`.
-    pub(super) indexed: usize,
+    pub indexed: usize,
     /// The tracks the window shows that the index does not hold: a playlist's, or what a
     /// search found at the sources ([`Window::follow`]).
-    pub(super) beyond: Vec<Track>,
+    pub beyond: Vec<Track>,
     /// The playlists the sources have, each with what its source is known by, and the
     /// one picked.
-    pub(super) lists: Vec<(String, alpaca_sources::Group)>,
-    pub(super) list: Option<usize>,
+    pub lists: Vec<(String, alpaca_sources::Group)>,
+    /// The playlist picked, by its place among them.
+    pub list: Option<usize>,
     /// Whether the sources are still to be asked for their playlists where none shows.
-    pub(super) relist: bool,
+    pub relist: bool,
     /// The sources whose playlists show under them down the side, by what each is known
     /// by: the others keep theirs out of sight.
-    pub(super) open: Vec<String>,
+    pub open: Vec<String>,
     /// The artists and albums a search found at the sources, after the index's in their
     /// lists, and the ones picked.
-    pub(super) found: Found,
+    pub found: Found,
     /// When the search was last typed into.
-    pub(super) typed: Option<Instant>,
+    pub typed: Option<Instant>,
     /// When a row of the artists or of the albums was last picked, or a playlist down
     /// the side: a source is asked
     /// about it once the picking rests, so the rows stepped over cost it nothing.
-    pub(super) stepped: Option<Instant>,
+    pub stepped: Option<Instant>,
     /// What `beyond` was last worked out for; `None` to work it out again.
-    pub(super) followed: Option<super::beyond::Stamp>,
+    pub followed: Option<crate::beyond::Stamp>,
     /// Whether a source is being asked for something the window shows, and whether the
     /// source of the playlist picked could not say its tracks just now.
-    pub(super) asking: bool,
-    pub(super) unanswered: bool,
+    pub asking: bool,
+    /// Whether the source of the playlist picked could not say its tracks.
+    pub unanswered: bool,
     /// The index's generation the lists were last counted at; less than 0 for never.
-    pub(super) seen: i64,
+    pub seen: i64,
     /// The row last pressed, by its list, and when.
-    pub(super) last_row: Option<((Pane, usize), Instant)>,
+    pub last_row: Option<((Pane, usize), Instant)>,
     /// When a name was last followed ([`Window::led`]), and where in the window the
     /// mouse was: the second press of a double click on it is passed over, with `passed`
     /// set while that press is held.
-    pub(super) led_at: Option<(Instant, (i32, i32))>,
-    pub(super) passed: bool,
+    pub led_at: Option<(Instant, (i32, i32))>,
+    /// Whether the press held now is the second of a double click on a name followed.
+    pub passed: bool,
     /// Whether every track that shows is to play as soon as no source is asked for them
     /// any more: a row of the lists over the tracks was pressed twice.
-    pub(super) start: bool,
+    pub start: bool,
     /// The same for joining the playlist: the menu's Enqueue on such a row.
-    pub(super) add: bool,
+    pub add: bool,
     /// The row the menu was last asked for, by its list: what the menu's commands are
     /// about.
-    pub(super) menu_at: Option<(Pane, usize)>,
+    pub menu_at: Option<(Pane, usize)>,
     /// What is left of the wheel's turns, short of a row.
-    pub(super) wheel: f32,
+    pub wheel: f32,
 }
 
 /// The rows of the lists that show, as last asked of the index.
 #[derive(Default)]
-pub(super) struct Pages {
-    pub(super) artists: (usize, Vec<Vec<String>>),
-    pub(super) albums: (usize, Vec<Vec<String>>),
+pub struct Pages {
+    /// The artists that show: the row of the first, and the cells of each.
+    pub artists: (usize, Vec<Vec<String>>),
+    /// The albums that show, likewise.
+    pub albums: (usize, Vec<Vec<String>>),
     /// What the cover of each album that shows is kept by, row for row: its id in the
-    /// index, or for an album a source found a number less than 0 ([`art::key`]);
+    /// index, or for an album a source found a number less than 0 ([`key`]);
     /// `None` for the row of all of them.
     ///
-    /// [`art::key`]: super::art::key
-    pub(super) ids: Vec<Option<i64>>,
+    /// [`key`]: crate::key
+    pub ids: Vec<Option<i64>>,
     /// The albums among those that a source found: what the cover is kept by, the place
     /// of the source among the window's, and the album's id there, to ask for it.
-    pub(super) lent: Vec<(i64, usize, String)>,
-    pub(super) tracks: (usize, Vec<Vec<String>>),
+    pub lent: Vec<(i64, usize, String)>,
+    /// The tracks that show, likewise.
+    pub tracks: (usize, Vec<Vec<String>>),
     /// The rows of the tracks that show the track that plays.
-    pub(super) playing: Vec<usize>,
+    pub playing: Vec<usize>,
     /// What the small picture of each track that shows is kept by, and where the track
     /// plays from, which is what the picture is read by: the id of the album it is on,
     /// or for a track the index does not hold a number less than 0.
-    pub(super) of: Vec<(i64, String)>,
+    pub of: Vec<(i64, String)>,
 }
 
 /// A length in milliseconds as a list shows it: `3:07`, `1:02:03`; empty for none.
@@ -188,7 +200,7 @@ fn length(ms: i32) -> String {
 }
 
 /// A number as a cell shows it: nothing for 0.
-pub(super) fn some(number: i64) -> String {
+pub fn some(number: i64) -> String {
     if number == 0 {
         String::new()
     } else {
@@ -197,7 +209,7 @@ pub(super) fn some(number: i64) -> String {
 }
 
 /// A name as a list shows it: a word for those the tags do not name.
-pub(super) fn named(name: &str, none: &str) -> String {
+pub fn named(name: &str, none: &str) -> String {
     if name.is_empty() {
         none.to_string()
     } else {
@@ -206,7 +218,8 @@ pub(super) fn named(name: &str, none: &str) -> String {
 }
 
 impl Window {
-    pub(super) fn new(browser: Browser, at: (i32, i32)) -> Window {
+    /// The window over `browser`, its top left corner at `at`, at the place it opens on.
+    pub fn new(browser: Browser, at: (i32, i32)) -> Window {
         let mut window = Window::bare(browser, at);
         window.lay_side();
         window
@@ -262,7 +275,7 @@ impl Window {
     }
 
     /// The place picked down the side.
-    pub(super) fn place(&self) -> Place {
+    pub fn place(&self) -> Place {
         let row = self.browser.list(Pane::Side).chosen();
         match row.and_then(|row| self.side.get(row)) {
             Some(SideRow::At(place, ..)) => *place,
@@ -271,23 +284,23 @@ impl Window {
     }
 
     /// The one source the lists are of; `None` for all the music as one.
-    pub(super) fn source(&self) -> Option<i64> {
+    pub fn source(&self) -> Option<i64> {
         self.place().source()
     }
 
     /// Whether the place picked has artists and albums to narrow its tracks by.
-    pub(super) fn by_artist(&self) -> bool {
+    pub fn by_artist(&self) -> bool {
         self.place().by_artist()
     }
 
     /// Whether the place picked has a list of albums.
-    pub(super) fn has_albums(&self) -> bool {
+    pub fn has_albums(&self) -> bool {
         self.place().has_albums()
     }
 
     /// The sources as the index has them now: a row each down the side, and a column
     /// that says which a track is of. With no music source there is neither.
-    pub(super) fn sources(&mut self, index: &Index) {
+    pub fn sources(&mut self, index: &Index) {
         self.sources = alpaca_shelves::shelves(index.catalogs().unwrap_or_default());
         // a source that is no more leaves all the music picked
         if !self.lay_side() {
@@ -298,7 +311,7 @@ impl Window {
     /// The tracks the window shows: those of the place picked down the side, of the
     /// album, artist or folder picked in it, searched for what the field holds, in the
     /// order a column's title asked for.
-    pub(super) fn view(&self) -> View {
+    pub fn view(&self) -> View {
         let place = self.place();
         let first = self.artist.as_ref().map(|(id, _)| *id);
         // the place says which tracks and how they come until a column's title is pressed
@@ -320,7 +333,7 @@ impl Window {
     }
 
     /// Counts the lists again from `from` on: a pick in one list changes those after it.
-    pub(super) fn count(&mut self, index: &Index, from: Pane) {
+    pub fn count(&mut self, index: &Index, from: Pane) {
         let place = self.place();
         if from == Pane::Side {
             let first = match place {
@@ -381,7 +394,7 @@ impl Window {
 
     /// A play was counted: a list that goes by what was played has other tracks now, or
     /// has them in another order.
-    pub(super) fn played(&mut self, index: &Index) {
+    pub fn played(&mut self, index: &Index) {
         let place = self.place();
         let by_plays = matches!(self.sort, Some((Col::Plays, _)));
         let played = matches!(
@@ -398,7 +411,7 @@ impl Window {
 
     /// The tracks that show from row `from` on, `most` at most: the index's, and after
     /// them those it does not hold.
-    pub(super) fn tracks(&self, index: &Index, from: usize, most: usize) -> Vec<Track> {
+    pub fn tracks(&self, index: &Index, from: usize, most: usize) -> Vec<Track> {
         let mut found = Vec::new();
         if from < self.indexed {
             let most = most.min(self.indexed - from);
@@ -411,7 +424,7 @@ impl Window {
     }
 
     /// A row of a list was picked: the lists after it are of what it names.
-    pub(super) fn picked(&mut self, index: &Index, pane: Pane) {
+    pub fn picked(&mut self, index: &Index, pane: Pane) {
         let row = self.browser.list(pane).chosen().unwrap_or(0);
         let place = self.place();
         // a playlist stepped over down the side is not asked for either
@@ -492,7 +505,7 @@ impl Window {
     /// ([`Window::pages`]): made of what is picked, searched and scrolled to, of what the
     /// sources answered so far, and of what the caller knows changes the rows besides,
     /// `beside`: the index's order, the plays counted, the track that plays, the folders.
-    pub(super) fn stamp(&self, beside: (i64, u64, Option<&Path>, &[PathBuf])) -> u64 {
+    pub fn stamp(&self, beside: (i64, u64, Option<&Path>, &[PathBuf])) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         beside.hash(&mut hash);
@@ -523,7 +536,7 @@ impl Window {
     /// of the index when what the window shows is another than at the last step, not
     /// with every step. `beside` is how much changed that the window does not know of,
     /// the track that plays and the folders the listener picked.
-    pub(super) fn rows(
+    pub fn rows(
         &mut self,
         index: &Index,
         (changes, playing, roots): (u64, Option<&Path>, &[PathBuf]),
@@ -540,7 +553,7 @@ impl Window {
     /// The rows that show, asked of the index. `roots` are the folders the listener
     /// picked: a folder shows by its path from the one it lies in. `playing` is where the
     /// track that plays is played from.
-    pub(super) fn pages(&self, index: &Index, roots: &[PathBuf], playing: Option<&Path>) -> Pages {
+    pub fn pages(&self, index: &Index, roots: &[PathBuf], playing: Option<&Path>) -> Pages {
         let artist = self.artist.as_ref().map(|(id, _)| *id);
         let (place, source) = (self.place(), self.source());
         let folders = place == Place::Folders;
@@ -679,7 +692,7 @@ impl Window {
 
     /// What is to play: the tracks picked, or with none picked every track the window
     /// shows; a few thousand at most.
-    pub(super) fn chosen(&self, index: &Index) -> Vec<Track> {
+    pub fn chosen(&self, index: &Index) -> Vec<Track> {
         let picked = self.browser.list(Pane::Tracks).picked();
         let all = [(0, MOST - 1)];
         let stretches = if picked.is_empty() { &all[..] } else { picked };
@@ -694,7 +707,7 @@ impl Window {
     /// The list to play for the one track picked, and that track's place in it: every
     /// track the window shows, or of a longer list the few thousand from the track on.
     /// `None` unless one track is picked.
-    pub(super) fn list_from(&self, index: &Index) -> Option<(Vec<Track>, usize)> {
+    pub fn list_from(&self, index: &Index) -> Option<(Vec<Track>, usize)> {
         let list = self.browser.list(Pane::Tracks);
         let [(row, last)] = list.picked() else {
             return None;
