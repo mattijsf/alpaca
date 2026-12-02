@@ -8,13 +8,14 @@
 //!
 //! The view hands over its size and its touches, in pixels, and the keys; each frame it
 //! asks the screen to step (`screenStep`), copies the pixels that changed, and takes what
-//! the screen asks of it (`screenTaken`): to close, to show the keyboard, to play tracks.
+//! the screen asks of it (`screenTaken`): to close, to show the keyboard, to play tracks;
+//! and the covers it wants read ([`crate::covers`]).
 
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use alpaca_browse::{Asked, Pictures, Window, REFRESH};
+use alpaca_browse::{Art, Asked, Covers, Window, REFRESH};
 use alpaca_library::Index;
 use alpaca_shelves::Asks;
 use alpaca_ui::browser::{Browser, Outcome, Pane};
@@ -26,6 +27,7 @@ use jni::objects::{JByteArray, JClass, JIntArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::{jni_mangle, EnvUnowned};
 
+use crate::covers::Phone;
 use crate::packed::Out;
 
 /// How long a question of the screen waits for a scan of the index that is writing.
@@ -56,8 +58,11 @@ const REGULAR: &[&str] = &[
 const BOLD: &[&str] = &["/system/fonts/RobotoStatic-Medium.ttf"];
 
 /// The window, what it shows and what it asked for.
-struct Screen {
+pub(crate) struct Screen {
     window: Window,
+    /// The covers of the albums in sight, and the large one of the album picked.
+    pub(crate) covers: Covers<Phone>,
+    pub(crate) large: Covers<Phone>,
     index: Option<Index>,
     asks: Asks,
     fonts: UiFonts,
@@ -73,7 +78,7 @@ struct Held {
 }
 
 /// The screen behind the handle `held`, for this call alone.
-fn with<T>(held: jlong, act: impl FnOnce(&mut Screen) -> T) -> Result<T> {
+pub(crate) fn with<T>(held: jlong, act: impl FnOnce(&mut Screen) -> T) -> Result<T> {
     if held == 0 {
         return Err(Error::NullPtr("screen handle"));
     }
@@ -108,6 +113,8 @@ impl Screen {
         let read = |paths: &[&str]| paths.iter().find_map(|path| std::fs::read(path).ok());
         Screen {
             window,
+            covers: Covers::default(),
+            large: Covers::few(4, Phone::default()),
             index,
             asks: Asks::default(),
             fonts: UiFonts::new(read(REGULAR), read(BOLD)),
@@ -145,13 +152,15 @@ impl Screen {
         window.browser.note = window.note();
         // the phone has no folders to add: only what asks the sources again
         window.browser.extra = window.offer(true).filter(|offer| offer == REFRESH);
-        let shows = window.shows(self.index.as_ref(), (0, None, &[]));
-        let painted = window.paint(
-            &mut self.fonts,
-            (true, self.scale),
-            shows,
-            &Pictures::none(),
-        );
+        let (stamp, pages) = window.shows(self.index.as_ref(), (0, None, &[]));
+        let (covers, large) = (&mut self.covers, &mut self.large);
+        let art = match self.index.as_ref() {
+            Some(index) => window.pictures((index, &pages), (covers, large), self.scale),
+            None => Art::default(),
+        };
+        let of = |album| self.covers.of(album);
+        let shown = art.with(&of);
+        let painted = window.paint(&mut self.fonts, (true, self.scale), (stamp, pages), &shown);
         if painted.changed.is_some() {
             flags |= DREW;
         }

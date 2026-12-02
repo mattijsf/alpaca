@@ -4,141 +4,17 @@
 //! on, each step draws it again where it changed, and a shell gets its pixels to show
 //! with the skin's windows ([`App::windows`]).
 
-use std::path::PathBuf;
-
-use std::sync::Arc;
-
-use alpaca_browse::{Asked, Pages, Pictures, Window, FRAME, OPEN, PLACE};
-use alpaca_library::{Index, Scope, View};
+use alpaca_browse::{Art, Asked, Covers, Window, FRAME, OPEN, PLACE};
 use alpaca_shelves::Place;
 use alpaca_skin as skin;
-use alpaca_sources::MusicSource;
-use alpaca_ui::browser::{Browser, Outcome, Pane, HEAD_PICTURE};
-use alpaca_ui::list::{PICTURE, THUMB, TILE_PICTURE};
-use alpaca_ui::paint::Picture;
+use alpaca_ui::browser::{Browser, Outcome, Pane};
 
-use super::art::{Covers, From};
+use super::art::Files;
 use super::Put;
 use crate::screens::Area;
 use crate::{App, Ask, Request};
 
 use super::LIBRARY_WINDOW;
-
-/// The pictures the window shows beside the covers in its list of albums.
-#[derive(Default)]
-struct Art {
-    /// The small picture of each track that shows, row for row; none for a list whose
-    /// tracks have no pictures.
-    thumbs: Vec<Option<Arc<Picture>>>,
-    /// The cover of the album picked, for the card over its tracks.
-    cover: Option<Arc<Picture>>,
-    /// The cover of each album that shows, row for row, made as large as its tile shows
-    /// it; empty for albums in rows, whose covers show as they were read.
-    tiles: Vec<Option<Arc<Picture>>>,
-}
-
-/// Asks for the covers the `window` shows on `pages` where they are not known yet, of
-/// `covers` for its lists and of `large` for the card over the tracks, and gives those
-/// that are there. A cover is read from a track of its album: a file, or a track of one
-/// of `sources`. `scale` is how many pixels a unit is.
-fn pictures(
-    (window, index, pages): (&Window, &Index, &Pages),
-    (covers, large): (&mut Covers, &mut Covers),
-    sources: &[Arc<dyn MusicSource>],
-    scale: f32,
-) -> Art {
-    let from = |location: &str| {
-        let file = PathBuf::from(location);
-        match alpaca_sources::parts(&file) {
-            None => Some(From::File(file)),
-            Some((source, track)) => {
-                let source = sources.iter().find(|s| s.id() == source);
-                source.map(|source| From::Source(source.clone(), track))
-            }
-        }
-    };
-    // a track of an album, for its cover to be read from
-    let first = |album: i64| {
-        let first = index.tracks(&View::of(Scope::Album(album)), 0, 1);
-        let track = first.ok().and_then(|mut found| found.pop())?;
-        from(&track.location)
-    };
-    let px = |units: i32| (units as f32 * scale).round() as i32;
-    let generation = index.generation().unwrap_or(0);
-    // albums as tiles show their covers larger
-    let tiles = window.browser.list(Pane::Albums).tiles();
-    // no larger than a sharp screen shows them: on a sharper one they are drawn up
-    let side = if tiles {
-        px(TILE_PICTURE).min(2 * TILE_PICTURE)
-    } else {
-        px(PICTURE)
-    };
-    covers.fresh(generation, side);
-    covers.at_least(pages.ids.len() + pages.of.len());
-    covers.take();
-    large.fresh(generation, px(HEAD_PICTURE));
-    large.take();
-    // an album a source found, by its id there
-    let lent = |shelf: usize, id: &str| {
-        let key = &window.sources.get(shelf)?.key;
-        let source = sources.iter().find(|source| source.id() == key)?;
-        Some(From::Source(source.clone(), id.to_string()))
-    };
-    // the albums in sight
-    for album in pages.ids.iter().flatten() {
-        if covers.asked(*album) {
-            continue;
-        }
-        let found = pages.lent.iter().find(|(key, ..)| key == album);
-        let from = match found {
-            Some((_, shelf, id)) => lent(*shelf, id),
-            None => first(*album),
-        };
-        if let Some(from) = from {
-            covers.ask(*album, from);
-        }
-    }
-    let mut art = Art::default();
-    // a tile's cover as large as the tile shows it
-    if tiles {
-        let side = px(window.browser.list(Pane::Albums).tile_picture());
-        let made = pages.ids.iter().map(|album| covers.small((*album)?, side));
-        art.tiles = made.collect();
-    }
-    // the albums the tracks in sight are on, small at each track's start
-    if window.browser.list(Pane::Tracks).pictured() {
-        for (album, location) in &pages.of {
-            if *album != 0 && !covers.asked(*album) {
-                if let Some(from) = from(location) {
-                    covers.ask(*album, from);
-                }
-            }
-            art.thumbs.push(covers.small(*album, px(THUMB)));
-        }
-    }
-    // the album picked, large in the card over its tracks: the index's, or one a
-    // source found
-    let found = window.found.album.as_ref().and_then(|(shelf, group)| {
-        let key = super::art::key(&window.sources.get(*shelf)?.key, &group.id);
-        Some((key, lent(*shelf, &group.id)))
-    });
-    let picked = match (found, window.album) {
-        (Some(found), _) => Some(found),
-        (None, Some(album)) => Some((album, None)),
-        (None, None) => None,
-    };
-    if let Some((album, from)) = picked.filter(|_| window.browser.head.is_some()) {
-        if !large.asked(album) {
-            // an album of the index is read from a track of it
-            if let Some(from) = from.or_else(|| first(album)) {
-                large.ask(album, from);
-            }
-        }
-        // until it is read, the small one the list of albums has
-        art.cover = large.of(album).or_else(|| covers.of(album));
-    }
-    art
-}
 
 impl App {
     /// Whether the library's window is open.
@@ -198,7 +74,7 @@ impl App {
         window.open = open.lines().map(str::to_string).collect();
         self.library.window = Some(window);
         // a cover as large as the card over the tracks has it: one shows at a time
-        self.library.cover = Covers::few(4);
+        self.library.cover = Covers::few(4, Files::default());
         // what the sources said the last time the window was open may be old
         self.library.asks.forget();
         self.focus(LIBRARY_WINDOW);
@@ -327,9 +203,10 @@ impl App {
         window.browser.extra = window.offer(self.library_has_music());
         let roots = self.library_folders();
         let scale = self.panel_look.scale;
-        let mut covers = std::mem::take(&mut self.library.covers);
-        covers.keep_in(self.config.as_deref());
         let sources = self.player.borrow().sources().to_vec();
+        let mut covers = std::mem::take(&mut self.library.covers);
+        covers.reader().keep_in(self.config.as_deref());
+        covers.reader().sources.clone_from(&sources);
         // where the track that plays is played from: its row stands out
         let playing = {
             let player = self.player.borrow();
@@ -338,18 +215,14 @@ impl App {
             entry.map(|entry| entry.path.clone())
         };
         let mut large = std::mem::take(&mut self.library.cover);
-        large.keep_in(self.config.as_deref());
+        large.reader().keep_in(self.config.as_deref());
+        large.reader().sources = sources;
         // a scan that goes on changes what a track says before it changes the order
         let done = self.library.done;
         let changes = self.library.counted + (done.read + done.gone) as u64;
         let (stamp, pages) = window.shows(index.as_ref(), (changes, playing.as_deref(), &roots));
         let art = match index.as_ref() {
-            Some(index) => pictures(
-                (&window, index, &pages),
-                (&mut covers, &mut large),
-                &sources,
-                scale,
-            ),
+            Some(index) => window.pictures((index, &pages), (&mut covers, &mut large), scale),
             None => Art::default(),
         };
         let active = self.active && window.focused;
@@ -357,12 +230,8 @@ impl App {
             Some(fonts) => fonts,
             None => self.ui_fonts(),
         };
-        let shown = Pictures {
-            covers: &|album| covers.of(album),
-            thumbs: art.thumbs,
-            cover: art.cover,
-            tiles: art.tiles,
-        };
+        let of = |album| covers.of(album);
+        let shown = art.with(&of);
         let painted = window.paint(&mut fonts, (active, scale), (stamp, pages), &shown);
         if painted.whole {
             flags |= skin::MOVED;

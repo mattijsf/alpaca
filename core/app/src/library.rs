@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use alpaca_browse::Covers;
 use alpaca_library::scan::{listed, scan, Artists, Done, Job, Page};
 use alpaca_library::{Catalog, Index, Read, Track};
 use alpaca_player::{Entry, AUDIO_TYPES};
@@ -76,8 +77,8 @@ pub(super) struct Library {
     failed: String,
     window: Option<alpaca_browse::Window>,
     /// The covers of the albums the window shows, and the large one of the album picked.
-    covers: art::Covers,
-    cover: art::Covers,
+    covers: Covers<art::Files>,
+    cover: Covers<art::Files>,
     /// What the window asked the music sources, and their answers.
     asks: alpaca_shelves::Asks,
     /// The file that plays, and whether its play was counted yet.

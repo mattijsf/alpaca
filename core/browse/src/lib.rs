@@ -3,7 +3,8 @@
 //! The Media Library as the core draws it: a window of [`alpaca_ui::browser`] over the
 //! index ([`alpaca_library`]) and the music sources ([`alpaca_shelves`]). It keeps what is
 //! picked and searched, lays the window out for the place picked, asks the index for the
-//! rows that show and the sources for what the index does not hold.
+//! rows that show and the sources for what the index does not hold, and the host's reader
+//! for the covers of the albums in sight ([`Covers`]).
 //!
 //! A shell hosts it: the desktop's app shows it as one of its windows, a phone as its
 //! screen. The host hands it the index, the sources and the presses, and draws what it
@@ -13,14 +14,18 @@
 #![forbid(unsafe_code)]
 
 mod again;
+mod art;
 mod beyond;
+mod covers;
 mod laid;
 mod leads;
 mod screen;
 mod window;
 
 pub use again::Keep;
+pub use art::Art;
 pub use beyond::Found;
+pub use covers::{Answer, Ask, Covers, Read, Reader, Where};
 pub use laid::Col;
 pub use screen::{Asked, Painted, Pictures, Sources};
 pub use window::{
