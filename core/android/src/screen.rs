@@ -530,6 +530,21 @@ mod tests {
     }
 
     #[test]
+    fn with_one_album_the_row_of_all_of_them_shows_its_cover() {
+        let mut screen = screen("screen-lone-album");
+        screen.step();
+        // Music, then Björk, the second artist after the row of all of them
+        tap(&mut screen, 1);
+        screen.step();
+        let albums = |screen: &Screen| screen.window.browser.list(Pane::Albums).stand_in();
+        assert_eq!(albums(&screen), None, "every artist: two albums");
+        tap(&mut screen, 2);
+        screen.step();
+        assert_eq!(screen.window.browser.front(), Pane::Albums);
+        assert_eq!(albums(&screen), Some((0, 1)), "one album");
+    }
+
+    #[test]
     fn a_tap_on_a_place_an_artist_an_album_and_a_track_plays_it() {
         let mut screen = screen("screen-plays");
         screen.step();

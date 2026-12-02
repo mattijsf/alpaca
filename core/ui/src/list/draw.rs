@@ -85,8 +85,10 @@ impl List {
             let bright = chosen && lit;
             // the picture, or the place of one
             let has = self.pictured() && there;
-            let shown = if has { picture(index) } else { None };
-            let name = self.tint_name(&cells);
+            let like = self.pictured_as(index);
+            let shown = if has { picture(like) } else { None };
+            let own = (like != index).then(|| row(like));
+            let name = self.tint_name(own.as_deref().unwrap_or(&cells));
             self.draw_picture(out, p, (x, top), (has, shown), name);
             // or the icon, and the mark at the row's end
             if !self.icons.is_empty() {
@@ -344,7 +346,9 @@ impl List {
             };
             let (w, h) = (wide as f32 - 4.0, high as f32 - 4.0);
             out.fill(left + 2.0, top + 2.0, w, h, 6.0, back);
-            let shown = there.then(|| picture(index));
+            let like = self.pictured_as(index);
+            let shown = there.then(|| picture(like));
+            let own = (like != index).then(|| row(like));
             let pad = TILE_PAD as f32;
             // a tile with no picture, or none yet, has a record in its place
             let bare = shown.as_ref().is_some_and(Option::is_none);
@@ -354,7 +358,7 @@ impl List {
                 p,
                 square,
                 (there, shown.flatten()),
-                self.tint_name(&cells),
+                self.tint_name(own.as_deref().unwrap_or(&cells)),
             );
             let mark = (side * 0.34).round();
             let middle = (side - mark) / 2.0;

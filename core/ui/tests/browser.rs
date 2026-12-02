@@ -1156,3 +1156,54 @@ fn on_a_phone_the_edges_size_nothing() {
     assert!(!matches!(browser.spot(1, h / 2), Some(Spot::Edge(_))));
     assert_eq!(browser.edge(1, h / 2), None);
 }
+
+#[test]
+fn a_row_that_stands_in_for_another_shows_its_picture_and_colors() {
+    use alpaca_ui::browser::Rows;
+    use alpaca_ui::paint::Shape;
+    let mut browser = browser();
+    browser.set_size(860, 600);
+    browser.list_mut(Pane::Albums).reset(2);
+    browser.list_mut(Pane::Albums).set_pictured(true);
+    let cover = std::sync::Arc::new(alpaca_ui::paint::Picture {
+        w: 2,
+        h: 2,
+        pixels: vec![0xff00_ff00; 4],
+    });
+    let mut fonts = UiFonts::new(None, None);
+    // the album's cover where it is read, and nothing of the row of all of them
+    let mut drawn = |browser: &mut Browser, with: bool| {
+        let albums = |row: usize| vec![["All (1 album)", "Lone"][row].to_string()];
+        let none = |_: usize| Vec::new();
+        let covers = |row: usize| (with && row == 1).then(|| cover.clone());
+        let rows = Rows {
+            side: &none,
+            artists: &none,
+            albums: &albums,
+            tracks: &none,
+            covers: &covers,
+            thumbs: &|_| None,
+            cover: None,
+        };
+        let shapes = browser.draw(&mut fonts, true, 1.0, &rows);
+        let images = shapes
+            .iter()
+            .filter(|s| matches!(s, Shape::Image { .. }))
+            .count();
+        let tints: Vec<_> = shapes
+            .into_iter()
+            .filter_map(|s| match s {
+                Shape::Gradient { from, .. } => Some(from),
+                _ => None,
+            })
+            .collect();
+        (images, tints)
+    };
+    assert_eq!(drawn(&mut browser, true).0, 1, "the album's row alone");
+    browser.list_mut(Pane::Albums).set_stand_in(Some((0, 1)));
+    assert_eq!(drawn(&mut browser, true).0, 2, "and the row of all of them");
+    // with no cover both show the album's colors, not those of the row's own name
+    let (_, tints) = drawn(&mut browser, false);
+    assert_eq!(tints.len(), 2);
+    assert_eq!(tints[0], tints[1]);
+}
