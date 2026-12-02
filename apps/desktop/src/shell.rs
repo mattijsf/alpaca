@@ -8,13 +8,13 @@
 //! the app in layout pixels ([`App::layout_point`]), the keys by their names. What the app
 //! asks of the shell is done in [`Shell::answer`].
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use alpaca_app::{command, menu_items, App, Area, MediaKey, Menu, Request};
+use alpaca_app::{command, menu_items, App, Area, Ask, MediaKey, Menu, Request};
 use alpaca_player::Status;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseScrollDelta, StartCause, WindowEvent};
@@ -52,6 +52,8 @@ pub(crate) enum Wake {
     Cycle(bool),
     /// A key that edits the field being typed in, which the system keeps from a window.
     Edit(present::Edit),
+    /// The panel the app asked for is gone: the shell's `picked` has what was picked in it.
+    Answered,
 }
 
 /// The shell: the app, and a window for each of the skin's.
@@ -75,6 +77,10 @@ pub(crate) struct Shell {
     in_menu: Rc<Cell<bool>>,
     /// The main window's handle, for the menus the skin shows.
     owner: Rc<Cell<present::Handle>>,
+    /// What the panel open now was asked for, if one is open.
+    asking: Option<Ask>,
+    /// What was picked in the panel once it is gone, until the app is given it.
+    picked: Rc<RefCell<Option<Vec<String>>>>,
     touch: i32,
     pressed: bool,
     /// When and where the left button last went down, for a double click.
@@ -128,6 +134,8 @@ impl Shell {
             answered: false,
             in_menu: Rc::default(),
             owner: Rc::default(),
+            asking: None,
+            picked: Rc::default(),
             touch: 0,
             pressed: false,
             last_press: None,
@@ -316,15 +324,24 @@ impl Shell {
                 }
                 Request::Error(message) => present::message(&message),
                 Request::Ask(ask) => {
-                    // the panel runs its own loop: the app is not called until it is gone
-                    self.in_menu.set(true);
-                    let answer = present::ask(&ask.picker(), self.owner.get());
-                    self.in_menu.set(false);
-                    if let (Some(app), false) = (self.app.as_mut(), answer.is_empty()) {
-                        app.guarded((), |app| app.picked(ask, &answer));
-                        self.stale = true;
-                        self.answered = true;
+                    // one panel at a time: a second ask while one is open is let go
+                    if self.asking.is_some() {
+                        continue;
                     }
+                    self.asking = Some(ask);
+                    let (picked, proxy) = (self.picked.clone(), self.proxy.clone());
+                    // where the panel waits for its answer before it returns, the app is not
+                    // called until it is gone; elsewhere the app steps on while it is open
+                    self.in_menu.set(true);
+                    present::ask(
+                        &ask.picker(),
+                        self.owner.get(),
+                        Box::new(move |answer| {
+                            picked.replace(Some(answer));
+                            let _ = proxy.send_event(Wake::Answered);
+                        }),
+                    );
+                    self.in_menu.set(false);
                 }
                 Request::Info(row) => {
                     let text = self.app.as_ref().and_then(|app| app.file_info(row));
@@ -596,6 +613,13 @@ impl ApplicationHandler<Wake> for Shell {
             Wake::Media(key) => app.guarded((), |app| app.media_key(key)),
             Wake::Cycle(back) => self.cycle(back),
             Wake::Edit(edit) => self.edit(edit),
+            Wake::Answered => {
+                let answer = self.picked.take().unwrap_or_default();
+                if let (Some(ask), false) = (self.asking.take(), answer.is_empty()) {
+                    app.guarded((), |app| app.picked(ask, &answer));
+                    self.stale = true;
+                }
+            }
         }
         self.pump(event_loop, true);
     }

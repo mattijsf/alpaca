@@ -16,9 +16,9 @@ use objc2::runtime::{AnyObject, NSObject};
 use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAlert, NSApplication, NSApplicationWillFinishLaunchingNotification, NSColor, NSEvent,
-    NSEventMask, NSEventModifierFlags, NSModalResponseOK, NSOpenPanel, NSPasteboard,
-    NSPasteboardTypeString, NSSavePanel, NSScreen, NSView, NSWindow, NSWindowAnimationBehavior,
-    NSWindowOrderingMode,
+    NSEventMask, NSEventModifierFlags, NSModalResponse, NSModalResponseOK, NSOpenPanel,
+    NSPasteboard, NSPasteboardTypeString, NSSavePanel, NSScreen, NSView, NSWindow,
+    NSWindowAnimationBehavior, NSWindowOrderingMode,
 };
 use objc2_core_foundation::{
     CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
@@ -666,16 +666,17 @@ pub(crate) fn info(title: &str, text: &str) {
 }
 
 /// Lets the listener pick what `picker` asks for, with the system's panel for it, and gives
-/// what they picked: paths, or the text typed; nothing when they picked nothing.
-pub(crate) fn ask(picker: &Picker, _owner: Handle) -> Vec<String> {
+/// `done` what they picked once the panel is gone: paths; nothing when they picked nothing.
+/// The panel shows beside the app's windows and this returns at once, so the player goes on
+/// drawing while it is open.
+pub(crate) fn ask(picker: &Picker, _owner: Handle, done: Box<dyn FnOnce(Vec<String>)>) {
     let mtm = main_thread();
     let text = NSString::from_str;
     let endings = |endings: &[&str]| {
         let all: Vec<Retained<NSString>> = endings.iter().map(|e| text(e)).collect();
         NSArray::from_retained_slice(&all)
     };
-    let path = |url: Retained<NSURL>| url.path().map(|p| p.to_string());
-    match *picker {
+    let panel: Retained<NSSavePanel> = match *picker {
         Picker::Open {
             files,
             folders,
@@ -693,10 +694,7 @@ pub(crate) fn ask(picker: &Picker, _owner: Handle) -> Vec<String> {
                 #[allow(deprecated)]
                 panel.setAllowedFileTypes(Some(&endings(allowed)));
             }
-            if panel.runModal() != NSModalResponseOK {
-                return Vec::new();
-            }
-            panel.URLs().into_iter().filter_map(path).collect()
+            Retained::into_super(panel)
         }
         Picker::Save {
             ending,
@@ -708,10 +706,25 @@ pub(crate) fn ask(picker: &Picker, _owner: Handle) -> Vec<String> {
             panel.setNameFieldStringValue(&text(name));
             #[allow(deprecated)]
             panel.setAllowedFileTypes(Some(&endings(&[ending])));
-            if panel.runModal() != NSModalResponseOK {
-                return Vec::new();
-            }
-            panel.URL().and_then(path).into_iter().collect()
+            panel
         }
-    }
+    };
+    // the block is called once; it holds the panel until then, to read what was picked
+    let done = Cell::new(Some(done));
+    let shown = panel.clone();
+    let answer = block2::RcBlock::new(move |result: NSModalResponse| {
+        let Some(done) = done.take() else {
+            return;
+        };
+        let path = |url: Retained<NSURL>| url.path().map(|p| p.to_string());
+        let picked = if result != NSModalResponseOK {
+            Vec::new()
+        } else if let Some(open) = shown.downcast_ref::<NSOpenPanel>() {
+            open.URLs().into_iter().filter_map(path).collect()
+        } else {
+            shown.URL().and_then(path).into_iter().collect()
+        };
+        done(picked);
+    });
+    panel.beginWithCompletionHandler(&answer);
 }

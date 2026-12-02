@@ -459,9 +459,15 @@ fn narrow(buffer: &[u16]) -> String {
 }
 
 /// Lets the listener pick what `picker` asks for, with the system's panel for it, and gives
-/// what they picked: paths; nothing when they picked nothing. A panel for files here cannot
+/// `done` what they picked once the panel is gone: paths; nothing when they picked nothing.
+/// The panel here waits for its answer before this returns.
+pub(crate) fn ask(picker: &Picker, owner: Handle, done: Box<dyn FnOnce(Vec<String>)>) {
+    done(pick(picker, owner));
+}
+
+/// What the listener picks in the system's panel for `picker`. A panel for files here cannot
 /// also pick folders, so songs are picked as files.
-pub(crate) fn ask(picker: &Picker, owner: Handle) -> Vec<String> {
+fn pick(picker: &Picker, owner: Handle) -> Vec<String> {
     match *picker {
         Picker::Open {
             files: true,

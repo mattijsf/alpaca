@@ -266,10 +266,11 @@ pub(crate) fn info(title: &str, text: &str) {
     ask::info(title, text);
 }
 
-/// Lets the listener pick what `picker` asks for, and gives what they picked: paths;
-/// nothing when they picked nothing.
-pub(crate) fn ask(picker: &Picker, _owner: Handle) -> Vec<String> {
-    ask::ask(picker)
+/// Lets the listener pick what `picker` asks for, and gives `done` what they picked once the
+/// panel is gone: paths; nothing when they picked nothing. The panel here waits for its
+/// answer before this returns.
+pub(crate) fn ask(picker: &Picker, _owner: Handle, done: Box<dyn FnOnce(Vec<String>)>) {
+    done(ask::ask(picker));
 }
 
 /// The program that opens a file with what the system opens it with, and the one that shows
