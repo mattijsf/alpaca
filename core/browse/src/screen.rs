@@ -240,6 +240,13 @@ impl Window {
         pictures: &Pictures,
     ) -> Painted {
         self.browser.list_mut(Pane::Tracks).mark(&pages.playing);
+        // the row of all albums, when there is one album, shows that album's cover
+        let albums = self.browser.list(Pane::Albums);
+        let all = pages.albums.0 == 0 && pages.ids.first() == Some(&None);
+        let lone = all && albums.count() == 2;
+        self.browser
+            .list_mut(Pane::Albums)
+            .set_stand_in(lone.then_some((0, 1)));
         let (w, h) = self.browser.pixels(scale);
         let side = &self.side;
         let rows = Rows {

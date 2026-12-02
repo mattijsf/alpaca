@@ -911,6 +911,8 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-02, with one album in sight the row of all albums shows that album's cover, or
+  its colors, in place of its own (`List::set_stand_in`): owner's wish.
 - 2026-12-02, the library's window opens inside the screen it opens on, less what a
   taskbar takes, also when it was left larger on a larger screen; every edge and corner
   sizes it, with the system's cursor for it, and the left and top move it as a system's

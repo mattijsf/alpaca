@@ -172,6 +172,9 @@ pub struct List {
     /// The column whose text picks the colors of what stands for a picture a row does not
     /// have ([`crate::tint`]); with none it is gray. Tiles go by their name.
     tint_by: Option<usize>,
+    /// A row that shows another's picture and colors in place of its own: the row of
+    /// all albums, when there is one album.
+    stand_in: Option<(usize, usize)>,
     /// How high a row is.
     row_h: i32,
     /// Whether the rows are for a finger: higher, with larger pictures and text.
@@ -225,6 +228,7 @@ impl List {
             header,
             picture: 0,
             tint_by: None,
+            stand_in: None,
             row_h: ROW_H,
             touch: false,
             heads: Vec::new(),
@@ -251,6 +255,25 @@ impl List {
     /// `tint_by` in its place, or with none a gray square.
     pub fn set_tint_by(&mut self, tint_by: Option<usize>) {
         self.tint_by = tint_by;
+    }
+
+    /// Has the row `stand_in.0` show the picture and the colors of the row `stand_in.1`
+    /// in place of its own, or no row another's.
+    pub fn set_stand_in(&mut self, stand_in: Option<(usize, usize)>) {
+        self.stand_in = stand_in;
+    }
+
+    /// The row that shows another's picture and colors, and that other row.
+    pub fn stand_in(&self) -> Option<(usize, usize)> {
+        self.stand_in
+    }
+
+    /// The row whose picture and colors `row` shows: its own, or the one it stands in for.
+    pub(crate) fn pictured_as(&self, row: usize) -> usize {
+        match self.stand_in {
+            Some((stands, for_row)) if stands == row && for_row < self.count => for_row,
+            _ => row,
+        }
     }
 
     /// Gives every row a picture at its start, or none: rows with one are higher.
