@@ -8,11 +8,20 @@ import java.nio.file.Files
  * plain JVM (a unit test), the build for this machine that the module's test fixtures carry
  * as a resource under `nl/mattix/alpaca/core/shared/host/<system>-<processor>/`, copied to a
  * temporary file first.
+ *
+ * The library is loaded once per process, however many classes ask for it. Each load from the
+ * resources is a new temporary file, and the JVM treats each file as a separate library with
+ * its own static state, SQLite's included; JNI could then bind one method of a class to one
+ * copy and the next to the other.
  */
 internal object HostLibrary {
     private const val NAME = "alpaca_android"
 
-    fun load() {
+    private val loaded by lazy { loadOnce() }
+
+    fun load() = loaded
+
+    private fun loadOnce() {
         try {
             System.loadLibrary(NAME)
         } catch (e: UnsatisfiedLinkError) {
