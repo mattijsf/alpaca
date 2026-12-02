@@ -86,6 +86,12 @@ impl App {
             let over = self.dialog_at(x, y) || self.panel_at(x, y);
             return if over { Cursor::Arrow } else { Cursor::Hand };
         }
+        // the library's edges size it, as a system's windows do
+        let over = self.dialog_at(x, y) || self.panel_at(x, y);
+        let free = self.panel_pressed.is_none() && !over;
+        if let Some(edge) = self.library_edge_cursor(x, y).filter(|_| free) {
+            return edge;
+        }
         if self.panel_pressed.is_some() || self.own_at(x, y) {
             return Cursor::Arrow;
         }

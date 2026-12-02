@@ -4,11 +4,11 @@
 
 use std::time::{Duration, Instant};
 
-use alpaca_ui::browser::{Outcome, Pane, Spot};
+use alpaca_ui::browser::{Outcome, Pane, Spot, BY_BOTTOM, BY_LEFT, BY_RIGHT, BY_TOP};
 use alpaca_ui::list::Hit;
 
 use super::LIBRARY_WINDOW;
-use crate::{command, App, Menu, Request};
+use crate::{command, App, Cursor, Menu, Request};
 
 /// How soon a second press on a row follows the first to count as a double click.
 const TWICE: Duration = Duration::from_millis(500);
@@ -47,6 +47,29 @@ impl App {
             window.browser.spot(x, y)
         });
         matches!(spot, Some(Spot::In(_, Hit::Link(..))))
+    }
+
+    /// The cursor for the window's edge or corner at `x`, `y`, or the one the mouse holds:
+    /// the system's for sizing that way; `None` elsewhere.
+    pub(crate) fn library_edge_cursor(&self, x: i32, y: i32) -> Option<Cursor> {
+        let window = self.library.window.as_ref()?;
+        let local = if window.pressed {
+            self.library_held(x, y)?
+        } else {
+            self.library_local(x, y)?
+        };
+        let sides = window.browser.edge(local.0, local.1)?;
+        let (across, down) = (
+            sides & (BY_LEFT | BY_RIGHT) != 0,
+            sides & (BY_TOP | BY_BOTTOM) != 0,
+        );
+        Some(match (across, down) {
+            (true, false) => Cursor::LeftRight,
+            (false, true) => Cursor::UpDown,
+            // the corners that go from top left to bottom right, and the others
+            _ if sides == BY_LEFT | BY_TOP || sides == BY_RIGHT | BY_BOTTOM => Cursor::Diagonal,
+            _ => Cursor::OtherDiagonal,
+        })
     }
 
     /// The units of the window the mouse is at while it is held down in it, also outside.
@@ -125,6 +148,13 @@ impl App {
                 window
                     .browser
                     .drag(&mut fonts, local.0, local.1, look.scale);
+                // sized by its left or top edge, it moves so that its other edges stay
+                let (dx, dy) = window.browser.take_moved();
+                if (dx, dy) != (0, 0) {
+                    window.at.0 += look.points_of(dx);
+                    window.at.1 += look.points_of(dy);
+                    self.library.moved = true;
+                }
             }
         }
         self.ui_fonts = Some(fonts);

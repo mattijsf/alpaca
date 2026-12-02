@@ -911,6 +911,11 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-02, the library's window opens inside the screen it opens on, less what a
+  taskbar takes, also when it was left larger on a larger screen; every edge and corner
+  sizes it, with the system's cursor for it, and the left and top move it as a system's
+  windows do. Seen in the Windows VM by the owner: the window did not fit, and only the
+  corner off the screen sized it.
 - 2026-12-02, the start opens no file of the playlist: what each file showed is kept in
   the settings, and a file is read as it plays (the decoder says its format, as a radio
   stream's does) or on a thread for a list kept before. Covered by tests of the player and

@@ -58,6 +58,19 @@ const BUTTON_H: i32 = 28;
 const EXTRA_W: i32 = 116;
 /// The corner the window is sized by.
 const GRIP: i32 = 16;
+/// How far in from the window's edge a press sizes the window by that edge.
+const EDGE: i32 = 4;
+/// How far along an edge from a corner a press sizes the window by the corner.
+const CORNER: i32 = 14;
+
+/// The sides of the window an edge or a corner moves when the window is sized by it.
+pub const BY_LEFT: u8 = 1;
+/// See [`BY_LEFT`].
+pub const BY_TOP: u8 = 2;
+/// See [`BY_LEFT`].
+pub const BY_RIGHT: u8 = 4;
+/// See [`BY_LEFT`].
+pub const BY_BOTTOM: u8 = 8;
 /// The close button where it is not a Mac's dot.
 const CLOSE: i32 = 28;
 /// The part of the height the two lists to narrow by take, and the least they are high.
@@ -120,8 +133,20 @@ pub enum Spot {
     Extra,
     /// The corner it is sized by.
     Grip,
+    /// An edge it is sized by, or a corner: its sides, of [`BY_LEFT`], [`BY_TOP`], [`BY_RIGHT`]
+    /// and [`BY_BOTTOM`].
+    Edge(u8),
     /// In the compact layout, the button that goes one list back.
     Back,
+}
+
+/// An edge or a corner the mouse holds: its sides, where the mouse took it and the
+/// window's size then.
+#[derive(Debug, Clone, Copy)]
+struct EdgeHeld {
+    sides: u8,
+    from: (i32, i32),
+    was: (i32, i32),
 }
 
 /// What a key or the mouse did to the window.
@@ -237,6 +262,12 @@ pub struct Browser {
     /// While the corner is held: where in it the mouse took it, from the window's far
     /// corner.
     held: (i32, i32),
+    /// While an edge is held, it; how far the window's left and top edges have moved
+    /// since, and how far of that the host has not moved the window yet
+    /// ([`Browser::take_moved`]).
+    edge: Option<EdgeHeld>,
+    shifted: (i32, i32),
+    moved: (i32, i32),
     close_left: bool,
     /// Whether it is laid out for a phone ([`Browser::set_compact`]).
     compact: bool,
@@ -284,6 +315,9 @@ impl Browser {
             pressed: None,
             hover: None,
             held: (0, 0),
+            edge: None,
+            shifted: (0, 0),
+            moved: (0, 0),
             close_left: cfg!(target_os = "macos"),
             compact: false,
             front: Pane::Side,
@@ -615,6 +649,50 @@ impl Browser {
         Rect::new(play.left - GAP - EXTRA_W, play.top, EXTRA_W, BUTTON_H)
     }
 
+    /// The sides of the window's edge or corner at `x`, `y`, inside it; none in the
+    /// compact layout, whose size is the screen's.
+    fn edge_at(&self, x: i32, y: i32) -> Option<u8> {
+        if self.compact {
+            return None;
+        }
+        let (w, h) = self.size;
+        let near = |at: i32, far: i32, reach: i32| (at < reach, at >= far - reach);
+        let (left, right) = near(x, w, EDGE);
+        let (top, bottom) = near(y, h, EDGE);
+        if !(left || right || top || bottom) {
+            return None;
+        }
+        // on an edge as far along it from a corner as a corner reaches, the corner
+        let (by_left, by_right) = near(x, w, CORNER);
+        let (by_top, by_bottom) = near(y, h, CORNER);
+        let (across, down) = (top || bottom, left || right);
+        let side = |on: bool, flag: u8| if on { flag } else { 0 };
+        Some(
+            side(left || (across && by_left), BY_LEFT)
+                | side(right || (across && by_right), BY_RIGHT)
+                | side(top || (down && by_top), BY_TOP)
+                | side(bottom || (down && by_bottom), BY_BOTTOM),
+        )
+    }
+
+    /// The edge or corner the window is sized by at `x`, `y`, or while the mouse holds
+    /// one, that one: its sides ([`Spot::Edge`]; the grip is the bottom right corner).
+    pub fn edge(&self, x: i32, y: i32) -> Option<u8> {
+        let spot = self.pressed.or(self.spot(x, y));
+        match spot? {
+            Spot::Edge(sides) => Some(sides),
+            Spot::Grip => Some(BY_RIGHT | BY_BOTTOM),
+            _ => None,
+        }
+    }
+
+    /// How far the window's left and top edges moved while it was sized by them, in
+    /// units, since the host last asked: the host moves the window by as much, so that
+    /// its other edges stay where they are.
+    pub fn take_moved(&mut self) -> (i32, i32) {
+        std::mem::take(&mut self.moved)
+    }
+
     fn grip_rect(&self) -> Rect {
         if self.compact {
             return Rect::default();
@@ -640,6 +718,9 @@ impl Browser {
         ];
         if let Some((_, spot)) = fixed.iter().find(|(rect, _)| inside(*rect, x, y)) {
             return Some(*spot);
+        }
+        if let Some(sides) = self.edge_at(x, y) {
+            return Some(Spot::Edge(sides));
         }
         if y < TOP && !self.compact {
             return Some(Spot::Title);
@@ -683,6 +764,15 @@ impl Browser {
             }
             Some(Spot::Grip) => {
                 self.held = (self.size.0 - x, self.size.1 - y);
+                Outcome::Nothing
+            }
+            Some(Spot::Edge(sides)) => {
+                self.edge = Some(EdgeHeld {
+                    sides,
+                    from: (x, y),
+                    was: self.size,
+                });
+                self.shifted = (0, 0);
                 Outcome::Nothing
             }
             Some(Spot::In(pane, hit)) => {
@@ -736,6 +826,7 @@ impl Browser {
                     Outcome::Resized
                 }
             }
+            Some(Spot::Edge(_)) => self.size_by_edge(x, y),
             Some(Spot::In(pane, Hit::Bar)) => {
                 let rect = self.rect(pane);
                 changed(self.list_mut(pane).drag(rect, y))
@@ -766,7 +857,7 @@ impl Browser {
             _ => false,
         };
         match pressed {
-            Some(Spot::Grip | Spot::In(_, Hit::Bar)) => Outcome::Changed,
+            Some(Spot::Grip | Spot::Edge(_) | Spot::In(_, Hit::Bar)) => Outcome::Changed,
             Some(Spot::In(Pane::Tracks, _)) if again && same_row => Outcome::Start,
             Some(Spot::In(..)) if again && same_row => Outcome::PlayAll,
             Some(spot) if on != Some(spot) => Outcome::Changed,
@@ -794,6 +885,46 @@ impl Browser {
             }
             Some(_) => Outcome::Changed,
             None => Outcome::Nothing,
+        }
+    }
+
+    /// The mouse holding an edge moved to `x`, `y`, in the window as it is now: the
+    /// window is sized by it, and an edge at the left or the top moves the window as far
+    /// the other way ([`Browser::take_moved`]).
+    fn size_by_edge(&mut self, x: i32, y: i32) -> Outcome {
+        let Some(EdgeHeld { sides, from, was }) = self.edge else {
+            return Outcome::Nothing;
+        };
+        // where the mouse is in the window as it was when the edge was taken
+        let (x, y) = (x + self.shifted.0, y + self.shifted.1);
+        let along = |plus: u8, minus: u8, d: i32| {
+            if sides & plus != 0 {
+                d
+            } else if sides & minus != 0 {
+                -d
+            } else {
+                0
+            }
+        };
+        let before = self.size;
+        let (dx, dy) = (x - from.0, y - from.1);
+        self.set_size(
+            was.0 + along(BY_RIGHT, BY_LEFT, dx),
+            was.1 + along(BY_BOTTOM, BY_TOP, dy),
+        );
+        // the left and top edges move by what the size grew or shrank by
+        let gone = |flag: u8, now: i32, was: i32| if sides & flag != 0 { was - now } else { 0 };
+        let shifted = (
+            gone(BY_LEFT, self.size.0, was.0),
+            gone(BY_TOP, self.size.1, was.1),
+        );
+        self.moved.0 += shifted.0 - self.shifted.0;
+        self.moved.1 += shifted.1 - self.shifted.1;
+        self.shifted = shifted;
+        if before == self.size {
+            Outcome::Nothing
+        } else {
+            Outcome::Resized
         }
     }
 

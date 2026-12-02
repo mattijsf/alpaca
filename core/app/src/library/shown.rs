@@ -16,6 +16,9 @@ use crate::{App, Ask, Request};
 
 use super::LIBRARY_WINDOW;
 
+/// How far from the screen's edges the window keeps when it opens, in points.
+const MARGIN: i32 = 16;
+
 impl App {
     /// Whether the library's window is open.
     pub fn library_shown(&self) -> bool {
@@ -49,18 +52,30 @@ impl App {
                     .collect()
             })
             .unwrap_or_default();
-        let view = self.view;
+        let (view, look) = (self.view, self.panel_look);
+        // no larger than the screen shows it, its edges in reach: a smaller screen than
+        // the one it was left on, or one whose taskbar takes part of it
+        let fits = |browser: &mut Browser, (w, h): (i32, i32)| {
+            let most = (
+                look.units(view.w - 2 * MARGIN),
+                look.units(view.h - 2 * MARGIN),
+            );
+            browser.set_size(w.min(most.0), h.min(most.1));
+        };
         let at = if let [x, y, w, h] = kept[..] {
-            browser.set_size(w, h);
-            // where a screen shows its top: the screen it was left on may be gone
-            let w = browser.size().0;
-            let (left, top) = (view.x + 40 - w, view.y);
+            fits(&mut browser, (w, h));
+            // all of it where a screen shows it: the screen it was left on may be gone
+            let (w, h) = browser.size();
+            let (w, h) = (look.points_of(w), look.points_of(h));
             (
-                x.clamp(left, (view.x + view.w - 40).max(left)),
-                y.clamp(top, (view.y + view.h - 16).max(top)),
+                x.clamp(view.x, (view.x + view.w - w).max(view.x)),
+                y.clamp(view.y, (view.y + view.h - h).max(view.y)),
             )
         } else {
+            let size = browser.size();
+            fits(&mut browser, size);
             let (w, h) = browser.size();
+            let (w, h) = (look.points_of(w), look.points_of(h));
             (
                 view.x + (view.w - w).max(0) / 2,
                 view.y + (view.h - h).max(0) / 3,
