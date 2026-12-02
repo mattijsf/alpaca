@@ -70,6 +70,27 @@ class LibraryLoadTest {
         override suspend fun tracks(albumId: String) = emptyList<Track>()
     }
 
+    /** A library whose artists and albums each arrive when the test completes their gate. */
+    private class Gated : BrowseSource {
+        override val capabilities = BrowseCapabilities()
+        override val available = true
+
+        var artistsGate = CompletableDeferred<Unit>()
+        var albumsGate = CompletableDeferred<Unit>()
+
+        override suspend fun artists(): List<LibraryArtist> {
+            artistsGate.await()
+            return listOf(LibraryArtist("a1", "Autechre"))
+        }
+
+        override suspend fun albums(artistId: String?): List<LibraryAlbum> {
+            albumsGate.await()
+            return listOf(LibraryAlbum("l1", "Amber", "Autechre"))
+        }
+
+        override suspend fun tracks(albumId: String) = emptyList<Track>()
+    }
+
     private fun TestScope.ops(showing: () -> BrowseSource) =
         LibraryOps(
             showing,
@@ -147,5 +168,77 @@ class LibraryLoadTest {
 
             assertEquals(listOf<String?>("id-Autechre"), first.opened)
             assertTrue("the second library is asked about no artist", second.opened.isEmpty())
+        }
+
+    @Test
+    fun `a tab picked while another's page is on its way opens, and the late page never lands`() =
+        runTest {
+            val library = Gated().apply { albumsGate.complete(Unit) }
+            val ops = ops { library }
+            ops.open()
+            runCurrent()
+            assertTrue("the artists are on their way", ops.loading)
+
+            ops.switchCategory(LibraryOps.Category.ALBUMS)
+            runCurrent()
+
+            assertEquals(LibraryOps.Category.ALBUMS, ops.category)
+            assertFalse(ops.loading)
+            assertEquals("1 ALBUM", ops.status)
+            // the artists come after all: they are not what was asked for last
+            library.artistsGate.complete(Unit)
+            runCurrent()
+            assertEquals("1 ALBUM", ops.status)
+            // their tab opens at its root when it is picked again
+            ops.switchCategory(LibraryOps.Category.ARTISTS)
+            runCurrent()
+            assertEquals(listOf("Autechre"), ops.rows.map { it.label })
+        }
+
+    @Test
+    fun `the tab on screen is picked again while another loads, and that one keeps no place`() =
+        runTest {
+            val library = Gated().apply { artistsGate.complete(Unit) }
+            val ops = ops { library }
+            ops.open()
+            runCurrent()
+            assertEquals(listOf("Autechre"), ops.rows.map { it.label })
+
+            // the albums take their time; the artists are still on screen and are picked again
+            ops.switchCategory(LibraryOps.Category.ALBUMS)
+            runCurrent()
+            assertTrue(ops.loading)
+            ops.switchCategory(LibraryOps.Category.ARTISTS)
+            runCurrent()
+
+            assertEquals(LibraryOps.Category.ARTISTS, ops.category)
+            assertFalse(ops.loading)
+            assertEquals(listOf("Autechre"), ops.rows.map { it.label })
+            // the albums that come late do not land, and their tab opens on its own page
+            library.albumsGate.complete(Unit)
+            runCurrent()
+            assertEquals("1 ARTIST", ops.status)
+            ops.switchCategory(LibraryOps.Category.ALBUMS)
+            runCurrent()
+            assertEquals("1 ALBUM", ops.status)
+        }
+
+    @Test
+    fun `the tab whose page is on its way does nothing when it is picked again`() =
+        runTest {
+            val library = Gated().apply { artistsGate.complete(Unit) }
+            val ops = ops { library }
+            ops.open()
+            runCurrent()
+            ops.switchCategory(LibraryOps.Category.ALBUMS)
+            runCurrent()
+
+            ops.switchCategory(LibraryOps.Category.ALBUMS)
+            runCurrent()
+
+            assertTrue("still waiting for the albums", ops.loading)
+            library.albumsGate.complete(Unit)
+            runCurrent()
+            assertEquals("1 ALBUM", ops.status)
         }
 }
