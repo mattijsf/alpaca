@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.Locale
 
 /**
  * The library's window as the phone runs it: the packaged library draws it with the phone's
@@ -52,6 +53,68 @@ class LibraryScreenOnDeviceTest {
         }
     }
 
+    @Test
+    fun a_finger_scrolls_the_tracks_a_frame_at_a_time() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File(context.noBackupFilesDir, "music-scroll-test.db")
+        listOf("", "-wal", "-shm").forEach { File(file.path + it).delete() }
+        val many =
+            List(3_000) { at ->
+                ListedTrack(
+                    "$at",
+                    "Song $at",
+                    "Artist ${at / 40}",
+                    "Album ${at / 12}",
+                    "",
+                    "Rock",
+                    2000,
+                    at % 12 + 1,
+                    0,
+                    200_000,
+                    1_000L + at,
+                )
+            }
+        try {
+            MusicIndex.open(file).use { index ->
+                index.scan(listOf(IndexCatalog("phone", "This phone", place, "1"))) { _, page ->
+                    val pages = many.chunked(500)
+                    ListedPage(pages.getOrElse(page) { emptyList() }, more = page + 1 < pages.size)
+                }
+            }
+            LibraryScreen.open(file, dark = true).use { screen ->
+                screen.size(WIDTH, HEIGHT, DENSITY)
+                screen.step()
+                // a search shows the tracks
+                screen.text("song")
+                screen.step()
+                val pixels = IntArray(shown(screen).size)
+                screen.down(500f, 1500f)
+                val took =
+                    List(FRAMES) { at ->
+                        screen.move(500f, 1500f - 30f * (at + 1))
+                        val start = System.nanoTime()
+                        val flags = screen.step()
+                        if (flags and LibraryScreen.DREW != 0) screen.pixels(pixels, whole = false)
+                        (System.nanoTime() - start) / 1_000_000.0
+                    }
+                screen.up(500f, 1500f - 30f * FRAMES)
+                save(context.filesDir, "screen-scrolled.png", screen.frame(), shown(screen))
+                val sorted = took.sorted()
+                val said =
+                    "a frame took %.1f ms in the middle, %.1f at most".format(
+                        Locale.ROOT,
+                        sorted[FRAMES / 2],
+                        sorted.last(),
+                    )
+                android.util.Log.i("LibraryScreen", said)
+                File(context.filesDir, "screen-frames.txt").writeText(said)
+                assertTrue(said, sorted[FRAMES / 2] < FRAME_BUDGET_MS)
+            }
+        } finally {
+            listOf("", "-wal", "-shm").forEach { File(file.path + it).delete() }
+        }
+    }
+
     private fun shown(screen: LibraryScreen): IntArray {
         val frame = screen.frame()
         val pixels = IntArray(frame[0] * frame[1])
@@ -74,5 +137,9 @@ class LibraryScreenOnDeviceTest {
         const val HEIGHT = 2280
         const val DENSITY = 2.625f
         const val COLORS = 16
+        const val FRAMES = 60
+
+        /** Generous: a frame of a phone's is 8 to 16 ms, and what shows it takes its share. */
+        const val FRAME_BUDGET_MS = 33.0
     }
 }

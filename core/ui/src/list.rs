@@ -192,6 +192,9 @@ pub struct List {
     turned: i32,
     count: usize,
     first: usize,
+    /// In a list for a finger, how far the rows have gone up past the top of the first
+    /// line in sight, in units: less than a line.
+    nudge: f32,
     chosen: Option<usize>,
     /// Whether more than one row can be picked at once: with the key that adds a row, or
     /// the one that reaches from the row picked before.
@@ -229,6 +232,7 @@ impl List {
             turned: 0,
             count: 0,
             first: 0,
+            nudge: 0.0,
             chosen: None,
             many: false,
             picked: Vec::new(),
@@ -359,6 +363,7 @@ impl List {
         self.tiles = tiles;
         // the first in sight starts a line of them
         self.first -= self.first % self.across();
+        self.nudge = 0.0;
     }
 
     /// Whether the rows are tiles.
@@ -370,6 +375,7 @@ impl List {
     pub fn set_wide(&mut self, wide: i32) {
         self.wide = wide;
         self.first -= self.first % self.across();
+        self.nudge = 0.0;
     }
 
     /// How many rows stand side by side: one, or as many tiles as the width holds.
@@ -418,6 +424,7 @@ impl List {
     /// start.
     pub fn reset(&mut self, count: usize) {
         (self.count, self.first, self.chosen) = (count, 0, None);
+        self.nudge = 0.0;
         self.picked.clear();
         self.anchor = None;
         // other rows say other names
@@ -436,6 +443,7 @@ impl List {
         });
         self.first = self.first.min(count.saturating_sub(1));
         self.first -= self.first % self.across();
+        self.nudge = 0.0;
         // the rows may say other names now
         self.links.clear();
     }
@@ -465,8 +473,8 @@ impl List {
     pub fn scroll_to(&mut self, first: usize, height: i32) -> bool {
         let first = first.min(self.last_first(height));
         let first = first - first % self.across();
-        let changed = first != self.first;
-        self.first = first;
+        let changed = first != self.first || self.nudge != 0.0;
+        (self.first, self.nudge) = (first, 0.0);
         changed
     }
 
@@ -474,6 +482,35 @@ impl List {
     pub fn set_first(&mut self, first: usize) {
         self.first = first.min(self.count.saturating_sub(1));
         self.first -= self.first % self.across();
+        self.nudge = 0.0;
+    }
+
+    /// How far the rows have gone up, in units: the lines over the first in sight, and
+    /// the part of that line a finger took them past.
+    pub fn offset(&self) -> f32 {
+        let lines = self.first / self.across();
+        lines as f32 * self.row_height() as f32 + self.nudge
+    }
+
+    /// The furthest the rows of a list `height` high go up: as far as puts the last line
+    /// at the bottom.
+    pub fn reach(&self, height: i32) -> f32 {
+        let lines = self.count.div_ceil(self.across());
+        let all = lines as f32 * self.row_height() as f32;
+        (all - self.rows_rect(Rect::new(0, 0, 0, height)).height as f32).max(0.0)
+    }
+
+    /// Has the rows of a list `height` high gone up by `offset` units, within what they
+    /// reach, as a finger takes them: by part of a line too. True when they moved.
+    pub fn scroll_by_offset(&mut self, offset: f32, height: i32) -> bool {
+        let offset = offset.clamp(0.0, self.reach(height));
+        let high = self.row_height().max(1) as f32;
+        let line = (offset / high).floor();
+        let first = line as usize * self.across();
+        let nudge = offset - line * high;
+        let changed = first != self.first || nudge != self.nudge;
+        (self.first, self.nudge) = (first, nudge);
+        changed
     }
 
     /// The row chosen: the one picked last.
@@ -595,12 +632,12 @@ impl List {
         // the line the row is in, by the first row of it
         let across = self.across();
         let line = row - row % across;
-        if line < self.first {
+        if line < self.first || (line == self.first && self.nudge > 0.0) {
             // with the heading it stands under, when that is the row before it
             let head = line > 0 && self.is_head(line - 1);
-            self.first = line - usize::from(head);
+            (self.first, self.nudge) = (line - usize::from(head), 0.0);
         } else if line >= self.first + fit {
-            self.first = line + across - fit;
+            (self.first, self.nudge) = (line + across - fit, 0.0);
         }
     }
 
@@ -611,10 +648,29 @@ impl List {
         (rows / self.row_height()).max(1) as usize * self.across()
     }
 
-    /// The rows that show in a list `height` high: the first, and how many.
+    /// The rows that show in a list `height` high: the first, and how many. In a list for
+    /// a finger that is the rows it takes part of a line past as well.
     pub fn shown(&self, height: i32) -> (usize, usize) {
-        let first = self.first.min(self.last_first(height));
-        (first, (self.count - first).min(self.fit(height)))
+        let (first, _) = self.top(height);
+        (first, (self.count - first).min(self.drawn(height)))
+    }
+
+    /// The first row in sight in a list `height` high, and how far the rows have gone up
+    /// past the top of its line: nothing but in a list for a finger.
+    fn top(&self, height: i32) -> (usize, f32) {
+        if !self.touch {
+            return (self.first.min(self.last_first(height)), 0.0);
+        }
+        let offset = self.offset().min(self.reach(height));
+        let high = self.row_height().max(1) as f32;
+        let line = (offset / high).floor();
+        (line as usize * self.across(), offset - line * high)
+    }
+
+    /// How many rows a list `height` high draws: those that fit, and in a list for a
+    /// finger a line more at each end, for the rows taken past part of a line.
+    fn drawn(&self, height: i32) -> usize {
+        self.fit(height) + if self.touch { 2 * self.across() } else { 0 }
     }
 
     /// The highest row that can be the first in sight: the first of a line.
@@ -674,13 +730,23 @@ impl List {
     fn handle(&self, at: Rect) -> Option<(i32, i32)> {
         let rows = self.rows_rect(at);
         let fit = self.fit(at.height);
-        if self.count <= fit {
+        let all = if self.touch {
+            self.reach(at.height) <= 0.0
+        } else {
+            self.count <= fit
+        };
+        if all {
             return None;
         }
         let track = rows.height - 4;
         let tall = ((fit as f32 / self.count as f32 * track as f32) as i32).max(HANDLE_LEAST);
         let (first, _) = self.shown(at.height);
-        let down = (track - tall) as f32 * first as f32 / self.last_first(at.height) as f32;
+        let gone = if self.touch {
+            self.offset().min(self.reach(at.height)) / self.reach(at.height).max(1.0)
+        } else {
+            first as f32 / self.last_first(at.height) as f32
+        };
+        let down = (track - tall) as f32 * gone;
         Some((rows.top + 2 + down as i32, tall.min(track)))
     }
 
@@ -700,7 +766,7 @@ impl List {
         if x >= at.right() - BAR_W && self.handle(at).is_some() {
             return Some(Hit::Bar);
         }
-        let (first, _) = self.shown(at.height);
+        let (first, nudge) = self.top(at.height);
         let across = self.across();
         // of tiles, the one of its line that `x` is on
         let beside = if self.tiles {
@@ -708,7 +774,8 @@ impl List {
         } else {
             0
         };
-        let row = first + ((y - rows.top) / self.row_height()) as usize * across + beside;
+        let down = ((y - rows.top) as f32 + nudge) / self.row_height() as f32;
+        let row = first + down as usize * across + beside;
         if row >= self.count || self.is_head(row) {
             return None;
         }
@@ -763,7 +830,7 @@ impl List {
         let first = (down as f64 / f64::from(reach) * last as f64).round() as usize;
         let first = first - first % self.across();
         let changed = first != self.first;
-        self.first = first;
+        (self.first, self.nudge) = (first, 0.0);
         changed
     }
 
@@ -788,7 +855,7 @@ impl List {
         };
         let first = (self.first as i64 + lines).clamp(0, last) as usize;
         let changed = first != self.first;
-        self.first = first;
+        (self.first, self.nudge) = (first, 0.0);
         changed
     }
 

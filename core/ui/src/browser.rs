@@ -16,9 +16,12 @@
 //! dragging it, and a tap is what a click is.
 
 mod draw;
+mod finger;
 
 use std::sync::Arc;
+use std::time::Instant;
 
+use self::finger::{Fling, Touch};
 use crate::field::Field;
 use crate::icon::Icon;
 use crate::list::{Column, Hit, List, HEAD_H};
@@ -71,8 +74,6 @@ const FOOT: i32 = 60;
 const FOOT_BUTTON: i32 = 44;
 const STATUS: i32 = 24;
 const SIDES: i32 = 8;
-/// How far a finger goes on a list before it scrolls the list and is no tap.
-const SLOP: i32 = 8;
 
 /// One of the window's four lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,16 +165,6 @@ pub enum Outcome {
     Write,
 }
 
-/// A finger on a list in the compact layout: where it went down, and the list's first row
-/// then. It is a tap until it moved further than [`SLOP`], and scrolls the list after.
-#[derive(Debug, Clone, Copy)]
-struct Touch {
-    pane: Pane,
-    y: i32,
-    first: usize,
-    scrolled: bool,
-}
-
 /// What the tracks are of, said in a card over them: an album with its cover, an artist,
 /// a playlist.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -253,6 +244,8 @@ pub struct Browser {
     front: Pane,
     /// In the compact layout, the finger on a list.
     touch: Option<Touch>,
+    /// In the compact layout, a list a finger threw, while it moves.
+    fling: Option<Fling>,
 }
 
 impl Browser {
@@ -290,6 +283,7 @@ impl Browser {
             compact: false,
             front: Pane::Side,
             touch: None,
+            fling: None,
         }
     }
 
@@ -300,7 +294,7 @@ impl Browser {
         for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
             self.list_mut(pane).set_touch(compact);
         }
-        (self.front, self.touch) = (Pane::Side, None);
+        (self.front, self.touch, self.fling) = (Pane::Side, None, None);
         let (w, h) = self.size;
         self.set_size(w, h);
     }
@@ -672,13 +666,8 @@ impl Browser {
         self.pressed = self.spot(x, y);
         // a finger on a list picks nothing yet: it may go on to scroll the list
         if let (true, Some(Spot::In(pane, _))) = (self.compact, self.pressed) {
-            let first = self.list(pane).shown(self.rect(pane).height).0;
-            self.touch = Some(Touch {
-                pane,
-                y,
-                first,
-                scrolled: false,
-            });
+            let offset = self.list(pane).offset();
+            self.touch = Some(Touch::new(pane, y as f32, offset, Instant::now()));
             return Outcome::Nothing;
         }
         match self.pressed {
@@ -722,18 +711,9 @@ impl Browser {
     /// The mouse moved to `x`, `y` with the button down: a press in the field selects up
     /// to there, a list's handle goes along, and the corner sizes the window.
     pub fn drag(&mut self, fonts: &mut UiFonts, x: i32, y: i32, scale: f32) -> Outcome {
-        if let Some(touch) = self.touch.as_mut() {
-            let moved = touch.y - y;
-            if !touch.scrolled && moved.abs() < SLOP {
-                return Outcome::Nothing;
-            }
-            touch.scrolled = true;
-            let (pane, from) = (touch.pane, touch.first);
-            let (list, height) = (self.list(pane), self.rect(pane).height);
-            // the rows go along with the finger, a whole row at a time
-            let rows = moved / list.row_height().max(1);
-            let first = (from as i64 + i64::from(rows) * list.across() as i64).max(0) as usize;
-            return changed(self.list_mut(pane).scroll_to(first, height));
+        if self.touch.is_some() {
+            let at = (x as f32, y as f32);
+            return self.touch_move(fonts, at, scale, Instant::now());
         }
         match self.pressed {
             Some(Spot::Field) => {

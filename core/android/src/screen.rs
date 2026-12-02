@@ -12,7 +12,7 @@
 
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alpaca_browse::{Asked, Pictures, Window, REFRESH};
 use alpaca_library::Index;
@@ -38,6 +38,8 @@ const WHOLE: jint = 2;
 /// A source is being asked, or what was asked is still to be taken: the view steps again
 /// soon though nothing moves.
 const BUSY: jint = 4;
+/// A list a finger threw still moves: the view steps again at its next frame.
+const MOVING: jint = 8;
 
 /// The kinds of what the screen asks of the view, as `screenTaken` packs them.
 const CLOSE: i32 = 1;
@@ -134,6 +136,8 @@ impl Screen {
             }
         }
         let window = &mut self.window;
+        // a list a finger threw goes on
+        window.browser.animate(Instant::now());
         window.browser.status = match self.index.as_ref() {
             None => "The library has no index".into(),
             Some(_) => window.says(),
@@ -153,6 +157,9 @@ impl Screen {
         }
         if painted.whole {
             flags |= WHOLE;
+        }
+        if window.browser.moving() {
+            flags |= MOVING;
         }
         if window.asking || self.asks.waiting() || !self.asked.is_empty() {
             flags |= BUSY;
@@ -226,13 +233,13 @@ pub fn screen_touch<'l>(
 ) {
     env.with_env(|_env| {
         with(held, |screen| {
-            let scale = screen.scale;
-            let (x, y) = ((x / scale) as i32, (y / scale) as i32);
+            let (scale, now) = (screen.scale, Instant::now());
+            let at = (x / scale, y / scale);
             let browser = &mut screen.window.browser;
             let outcome = match kind {
-                0 => browser.press(&mut screen.fonts, x, y, scale),
-                1 => browser.drag(&mut screen.fonts, x, y, scale),
-                2 => browser.release(x, y, false),
+                0 => browser.touch_down(&mut screen.fonts, at, scale, now),
+                1 => browser.touch_move(&mut screen.fonts, at, scale, now),
+                2 => browser.touch_up(at, now),
                 _ => {
                     browser.let_go();
                     Outcome::Changed

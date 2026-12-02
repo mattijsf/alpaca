@@ -903,6 +903,10 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-02, a phone's library lists follow the finger by part of a row, and a list let
+  go of while it moves goes on, slower and slower, until it stops or reaches its end; a
+  finger on it stops it. On the Pixel a frame of a scrolled list took 3.8 ms in the
+  middle and 12.9 at most (60 frames, 3,000 tracks).
 - 2026-12-02, Android: the library the core draws opens in place of the skinned one when
   Preferences > Player > Lists > New library look is on (off by default). A view shows the
   window's pixels and hands it touches and the keyboard; the phone's music only, no covers,
