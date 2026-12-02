@@ -253,3 +253,99 @@ fn the_play_menu_names_the_sources_and_plays_all_of_one() {
     assert_eq!(titles, ["The Tester - Low Tone", "The Tester - High Tone"]);
     assert_eq!(player.entries()[1].info.length_ms, 500);
 }
+
+/// A source as a plugin: a Python program that stays running and answers frames from the
+/// files beside it.
+#[cfg(unix)]
+fn plugin(folder: &Path) -> PathBuf {
+    let dir = folder.join("plugged");
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = "name\tTest Plugin\nkind\tplugin\napi\t1.1\nrun\tpython3\tplugin.py\n";
+    std::fs::write(dir.join("source.txt"), text).unwrap();
+    std::fs::write(dir.join("sound.pcm"), sound(0.5)).unwrap();
+    let script = r#"
+import struct, sys
+read, out = sys.stdin.buffer, sys.stdout.buffer
+def send(number, verb, payload):
+    out.write(struct.pack("<IIB", len(payload) + 5, number, verb) + payload)
+    out.flush()
+pages = ["track\tlow\tLow Tone\tThe Tester\tTones\t500\nmore\n",
+         "track\thigh\tHigh Tone\tThe Tester\tTones\t500\n"]
+sound = open("sound.pcm", "rb").read()
+streams = {}
+while True:
+    head = read.read(4)
+    if len(head) < 4:
+        break
+    body = read.read(struct.unpack("<I", head)[0])
+    number, verb = struct.unpack("<IB", body[:5])
+    words = body[5:].decode().split("\t")
+    if verb == 1:
+        send(number, 100, b"api\t1.1\nname\tTest Plugin\n")
+    elif verb == 2 and words[0] == "tracks" and words[2] == "":
+        page = int(words[1])
+        send(number, 100, pages[page].encode() if page < 2 else b"")
+    elif verb == 3:
+        stream = len(streams) + 1
+        streams[stream] = [sound[int(words[0]) * 441 // 10 * 4:], 0]
+        send(number, 100, str(stream).encode())
+    elif verb == 4:
+        left, at = streams[int(words[0])]
+        most = int(words[1])
+        streams[int(words[0])][1] = at + most
+        send(number, 100, left[at:at + most])
+    elif verb in (5, 9):
+        send(number, 100, b"")
+    else:
+        send(number, 101, b"not in this test")
+"#;
+    std::fs::write(dir.join("plugin.py"), script).unwrap();
+    dir
+}
+
+#[cfg(unix)]
+#[test]
+fn a_plugin_is_found_and_played_as_a_program_source_is() {
+    if std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("python3 is not installed: the plugin is not tried");
+        return;
+    }
+    let config = scratch("app");
+    plugin(&config.join("Sources"));
+    let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources");
+    let mut app = App::with(
+        Options::default(),
+        &resources,
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.start();
+    app.step();
+    app.step();
+    app.take_requests();
+    assert_eq!(app.source_names(), ["Test Plugin"]);
+    app.command(command::SOURCE);
+    assert!(app
+        .take_requests()
+        .iter()
+        .all(|r| !matches!(r, Request::Error(_))));
+    let mut player = app.player.borrow_mut();
+    let titles: Vec<&str> = player.entries().iter().map(|e| e.title.as_str()).collect();
+    assert_eq!(titles, ["The Tester - Low Tone", "The Tester - High Tone"]);
+    assert_eq!(player.entries()[0].path, Path::new("source:plugged/low"));
+    // both play to their end: a track that could not be played would be kept as a failure
+    until(&mut player, |p| p.index() == 1);
+    until(&mut player, |p| p.status() == Status::Stopped);
+    assert_eq!(player.status(), Status::Stopped);
+    assert!(
+        player.failure().is_none(),
+        "{:?}",
+        player.failure().map(|f| &f.why)
+    );
+    assert!(!player.take_gave_up());
+}
