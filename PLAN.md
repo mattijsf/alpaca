@@ -598,8 +598,11 @@ they come back in this order (What to do next has it too):
   - [ ] The phones show the library the core draws (owner, 2026-12-02: "core-draw
     please, I'd like to keep android / ios close"), not one of their own. Done: the
     window is a crate a shell hosts, `alpaca-browse`, with no app in it; the desktop's
-    app hosts it as before. To do: a layout for a phone's screen in `alpaca-ui`'s browser
-    (one list at a time, back, scrolling by touch), the window hosted by `core/android`
+    app hosts it as before. Its browser has a layout for a phone (`set_compact`): one list
+    at a time across the screen, a pick going one list on and Back one back, Back and
+    the field on top, the buttons sharing the bottom, rows for a finger that say what
+    their columns would in two lines, a tap that plays a track, a finger that drags a
+    list along a row at a time. To do: the window hosted by `core/android`
     with its pixels shown in a view of the Android app and its touches sent back, then
     the same for iOS. The Android app's sources reach it once a pack is a `MusicSource`.
   - [x] The Android app's library of the phone's music is the shared index (2026-12-01):
@@ -897,6 +900,7 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-02, the library's browser has a layout for a phone's screen.
 - 2026-12-02, the library's window is a crate a shell hosts (`alpaca-browse`), for the
   phones to show the same library the desktop does. No change to what the app does.
 - 2026-12-02, what the library asks a source for what is picked is `alpaca-shelves`'

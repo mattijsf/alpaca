@@ -185,12 +185,18 @@ fn two_colors(side: i32) -> Arc<Picture> {
 /// the side every icon under three headings; over the tracks the card that says what
 /// they are of, with its picture; some tracks with a small picture.
 fn check_browser(name: &str, palette: Palette, scale: f32) {
-    check_browser_as(name, palette, scale, false);
+    check_browser_as(name, palette, scale, (false, None));
 }
 
 /// The same with its albums as tiles across the window, with `tiles`: some with a
-/// cover, some with none, one chosen, and no card over the tracks.
-fn check_browser_as(name: &str, palette: Palette, scale: f32, tiles: bool) {
+/// cover, some with none, one chosen, and no card over the tracks. With `compact`, laid
+/// out for a phone with that list in front.
+fn check_browser_as(
+    name: &str,
+    palette: Palette,
+    scale: f32,
+    (tiles, compact): (bool, Option<Pane>),
+) {
     let columns = vec![
         Column::new("Title", 0).wide(3),
         Column::new("Artist", 0).wide(2),
@@ -203,7 +209,13 @@ fn check_browser_as(name: &str, palette: Palette, scale: f32, tiles: bool) {
     browser.set_close_left(false);
     browser.placeholder = "Search".into();
     browser.status = "1,204 tracks, 3 days 4 hours".into();
-    browser.set_size(860, 600);
+    browser.set_compact(compact.is_some());
+    if compact.is_some() {
+        browser.set_size(400, 760);
+        browser.extra = Some("Refresh".into());
+    } else {
+        browser.set_size(860, 600);
+    }
     let side: [(&str, Option<Icon>); 15] = [
         ("Library", None),
         ("Music", Some(Icon::Music)),
@@ -251,6 +263,9 @@ fn check_browser_as(name: &str, palette: Palette, scale: f32, tiles: bool) {
     if tiles {
         browser.set_panes(Narrow::Tiles);
         browser.choose(Pane::Albums, Some(4));
+    }
+    if let Some(front) = compact {
+        browser.show(front);
     }
     let px = |units: i32| (units as f32 * scale).round() as i32;
     let cover = two_colors(px(if tiles { TILE_PICTURE } else { PICTURE }));
@@ -361,5 +376,28 @@ fn a_dialog_is_drawn_as_kept() {
 fn a_browser_is_drawn_as_kept() {
     check_browser("browser-dark-1x", Palette::dark(), 1.0);
     check_browser("browser-light-2x", Palette::light(), 2.0);
-    check_browser_as("browser-tiles-dark-1x", Palette::dark(), 1.0, true);
+    check_browser_as("browser-tiles-dark-1x", Palette::dark(), 1.0, (true, None));
+}
+
+#[test]
+fn a_browser_laid_out_for_a_phone_is_drawn_as_kept() {
+    let (dark, light) = (Palette::dark(), Palette::light());
+    check_browser_as(
+        "browser-compact-places-light-1x",
+        light,
+        1.0,
+        (false, Some(Pane::Side)),
+    );
+    check_browser_as(
+        "browser-compact-tracks-dark-1x",
+        dark,
+        1.0,
+        (false, Some(Pane::Tracks)),
+    );
+    check_browser_as(
+        "browser-compact-tiles-dark-2x",
+        dark,
+        2.0,
+        (true, Some(Pane::Albums)),
+    );
 }

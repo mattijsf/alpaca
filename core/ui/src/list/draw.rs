@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use super::{Hit, Link, List, BAR_W, FOLD_W, HEAD_H, INSET, SMALL, TEXT, THUMB, TILE_PAD};
+use super::{Hit, Link, List, BAR_W, FOLD_W, HEAD_H, INSET, THUMB, TILE_PAD};
 use crate::icon::{self, Icon};
 use crate::paint::{Color, Picture};
 use crate::panel::Palette;
@@ -40,7 +40,7 @@ impl List {
         let (w, h) = (at.width as f32, at.height as f32);
         out.fill(x, y, w, h, 6.0, p.card);
         let spans = self.spans(at.width);
-        if self.header {
+        if self.titled() {
             self.draw_head(out, at, p, over, &spans);
         }
         let rows = self.rows_rect(at);
@@ -79,26 +79,20 @@ impl List {
             );
             let bright = chosen && lit;
             // the picture, or the place of one
-            let shown = (self.pictured() && there).then(|| picture(index));
-            let blank = if shown.is_some() { p.control } else { Color(0) };
-            let side = self.picture as f32;
-            let edge = (high as f32 - side) / 2.0;
-            let round = if self.picture > THUMB { 4.0 } else { 3.0 };
-            out.image(
-                x + INSET as f32,
-                top + edge,
-                side,
-                side,
-                round,
-                shown.flatten(),
-                blank,
-            );
+            let has = self.pictured() && there;
+            let shown = if has { picture(index) } else { None };
+            self.draw_picture(out, p, (x, top), (has, shown));
             // or the icon, and the mark at the row's end
             if !self.icons.is_empty() {
                 let row = (x, top, w, high as f32);
                 self.draw_marks(out, p, row, (index, there, bright), over);
             }
             let marked = there && self.marked.contains(&index);
+            if self.stacked() {
+                let row = (x, top, w, high as f32);
+                self.draw_stacked(out, p, row, &cells, (bright, marked, main));
+                continue;
+            }
             for (place, (column, (left, wide))) in self.columns.iter().zip(&spans).enumerate() {
                 let said = cells.get(place).map_or("", String::as_str);
                 // one column says what the row is; the others say more of it
@@ -133,15 +127,16 @@ impl List {
                 let said = if *wide > 0 { said } else { "" };
                 let (start, drawn) = if head {
                     // lower in its row, over the rows it names
+                    let small = self.small();
                     let drawn =
-                        out.text(said, from + 2.0, cy + 3.0, SMALL, true, ink, room, Cut::End);
+                        out.text(said, from + 2.0, cy + 3.0, small, true, ink, room, Cut::End);
                     (from + 2.0, drawn)
                 } else if column.right {
-                    let drawn = out.text_right(said, from + room, cy, TEXT, ink, room);
+                    let drawn = out.text_right(said, from + room, cy, self.text(), ink, room);
                     (from + room - drawn, drawn)
                 } else {
                     let bold = marked && names;
-                    let drawn = out.text(said, from, cy, TEXT, bold, ink, room, Cut::End);
+                    let drawn = out.text(said, from, cy, self.text(), bold, ink, room, Cut::End);
                     (from, drawn)
                 };
                 if !column.link {
@@ -163,6 +158,73 @@ impl List {
         }
         self.links = links;
         self.draw_bar(out, at, p, over);
+    }
+
+    /// A row's picture at its start, the row's left edge and top at `at`: whether the row
+    /// has a place for one, and the picture, or nothing yet. Always one shape.
+    fn draw_picture(
+        &self,
+        out: &mut Pen,
+        p: &Palette,
+        (x, top): (f32, f32),
+        (has, shown): (bool, Option<Arc<Picture>>),
+    ) {
+        let blank = if has { p.control } else { Color(0) };
+        let side = self.side() as f32;
+        let edge = (self.row_height() as f32 - side) / 2.0;
+        let round = if self.picture > THUMB { 4.0 } else { 3.0 };
+        let at = (x + INSET as f32, top + edge);
+        out.image(at.0, at.1, side, side, round, shown, blank);
+    }
+
+    /// A row for a finger ([`List::set_touch`]): what names it, `main` of its `cells`, with
+    /// a number before it where a column at the right stands before it (a track's on its
+    /// album), the last column at the right that is never left out at its end (a track's
+    /// length), and the other columns at the left that are never left out in a line under
+    /// it. `row` is the row's left edge, its top, the list's width and the row's height.
+    /// Always as many shapes.
+    fn draw_stacked(
+        &self,
+        out: &mut Pen,
+        p: &Palette,
+        (x, top, w, high): (f32, f32, f32, f32),
+        cells: &[String],
+        (bright, marked, main): (bool, bool, usize),
+    ) {
+        let said = |at: usize| cells.get(at).map_or("", String::as_str);
+        let from = x + (INSET + self.lead()) as f32;
+        let end = x + w - (BAR_W + INSET) as f32;
+        let (ink, dim) = match (bright, marked) {
+            (true, _) => (p.knob, p.knob),
+            (false, true) => (p.accent, p.dim),
+            (false, false) => (p.text, p.dim),
+        };
+        let kept = |column: &super::Column| column.spare == 0;
+        let columns = self.columns.iter().enumerate();
+        let under: Vec<&str> = columns
+            .filter(|(at, column)| *at != main && !column.right && kept(column))
+            .map(|(at, _)| said(at))
+            .filter(|cell| !cell.is_empty())
+            .collect();
+        let under = under.join("  ·  ");
+        let middle = top + high / 2.0;
+        let (first, second) = if under.is_empty() {
+            (middle, middle)
+        } else {
+            (middle - 9.0, middle + 10.0)
+        };
+        let last = self.columns.iter().rposition(|c| c.right && kept(c));
+        let lead = self.columns.iter().take(main).position(|c| c.right);
+        let names = match lead.map(said).filter(|number| !number.is_empty()) {
+            Some(number) => format!("{number}  {}", said(main)),
+            None => said(main).to_string(),
+        };
+        let (size, small) = (self.text(), self.small());
+        let room = (end - from).max(0.0);
+        let tail = out.text_right(last.map_or("", said), end, first, size, dim, room / 3.0);
+        let left = (room - tail - INSET as f32).max(0.0);
+        out.text(&names, from, first, size, marked, ink, left, Cut::End);
+        out.text(&under, from, second, small, false, dim, room, Cut::End);
     }
 
     /// What a row of a list with icons starts and ends with: its icon, and the mark that
@@ -281,7 +343,7 @@ impl List {
                 said(0),
                 left + pad,
                 under_it + 12.0,
-                TEXT,
+                self.text(),
                 false,
                 ink,
                 side,
@@ -291,7 +353,7 @@ impl List {
                 said(1),
                 left + pad,
                 under_it + 27.0,
-                SMALL,
+                self.small(),
                 false,
                 dim,
                 side,
@@ -323,13 +385,22 @@ impl List {
             let whole = (*wide - 2 * INSET).max(0) as f32;
             let room = whole - if marked { 10.0 } else { 0.0 };
             let from = x + (*left + INSET) as f32;
-            let said = out.width(&column.title, SMALL, true).min(room);
+            let said = out.width(&column.title, self.small(), true).min(room);
             let start = if column.right {
                 from + whole - said
             } else {
                 from
             };
-            out.text(&column.title, start, cy, SMALL, true, ink, room, Cut::End);
+            out.text(
+                &column.title,
+                start,
+                cy,
+                self.small(),
+                true,
+                ink,
+                room,
+                Cut::End,
+            );
             // the mark: a small arrow head, up for the usual order
             let mark = if marked { p.dim } else { Color(0) };
             let turned = self.sorted.is_some_and(|(_, turned)| turned);

@@ -49,6 +49,12 @@ const SHARE_LEAST: i32 = 60;
 /// The size of a row's text, and of a column's title.
 const TEXT: f32 = 13.0;
 const SMALL: f32 = 11.0;
+/// For a finger ([`List::set_touch`]): how much higher a row is, how much larger its
+/// picture, and the sizes of the text.
+const TOUCH_HIGHER: i32 = 30;
+const TOUCH_LARGER: i32 = 14;
+const TOUCH_TEXT: f32 = 15.0;
+const TOUCH_SMALL: f32 = 12.0;
 
 /// A column of a list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,6 +171,8 @@ pub struct List {
     picture: i32,
     /// How high a row is.
     row_h: i32,
+    /// Whether the rows are for a finger: higher, with larger pictures and text.
+    touch: bool,
     /// The rows that are headings over the rows after them: they cannot be chosen.
     heads: Vec<usize>,
     /// What each row starts with, for a list whose rows start with an icon; empty for a
@@ -211,6 +219,7 @@ impl List {
             header,
             picture: 0,
             row_h: ROW_H,
+            touch: false,
             heads: Vec::new(),
             icons: Vec::new(),
             nested: Vec::new(),
@@ -243,6 +252,52 @@ impl List {
     /// either way, so that a list which loses its pictures does not jump.
     pub fn set_thumbs(&mut self, thumbs: bool) {
         (self.picture, self.row_h) = (if thumbs { THUMB } else { 0 }, THUMB_H);
+    }
+
+    /// Makes the rows fit a finger, as on a phone: higher, their pictures and their text
+    /// larger, and in a list of columns no titles over them: a row says what names it,
+    /// its last column that stands at the right (a track's length) beside that, and what
+    /// its other columns say in a line under it. Or a mouse again.
+    pub fn set_touch(&mut self, touch: bool) {
+        self.touch = touch;
+    }
+
+    /// Whether the line of column titles shows: not for a finger, whose rows say what
+    /// the columns would in two lines.
+    fn titled(&self) -> bool {
+        self.header && !self.touch
+    }
+
+    /// Whether the rows say what their columns would in two lines, for a finger.
+    fn stacked(&self) -> bool {
+        self.header && self.touch
+    }
+
+    /// The side of a row's picture as it shows; 0 for none.
+    fn side(&self) -> i32 {
+        match (self.picture, self.touch) {
+            (0, _) => 0,
+            (side, true) => side + TOUCH_LARGER,
+            (side, false) => side,
+        }
+    }
+
+    /// The size of a row's text.
+    fn text(&self) -> f32 {
+        if self.touch {
+            TOUCH_TEXT
+        } else {
+            TEXT
+        }
+    }
+
+    /// The size of a heading's text and a column's title.
+    fn small(&self) -> f32 {
+        if self.touch {
+            TOUCH_SMALL
+        } else {
+            SMALL
+        }
     }
 
     /// Whether rows have a picture.
@@ -338,16 +393,16 @@ impl List {
 
     /// How high a row is, or a line of tiles.
     pub fn row_height(&self) -> i32 {
-        if self.tiles {
-            self.tile_width() + TILE_LINES
-        } else {
-            self.row_h
+        match (self.tiles, self.touch) {
+            (true, _) => self.tile_width() + TILE_LINES,
+            (false, true) => self.row_h + TOUCH_HIGHER,
+            (false, false) => self.row_h,
         }
     }
 
     /// How much of a row's start its picture or icon takes, with the room after it.
     fn lead(&self) -> i32 {
-        match (self.picture, self.icons.is_empty()) {
+        match (self.side(), self.icons.is_empty()) {
             (0, true) => 0,
             (0, false) => icon::SIDE as i32 + INSET,
             (side, _) => side + INSET,
@@ -403,6 +458,16 @@ impl List {
     /// shows in a list of a height.
     pub fn first(&self) -> usize {
         self.first
+    }
+
+    /// Has the list `height` high show from `first` on, as far as it reaches with its
+    /// last row at its bottom. True when other rows show now.
+    pub fn scroll_to(&mut self, first: usize, height: i32) -> bool {
+        let first = first.min(self.last_first(height));
+        let first = first - first % self.across();
+        let changed = first != self.first;
+        self.first = first;
+        changed
     }
 
     /// Has the list show from `first` on, as far as it reaches.
@@ -542,7 +607,7 @@ impl List {
     /// How many whole rows show in a list `height` high: one at least, and of tiles
     /// one line of them.
     pub fn fit(&self, height: i32) -> usize {
-        let rows = height - if self.header { HEAD_H } else { 0 };
+        let rows = height - if self.titled() { HEAD_H } else { 0 };
         (rows / self.row_height()).max(1) as usize * self.across()
     }
 
@@ -561,7 +626,7 @@ impl List {
 
     /// Where the rows are in the list's box `at`.
     fn rows_rect(&self, at: Rect) -> Rect {
-        let head = if self.header { HEAD_H } else { 0 };
+        let head = if self.titled() { HEAD_H } else { 0 };
         Rect::new(at.left, at.top + head, at.width, at.height - head)
     }
 

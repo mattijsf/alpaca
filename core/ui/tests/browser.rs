@@ -761,3 +761,178 @@ fn a_mark_at_a_rows_end_shows_and_hides_the_rows_under_it() {
     assert_eq!(browser.key("left"), Outcome::Changed);
     assert_eq!(browser.field.caret(), 1);
 }
+
+/// The same browser laid out for a phone, 400 by 760 units.
+fn phone() -> Browser {
+    let mut browser = browser();
+    browser.set_compact(true);
+    browser.set_size(400, 760);
+    browser
+}
+
+/// A finger down at `at`, moved to `to`, and up there.
+fn finger(browser: &mut Browser, at: (i32, i32), to: (i32, i32)) -> Outcome {
+    let mut fonts = UiFonts::new(None, None);
+    let down = browser.press(&mut fonts, at.0, at.1, 1.0);
+    assert_eq!(
+        down,
+        Outcome::Nothing,
+        "a finger on a list picks nothing yet"
+    );
+    browser.drag(&mut fonts, to.0, to.1, 1.0);
+    browser.release(to.0, to.1, false)
+}
+
+/// The middle of row `row` of the list in front of a phone's browser, counted from the
+/// first that shows.
+fn phone_row(browser: &Browser, row: i32) -> (i32, i32) {
+    let pane = browser.front();
+    let at = browser.rect(pane);
+    let head = if pane == Pane::Side { 0 } else { HEAD_H };
+    let high = browser.list(pane).row_height();
+    (at.left + 20, at.top + head + row * high + high / 2)
+}
+
+#[test]
+fn on_a_phone_one_list_shows_at_a_time_and_a_tap_goes_on_to_the_next() {
+    let mut browser = phone();
+    assert!(browser.compact());
+    assert_eq!(
+        browser.size(),
+        (400, 760),
+        "a phone's screen has its size, however small"
+    );
+    assert_eq!(browser.front(), Pane::Side);
+    // every list has the room of the one in front, across the screen
+    let side = browser.rect(Pane::Side);
+    assert_eq!(browser.rect(Pane::Albums), side);
+    assert!(side.width > 360);
+    // rows a finger can hit
+    assert!(browser.list(Pane::Tracks).row_height() >= 44);
+    // only the list in front answers
+    let (x, y) = phone_row(&browser, 1);
+    assert_eq!(browser.spot(x, y), Some(Spot::In(Pane::Side, Hit::Row(1))));
+
+    // a place, then an artist, then an album, each one list on
+    assert_eq!(
+        finger(&mut browser, (x, y), (x, y)),
+        Outcome::Picked(Pane::Side)
+    );
+    assert_eq!(
+        (browser.front(), browser.list(Pane::Side).chosen()),
+        (Pane::Artists, Some(1))
+    );
+    let at = phone_row(&browser, 2);
+    assert_eq!(finger(&mut browser, at, at), Outcome::Picked(Pane::Artists));
+    assert_eq!(
+        (browser.front(), browser.list(Pane::Artists).chosen()),
+        (Pane::Albums, Some(2))
+    );
+    let at = phone_row(&browser, 0);
+    assert_eq!(finger(&mut browser, at, at), Outcome::Picked(Pane::Albums));
+    assert_eq!(browser.front(), Pane::Tracks);
+    // a tap on a track plays from it
+    let at = phone_row(&browser, 3);
+    assert_eq!(finger(&mut browser, at, at), Outcome::Start);
+    assert_eq!(
+        (browser.front(), browser.list(Pane::Tracks).chosen()),
+        (Pane::Tracks, Some(3))
+    );
+
+    // Back goes one list back, and from the places closes
+    let mut fonts = UiFonts::new(None, None);
+    let back = (8 + 20, 56 / 2);
+    assert_eq!(browser.spot(back.0, back.1), Some(Spot::Back));
+    browser.press(&mut fonts, back.0, back.1, 1.0);
+    assert_eq!(browser.release(back.0, back.1, false), Outcome::Changed);
+    assert_eq!(browser.front(), Pane::Albums);
+    assert_eq!(browser.key("back"), Outcome::Changed);
+    assert_eq!(browser.key("back"), Outcome::Changed);
+    assert_eq!(browser.front(), Pane::Side);
+    assert_eq!(
+        browser.spot(back.0, back.1),
+        Some(Spot::Field),
+        "no Back at the places: the field is there"
+    );
+    assert_eq!(browser.key("back"), Outcome::Close);
+}
+
+#[test]
+fn on_a_phone_a_place_with_fewer_lists_goes_straight_on_to_what_it_has() {
+    let mut browser = phone();
+    let at = phone_row(&browser, 0);
+    finger(&mut browser, at, at);
+    assert_eq!(browser.front(), Pane::Artists);
+    // the place picked has no lists to narrow by: the tracks are in front
+    browser.set_panes(Narrow::None);
+    assert_eq!(browser.front(), Pane::Tracks);
+    assert!(browser.back());
+    assert_eq!(browser.front(), Pane::Side);
+    assert!(!browser.back(), "nothing before the places");
+    // albums as tiles: the albums are what comes after the places
+    browser.set_panes(Narrow::Tiles);
+    let at = phone_row(&browser, 0);
+    finger(&mut browser, at, at);
+    assert_eq!(browser.front(), Pane::Albums);
+    // a list the place has is shown when asked, one it has not is not
+    browser.show(Pane::Artists);
+    assert_eq!(browser.front(), Pane::Albums);
+    browser.show(Pane::Tracks);
+    assert_eq!(browser.front(), Pane::Tracks);
+}
+
+#[test]
+fn on_a_phone_a_finger_drags_a_list_along_and_a_tap_is_no_drag() {
+    let mut browser = phone();
+    browser.show(Pane::Side);
+    let at = phone_row(&browser, 0);
+    finger(&mut browser, at, at);
+    browser.set_panes(Narrow::None);
+    assert_eq!(browser.front(), Pane::Tracks);
+    let high = browser.list(Pane::Tracks).row_height();
+    let height = browser.rect(Pane::Tracks).height;
+    // up by three rows and a bit: three rows on, and nothing picked or played
+    let from = phone_row(&browser, 6);
+    let to = (from.0, from.1 - 3 * high - high / 3);
+    assert_eq!(finger(&mut browser, from, to), Outcome::Changed);
+    assert_eq!(browser.list(Pane::Tracks).shown(height).0, 3);
+    assert_eq!(browser.list(Pane::Tracks).chosen(), None);
+    // down again past the start: it stops there
+    let from = phone_row(&browser, 1);
+    finger(&mut browser, from, (from.0, from.1 + 10 * high));
+    assert_eq!(browser.list(Pane::Tracks).shown(height).0, 0);
+    // a finger that moves less than a little taps
+    let at = phone_row(&browser, 2);
+    assert_eq!(
+        finger(&mut browser, at, (at.0 + 3, at.1 - 4)),
+        Outcome::Start
+    );
+    assert_eq!(browser.list(Pane::Tracks).chosen(), Some(2));
+}
+
+#[test]
+fn on_a_phone_the_field_asks_for_the_keyboard_and_the_buttons_share_the_bottom() {
+    let mut browser = phone();
+    let mut fonts = UiFonts::new(None, None);
+    let field = (200, 56 / 2);
+    assert_eq!(browser.spot(field.0, field.1), Some(Spot::Field));
+    browser.press(&mut fonts, field.0, field.1, 1.0);
+    assert_eq!(browser.release(field.0, field.1, false), Outcome::Write);
+    // Enqueue and Play, side by side along the bottom, and the one the place offers too
+    let bottom = 760 - 30;
+    assert_eq!(browser.spot(100, bottom), Some(Spot::Enqueue));
+    assert_eq!(browser.spot(300, bottom), Some(Spot::Play));
+    browser.extra = Some("Refresh".into());
+    assert_eq!(browser.spot(60, bottom), Some(Spot::Extra));
+    assert_eq!(browser.spot(200, bottom), Some(Spot::Enqueue));
+    assert_eq!(browser.spot(340, bottom), Some(Spot::Play));
+    browser.press(&mut fonts, 340, bottom, 1.0);
+    assert_eq!(browser.release(340, bottom, false), Outcome::Play);
+    // no title to drag it by, no corner to size it by, no close button
+    assert_eq!(browser.spot(396, 750), None);
+    assert_eq!(browser.spot(396, 4), None);
+    // a desktop again: its least size, and the mouse picks as it presses
+    browser.set_compact(false);
+    assert!(!browser.compact());
+    assert_eq!(browser.list(Pane::Tracks).row_height(), ROW_H);
+}

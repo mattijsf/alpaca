@@ -9,6 +9,11 @@
 //! rows that show are asked for when it draws ([`Browser::draw`], [`Browser::shown`]).
 //!
 //! Everything is in units from the window's top left corner, as in a panel.
+//!
+//! On a phone the same window is laid out compact ([`Browser::set_compact`]): one list at
+//! a time across the screen, a pick going one list on and Back one list back, a bar on top
+//! with Back and the field, and the buttons along the bottom. A finger scrolls a list by
+//! dragging it, and a tap is what a click is.
 
 mod draw;
 
@@ -57,6 +62,17 @@ const PANES_PART: f32 = 0.42;
 const PANES_LEAST: i32 = 112;
 /// The part tiles take: more, a tile being as high as several rows.
 const TILES_PART: f32 = 0.66;
+/// The compact layout: the bar on top, the field and Back in it, the buttons along the
+/// bottom and the line over them, and the room at the sides.
+const BAR: i32 = 56;
+const BAR_FIELD: i32 = 40;
+const BACK: i32 = 40;
+const FOOT: i32 = 60;
+const FOOT_BUTTON: i32 = 44;
+const STATUS: i32 = 24;
+const SIDES: i32 = 8;
+/// How far a finger goes on a list before it scrolls the list and is no tap.
+const SLOP: i32 = 8;
 
 /// One of the window's four lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +119,8 @@ pub enum Spot {
     Extra,
     /// The corner it is sized by.
     Grip,
+    /// In the compact layout, the button that goes one list back.
+    Back,
 }
 
 /// What a key or the mouse did to the window.
@@ -141,6 +159,19 @@ pub enum Outcome {
     Resized,
     /// The window is to close.
     Close,
+    /// In the compact layout, the field was tapped: the keys are wanted, as a phone's
+    /// keyboard gives them.
+    Write,
+}
+
+/// A finger on a list in the compact layout: where it went down, and the list's first row
+/// then. It is a tap until it moved further than [`SLOP`], and scrolls the list after.
+#[derive(Debug, Clone, Copy)]
+struct Touch {
+    pane: Pane,
+    y: i32,
+    first: usize,
+    scrolled: bool,
 }
 
 /// What the tracks are of, said in a card over them: an album with its cover, an artist,
@@ -216,6 +247,12 @@ pub struct Browser {
     /// corner.
     held: (i32, i32),
     close_left: bool,
+    /// Whether it is laid out for a phone ([`Browser::set_compact`]).
+    compact: bool,
+    /// In the compact layout, the list that shows.
+    front: Pane,
+    /// In the compact layout, the finger on a list.
+    touch: Option<Touch>,
 }
 
 impl Browser {
@@ -250,6 +287,61 @@ impl Browser {
             hover: None,
             held: (0, 0),
             close_left: cfg!(target_os = "macos"),
+            compact: false,
+            front: Pane::Side,
+            touch: None,
+        }
+    }
+
+    /// Lays the window out for a phone, or for a desktop again: see the module's words.
+    /// The compact window starts at the places.
+    pub fn set_compact(&mut self, compact: bool) {
+        self.compact = compact;
+        for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
+            self.list_mut(pane).set_touch(compact);
+        }
+        (self.front, self.touch) = (Pane::Side, None);
+        let (w, h) = self.size;
+        self.set_size(w, h);
+    }
+
+    /// Whether the window is laid out for a phone.
+    pub fn compact(&self) -> bool {
+        self.compact
+    }
+
+    /// In the compact layout, the list that shows.
+    pub fn front(&self) -> Pane {
+        self.front
+    }
+
+    /// In the compact layout, shows `pane` if the place has it.
+    pub fn show(&mut self, pane: Pane) {
+        if self.order().contains(&pane) {
+            (self.front, self.focus) = (pane, pane);
+        }
+    }
+
+    /// In the compact layout, goes one list back. False at the places, where there is
+    /// none before.
+    pub fn back(&mut self) -> bool {
+        let order = self.order();
+        match order.iter().position(|pane| *pane == self.front) {
+            Some(at) if at > 0 => {
+                (self.front, self.focus) = (order[at - 1], order[at - 1]);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// In the compact layout, goes on from `pane` to the list after it, as a pick in it
+    /// does.
+    fn onward(&mut self, pane: Pane) {
+        let order = self.order();
+        let at = order.iter().position(|shown| *shown == pane);
+        if let Some(next) = at.and_then(|at| order.get(at + 1)) {
+            (self.front, self.focus) = (*next, *next);
         }
     }
 
@@ -293,7 +385,9 @@ impl Browser {
 
     /// Gives the window the size `w` by `h`, or the least it can have.
     pub fn set_size(&mut self, w: i32, h: i32) {
-        self.size = (w.max(LEAST.0), h.max(LEAST.1));
+        // a phone's screen is the size it is
+        let least = if self.compact { (1, 1) } else { LEAST };
+        self.size = (w.max(least.0), h.max(least.1));
         self.lay();
     }
 
@@ -302,6 +396,11 @@ impl Browser {
     pub fn set_panes(&mut self, panes: Narrow) {
         self.panes = panes;
         self.lay();
+        // a list the place does not have makes way for the first it has after the places
+        if self.compact && !self.order().contains(&self.front) {
+            let first = self.order().get(1).copied().unwrap_or(Pane::Side);
+            (self.front, self.focus) = (first, first);
+        }
     }
 
     /// Tells the second list to narrow by how it shows: as tiles or as rows, and how
@@ -370,9 +469,19 @@ impl Browser {
         self.focus
     }
 
-    /// Where a list is. The two to narrow by have no room while they do not show.
+    /// Where a list is. The two to narrow by have no room while they do not show. In the
+    /// compact layout every list has the room of the one that shows.
     pub fn rect(&self, pane: Pane) -> Rect {
         let (w, h) = self.size;
+        if self.compact {
+            let head = if self.head.is_some() && pane == Pane::Tracks {
+                HEAD + GAP
+            } else {
+                0
+            };
+            let high = h - BAR - FOOT - STATUS - head;
+            return Rect::new(SIDES, BAR + head, w - 2 * SIDES, high);
+        }
         let left = PAD + SIDE_W + GAP;
         let wide = w - left - PAD;
         let high = h - TOP - BOTTOM;
@@ -411,8 +520,22 @@ impl Browser {
         }
     }
 
-    /// The lists that show, the one the mouse reaches first first.
+    /// The lists that show, the one the mouse reaches first first: in the compact layout
+    /// the one in front.
     fn panes(&self) -> &'static [Pane] {
+        if !self.compact {
+            return self.order();
+        }
+        match self.front {
+            Pane::Side => &[Pane::Side],
+            Pane::Artists => &[Pane::Artists],
+            Pane::Albums => &[Pane::Albums],
+            Pane::Tracks => &[Pane::Tracks],
+        }
+    }
+
+    /// The lists the place has, in the order a pick goes on through them.
+    fn order(&self) -> &'static [Pane] {
         match self.panes {
             Narrow::Two => &[Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks],
             Narrow::One => &[Pane::Side, Pane::Artists, Pane::Tracks],
@@ -422,6 +545,9 @@ impl Browser {
     }
 
     fn close_rect(&self) -> Rect {
+        if self.compact {
+            return Rect::default();
+        }
         if self.close_left {
             Rect::new(18, (TOP - CLOSE_DOT) / 2, CLOSE_DOT, CLOSE_DOT)
         } else {
@@ -429,7 +555,21 @@ impl Browser {
         }
     }
 
+    /// The button that goes one list back, in the compact layout away from the places.
+    fn back_rect(&self) -> Rect {
+        if !self.compact || self.front == Pane::Side {
+            return Rect::default();
+        }
+        Rect::new(SIDES, (BAR - BACK) / 2, BACK, BACK)
+    }
+
     fn field_rect(&self) -> Rect {
+        if self.compact {
+            let back = self.back_rect().width;
+            let left = SIDES + if back > 0 { back + GAP } else { 0 };
+            let wide = self.size.0 - left - SIDES;
+            return Rect::new(left, (BAR - BAR_FIELD) / 2, wide, BAR_FIELD);
+        }
         let right = if self.close_left {
             PAD
         } else {
@@ -443,7 +583,20 @@ impl Browser {
         )
     }
 
+    /// The buttons of the compact layout, which share the width: the one the place
+    /// offers, Enqueue, Play; `at` is the place of one of them from the right.
+    fn foot_rect(&self, at: i32) -> Rect {
+        let (w, h) = self.size;
+        let count = if self.extra.is_some() { 3 } else { 2 };
+        let wide = (w - 2 * SIDES - (count - 1) * GAP) / count;
+        let left = w - SIDES - (at + 1) * wide - at * GAP;
+        Rect::new(left, h - FOOT + (FOOT - FOOT_BUTTON) / 2, wide, FOOT_BUTTON)
+    }
+
     fn button_rect(&self, play: bool) -> Rect {
+        if self.compact {
+            return self.foot_rect(i32::from(!play));
+        }
         let (w, h) = self.size;
         let top = h - BOTTOM + (BOTTOM - BUTTON_H) / 2;
         let right = w - PAD - GRIP - if play { BUTTON_W + GAP } else { 0 };
@@ -457,10 +610,16 @@ impl Browser {
         if self.extra.is_none() {
             return Rect::new(0, 0, 0, 0);
         }
+        if self.compact {
+            return self.foot_rect(2);
+        }
         Rect::new(play.left - GAP - EXTRA_W, play.top, EXTRA_W, BUTTON_H)
     }
 
     fn grip_rect(&self) -> Rect {
+        if self.compact {
+            return Rect::default();
+        }
         let (w, h) = self.size;
         Rect::new(w - GRIP - 2, h - GRIP - 2, GRIP + 2, GRIP + 2)
     }
@@ -478,11 +637,12 @@ impl Browser {
             (self.button_rect(true), Spot::Play),
             (self.button_rect(false), Spot::Enqueue),
             (self.extra_rect(), Spot::Extra),
+            (self.back_rect(), Spot::Back),
         ];
         if let Some((_, spot)) = fixed.iter().find(|(rect, _)| inside(*rect, x, y)) {
             return Some(*spot);
         }
-        if y < TOP {
+        if y < TOP && !self.compact {
             return Some(Spot::Title);
         }
         self.panes().iter().find_map(|pane| {
@@ -510,6 +670,17 @@ impl Browser {
     /// the caret goes there; in a list a row is chosen and the keys go to that list.
     pub fn press(&mut self, fonts: &mut UiFonts, x: i32, y: i32, scale: f32) -> Outcome {
         self.pressed = self.spot(x, y);
+        // a finger on a list picks nothing yet: it may go on to scroll the list
+        if let (true, Some(Spot::In(pane, _))) = (self.compact, self.pressed) {
+            let first = self.list(pane).shown(self.rect(pane).height).0;
+            self.touch = Some(Touch {
+                pane,
+                y,
+                first,
+                scrolled: false,
+            });
+            return Outcome::Nothing;
+        }
         match self.pressed {
             Some(Spot::Field) => {
                 let at = self.place_at(fonts, x, scale);
@@ -551,6 +722,19 @@ impl Browser {
     /// The mouse moved to `x`, `y` with the button down: a press in the field selects up
     /// to there, a list's handle goes along, and the corner sizes the window.
     pub fn drag(&mut self, fonts: &mut UiFonts, x: i32, y: i32, scale: f32) -> Outcome {
+        if let Some(touch) = self.touch.as_mut() {
+            let moved = touch.y - y;
+            if !touch.scrolled && moved.abs() < SLOP {
+                return Outcome::Nothing;
+            }
+            touch.scrolled = true;
+            let (pane, from) = (touch.pane, touch.first);
+            let (list, height) = (self.list(pane), self.rect(pane).height);
+            // the rows go along with the finger, a whole row at a time
+            let rows = moved / list.row_height().max(1);
+            let first = (from as i64 + i64::from(rows) * list.across() as i64).max(0) as usize;
+            return changed(self.list_mut(pane).scroll_to(first, height));
+        }
         match self.pressed {
             Some(Spot::Field) => {
                 let before = self.field.caret();
@@ -580,6 +764,9 @@ impl Browser {
     /// press was the second of two in a row, as a double click is: on a track it plays,
     /// and on a row of another list all the tracks of that row play.
     pub fn release(&mut self, x: i32, y: i32, again: bool) -> Outcome {
+        if self.compact {
+            return self.lift(x, y);
+        }
         let pressed = self.pressed.take();
         for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
             self.list_mut(pane).release();
@@ -625,10 +812,62 @@ impl Browser {
         }
     }
 
+    /// A finger came up at `x`, `y` in the compact layout. A tap on a row picks it and goes
+    /// on to the list after, and on a track plays from it; a tap on a button or the field
+    /// does what a click does, Back goes one list back. A finger that scrolled did that
+    /// and nothing more.
+    fn lift(&mut self, x: i32, y: i32) -> Outcome {
+        let pressed = self.pressed.take();
+        if let Some(touch) = self.touch.take() {
+            if touch.scrolled {
+                return Outcome::Changed;
+            }
+            let pane = touch.pane;
+            let hit = self.list(pane).hit(self.rect(pane), x, y);
+            return match hit {
+                Some(Hit::Row(row) | Hit::Link(row, _)) => {
+                    self.list_mut(pane).pick_alone(row);
+                    self.focus = pane;
+                    if pane == Pane::Tracks {
+                        Outcome::Start
+                    } else {
+                        self.onward(pane);
+                        Outcome::Picked(pane)
+                    }
+                }
+                Some(Hit::Fold(row)) => Outcome::Folded(pane, row),
+                Some(Hit::Head(column)) => {
+                    let list = self.list_mut(pane);
+                    list.sorted = match list.sorted {
+                        Some((at, false)) if at == column => Some((column, true)),
+                        Some((at, true)) if at == column => None,
+                        _ => Some((column, false)),
+                    };
+                    Outcome::Sorted(pane)
+                }
+                _ => Outcome::Changed,
+            };
+        }
+        match pressed {
+            Some(spot) if self.spot(x, y) != Some(spot) => Outcome::Changed,
+            Some(Spot::Back) => {
+                self.back();
+                Outcome::Changed
+            }
+            Some(Spot::Field) => Outcome::Write,
+            Some(Spot::Play) => Outcome::Play,
+            Some(Spot::Enqueue) => Outcome::Enqueue,
+            Some(Spot::Extra) => Outcome::Extra,
+            Some(_) => Outcome::Changed,
+            None => Outcome::Nothing,
+        }
+    }
+
     /// Lets go of what the mouse holds with nothing done, as when the press was only to
     /// pick a row: no button is done, and no name followed.
     pub fn let_go(&mut self) {
         self.pressed = None;
+        self.touch = None;
         for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
             self.list_mut(pane).release();
         }
@@ -657,6 +896,14 @@ impl Browser {
     /// arrows right and left show and hide the rows under the row chosen, where it has
     /// any ([`Outcome::Folded`]). The rest is the field's ([`Field::key`]).
     pub fn key(&mut self, key: &str) -> Outcome {
+        // a phone's Back goes one list back, and from the places closes the window
+        if key == "back" {
+            return if self.back() {
+                Outcome::Changed
+            } else {
+                Outcome::Close
+            };
+        }
         match key {
             "return" => return Outcome::Start,
             "shift+return" => return Outcome::Enqueue,

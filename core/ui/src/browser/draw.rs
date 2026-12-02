@@ -4,7 +4,8 @@
 //! bottom with the buttons, and the corner it is sized by.
 
 use super::{
-    Browser, Pane, Rows, Spot, BOTTOM, GAP, GRIP, HEAD_PAD, HEAD_PICTURE, PAD, SIDE_W, TOP,
+    Browser, Pane, Rows, Spot, BACK, BAR, BOTTOM, FOOT, GAP, GRIP, HEAD_PAD, HEAD_PICTURE, PAD,
+    SIDES, SIDE_W, STATUS, TOP,
 };
 use crate::paint::{Color, Shape};
 use crate::parts;
@@ -20,6 +21,8 @@ const TITLE: f32 = 14.0;
 const HEAD_TITLE: f32 = 17.0;
 /// How far under the top of the tracks their note stands, at most.
 const NOTE_DOWN: f32 = 84.0;
+/// The size of the text of the compact layout's buttons and line, for a finger.
+const COMPACT_TEXT: f32 = 15.0;
 
 /// What gives a row's picture.
 type Cover<'a> = &'a dyn Fn(usize) -> Option<std::sync::Arc<crate::paint::Picture>>;
@@ -41,6 +44,9 @@ impl Browser {
         scale: f32,
         rows: &Rows,
     ) -> Vec<Shape> {
+        if self.compact {
+            return self.draw_compact(fonts, active, scale, rows);
+        }
         let p = self.palette;
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
         let mut out = Pen {
@@ -83,6 +89,19 @@ impl Browser {
         };
         parts::field(&mut out, self.field_rect(), &shown, &mut self.scroll, &p);
 
+        self.draw_lists(&mut out, active, rows);
+        self.draw_note(&mut out);
+        self.draw_head(&mut out, rows.cover.clone());
+        self.draw_bottom(&mut out);
+        // the line around the window, over all of it
+        out.ring(0.0, 0.0, w, h, RADIUS, p.edge);
+        out.shapes
+    }
+
+    /// The lists that show, each with the rows `rows` gives. The list the keys go to has a
+    /// line around it on a desktop, also with no row chosen.
+    fn draw_lists(&mut self, out: &mut Pen, active: bool, rows: &Rows) {
+        let p = self.palette;
         let lists: [(Pane, Row); 4] = [
             (Pane::Side, rows.side),
             (Pane::Artists, rows.artists),
@@ -106,17 +125,61 @@ impl Browser {
             };
             let at = self.rect(pane);
             self.list_mut(pane)
-                .draw(&mut out, at, &p, (lit, over), row, pictures);
-            // the list the keys go to has a line around it, also with no row chosen
-            let ring = if lit { p.accent.alpha(150) } else { Color(0) };
+                .draw(out, at, &p, (lit, over), row, pictures);
+            let ring = if lit && !self.compact {
+                p.accent.alpha(150)
+            } else {
+                Color(0)
+            };
             let (x, y) = (at.left as f32, at.top as f32);
             out.ring(x, y, at.width as f32, at.height as f32, 6.0, ring);
         }
+    }
+
+    /// The compact layout as shapes: Back and the field along the top, the list in front
+    /// under them, and the line and the buttons along the bottom. A window of one size
+    /// with one list in front always gives as many shapes.
+    fn draw_compact(
+        &mut self,
+        fonts: &mut UiFonts,
+        active: bool,
+        scale: f32,
+        rows: &Rows,
+    ) -> Vec<Shape> {
+        let p = self.palette;
+        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+        let mut out = Pen {
+            shapes: Vec::new(),
+            fonts,
+            scale,
+        };
+        out.fill(0.0, 0.0, w, h, 0.0, p.window);
+        // Back, as a mark pointing left; not there at the places
+        let ink = if self.front == Pane::Side {
+            Color(0)
+        } else {
+            p.text
+        };
+        let (cx, cy) = ((SIDES + BACK / 2) as f32, BAR as f32 / 2.0);
+        let mark = [(cx + 4.0, cy - 8.0), (cx - 4.0, cy), (cx + 4.0, cy + 8.0)];
+        out.line(&mark, 2.0, ink);
+        let shown = parts::Shown {
+            field: &self.field,
+            placeholder: &self.placeholder,
+            active,
+        };
+        parts::field(&mut out, self.field_rect(), &shown, &mut self.scroll, &p);
+        self.draw_lists(&mut out, active, rows);
         self.draw_note(&mut out);
-        self.draw_head(&mut out, rows.cover.clone());
-        self.draw_bottom(&mut out);
-        // the line around the window, over all of it
-        out.ring(0.0, 0.0, w, h, RADIUS, p.edge);
+        if self.front == Pane::Tracks {
+            self.draw_head(&mut out, rows.cover.clone());
+        }
+        // the line over the buttons, and the buttons sharing the width
+        let line = h - (FOOT + STATUS / 2) as f32;
+        let room = w - 2.0 * SIDES as f32;
+        let from = SIDES as f32 + 4.0;
+        out.text(&self.status, from, line, TEXT, false, p.dim, room, Cut::End);
+        self.draw_buttons(&mut out, COMPACT_TEXT);
         out.shapes
     }
 
@@ -194,6 +257,21 @@ impl Browser {
         };
         let room = first.left as f32 - left - GAP as f32;
         out.text(&self.status, left, cy, TEXT, false, p.dim, room, Cut::End);
+        self.draw_buttons(out, TEXT);
+        // three short lines across the corner
+        let lit = self.over(Spot::Grip) || self.pressed == Some(Spot::Grip);
+        let ink = if lit { p.text } else { p.dim.alpha(150) };
+        let reach = GRIP as f32 - 4.0;
+        for step in [0.0, 4.0, 8.0] {
+            let ends = [(w - 5.0, h - reach + step), (w - reach + step, h - 5.0)];
+            out.line(&ends, 1.1, ink);
+        }
+    }
+
+    /// The buttons, their words `size` large: the one the place offers, Play, Enqueue.
+    fn draw_buttons(&self, out: &mut Pen, size: f32) {
+        let p = self.palette;
+        let extra = self.extra.as_deref();
         let buttons = [
             (Spot::Extra, extra, self.extra_rect()),
             (Spot::Play, Some("Play"), self.button_rect(true)),
@@ -215,18 +293,10 @@ impl Browser {
             // the button that plays lightens under the mouse
             let shine = if play && over { p.hover } else { Color(0) };
             out.fill(x, y, bw, bh, SMALL_RADIUS, shine);
-            let wide = out.width(says, TEXT, false);
+            let wide = out.width(says, size, false);
             let ink = if play { p.knob } else { p.text };
             let at = (x + (bw - wide) / 2.0, y + bh / 2.0);
-            out.text(says, at.0, at.1, TEXT, false, ink, bw, Cut::End);
-        }
-        // three short lines across the corner
-        let lit = self.over(Spot::Grip) || self.pressed == Some(Spot::Grip);
-        let ink = if lit { p.text } else { p.dim.alpha(150) };
-        let reach = GRIP as f32 - 4.0;
-        for step in [0.0, 4.0, 8.0] {
-            let ends = [(w - 5.0, h - reach + step), (w - reach + step, h - 5.0)];
-            out.line(&ends, 1.1, ink);
+            out.text(says, at.0, at.1, size, false, ink, bw, Cut::End);
         }
     }
 }
