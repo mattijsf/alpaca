@@ -54,6 +54,26 @@ class LibraryScreenTest {
     }
 
     @Test
+    fun `the covers of the tracks in sight are wanted once, and show once they are read`() {
+        screen().use { screen ->
+            screen.size(1200, 2280, 3f)
+            screen.step()
+            screen.text("ap")
+            screen.step()
+            // the albums, each by a track of it: the one the tracks are on, and the other
+            val wanted = screen.coversWanted()
+            assertEquals(listOf("${PLACE}10", "${PLACE}20"), wanted.map { it.location })
+            assertEquals(emptyList<CoverWanted>(), screen.coversWanted())
+            val red = 0xffff0000.toInt()
+            screen.cover(wanted.first(), IntArray(16) { red }, 4, 4)
+            assertTrue("it draws", screen.step() and LibraryScreen.DREW != 0)
+            val pixels = IntArray(1200 * 2280)
+            screen.pixels(pixels, whole = true)
+            assertTrue("the cover shows", pixels.any { it == red })
+        }
+    }
+
+    @Test
     fun `a closed screen is not asked`() {
         val screen = screen()
         screen.close()

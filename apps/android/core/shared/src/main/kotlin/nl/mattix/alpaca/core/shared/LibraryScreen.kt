@@ -12,6 +12,18 @@ data class ScreenTrack(
     val lengthMs: Int,
 )
 
+/**
+ * A cover the library screen wants read: of the phone's track at [location], as a square of
+ * [side] pixels. The rest says which of the screen's covers it is, to hand it back with.
+ */
+data class CoverWanted(
+    val which: Int,
+    val album: Long,
+    val generation: Long,
+    val side: Int,
+    val location: String,
+)
+
 /** What the library screen asks of the view that shows it. */
 sealed interface ScreenRequest {
     /** To close the screen. */
@@ -108,6 +120,30 @@ class LibraryScreen private constructor(
         }
     }
 
+    /** The covers the screen wants read since it was last asked; each is wanted once. */
+    fun coversWanted(): List<CoverWanted> =
+        PackedReader(CoverNative.screenCovers(open())).list {
+            CoverWanted(which = int(), album = long(), generation = long(), side = int(), location = text())
+        }
+
+    /**
+     * What was read for [wanted]: a picture of [width] by [height] [pixels], `0xAARRGGBB` row
+     * after row, or null pixels for none.
+     */
+    fun cover(
+        wanted: CoverWanted,
+        pixels: IntArray?,
+        width: Int,
+        height: Int,
+    ) {
+        val found = if (pixels != null) FOUND else NONE
+        CoverNative.screenCover(open(), wanted.which, wanted.album, wanted.generation, wanted.side, found, width, height, pixels)
+    }
+
+    /** [wanted] was let go unread: the screen asks for it again while it is in sight. */
+    fun coverLetGo(wanted: CoverWanted) =
+        CoverNative.screenCover(open(), wanted.which, wanted.album, wanted.generation, wanted.side, LET_GO, 0, 0, null)
+
     /** Lets go of the screen. */
     override fun close() {
         if (handle != 0L) ScreenNative.screenClose(handle)
@@ -136,6 +172,10 @@ class LibraryScreen private constructor(
         private const val MOVE = 1
         private const val UP = 2
         private const val CANCEL = 3
+
+        private const val NONE = 0
+        private const val FOUND = 1
+        private const val LET_GO = 2
 
         private const val CLOSE = 1
         private const val KEYBOARD = 2

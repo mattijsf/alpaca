@@ -20,8 +20,8 @@ import nl.mattix.alpaca.core.shared.LibraryScreen
 import nl.mattix.alpaca.core.shared.ScreenRequest
 
 /**
- * Shows a [LibraryScreen]: steps it on every draw and shows its pixels, and hands it the
- * touches and the keyboard's text.
+ * Shows a [LibraryScreen]: steps it on every draw and shows its pixels, hands it the
+ * touches and the keyboard's text, and reads the covers it wants ([PhoneCovers]).
  *
  * The screen is laid out inside the insets set by [inset]; what lies under the system bars is
  * filled with the color of the screen's top row and of its bottom row. What the screen asks of
@@ -37,6 +37,18 @@ class CoreLibraryView(
     private var pixels = IntArray(0)
     private val insets = Rect()
     private val fill = Paint()
+
+    /** Reads the covers the screen wants; what it read is handed over on the main thread. */
+    private val covers =
+        PhoneCovers(
+            context,
+            done = { wanted, picture ->
+                val (w, h) = (picture?.width ?: 0) to (picture?.height ?: 0)
+                val pixels = picture?.let { IntArray(w * h).also { into -> it.getPixels(into, 0, w, 0, 0, w, h) } }
+                post { if (isAttachedToWindow) screen.cover(wanted, pixels, w, h).also { invalidate() } }
+            },
+            letGo = { wanted -> post { if (isAttachedToWindow) screen.coverLetGo(wanted) } },
+        )
 
     /** The text the keyboard is composing, sent to the screen already; replaced as it changes. */
     private var composing = ""
@@ -86,6 +98,7 @@ class CoreLibraryView(
             canvas.drawBitmap(shown, insets.left.toFloat(), insets.top.toFloat(), null)
         }
         screen.taken().forEach(::asked)
+        covers.want(screen.coversWanted())
         if (flags and LibraryScreen.MOVING != 0) {
             postInvalidateOnAnimation()
         } else if (flags and LibraryScreen.BUSY != 0) {
@@ -234,6 +247,9 @@ class CoreLibraryView(
     }
 
     private fun keyboard() = context.getSystemService(InputMethodManager::class.java)
+
+    /** The view is done with: covers are read no more. */
+    fun release() = covers.close()
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()

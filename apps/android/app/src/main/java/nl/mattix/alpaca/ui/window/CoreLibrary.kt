@@ -82,6 +82,7 @@ fun CoreLibrary(
                 }.also { view = it }
             },
             update = { it.inset(left, top, right, bottom) },
+            onRelease = { it.release() },
             modifier = modifier,
         )
     }

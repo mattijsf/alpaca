@@ -903,6 +903,11 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-02, the library's covers on a phone: which covers the window wants and those it
+  keeps are `alpaca-browse`'s (`Covers`, `Window::pictures`), read by the host's `Reader`.
+  The desktop's reads files and sources as before; Android's view reads the phone's media
+  index off the main thread (`loadThumbnail`, before Android 10 the picture a file
+  carries). No change to what the desktop does.
 - 2026-12-02, Android: the main menu has one Media Library entry; which source it shows is
   picked in the library, which lists them all.
 - 2026-12-02, a phone's library lists follow the finger by part of a row, and a list let
