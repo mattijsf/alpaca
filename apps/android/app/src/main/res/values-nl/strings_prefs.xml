@@ -52,6 +52,8 @@
     <string name="prefs_lists_row_classic">Klassiek</string>
     <string name="prefs_lists_row_roomy">Ruim</string>
     <string name="prefs_lists_row_large">Groot</string>
+    <string name="prefs_lists_core_library_title">Nieuwe bibliotheek</string>
+    <string name="prefs_lists_core_library_about">Een voorproefje van de bibliotheek zoals Alpaca die op elk systeem tekent. Voorlopig alleen de muziek op de telefoon.</string>
     <string name="prefs_lists_marks_title">Bron in de afspeellijst</string>
     <string name="prefs_lists_marks_off_about">De rijen van de afspeellijst laten niet zien welke bron ze speelt.</string>
     <string name="prefs_lists_marks_before_about">Elke rij toont het merkje van zijn bron tussen het nummer en de titel.</string>

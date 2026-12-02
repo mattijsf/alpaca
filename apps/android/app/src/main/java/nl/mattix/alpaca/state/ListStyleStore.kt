@@ -54,6 +54,7 @@ class ListStyleStore(
     private var currentMarks by mutableStateOf(named(prefs.getString(MARKS, null), MarkPlace.OFF))
     private var currentOrder by mutableStateOf(named(prefs.getString(ALBUM_ORDER, null), AlbumOrder.TITLE))
     private var currentRowFormat by mutableStateOf(prefs.getString(ROW_FORMAT, null)?.let(RowFormat::parse) ?: RowFormat.DEFAULT)
+    private var currentCoreLibrary by mutableStateOf(prefs.getBoolean(CORE_LIBRARY, false))
 
     var font: ListFont
         get() = currentFont
@@ -93,6 +94,14 @@ class ListStyleStore(
             prefs.edit().putString(ROW_FORMAT, value.encode()).apply()
         }
 
+    /** Whether the library opens as the shared core draws it, in place of the skinned window; off until the listener asks. */
+    var coreLibrary: Boolean
+        get() = currentCoreLibrary
+        set(value) {
+            currentCoreLibrary = value
+            prefs.edit().putBoolean(CORE_LIBRARY, value).apply()
+        }
+
     companion object {
         private const val PREFS = "liststyle"
         private const val FONT = "font"
@@ -100,6 +109,7 @@ class ListStyleStore(
         private const val MARKS = "marks"
         private const val ALBUM_ORDER = "albumorder"
         private const val ROW_FORMAT = "rowformat"
+        private const val CORE_LIBRARY = "corelibrary"
 
         /** The skin's letters, so a skin dresses the lists as it does the main window. */
         val DEFAULT_FONT = ListFont.SKIN

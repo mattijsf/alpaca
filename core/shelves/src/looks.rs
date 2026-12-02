@@ -181,10 +181,14 @@ impl Picked<'_> {
             if shelf.row == FILES || other {
                 continue;
             }
-            let Some(source) = source(sources, shelf).filter(|_| rested) else {
-                look.asking |= !rested;
+            // a shelf with no source to ask, as a catalog of the phone's, has only the index
+            let Some(source) = source(sources, shelf) else {
                 continue;
             };
+            if !rested {
+                look.asking = true;
+                continue;
+            }
             let Some(answer) = asks.get(source, &question, FOUND) else {
                 look.asking = true;
                 continue;

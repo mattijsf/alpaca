@@ -75,6 +75,7 @@ import nl.mattix.alpaca.ui.theme.rememberSkinColorScheme
 import nl.mattix.alpaca.ui.welcome.WelcomeChoice
 import nl.mattix.alpaca.ui.welcome.WelcomeDialog
 import nl.mattix.alpaca.ui.window.ClassicStack
+import nl.mattix.alpaca.ui.window.CoreLibrary
 import nl.mattix.alpaca.ui.window.EQ_H
 import nl.mattix.alpaca.ui.window.LibraryWindow
 import nl.mattix.alpaca.ui.window.LocalSurfaceScreen
@@ -532,7 +533,9 @@ private fun FloatingWindows(
                 }
 
                 WindowStore.LIBRARY -> {
-                    if (s.libraryOpen) {
+                    if (s.libraryOpen && vm.listStyleStore.coreLibrary) {
+                        CoreLibrary(vm, libraryAccess, Modifier.fillMaxSize().zIndex(z))
+                    } else if (s.libraryOpen) {
                         LibraryWindow(vm, skin, scale, libraryAccess, Modifier.fillMaxSize().zIndex(z))
                     }
                 }

@@ -47,14 +47,7 @@ internal class PhoneRows(
             trackCount = found.tracks.toInt(),
         )
 
-    fun track(found: IndexTrack) =
-        Track(
-            id = MEDIA + found.location.removePrefix(PLACE),
-            artist = found.artist,
-            title = found.title,
-            durationMs = found.lengthMs.toLong(),
-            uri = found.location,
-        )
+    fun track(found: IndexTrack) = track(found.location, found.artist, found.title, found.lengthMs)
 
     /** The artist an id of [artist] names; null for an id that is not one of these. */
     fun artistNamed(id: String): String? = id.takeIf { it.startsWith(ARTIST) }?.removePrefix(ARTIST)
@@ -84,6 +77,20 @@ internal class PhoneRows(
         }
 
     companion object {
+        /** The phone's track at [location], as a list of the player has it. */
+        fun track(
+            location: String,
+            artist: String,
+            title: String,
+            lengthMs: Int,
+        ) = Track(
+            id = MEDIA + location.removePrefix(PLACE),
+            artist = artist,
+            title = title,
+            durationMs = lengthMs.toLong(),
+            uri = location,
+        )
+
         private val VARIOUS = LibraryNames.fold(MusicIndex.VARIOUS)
 
         /** What the address of every music file on the phone starts with; its id in the phone's media index follows. */

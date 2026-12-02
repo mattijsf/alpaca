@@ -33,6 +33,8 @@ pub enum Asked {
     Play(Vec<Track>, Option<usize>),
     /// To add these tracks after what the playlist has.
     Enqueue(Vec<Track>),
+    /// To give the keys, as a phone's keyboard does: its field was tapped.
+    Write,
 }
 
 /// The music sources there are, and those of them, by their ids, that nobody is signed in
@@ -128,6 +130,7 @@ impl Window {
         }
         match outcome {
             Outcome::Close => Asked::Close,
+            Outcome::Write => Asked::Write,
             Outcome::Extra if !again => Asked::Folders,
             Outcome::Play | Outcome::Start if !tracks.is_empty() => Asked::Play(tracks, from),
             Outcome::Enqueue if !tracks.is_empty() => Asked::Enqueue(tracks),

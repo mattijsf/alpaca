@@ -49,6 +49,9 @@ data class ListPrefs(
     val knownFields: suspend () -> Set<TrackField> = { TrackField.entries.filter { it.onTrack }.toSet() },
     /** The song playing, with what the library's index knows of it, for the preview; null when there is none. */
     val playing: suspend () -> Pair<Track, TrackInfo?>? = { null },
+    /** Mirrors [ListStyleStore.coreLibrary]. */
+    val coreLibrary: Boolean = false,
+    val onCoreLibrary: (Boolean) -> Unit = {},
 )
 
 /** The choices as [vm] has them: they show the render state, and a change goes to the store that state follows. */
@@ -71,6 +74,8 @@ internal fun listPrefsOf(vm: WinampViewModel) =
                 track to uri?.let { withContext(Dispatchers.IO) { Libraries.infoOf(vm.getApplication(), listOf(it))[it] } }
             }
         },
+        coreLibrary = vm.listStyleStore.coreLibrary,
+        onCoreLibrary = { vm.listStyleStore.coreLibrary = it },
     )
 
 @Composable
@@ -155,6 +160,17 @@ private fun <T : Enum<T>> ChoiceRow(
         Text(about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** Whether the library opens as the shared core draws it; see [ListStyleStore.coreLibrary]. */
+@Composable
+fun CoreLibraryRow(prefs: ListPrefs) =
+    SwitchRow(
+        title = stringResource(R.string.prefs_lists_core_library_title),
+        summary = stringResource(R.string.prefs_lists_core_library_about),
+        checked = prefs.coreLibrary,
+        tag = "prefs.lists.corelibrary",
+        onChange = prefs.onCoreLibrary,
+    )
 
 /** Where the playlist's rows show their source's mark, offered once there is more than one source. */
 @Composable

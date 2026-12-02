@@ -12,8 +12,14 @@ name = "alpaca_android"
 crate-type = ["cdylib"]
 
 [dependencies]
+alpaca-browse = { workspace = true }
 alpaca-library = { workspace = true }
+alpaca-shelves = { workspace = true }
+alpaca-ui = { workspace = true }
 jni = "0.22"
+
+[dev-dependencies]
+alpaca-scratch = { workspace = true }
 
 [lints]
 workspace = true

@@ -52,6 +52,8 @@
     <string name="prefs_lists_row_classic">Klassisch</string>
     <string name="prefs_lists_row_roomy">Luftig</string>
     <string name="prefs_lists_row_large">Groß</string>
+    <string name="prefs_lists_core_library_title">Neue Medienbibliothek</string>
+    <string name="prefs_lists_core_library_about">Eine Vorschau der Medienbibliothek, wie Alpaca sie auf jedem System zeichnet. Vorerst nur die Musik auf dem Telefon.</string>
     <string name="prefs_lists_marks_title">Quelle in der Playlist</string>
     <string name="prefs_lists_marks_off_about">Die Zeilen der Playlist zeigen nicht, welche Quelle sie spielt.</string>
     <string name="prefs_lists_marks_before_about">Jede Zeile zeigt das Zeichen ihrer Quelle zwischen Nummer und Titel.</string>

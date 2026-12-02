@@ -858,6 +858,28 @@ fn on_a_phone_one_list_shows_at_a_time_and_a_tap_goes_on_to_the_next() {
 }
 
 #[test]
+fn on_a_phone_a_search_typed_at_the_places_shows_the_tracks() {
+    let mut browser = phone();
+    assert_eq!(browser.typed("ap"), Outcome::Typed);
+    assert_eq!(browser.front(), Pane::Tracks);
+    // a search typed further on leaves the list shown
+    browser.show(Pane::Artists);
+    assert_eq!(browser.typed("p"), Outcome::Typed);
+    assert_eq!(browser.front(), Pane::Artists);
+    // a field emptied at the places stays there
+    while browser.back() {}
+    assert_eq!(browser.front(), Pane::Side);
+    browser.key("end");
+    for _ in 0..2 {
+        assert_eq!(browser.key("delete"), Outcome::Typed);
+        assert_eq!(browser.front(), Pane::Tracks, "something is typed");
+        while browser.back() {}
+    }
+    assert_eq!(browser.key("delete"), Outcome::Typed);
+    assert_eq!(browser.front(), Pane::Side, "nothing is typed");
+}
+
+#[test]
 fn on_a_phone_a_place_with_fewer_lists_goes_straight_on_to_what_it_has() {
     let mut browser = phone();
     let at = phone_row(&browser, 0);

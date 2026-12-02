@@ -22,7 +22,7 @@ alpaca-ui:
 alpaca-skin:
 alpaca-app: alpaca-dsp alpaca-sources alpaca-library alpaca-shelves alpaca-browse alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
 alpaca-desktop: alpaca-app alpaca-player
-alpaca-android: alpaca-library
+alpaca-android: alpaca-browse alpaca-library alpaca-shelves alpaca-ui
 # for tests only: every crate may name it under its dev-dependencies
 alpaca-scratch:
 

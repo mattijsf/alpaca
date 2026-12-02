@@ -56,12 +56,15 @@ object Libraries {
     fun phone(context: Context): IndexedPhoneLibrary =
         synchronized(this) {
             phone ?: IndexedPhoneLibrary
-                .of(context, lazy { MusicIndex.openOrStartOver(File(context.applicationContext.noBackupFilesDir, MUSIC_FILE)) })
+                .of(context, lazy { MusicIndex.openOrStartOver(musicFile(context)) })
                 .also {
                     it.follow(context.applicationContext)
                     phone = it
                 }
         }
+
+    /** The file of the index the phone's music is in; the library the core draws reads it too. */
+    fun musicFile(context: Context): File = File(context.applicationContext.noBackupFilesDir, MUSIC_FILE)
 
     /**
      * Drops one source's cached library, so the next call builds it again (after a sign-in or

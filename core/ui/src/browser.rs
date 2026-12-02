@@ -964,7 +964,7 @@ impl Browser {
         if was == self.field.text() {
             Outcome::Changed
         } else {
-            Outcome::Typed
+            self.searched()
         }
     }
 
@@ -975,8 +975,17 @@ impl Browser {
         if was == self.field.text() {
             Outcome::Nothing
         } else {
-            Outcome::Typed
+            self.searched()
         }
+    }
+
+    /// What is typed changed. In the compact layout a search typed at the places shows
+    /// the tracks it finds, as the places alone would show nothing of it.
+    fn searched(&mut self) -> Outcome {
+        if self.compact && self.front == Pane::Side && !self.field.text().is_empty() {
+            self.show(Pane::Tracks);
+        }
+        Outcome::Typed
     }
 
     fn over(&self, spot: Spot) -> bool {

@@ -296,6 +296,9 @@ class WinampViewModel
                 words = words,
             )
 
+        /** What the library the core draws asks of the player; see [ListStyleStore.coreLibrary]. */
+        val coreLibraryPlay = CoreLibraryPlay(facade)
+
         /** The media library window: artists, albums, lists and radio. */
         val libraryOps =
             LibraryOps(

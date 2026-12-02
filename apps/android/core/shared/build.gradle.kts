@@ -45,7 +45,7 @@ val repo: File = rootDir.parentFile.parentFile
 val cargoHome = File(System.getProperty("user.home"), ".cargo/bin")
 val cargo = cargoHome.resolve("cargo").takeIf { it.canExecute() }?.absolutePath ?: "cargo"
 // the crates the library is built from; a change in any of them builds it again
-val crates = listOf("core/android", "core/library")
+val crates = listOf("core/android", "core/browse", "core/library", "core/shelves", "core/sources", "core/ui")
 
 fun Exec.fromTheWorkspace() {
     workingDir = repo

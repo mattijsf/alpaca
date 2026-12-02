@@ -58,6 +58,8 @@
     <string name="prefs_lists_row_roomy">Roomy</string>
     <string name="prefs_lists_row_large">Large</string>
     <!-- ListPrefs.kt: the mark of a row's source in the playlist, offered with more than one source -->
+    <string name="prefs_lists_core_library_title">New library look</string>
+    <string name="prefs_lists_core_library_about">A preview of the library as Alpaca draws it on every system. For now it shows the phone\'s music only.</string>
     <string name="prefs_lists_marks_title">Source in the playlist</string>
     <string name="prefs_lists_marks_off_about">Playlist rows do not say which source plays them.</string>
     <string name="prefs_lists_marks_before_about">Each row shows its source\'s mark between its number and its title.</string>

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The core for Android: `libalpaca_android.so`, a JNI library the Kotlin app asks. Its
-//! surface is the static native methods of `nl.mattix.alpaca.core.shared.Native`, which the
-//! Kotlin classes of the app's `:core:shared` module wrap; nothing else on the Kotlin side
-//! names them.
+//! surface is the static native methods of `nl.mattix.alpaca.core.shared.Native` (the index)
+//! and `ScreenNative` (the window), which the Kotlin classes of the app's `:core:shared`
+//! module wrap; nothing else on the Kotlin side names them.
 //!
-//! So far it has the Media Library's index ([`alpaca_library`]): opened, brought up to
-//! date with what the phone lists, and asked for the rows a window shows.
+//! It has the Media Library's index ([`alpaca_library`]): opened, brought up to date with
+//! what the phone lists, and asked for the rows a window shows ([`index`]); and the
+//! library's window the desktop shows, laid out for a phone ([`screen`]): its pixels for
+//! a view to show, and the view's touches and keys.
 //!
 //! A question and its answer cross the boundary once each, as a packed buffer (`packed.rs`):
 //! a call per field of a track would cost more than the question. What the app is asked
@@ -21,3 +23,4 @@
 mod asked;
 pub mod index;
 mod packed;
+pub mod screen;

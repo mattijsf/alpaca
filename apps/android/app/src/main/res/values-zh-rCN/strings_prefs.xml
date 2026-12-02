@@ -52,6 +52,8 @@
     <string name="prefs_lists_row_classic">经典</string>
     <string name="prefs_lists_row_roomy">宽松</string>
     <string name="prefs_lists_row_large">大</string>
+    <string name="prefs_lists_core_library_title">新版媒体库</string>
+    <string name="prefs_lists_core_library_about">预览 Alpaca 在各个系统上绘制的媒体库。目前只显示手机上的音乐。</string>
     <string name="prefs_lists_marks_title">播放列表中的音乐源</string>
     <string name="prefs_lists_marks_off_about">播放列表的行不显示由哪个音乐源播放。</string>
     <string name="prefs_lists_marks_before_about">每行在序号和标题之间显示其音乐源的标记。</string>

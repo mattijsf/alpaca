@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use alpaca_library::{Group, Index, Kind, Sort, Track, View};
+use alpaca_library::{Group, Index, Kind, Sort, Track, View, FILES};
 use alpaca_ui::browser::{Browser, Narrow, Pane};
 use alpaca_ui::paint::Shape;
 use alpaca_ui::{Canvas, Rect};
@@ -106,6 +106,9 @@ pub struct Window {
     /// The sources: the files first, then the music sources in their order. Empty while
     /// the files are all the library has.
     pub sources: Vec<Shelf>,
+    /// Whether the listener's files are among the sources: not on a phone, whose music
+    /// is a catalog of the index.
+    pub files: bool,
     /// How many of the tracks' rows are the index's: those after them are `beyond`.
     pub indexed: usize,
     /// The tracks the window shows that the index does not hold: a playlist's, or what a
@@ -251,6 +254,7 @@ impl Window {
             wanted: None,
             shown: None,
             sources: Vec::new(),
+            files: true,
             indexed: 0,
             beyond: Vec::new(),
             lists: Vec::new(),
@@ -302,6 +306,9 @@ impl Window {
     /// that says which a track is of. With no music source there is neither.
     pub fn sources(&mut self, index: &Index) {
         self.sources = alpaca_shelves::shelves(index.catalogs().unwrap_or_default());
+        if !self.files {
+            self.sources.retain(|shelf| shelf.row != FILES);
+        }
         // a source that is no more leaves all the music picked
         if !self.lay_side() {
             self.picked(index, Pane::Side);

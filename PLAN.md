@@ -903,6 +903,11 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-02, Android: the library the core draws opens in place of the skinned one when
+  Preferences > Player > Lists > New library look is on (off by default). A view shows the
+  window's pixels and hands it touches and the keyboard; the phone's music only, no covers,
+  rows scroll a whole row at a time. Drawn on the Pixel by a device test with its own fonts;
+  a search typed at the places shows the tracks it finds.
 - 2026-12-02, what a host does with the library's window (a press acted on, its line,
   its drawing) is the window's, for a phone to host it as the desktop does.
 - 2026-12-02, the library's browser has a layout for a phone's screen.

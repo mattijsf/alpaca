@@ -26,7 +26,11 @@ dependencies = [
 name = "alpaca-android"
 version = "0.1.0"
 dependencies = [
+ "alpaca-browse",
  "alpaca-library",
+ "alpaca-scratch",
+ "alpaca-shelves",
+ "alpaca-ui",
  "jni 0.22.4",
 ]
 

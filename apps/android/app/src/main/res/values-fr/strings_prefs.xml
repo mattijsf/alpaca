@@ -52,6 +52,8 @@
     <string name="prefs_lists_row_classic">Classique</string>
     <string name="prefs_lists_row_roomy">Aérée</string>
     <string name="prefs_lists_row_large">Grande</string>
+    <string name="prefs_lists_core_library_title">Nouvelle médiathèque</string>
+    <string name="prefs_lists_core_library_about">Un aperçu de la médiathèque telle qu’Alpaca la dessine sur chaque système. Pour l’instant, seulement la musique du téléphone.</string>
     <string name="prefs_lists_marks_title">Source dans la liste de lecture</string>
     <string name="prefs_lists_marks_off_about">Les lignes de la liste de lecture ne disent pas quelle source les lit.</string>
     <string name="prefs_lists_marks_before_about">Chaque ligne montre la marque de sa source entre son numéro et son titre.</string>
