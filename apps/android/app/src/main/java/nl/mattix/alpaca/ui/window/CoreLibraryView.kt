@@ -23,8 +23,9 @@ import nl.mattix.alpaca.core.shared.ScreenRequest
  * Shows a [LibraryScreen]: steps it on every draw and shows its pixels, hands it the
  * touches and the keyboard's text, and reads the covers it wants ([PhoneCovers]).
  *
- * The screen is laid out inside the insets set by [inset]; what lies under the system bars is
- * filled with the color of the screen's top row and of its bottom row. What the screen asks of
+ * The screen is laid out clear of the system bars and the keyboard, as [inset] tells them, where
+ * they lie over the view; what lies under them is filled with the color of the screen's top row
+ * and of its bottom row. What the screen asks of
  * the app goes to [answer]. Every call to the screen is on the main thread.
  */
 @SuppressLint("ViewConstructor") // made from code only, with the screen it shows
@@ -35,6 +36,11 @@ class CoreLibraryView(
 ) : View(context) {
     private var bitmap: Bitmap? = null
     private var pixels = IntArray(0)
+
+    /** What the system bars and the keyboard take of the window, as it was last told. */
+    private val bars = Rect()
+
+    /** What they take of this view: none where a parent keeps the view clear of them. */
     private val insets = Rect()
     private val fill = Paint()
 
@@ -58,7 +64,7 @@ class CoreLibraryView(
         isFocusableInTouchMode = true
     }
 
-    /** The system bars take [left], [top], [right] and [bottom] pixels of the view. */
+    /** The system bars and the keyboard take [left], [top], [right] and [bottom] pixels of the window. */
     fun inset(
         left: Int,
         top: Int,
@@ -66,9 +72,20 @@ class CoreLibraryView(
         bottom: Int,
     ) {
         val next = Rect(left, top, right, bottom)
-        if (next == insets) return
-        insets.set(next)
+        if (next == bars) return
+        bars.set(next)
         resize()
+    }
+
+    override fun onLayout(
+        changed: Boolean,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+    ) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (changed) resize()
     }
 
     override fun onSizeChanged(
@@ -79,6 +96,15 @@ class CoreLibraryView(
     ) = resize()
 
     private fun resize() {
+        // the part of the bars over this view, by where it is in the window
+        val at = IntArray(2).also(::getLocationInWindow)
+        val (windowW, windowH) = rootView.width to rootView.height
+        insets.set(
+            (bars.left - at[0]).coerceAtLeast(0),
+            (bars.top - at[1]).coerceAtLeast(0),
+            (at[0] + width - (windowW - bars.right)).coerceAtLeast(0),
+            (at[1] + height - (windowH - bars.bottom)).coerceAtLeast(0),
+        )
         val w = (width - insets.left - insets.right).coerceAtLeast(0)
         val h = (height - insets.top - insets.bottom).coerceAtLeast(0)
         if (w > 0 && h > 0) screen.size(w, h, resources.displayMetrics.density)
