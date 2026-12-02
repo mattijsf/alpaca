@@ -538,7 +538,8 @@ one of them steps the clocks (`WinampState.clocksTurn`).
   opens from it at once, also without a network, and the source is asked again behind it
   when the answer is an hour old or was not asked since the app started. A sign-out drops
   what is kept of that source. The file holds nothing that cannot be read again, so a
-  schema change empties it.
+  schema change empties it; the change from schema 4 alone keeps it, and takes out only
+  the phone's rows that schema had.
 - **Folders and genres.** The phone's genres come from the shared index, its folders
   from the phone's media index itself (`PhoneShelfReader.folders`), since the shared index
   files folders only for music it reads from a disk. A source gives folders and

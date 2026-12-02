@@ -609,7 +609,17 @@ class LibraryIndex(
             db: SQLiteDatabase,
             oldVersion: Int,
             newVersion: Int,
-        ) = startOver(db)
+        ) = if (oldVersion == WITH_PHONE) withoutPhone(db) else startOver(db)
+
+        /**
+         * A file of schema [WITH_PHONE] has these tables with the same columns, rows of the
+         * phone's music among them and a table `shelf` besides: those go. What the sources
+         * answered stays, so their pages open at once after the update as they did before it.
+         */
+        private fun withoutPhone(db: SQLiteDatabase) {
+            for (table in TABLES) db.delete(table, "source = ?", arrayOf(PHONE))
+            db.execSQL("DROP TABLE IF EXISTS shelf")
+        }
 
         override fun onDowngrade(
             db: SQLiteDatabase,
@@ -630,6 +640,10 @@ class LibraryIndex(
 
         /** The index's schema; raising it empties the index, which is read again. */
         private const val SCHEMA = 5
+
+        /** The schema that kept the phone's music here too, under the source [PHONE]. */
+        private const val WITH_PHONE = 4
+        private const val PHONE = "phone"
 
         /** The tables that hold a source's rows. */
         private val TABLES = listOf("stored", "artist", "album", "artist_album", "track", "grouping")

@@ -3,6 +3,7 @@
 package nl.mattix.alpaca.state
 
 import android.app.Application
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import nl.mattix.alpaca.core.model.LibraryGroup
 import nl.mattix.alpaca.core.model.Track
@@ -12,6 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 /** What the library keeps of a source behind a server: stored a piece at a time, read back in order. */
 @RunWith(RobolectricTestRunner::class)
@@ -44,13 +46,16 @@ class LibraryIndexTest {
     private val dummy = album("l1", "Dummy", "a1", "Portishead", 3)
     private val mezzanine = album("l2", "Mezzanine", "a2", "Massive Attack", 2)
 
-    /** Two artists with an album each, as a source [source] answered them. */
-    private fun store(source: String = SOURCE) {
-        index.storeArtists(source, listOf(artist("a1", "Portishead", 1, 3), artist("a2", "Massive Attack", 1, 2)), at)
-        index.storeAlbums(source, listOf(mezzanine, dummy), at)
-        index.storeArtistAlbums(source, "a1", listOf(dummy), at)
-        index.storeArtistAlbums(source, "a2", listOf(mezzanine), at)
-        index.storeTracks(
+    /** Two artists with an album each, as a source [source] answered them, stored in [into]. */
+    private fun store(
+        source: String = SOURCE,
+        into: LibraryIndex = index,
+    ) {
+        into.storeArtists(source, listOf(artist("a1", "Portishead", 1, 3), artist("a2", "Massive Attack", 1, 2)), at)
+        into.storeAlbums(source, listOf(mezzanine, dummy), at)
+        into.storeArtistAlbums(source, "a1", listOf(dummy), at)
+        into.storeArtistAlbums(source, "a2", listOf(mezzanine), at)
+        into.storeTracks(
             source,
             "l1",
             "Dummy",
@@ -61,7 +66,7 @@ class LibraryIndexTest {
             ),
             at,
         )
-        index.storeTracks(
+        into.storeTracks(
             source,
             "l2",
             "Mezzanine",
@@ -184,6 +189,47 @@ class LibraryIndexTest {
 
         assertEquals(emptyList<LibraryGroup>(), index.storedGroups("source:example", LibraryIndex.Piece.GENRES))
         assertNull(index.stored("source:example", LibraryIndex.Piece.FOLDERS))
+    }
+
+    @Test
+    fun `a file of the schema before keeps what the sources answered and loses the phone's rows`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val file = File(app.noBackupFilesDir, "before.db")
+        // a file as schema 4 left it: these tables, the phone's music among the rows, and `shelf`
+        val before = LibraryIndex(app, file.name)
+        store(into = before)
+        before.storeArtists("phone", listOf(artist("p1", "Local", 1, 1)), at)
+        before.storeAlbums("phone", listOf(album("pl", "Tapes", "p1", "Local", 1)), at)
+        before.storeTracks("phone", "pl", "Tapes", listOf(track("p9", "Local", "Demo")), at)
+        assertEquals(listOf("Demo"), before.tracks("phone", "pl").map { it.title })
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("CREATE TABLE shelf (source TEXT PRIMARY KEY, stamp TEXT NOT NULL)")
+            db.execSQL("INSERT INTO shelf VALUES ('phone', 's1')")
+            db.version = 4
+        }
+
+        val updated = LibraryIndex(app, file.name)
+
+        assertEquals(listOf("Massive Attack", "Portishead"), updated.artists(SOURCE).map { it.name })
+        assertEquals(listOf("Mysterons", "Sour Times", "Glory Box"), updated.tracks(SOURCE, "l1").map { it.title })
+        assertEquals(at, updated.stored(SOURCE, LibraryIndex.Piece.ARTISTS))
+        assertEquals(emptyList<Any>(), updated.artists("phone"))
+        assertEquals(emptyList<Any>(), updated.tracks("phone", "pl"))
+        assertNull(updated.stored("phone", LibraryIndex.Piece.ARTISTS))
+        assertEquals(emptyMap<String, TrackInfo>(), updated.infoOf(listOf("x:p9")))
+    }
+
+    @Test
+    fun `a file of an older schema starts empty`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val file = File(app.noBackupFilesDir, "older.db")
+        store(into = LibraryIndex(app, file.name))
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = 3 }
+
+        val updated = LibraryIndex(app, file.name)
+
+        assertEquals(emptyList<Any>(), updated.artists(SOURCE))
+        assertNull(updated.stored(SOURCE, LibraryIndex.Piece.ARTISTS))
     }
 
     private companion object {
