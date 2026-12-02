@@ -255,6 +255,8 @@ fn check_browser_as(
     // the albums have pictures: one has a cover, a square of two colors, the other none
     browser.list_mut(Pane::Albums).set_pictured(true);
     browser.list_mut(Pane::Tracks).set_thumbs(true);
+    // a track with no picture shows its album's colors
+    browser.list_mut(Pane::Tracks).set_tint_by(Some(2));
     browser.head = (!tiles).then(|| Head {
         title: "An Album of Some Length 1".into(),
         detail: "Artist Number 2  ·  1991  ·  11 tracks  ·  43 minutes".into(),

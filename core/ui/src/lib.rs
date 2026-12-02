@@ -58,6 +58,7 @@ pub mod panel;
 mod parts;
 mod pen;
 pub mod text;
+pub mod tint;
 pub mod tip;
 
 /// A box of whole pixels or units, by its left and top edge, its width and its height.

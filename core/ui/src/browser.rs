@@ -267,7 +267,12 @@ impl Browser {
             head: None,
             side: List::new(vec![Column::new("", 0)], false),
             artists: List::new(artists, true),
-            albums: List::new(albums, true),
+            albums: {
+                // an album with no cover shows the colors its name picks
+                let mut albums = List::new(albums, true);
+                albums.set_tint_by(Some(0));
+                albums
+            },
             tracks: {
                 let mut tracks = List::new(columns, true);
                 tracks.set_many(true);

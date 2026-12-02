@@ -903,6 +903,10 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-02, an album with no cover shows two soft colors its name picks (`alpaca_ui::tint`),
+  the same on every system: its tile with a faint record over them, its row, the tracks
+  on it and the card over them. Picked by the owner over a record with a colored label,
+  seen side by side on the Pixel.
 - 2026-12-02, the library's covers on a phone: which covers the window wants and those it
   keeps are `alpaca-browse`'s (`Covers`, `Window::pictures`), read by the host's `Reader`.
   The desktop's reads files and sources as before; Android's view reads the phone's media

@@ -214,7 +214,14 @@ impl Browser {
         } else {
             0.0
         };
-        out.image(x + pad, y + pad, side, side, 5.0, cover, p.control);
+        // with no cover yet, or none, two soft colors picked by what the card names
+        match cover {
+            None if head.pictured => {
+                let tint = crate::tint::of(&head.title, crate::tint::dark(p.card));
+                out.gradient((x + pad, y + pad, side, side), 5.0, tint);
+            }
+            cover => out.image(x + pad, y + pad, side, side, 5.0, cover, p.control),
+        }
         let from = x + pad + if head.pictured { side + 12.0 } else { 6.0 };
         let room = (x + w - pad - from).max(0.0);
         let middle = y + h / 2.0;

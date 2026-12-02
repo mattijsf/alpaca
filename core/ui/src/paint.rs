@@ -199,6 +199,18 @@ pub enum Shape {
         /// The box it shows in.
         clip: Rect,
     },
+    /// A box whose corners are round by `radius`, of `from` at its top left going over
+    /// into `to` at its bottom right.
+    Gradient {
+        /// The box.
+        at: Bounds,
+        /// How round its corners are.
+        radius: f32,
+        /// Its color at its top left.
+        from: Color,
+        /// Its color at its bottom right.
+        to: Color,
+    },
     /// The shapes after it, up to the next of these, show only in the box `at`, in
     /// pixels; with none they show anywhere again.
     Clip {
@@ -211,9 +223,10 @@ impl Shape {
     /// The pixels the shape can touch.
     pub fn bounds(&self) -> Rect {
         match self {
-            Shape::Box { at, .. } | Shape::Ring { at, .. } | Shape::Image { at, .. } => {
-                at.pixels(1.0)
-            }
+            Shape::Box { at, .. }
+            | Shape::Ring { at, .. }
+            | Shape::Image { at, .. }
+            | Shape::Gradient { at, .. } => at.pixels(1.0),
             Shape::Shadow { at, blur, .. } => at.pixels(*blur + 1.0),
             Shape::Line { points, width, .. } => {
                 let far = width / 2.0 + 1.0;
@@ -238,6 +251,7 @@ impl Shape {
     fn seen(&self) -> bool {
         let color = match self {
             Shape::Image { .. } | Shape::Clip { .. } => return true,
+            Shape::Gradient { from, to, .. } => return from.a() != 0 || to.a() != 0,
             Shape::Box { color, .. }
             | Shape::Ring { color, .. }
             | Shape::Line { color, .. }
@@ -390,6 +404,12 @@ pub fn draw(canvas: &mut Canvas, fonts: &mut UiFonts, shapes: &[Shape], only: Op
                 *bold,
                 *color,
             ),
+            Shape::Gradient {
+                at,
+                radius,
+                from,
+                to,
+            } => gradient(canvas, area, (*at, *radius), (*from, *to)),
             Shape::Clip { .. } => {}
         }
     }
@@ -407,6 +427,41 @@ fn each(canvas: &mut Canvas, area: Rect, color: Color, covered: impl Fn(f32, f32
                 let i = (y * w + x) as usize;
                 over(&mut canvas.pixels[i], color.0, (c * a + 0.5) as u32);
             }
+        }
+    }
+}
+
+/// Lays the box `at` with corners round by `radius` over the pixels of `area`, of `from` at
+/// its top left going over into `to` at its bottom right.
+fn gradient(
+    canvas: &mut Canvas,
+    area: Rect,
+    (at, radius): (Bounds, f32),
+    (from, to): (Color, Color),
+) {
+    let w = canvas.w;
+    let reach = (at.w + at.h).max(1.0);
+    let channel = |c: Color, shift: u32| ((c.0 >> shift) & 0xff) as f32;
+    for y in area.top..area.bottom() {
+        let py = y as f32 + 0.5;
+        for x in area.left..area.right() {
+            let px = x as f32 + 0.5;
+            let covered = cover(distance(at, radius, px, py));
+            if covered <= 0.0 {
+                continue;
+            }
+            let t = ((px - at.x + py - at.y) / reach).clamp(0.0, 1.0);
+            let mix = |shift: u32| {
+                let c = channel(from, shift) + (channel(to, shift) - channel(from, shift)) * t;
+                (c.round() as u32) << shift
+            };
+            let alpha = channel(from, 24) + (channel(to, 24) - channel(from, 24)) * t;
+            let rgb = mix(16) | mix(8) | mix(0);
+            over(
+                &mut canvas.pixels[(y * w + x) as usize],
+                rgb,
+                (covered * alpha + 0.5) as u32,
+            );
         }
     }
 }

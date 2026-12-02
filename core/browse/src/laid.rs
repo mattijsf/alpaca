@@ -289,6 +289,9 @@ impl Window {
             self.cols = cols;
         }
         tracks.set_thumbs(thumbs);
+        // a track with no picture shows the colors its album's name picks, as its tile
+        let album_at = self.cols.iter().position(|col| *col == Col::Album);
+        tracks.set_tint_by(album_at);
         // the mark of the order follows its column
         let sorted = self.sort.and_then(|(by, turned)| {
             let at = self.cols.iter().position(|col| *col == by)?;

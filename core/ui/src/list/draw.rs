@@ -86,7 +86,8 @@ impl List {
             // the picture, or the place of one
             let has = self.pictured() && there;
             let shown = if has { picture(index) } else { None };
-            self.draw_picture(out, p, (x, top), (has, shown));
+            let name = self.tint_name(&cells);
+            self.draw_picture(out, p, (x, top), (has, shown), name);
             // or the icon, and the mark at the row's end
             if !self.icons.is_empty() {
                 let row = (x, top, w, high as f32);
@@ -174,13 +175,40 @@ impl List {
         p: &Palette,
         (x, top): (f32, f32),
         (has, shown): (bool, Option<Arc<Picture>>),
+        name: Option<&str>,
     ) {
-        let blank = if has { p.control } else { Color(0) };
         let side = self.side() as f32;
         let edge = (self.row_height() as f32 - side) / 2.0;
         let round = if self.picture > THUMB { 4.0 } else { 3.0 };
         let at = (x + INSET as f32, top + edge);
-        out.image(at.0, at.1, side, side, round, shown, blank);
+        Self::draw_cover(out, p, (at.0, at.1, side, round), (has, shown), name);
+    }
+
+    /// The text that picks the colors of what stands for a row's picture: the row's
+    /// name for a tile, else what the column the list is tinted by says.
+    fn tint_name<'c>(&self, cells: &'c [String]) -> Option<&'c str> {
+        let column = if self.tiles { Some(0) } else { self.tint_by };
+        Some(cells.get(column?).map_or("", String::as_str))
+    }
+
+    /// A cover in the square at `x`, `y`, `side` units a side with corners round by
+    /// `round`: `shown`, or with none two soft colors picked by `name` ([`crate::tint`]),
+    /// or a gray square without a name; nothing for a row that is not there (`has`
+    /// false). One shape.
+    fn draw_cover(
+        out: &mut Pen,
+        p: &Palette,
+        (x, y, side, round): (f32, f32, f32, f32),
+        (has, shown): (bool, Option<Arc<Picture>>),
+        name: Option<&str>,
+    ) {
+        if let Some(name) = name.filter(|_| has && shown.is_none()) {
+            let tint = crate::tint::of(name, crate::tint::dark(p.card));
+            out.gradient((x, y, side, side), round, tint);
+        } else {
+            let blank = if has { p.control } else { Color(0) };
+            out.image(x, y, side, side, round, shown, blank);
+        }
     }
 
     /// A row for a finger ([`List::set_touch`]): what names it, `main` of its `cells`, with
@@ -317,23 +345,26 @@ impl List {
             let (w, h) = (wide as f32 - 4.0, high as f32 - 4.0);
             out.fill(left + 2.0, top + 2.0, w, h, 6.0, back);
             let shown = there.then(|| picture(index));
-            let blank = if shown.is_some() { p.control } else { Color(0) };
             let pad = TILE_PAD as f32;
             // a tile with no picture, or none yet, has a record in its place
             let bare = shown.as_ref().is_some_and(Option::is_none);
-            out.image(
-                left + pad,
-                top + pad,
-                side,
-                side,
-                5.0,
-                shown.flatten(),
-                blank,
+            let square = (left + pad, top + pad, side, 5.0);
+            Self::draw_cover(
+                out,
+                p,
+                square,
+                (there, shown.flatten()),
+                self.tint_name(&cells),
             );
             let mark = (side * 0.34).round();
             let middle = (side - mark) / 2.0;
             if bare {
-                let ink = p.dim.alpha(120);
+                // faint over the colors, as a record pressed into the sleeve
+                let ink = if crate::tint::dark(p.card) {
+                    Color::rgb(0x00ff_ffff).alpha(70)
+                } else {
+                    Color::rgb(0).alpha(45)
+                };
                 Icon::Album.draw_sized(out, (left + pad + middle, top + pad + middle), mark, ink);
             } else {
                 Icon::blank(out);
