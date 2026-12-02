@@ -45,6 +45,13 @@ impl Pen<'_> {
         });
     }
 
+    /// The shapes after this show only in the box `x`, `y`, `w`, `h`, in units, or with
+    /// none anywhere again.
+    pub(crate) fn clip(&mut self, at: Option<(f32, f32, f32, f32)>) {
+        let at = at.map(|(x, y, w, h)| self.bounds(x, y, w, h).pixels(0.0));
+        self.shapes.push(Shape::Clip { at });
+    }
+
     /// A line of one pixel along the inside of a box's edge.
     pub(crate) fn ring(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, color: Color) {
         self.shapes.push(Shape::Ring {

@@ -119,7 +119,7 @@ impl Bounds {
     }
 
     /// The pixels the box touches, `more` pixels further on every side.
-    fn pixels(self, more: f32) -> Rect {
+    pub(crate) fn pixels(self, more: f32) -> Rect {
         let left = (self.x - more).floor() as i32;
         let top = (self.y - more).floor() as i32;
         let right = (self.x + self.w + more).ceil() as i32;
@@ -199,6 +199,12 @@ pub enum Shape {
         /// The box it shows in.
         clip: Rect,
     },
+    /// The shapes after it, up to the next of these, show only in the box `at`, in
+    /// pixels; with none they show anywhere again.
+    Clip {
+        /// The box.
+        at: Option<Rect>,
+    },
 }
 
 impl Shape {
@@ -224,13 +230,14 @@ impl Shape {
                 Bounds::new(l, t, r - l, b - t).pixels(far)
             }
             Shape::Text { clip, .. } => *clip,
+            Shape::Clip { at } => at.unwrap_or_default(),
         }
     }
 
     /// Whether the shape shows at all.
     fn seen(&self) -> bool {
         let color = match self {
-            Shape::Image { .. } => return true,
+            Shape::Image { .. } | Shape::Clip { .. } => return true,
             Shape::Box { color, .. }
             | Shape::Ring { color, .. }
             | Shape::Line { color, .. }
@@ -259,6 +266,10 @@ pub fn damage(old: &[Shape], new: &[Shape]) -> Option<Rect> {
                 continue;
             }
             let r = shape.bounds();
+            // a clip that reaches everywhere again takes no room of its own
+            if r.width <= 0 || r.height <= 0 {
+                continue;
+            }
             part = Some(part.map_or(r, |p| union(p, r)));
         }
     }
@@ -323,11 +334,17 @@ pub fn draw(canvas: &mut Canvas, fonts: &mut UiFonts, shapes: &[Shape], only: Op
         let start = y as usize * w + part.left as usize;
         canvas.pixels[start..start + part.width as usize].fill(0);
     }
+    // where the shapes may show: the part drawn, or less of it after a clip
+    let mut room = part;
     for shape in shapes {
+        if let Shape::Clip { at } = shape {
+            room = at.map_or(part, |at| at.cut_to(&part));
+            continue;
+        }
         if !shape.seen() {
             continue;
         }
-        let area = shape.bounds().cut_to(&part);
+        let area = shape.bounds().cut_to(&room);
         if area.width <= 0 || area.height <= 0 {
             continue;
         }
@@ -366,13 +383,14 @@ pub fn draw(canvas: &mut Canvas, fonts: &mut UiFonts, shapes: &[Shape], only: Op
             } => text::write(
                 canvas,
                 fonts,
-                clip.cut_to(&part),
+                clip.cut_to(&room),
                 text,
                 (*x, *baseline),
                 *px,
                 *bold,
                 *color,
             ),
+            Shape::Clip { .. } => {}
         }
     }
 }
@@ -518,6 +536,36 @@ fn shadow(canvas: &mut Canvas, area: Rect, at: Bounds, radius: f32, blur: f32, c
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shapes_after_a_clip_show_only_in_its_box_until_the_next() {
+        let square = |x: f32| Shape::Box {
+            at: Bounds::new(x, 0.0, 6.0, 20.0),
+            radius: 0.0,
+            color: Color::rgb(0x00ff_0000),
+        };
+        let shapes = [
+            Shape::Clip {
+                at: Some(Rect::new(0, 5, 20, 5)),
+            },
+            square(0.0),
+            Shape::Clip { at: None },
+            square(10.0),
+        ];
+        let canvas = canvas(&shapes);
+        let red = |x: i32, y: i32| canvas.pixels[(y * 20 + x) as usize] == 0xffff_0000;
+        assert!(red(2, 5) && red(2, 9), "inside the clip");
+        assert!(!red(2, 4) && !red(2, 10), "outside it");
+        assert!(red(12, 0) && red(12, 19), "after it, anywhere");
+        // a clip that reaches everywhere again takes no room in what changed
+        let moved = [
+            shapes[0].clone(),
+            shapes[1].clone(),
+            shapes[2].clone(),
+            square(11.0),
+        ];
+        assert_eq!(damage(&shapes, &moved), Some(Rect::new(9, -1, 9, 22)));
+    }
 
     fn canvas(shapes: &[Shape]) -> Canvas {
         let mut canvas = Canvas::new(20, 20);

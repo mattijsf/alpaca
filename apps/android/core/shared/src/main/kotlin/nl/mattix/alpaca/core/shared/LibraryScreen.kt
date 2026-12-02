@@ -77,7 +77,10 @@ class LibraryScreen private constructor(
     /** Text typed on the keyboard. */
     fun text(typed: String) = ScreenNative.screenText(open(), typed)
 
-    /** Follows the index and draws where something changed; the flags [DREW], [WHOLE] and [BUSY] say what came of it. */
+    /**
+     * Follows the index and draws where something changed; the flags [DREW], [WHOLE], [BUSY]
+     * and [MOVING] say what came of it.
+     */
     fun step(): Int = ScreenNative.screenStep(open())
 
     /** The pixels' width and height, and the part the last drawing changed: left, top, width, height. */
@@ -125,6 +128,9 @@ class LibraryScreen private constructor(
 
         /** A source is being asked, or a request waits to be taken: step again soon. */
         const val BUSY = 4
+
+        /** A list a finger threw still moves: step again at the next frame. */
+        const val MOVING = 8
 
         private const val DOWN = 0
         private const val MOVE = 1

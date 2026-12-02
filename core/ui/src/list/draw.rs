@@ -45,8 +45,13 @@ impl List {
         }
         let rows = self.rows_rect(at);
         let (first, showing) = self.shown(at.height);
+        let (_, nudge) = self.top(at.height);
+        // rows taken part of a line past show only where the rows go
+        let room = (rows.left as f32, rows.top as f32, w, rows.height as f32);
+        out.clip(Some(room));
         if self.tiles {
             self.draw_tiles(out, at, p, (lit, over), row, picture);
+            out.clip(None);
             self.draw_bar(out, at, p, over);
             // a tile is pressed whole
             self.links.clear();
@@ -56,10 +61,10 @@ impl List {
         // the column that shares what is left is the one that names the row
         let sharing = self.columns.iter().position(|column| column.width == 0);
         let main = sharing.unwrap_or(0);
-        for n in 0..self.fit(at.height) {
+        for n in 0..self.drawn(at.height) {
             let (index, there) = (first + n, n < showing);
             let cells = if there { row(index) } else { Vec::new() };
-            let top = (rows.top + n as i32 * high) as f32;
+            let top = (rows.top + n as i32 * high) as f32 - nudge;
             let head = there && self.is_head(index);
             let chosen = there && self.is_picked(index);
             let under = there && over.and_then(Hit::row) == Some(index);
@@ -156,6 +161,7 @@ impl List {
                 }
             }
         }
+        out.clip(None);
         self.links = links;
         self.draw_bar(out, at, p, over);
     }
@@ -292,13 +298,14 @@ impl List {
     ) {
         let rows = self.rows_rect(at);
         let (first, showing) = self.shown(at.height);
+        let (_, nudge) = self.top(at.height);
         let (across, wide, high) = (self.across(), self.tile_width(), self.row_height());
         let side = self.tile_picture() as f32;
-        for n in 0..self.fit(at.height) {
+        for n in 0..self.drawn(at.height) {
             let (index, there) = (first + n, n < showing);
             let cells = if there { row(index) } else { Vec::new() };
             let left = (rows.left + (n % across) as i32 * wide) as f32;
-            let top = (rows.top + (n / across) as i32 * high) as f32;
+            let top = (rows.top + (n / across) as i32 * high) as f32 - nudge;
             let chosen = there && self.is_picked(index);
             let under = there && over.and_then(Hit::row) == Some(index);
             let back = match (chosen, lit, under) {

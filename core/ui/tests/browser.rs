@@ -3,6 +3,8 @@
 //! A list of any length, and the browser window made of four of them: what the mouse and
 //! the keys do. Nothing is drawn here; `golden.rs` has the pictures.
 
+use std::time::{Duration, Instant};
+
 use alpaca_ui::browser::{Browser, Narrow, Outcome, Pane, Spot};
 use alpaca_ui::list::{Column, Hit, List, HEAD_H, PICTURED_H, ROW_H, TILE};
 use alpaca_ui::panel::Palette;
@@ -901,6 +903,144 @@ fn on_a_phone_a_place_with_fewer_lists_goes_straight_on_to_what_it_has() {
     assert_eq!(browser.front(), Pane::Albums);
     browser.show(Pane::Tracks);
     assert_eq!(browser.front(), Pane::Tracks);
+}
+
+/// A phone's browser at its tracks, with nothing to narrow them by.
+fn phone_tracks() -> Browser {
+    let mut browser = phone();
+    browser.set_panes(Narrow::None);
+    browser.show(Pane::Tracks);
+    browser
+}
+
+/// A finger down at the height `from` at `start`, up by `by` units in `steps` moves a
+/// frame apart, and lifted there a frame later. Gives when it lifted.
+fn throw(browser: &mut Browser, from: f32, by: f32, (start, steps): (Instant, u32)) -> Instant {
+    let mut fonts = UiFonts::new(None, None);
+    let frame = Duration::from_millis(16);
+    browser.touch_down(&mut fonts, (40.0, from), 1.0, start);
+    for step in 1..=steps {
+        let y = from - by * step as f32 / steps as f32;
+        browser.touch_move(&mut fonts, (40.0, y), 1.0, start + frame * step);
+    }
+    let up = start + frame * (steps + 1);
+    browser.touch_up((40.0, from - by), up);
+    up
+}
+
+#[test]
+fn on_a_phone_a_finger_takes_the_rows_along_by_part_of_a_row() {
+    let mut browser = phone_tracks();
+    let mut fonts = UiFonts::new(None, None);
+    let (high, height) = (
+        browser.list(Pane::Tracks).row_height() as f32,
+        browser.rect(Pane::Tracks).height,
+    );
+    let (x, y) = (40.0, browser.rect(Pane::Tracks).top as f32 + 5.0 * high);
+    let now = Instant::now();
+    browser.touch_down(&mut fonts, (x, y), 1.0, now);
+    // the rows go from where the finger passed the slop: a row and a half on
+    let to = y - 1.5 * high - 8.0;
+    let moved = browser.touch_move(&mut fonts, (x, to), 1.0, now + Duration::from_secs(1));
+    assert_eq!(moved, Outcome::Changed);
+    let list = browser.list(Pane::Tracks);
+    assert!(
+        (list.offset() - 1.5 * high).abs() < 0.01,
+        "{}",
+        list.offset()
+    );
+    assert_eq!(
+        list.shown(height).0,
+        1,
+        "the second row is the first in sight"
+    );
+    // held still, then lifted: nothing is thrown, picked or played
+    let up = browser.touch_up((x, to), now + Duration::from_secs(2));
+    assert_eq!(up, Outcome::Changed);
+    assert!(!browser.moving());
+    assert_eq!(browser.list(Pane::Tracks).chosen(), None);
+    // a tap a quarter row down is on the second row, half of which went up out of sight
+    let top = browser.rect(Pane::Tracks).top as f32;
+    browser.touch_down(&mut fonts, (x, top + 0.25 * high), 1.0, now);
+    let tapped = browser.touch_up((x, top + 0.25 * high), now);
+    assert_eq!(tapped, Outcome::Start);
+    assert_eq!(browser.list(Pane::Tracks).chosen(), Some(1));
+}
+
+#[test]
+fn on_a_phone_a_list_thrown_goes_on_slower_and_slower_and_stops() {
+    let mut browser = phone_tracks();
+    let top = browser.rect(Pane::Tracks).top as f32;
+    let start = Instant::now();
+    let up = throw(&mut browser, top + 400.0, 200.0, (start, 10));
+    assert!(
+        browser.moving(),
+        "a finger that still moved throws the list"
+    );
+    let list = |browser: &Browser| browser.list(Pane::Tracks).offset();
+    let lifted = list(&browser);
+    let mut at = up;
+    let mut went = Vec::new();
+    while browser.moving() && went.len() < 1000 {
+        at += Duration::from_millis(16);
+        let before = list(&browser);
+        browser.animate(at);
+        went.push(list(&browser) - before);
+    }
+    assert!(!browser.moving(), "it stops");
+    assert!(
+        went.len() > 10,
+        "over more than a few frames: {}",
+        went.len()
+    );
+    assert!(went[0] > went[went.len() / 2], "slower and slower");
+    assert!(
+        went.iter().all(|step| *step >= 0.0),
+        "on the way it was thrown"
+    );
+    assert!(
+        list(&browser) > lifted + 100.0,
+        "{} after {lifted}",
+        list(&browser)
+    );
+    // nothing was picked or played by it
+    assert_eq!(browser.list(Pane::Tracks).chosen(), None);
+}
+
+#[test]
+fn on_a_phone_a_list_thrown_stops_at_its_end_and_at_a_finger() {
+    let mut browser = phone_tracks();
+    let top = browser.rect(Pane::Tracks).top as f32;
+    let height = browser.rect(Pane::Tracks).height;
+    // thrown down at the start, it stays there
+    let up = throw(&mut browser, top + 100.0, -200.0, (Instant::now(), 10));
+    browser.animate(up + Duration::from_millis(16));
+    assert!(!browser.moving());
+    assert_eq!(browser.list(Pane::Tracks).offset(), 0.0);
+    // thrown hard at the end, it stops at the last row
+    let reach = browser.list(Pane::Tracks).reach(height);
+    browser
+        .list_mut(Pane::Tracks)
+        .scroll_by_offset(reach - 50.0, height);
+    let up = throw(&mut browser, top + 400.0, 300.0, (Instant::now(), 4));
+    browser.animate(up + Duration::from_secs(1));
+    assert!(!browser.moving());
+    assert_eq!(browser.list(Pane::Tracks).offset(), reach);
+    // a finger on a list that moves stops it, and is no tap
+    browser
+        .list_mut(Pane::Tracks)
+        .scroll_by_offset(1000.0, height);
+    let up = throw(&mut browser, top + 400.0, 200.0, (Instant::now(), 10));
+    assert!(browser.moving());
+    let mut fonts = UiFonts::new(None, None);
+    let at = (40.0, top + 100.0);
+    assert_eq!(
+        browser.touch_down(&mut fonts, at, 1.0, up),
+        Outcome::Changed
+    );
+    assert!(!browser.moving());
+    assert_eq!(browser.touch_up(at, up), Outcome::Changed);
+    assert_eq!(browser.list(Pane::Tracks).chosen(), None);
 }
 
 #[test]

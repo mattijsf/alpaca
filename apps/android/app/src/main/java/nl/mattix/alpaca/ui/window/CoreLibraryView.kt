@@ -86,7 +86,11 @@ class CoreLibraryView(
             canvas.drawBitmap(shown, insets.left.toFloat(), insets.top.toFloat(), null)
         }
         screen.taken().forEach(::asked)
-        if (flags and LibraryScreen.BUSY != 0) postInvalidateDelayed(BUSY_MS)
+        if (flags and LibraryScreen.MOVING != 0) {
+            postInvalidateOnAnimation()
+        } else if (flags and LibraryScreen.BUSY != 0) {
+            postInvalidateDelayed(BUSY_MS)
+        }
     }
 
     /** Copies what the screen drew into the bitmap: the part it changed, or [whole]. */
