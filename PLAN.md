@@ -283,9 +283,9 @@ they come back in this order (What to do next has it too):
     to pick and a switch to play softly. Seen on the Mac in the shell with `tones`. Not
     yet: a number in a range, text the listener types; a setting that changes what a
     source lists shows in the library after the next scan, not at once.
-  - [ ] Open: a source that stays running (a program per question means a new session
-    with a service for every question and every track), Add Source… that unpacks a
-    downloaded source into the folder, the App Store's sandbox (ExtensionKit there,
+  - [x] A source that stays running (2026-12-03): a plugin, asked in frames (see the log).
+  - [ ] Open: adding a source by its GitHub address or a file (no store, by the
+    cross-platform sources design), the App Store's sandbox (ExtensionKit there,
     `spikes/`), and the version check.
 - [ ] 9. The Media Library: every song the listener has, and later what the sources have,
   by artist, album, genre and folder, searched as one types, played or enqueued from
@@ -886,23 +886,32 @@ they come back in this order (What to do next has it too):
 
 ### What to do next, in this order
 
-0. What the Swift shell did and the desktop shell does not, in the order at the top of
-   Status.
-1. Looked at, by the owner on 2026-11-24, with the build of that day: dragging, docking and
-   snapping feel right; a click on a clear corner of a shaped window reaches what is under it;
-   it sounds right, and the equalizer and an effect do what they should; the Effects and
-   Visualizer windows are fine as plain Mac windows, so Milkdrop in a skin's own window can
-   wait.
-2. What the engine could offer, since the rest of the cost is its own: a tick that says what
+As of 2026-12-03:
+
+1. Music sources on every system, by the cross-platform sources design (decided with the
+   owner on 2026-12-03): the contract in the `alpaca-sources` repository (step 1, done),
+   a desktop plugin that stays running (step 2, done), Librespot as a plugin on every
+   desktop (step 3), then Subsonic built into the player, Android, Jellyfin, Plex and a
+   template for others. For step 3 the source side is merged in `alpaca-source-librespot`;
+   the player still has to take `alpaca-sources` at `35ea3f7` (a program found with
+   `.exe` on Windows, no console window, a request that panics answered as failed), and
+   the owner has to sign in himself in the Windows VM and the Linux container before it
+   is seen there. A service's name goes in one build file only; the player stays party
+   agnostic.
+2. Songs and folders the listener adds by hand (open, drop, the library's commands) are
+   still read on the main thread, so dropping a large folder can pause the app. A kept
+   playlist no longer is: the same reading off the main thread fits here.
+3. The library the core draws on the phones: a Folders place that is empty on a phone,
+   covers not yet seen with real music on the Pixel, then iOS on the same crates.
+4. What the engine could offer, since the rest of the cost is its own: a tick that says what
    changed without building the draw lists; the playlist as something that says when it
    changed (it is asked for whole, several times a tick).
-3. Milkdrop's cost further: the
-   rest is projectM's arithmetic and the system's OpenGL, which a shell cannot reach. What
-   was tried and is not worth it is in the log, ANGLE included. The coarser warp mesh is a
-   choice in Preferences. Left: a Metal renderer for projectM, which is a port of its own.
-4. Step 7, the App Store: the sandbox (files by bookmark, the network for radio), signing.
+5. Milkdrop's cost further: the rest is projectM's arithmetic and the system's OpenGL,
+   which a shell cannot reach. What was tried and is not worth it is in the log, ANGLE
+   included. Left: a Metal renderer for projectM, which is a port of its own.
+6. Step 7, the App Store: the sandbox (files by bookmark, the network for radio), signing.
    The plug-in folder and the settings are already under the app's own names.
-5. AVS.
+7. AVS.
 
 What comes with the app: walkit-classic (the skin shown first, and the one under every
 classic skin) and walkit-modern, walkit's example skins; Alpaca's own element set under modern
