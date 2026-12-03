@@ -312,6 +312,11 @@ they come back in this order (What to do next has it too):
     `Sound::Stream` direct play and MP3 transcoding with `offset` seeking. Verified with
     recorded-response tests, conformance, and `--dump` on the Mac (not run against a live
     plex.tv account).
+  - [x] Rust music source plugin template (2026-12-03): `alpaca-source-template` added
+    under `template/` in `alpaca-sources` (`#4`, `0b05265`), with a working `MusicSource`
+    implementation, `alpaca_sources::plugin::serve` binary entry point, `source.txt`,
+    `README.md`, and conformance tests covering both direct calls and compiled-binary
+    discovery via `alpaca_sources::find`.
   - [ ] Open: adding a source by its GitHub address or a file (no store, by the
     cross-platform sources design), the App Store's sandbox (ExtensionKit there,
     `spikes/`), and the version check.
@@ -922,8 +927,9 @@ As of 2026-12-03:
    a desktop plugin that stays running (step 2, done), Librespot as a plugin on every
    desktop (step 3, merged; the owner's sign-in and playback in the Windows VM and the
    Linux container are not checked yet), Subsonic, Jellyfin and Plex built into the
-   player on the desktop (done), then Android (step 5, next) and a template for others.
-   A service's name goes in one build file only; the player stays party agnostic.
+   player on the desktop and the Rust plugin template in `alpaca-sources` (done), then
+   Android (step 5, next). A service's name goes in one build file only; the player stays
+   party agnostic.
 2. The library the core draws on the phones: a Folders place that is empty on a phone,
    covers not yet seen with real music on the Pixel, then iOS on the same crates.
 3. What the engine could offer, since the rest of the cost is its own: a tick that says what
@@ -942,6 +948,11 @@ skins (`core/resources/wasabi`, from Alpaca's `defaultset`); the stand-in fonts,
 where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
+
+- 2026-12-03, Rust music source plugin template added in `alpaca-sources` (`#4`,
+  `0b05265`). `template/` provides a starter `MusicSource` crate, `plugin::serve` binary,
+  `source.txt`, `README.md`, and conformance tests verifying both direct execution and
+  discovery via `alpaca_sources::find`.
 
 - 2026-12-03, Plex built into the desktop player. Added `alpaca-source-plex` and the
   `plex` feature on `alpaca-sources-builtin` in `alpaca-sources` (`#3`, `ee6dac2`), then
