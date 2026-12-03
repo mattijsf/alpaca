@@ -8,9 +8,11 @@
 use std::time::{Duration, Instant};
 
 use super::screens::Area;
+use super::sources::SourceChoice;
 use super::{is_url, App};
 use alpaca_skin as skin;
-use alpaca_ui::dialog::{Dialog, Entry, Outcome, Spot};
+use alpaca_sources::Field as SourceField;
+use alpaca_ui::dialog::{Dialog, Entry, Input, Outcome, Spot};
 use alpaca_ui::paint::{damage, draw, Shape};
 use alpaca_ui::{Canvas, Rect};
 
@@ -35,6 +37,10 @@ pub(super) enum Asked {
     Skin,
     /// The bookmarks, to play one or to take one out.
     Bookmarks,
+    /// Available built-in sources and installed plugins, to add a source.
+    AddSource,
+    /// Fields a music source asks for to sign in (such as server address, user, password).
+    SignIn,
 }
 
 /// The dialog as the app shows it.
@@ -61,6 +67,11 @@ pub(super) struct DialogWindow {
     /// worn when the dialog opened, to go back to.
     skins: Vec<String>,
     before: Option<std::path::PathBuf>,
+    /// For "Add Source…": the built-in sources and installed plugins listed.
+    sources: Vec<SourceChoice>,
+    /// For form-based sign-in: the source's id and the ordered field ids.
+    sign_in_source: String,
+    sign_in_fields: Vec<String>,
     /// The row last pressed, and when.
     last_row: Option<(usize, Instant)>,
 }
@@ -127,6 +138,11 @@ impl App {
                 let hint = "Return plays one; Delete, with nothing typed, takes it out";
                 Dialog::new("Bookmarks", hint, "Play", true, palette)
             }
+            Asked::AddSource => {
+                let hint = "Pick a built-in source to add, or see installed plugins";
+                Dialog::new("Add a music source", hint, "Add", true, palette)
+            }
+            Asked::SignIn => return,
             Asked::JumpToTime => {
                 let player = self.player.borrow();
                 let hint = format!(
@@ -142,6 +158,10 @@ impl App {
             Asked::Skin => self.skins(),
             _ => Vec::new(),
         };
+        let sources = match asked {
+            Asked::AddSource => self.source_choices(),
+            _ => Vec::new(),
+        };
         let names: Vec<String> = match asked {
             Asked::JumpToFile => {
                 let player = self.player.borrow();
@@ -153,6 +173,10 @@ impl App {
             }
             Asked::Skin => skins.iter().map(|skin| skin.to_lowercase()).collect(),
             Asked::Bookmarks => self.bookmark_names(),
+            Asked::AddSource => sources
+                .iter()
+                .map(|choice| format!("{} {}", choice.name, choice.aside).to_lowercase())
+                .collect(),
             _ => Vec::new(),
         };
         let all: Vec<usize> = (0..names.len()).collect();
@@ -186,10 +210,92 @@ impl App {
             found: all,
             skins,
             before: self.worn.clone(),
+            sources,
+            sign_in_source: String::new(),
+            sign_in_fields: Vec::new(),
             last_row: None,
         });
         self.panel_focus(DIALOG_WINDOW);
         self.dialog_moved = true;
+    }
+
+    /// Opens a form dialog asking the listener for `fields` to sign in to source `source_id`.
+    pub(super) fn ask_sign_in(
+        &mut self,
+        source_id: &str,
+        source_name: &str,
+        fields: &[SourceField],
+    ) {
+        let palette = self.palette();
+        let field_ids: Vec<String> = fields.iter().map(|f| f.id.clone()).collect();
+        let inputs: Vec<Input> = fields
+            .iter()
+            .map(|f| Input::new(&f.label, &f.placeholder, f.secret, &f.value))
+            .collect();
+        let title = format!("Sign in to {source_name}");
+        let dialog = Dialog::form(
+            &title,
+            "Tab moves between fields",
+            "Sign In",
+            inputs,
+            palette,
+        );
+        let look = self.panel_look;
+        let (w, h) = dialog.pixels(look.scale);
+        let (w, h) = (look.points(w), look.points(h));
+        let view = self.view;
+        let at = (
+            view.x + (view.w - w).max(0) / 2,
+            view.y + (view.h - h).max(0) / 3,
+        );
+        self.dialog = Some(DialogWindow {
+            asked: Asked::SignIn,
+            dialog,
+            at,
+            canvas: Canvas::new(0, 0),
+            shapes: Vec::new(),
+            generation: 0,
+            changed: Rect::new(0, 0, 0, 0),
+            grab: None,
+            pressed: false,
+            focused: true,
+            names: Vec::new(),
+            found: Vec::new(),
+            skins: Vec::new(),
+            before: None,
+            sources: Vec::new(),
+            sign_in_source: source_id.to_string(),
+            sign_in_fields: field_ids,
+            last_row: None,
+        });
+        self.panel_focus(DIALOG_WINDOW);
+        self.dialog_moved = true;
+    }
+
+    /// Updates or closes the sign-in form dialog when source `source_id`'s sign-in finishes.
+    pub(super) fn finish_sign_in_dialog(
+        &mut self,
+        source_id: &str,
+        done: &Result<(), String>,
+        stopped: bool,
+    ) {
+        let matches = self
+            .dialog
+            .as_ref()
+            .is_some_and(|w| w.asked == Asked::SignIn && w.sign_in_source == source_id);
+        if !matches {
+            return;
+        }
+        match done {
+            Ok(()) => self.close_dialog(),
+            Err(_) if stopped => self.close_dialog(),
+            Err(why) => {
+                if let Some(window) = self.dialog.as_mut() {
+                    window.dialog.busy = false;
+                    window.dialog.status.clone_from(why);
+                }
+            }
+        }
     }
 
     /// Whether the dialog is open.
@@ -228,12 +334,16 @@ impl App {
         true
     }
 
-    /// The text selected in the dialog's field, for a shell to copy; empty for none.
+    /// The text selected in the dialog's field, for a shell to copy; empty for none or
+    /// when a secret (password) field has focus.
     pub fn selected_text(&self) -> String {
-        let dialogs = self
-            .dialog
-            .as_ref()
-            .map(|window| window.dialog.field.selected().to_string());
+        let dialogs = self.dialog.as_ref().map(|window| {
+            if window.dialog.active_secret() {
+                String::new()
+            } else {
+                window.dialog.active_field().selected().to_string()
+            }
+        });
         dialogs
             .or_else(|| self.library_selected())
             .unwrap_or_default()
@@ -258,6 +368,10 @@ impl App {
                 }
             }
             Outcome::Cancel => {
+                let was_signing = self
+                    .dialog
+                    .as_ref()
+                    .is_some_and(|w| w.asked == Asked::SignIn && w.dialog.busy);
                 // the skins go back to the one worn before they were looked through
                 let before = self
                     .dialog
@@ -265,11 +379,35 @@ impl App {
                     .filter(|window| window.asked == Asked::Skin)
                     .and_then(|window| window.before.clone());
                 self.close_dialog();
+                if was_signing {
+                    self.cancel_sign_in();
+                }
                 if let Some(before) = before.filter(|before| Some(before) != self.worn.as_ref()) {
                     self.wear(&before);
                 }
             }
             Outcome::Done => {
+                if self
+                    .dialog
+                    .as_ref()
+                    .is_some_and(|w| w.asked == Asked::SignIn)
+                {
+                    let submitted = self.dialog.as_mut().map(|window| {
+                        window.dialog.busy = true;
+                        window.dialog.status = "Signing in…".into();
+                        let pairs: Vec<(String, String)> = window
+                            .sign_in_fields
+                            .iter()
+                            .cloned()
+                            .zip(window.dialog.values())
+                            .collect();
+                        (window.sign_in_source.clone(), pairs)
+                    });
+                    if let Some((source_id, pairs)) = submitted {
+                        self.submit_sign_in(&source_id, pairs);
+                    }
+                    return;
+                }
                 let Some(window) = self.dialog.take() else {
                     return;
                 };
@@ -300,6 +438,15 @@ impl App {
                             self.play_bookmark(*index);
                         }
                     }
+                    Asked::AddSource => {
+                        let row = window.dialog.chosen().and_then(|row| window.found.get(row));
+                        if let Some(choice) = row.and_then(|index| window.sources.get(*index)) {
+                            if choice.addable && self.add_builtin_source(&choice.id) {
+                                self.sign_in(&choice.id);
+                            }
+                        }
+                    }
+                    Asked::SignIn => {}
                 }
             }
         }
@@ -418,9 +565,18 @@ impl App {
                     aside: String::new(),
                 })
             };
+            let sources = &window.sources;
+            let source = |row: usize| {
+                let choice = found.get(row).and_then(|index| sources.get(*index));
+                choice.map_or(Entry::default(), |choice| Entry {
+                    text: choice.name.clone(),
+                    aside: choice.aside.clone(),
+                })
+            };
             let row: &dyn Fn(usize) -> Entry = match window.asked {
                 Asked::Skin => &skin,
                 Asked::Bookmarks => &bookmark,
+                Asked::AddSource => &source,
                 _ => &song,
             };
             window.dialog.draw(&mut fonts, active, scale, row)

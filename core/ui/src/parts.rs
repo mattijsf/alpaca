@@ -59,6 +59,14 @@ pub(crate) struct Shown<'a> {
     pub(crate) placeholder: &'a str,
     /// Whether the keys go to it: only then the caret shows.
     pub(crate) active: bool,
+    /// Whether each typed character is masked with a bullet, as for a password.
+    pub(crate) masked: bool,
+}
+
+/// Converts a byte index in `text` to the byte index of the same character count in a
+/// bullet-masked string where every character is `'•'` (3 UTF-8 bytes).
+fn masked_offset(text: &str, byte_pos: usize) -> usize {
+    text[..byte_pos.min(text.len())].chars().count() * '•'.len_utf8()
 }
 
 /// A field in `r`: its box, the selection, the text or what an empty field says, and the
@@ -81,8 +89,20 @@ pub(crate) fn field(out: &mut Pen, r: Rect, shown: &Shown, scroll: &mut i32, p: 
     let px = TEXT * s;
     let left = out.px(x + INSET as f32) as i32;
     let room = out.px(w - 2.0 * INSET as f32) as i32;
-    let text = shown.field.text().to_string();
-    let at = |fonts: &mut UiFonts, place: usize| fonts.width(&text[..place], px, false);
+    let raw = shown.field.text();
+    let display = if shown.masked {
+        "•".repeat(raw.chars().count())
+    } else {
+        raw.to_string()
+    };
+    let map = |place: usize| {
+        if shown.masked {
+            masked_offset(raw, place)
+        } else {
+            place
+        }
+    };
+    let at = |fonts: &mut UiFonts, place: usize| fonts.width(&display[..map(place)], px, false);
     let caret = at(out.fonts, shown.field.caret());
     *scroll = (*scroll).clamp((caret - room).max(0), caret);
     let start = left - *scroll;
@@ -96,10 +116,10 @@ pub(crate) fn field(out: &mut Pen, r: Rect, shown: &Shown, scroll: &mut i32, p: 
         radius: 2.0 * s,
         color: p.accent.alpha(96),
     });
-    let (said, color) = if text.is_empty() {
+    let (said, color) = if display.is_empty() {
         (shown.placeholder.to_string(), p.dim)
     } else {
-        (text, p.text)
+        (display, p.text)
     };
     let cap = out.fonts.cap_height(px, false);
     out.shapes.push(Shape::Text {
@@ -131,12 +151,40 @@ pub(crate) fn place_at(
     x: i32,
     scale: f32,
 ) -> usize {
+    place_at_masked(fonts, field, r, scroll, x, scale, false)
+}
+
+/// Same as [`place_at`], measuring bullet glyphs when `masked` is true.
+pub(crate) fn place_at_masked(
+    fonts: &mut UiFonts,
+    field: &Field,
+    r: Rect,
+    scroll: i32,
+    x: i32,
+    scale: f32,
+    masked: bool,
+) -> usize {
     let px = TEXT * scale;
     let at = ((x - r.left - INSET) as f32 * scale) as i32 + scroll;
     let text = field.text();
+    let bullets = if masked {
+        "•".repeat(text.chars().count())
+    } else {
+        String::new()
+    };
     let mut best = (0, i32::MAX);
-    for place in text.char_indices().map(|(i, _)| i).chain([text.len()]) {
-        let off = (fonts.width(&text[..place], px, false) - at).abs();
+    for (idx, place) in text
+        .char_indices()
+        .map(|(i, _)| i)
+        .chain([text.len()])
+        .enumerate()
+    {
+        let width = if masked {
+            fonts.width(&bullets[..idx * '•'.len_utf8()], px, false)
+        } else {
+            fonts.width(&text[..place], px, false)
+        };
+        let off = (width - at).abs();
         if off < best.1 {
             best = (place, off);
         }

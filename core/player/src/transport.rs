@@ -69,9 +69,12 @@ impl Player {
             self.status = Status::Stopped;
             return;
         };
-        // a radio stream says its sample rate once its first bytes are read, and a file not
-        // read yet once it is opened
-        let rate = if decode::is_url(&entry.path) || !entry.read {
+        // a radio stream says its sample rate once its first bytes are read, a file not read
+        // yet once it is opened, and a source track once its sound opens
+        let rate = if decode::is_url(&entry.path)
+            || !entry.read
+            || sources::parts(&entry.path).is_some()
+        {
             0
         } else {
             entry.info.sample_rate.max(8000)
@@ -185,8 +188,8 @@ impl Player {
         self.playlist.push(entry);
     }
 
-    /// Starts reading `entry` from `start_ms`: a file or a stream decoded at `rate`, a
-    /// source's track as the plain samples its source hands over.
+    /// Starts reading `entry` from `start_ms`: a file or a stream decoded at `rate`, or a
+    /// source's track (plain samples or an HTTP stream address).
     pub(crate) fn begin(
         &self,
         entry: &Entry,
@@ -197,11 +200,11 @@ impl Player {
             return decode::spawn(entry.path.clone(), start_ms, rate);
         };
         let source = self.sources.iter().find(|s| s.id() == id).cloned();
-        let open: decode::Opener = Box::new(move || match source {
-            Some(source) => source.audio(&track, start_ms),
+        let open: decode::SourceOpener = Box::new(move || match source {
+            Some(source) => source.sound(&track, start_ms),
             None => Err(format!("the source {id} is not there")),
         });
-        decode::spawn_plain(open, sources::SAMPLE_RATE, entry.title.clone())
+        decode::spawn_source(open, start_ms, entry.title.clone())
     }
 
     /// Whether the player stops when the song that plays is over.
@@ -247,6 +250,18 @@ impl Player {
             return;
         };
         let entry = &self.playlist[index];
+        if sources::parts(&entry.path).is_some() {
+            // a source track's rate is known once it opens; attach_next queues it on the
+            // same output when its rate matches, or go_on_to reopens the output otherwise
+            let (stream, ring) = self.begin(entry, 0, 0);
+            self.next = Some(Next {
+                index,
+                stream: Some(stream),
+                unheard: None,
+                waiting: Some(ring),
+            });
+            return;
+        }
         let same_rate =
             !decode::is_url(&entry.path) && entry.read && entry.info.sample_rate.max(8000) == rate;
         if !same_rate {
@@ -254,6 +269,7 @@ impl Player {
                 index,
                 stream: None,
                 unheard: None,
+                waiting: None,
             });
             return;
         }
@@ -273,7 +289,45 @@ impl Player {
             index,
             stream: Some(stream),
             unheard,
+            waiting: None,
         });
+    }
+
+    /// Queues a pre-opened next source track onto the current output once its sample rate
+    /// is known and matches the playing song's.
+    fn attach_next(&mut self) {
+        let Some(playing_rate) = self
+            .playing
+            .as_ref()
+            .map(|p| p.stream.sample_rate.load(Ordering::Acquire))
+            .filter(|&r| r > 0)
+        else {
+            return;
+        };
+        let Some(next) = &mut self.next else {
+            return;
+        };
+        let Some(stream) = &next.stream else {
+            return;
+        };
+        if next.waiting.is_none() {
+            return;
+        }
+        let next_rate = stream.sample_rate.load(Ordering::Acquire);
+        if next_rate == 0 || next_rate != playing_rate {
+            return;
+        }
+        let Some(ring) = next.waiting.take() else {
+            return;
+        };
+        match &mut self.output {
+            Some(output) => output.play(Source {
+                stream: stream.clone(),
+                ring,
+                follows: true,
+            }),
+            None => next.unheard = Some(ring),
+        }
     }
 
     /// The current song ended: the one picked ahead takes over, already playing when it was
@@ -290,8 +344,9 @@ impl Player {
                     stream,
                     start_ms: 0,
                     unheard: next.unheard,
-                    waiting: None,
+                    waiting: next.waiting,
                 });
+                self.attach();
             }
             None => self.load(0, true),
         }
@@ -453,6 +508,7 @@ impl Player {
         }
         self.rack.collect();
         self.attach();
+        self.attach_next();
         // after the output was opened: what a stream said of itself comes with its rate
         self.hear_news();
         // a stream that ended before it said what it is could not be opened
@@ -587,11 +643,17 @@ impl Player {
         let Some(entry) = self.playlist.get_mut(self.index) else {
             return;
         };
-        if let Some(info) = info {
+        if let Some(mut info) = info {
             if !entry.read && !decode::is_url(&entry.path) {
                 entry.title = Entry::title_of(&entry.path, &info);
                 entry.read = true;
                 self.filled = true;
+            }
+            if sources::parts(&entry.path).is_some()
+                && info.length_ms == 0
+                && entry.info.length_ms > 0
+            {
+                info.length_ms = entry.info.length_ms;
             }
             entry.info = info;
         }

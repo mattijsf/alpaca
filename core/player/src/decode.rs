@@ -238,14 +238,7 @@ fn open_url(url: &str, stream: &Arc<Stream>) -> Result<Opened, String> {
         news.station = header("icy-name").filter(|n| !n.trim().is_empty());
     }
     let mut hint = Hint::new();
-    match header("content-type").as_deref() {
-        Some("audio/mpeg" | "audio/mp3") => hint.with_extension("mp3"),
-        Some("audio/aac" | "audio/aacp") => hint.with_extension("aac"),
-        Some("audio/ogg" | "application/ogg") => hint.with_extension("ogg"),
-        Some("audio/flac") => hint.with_extension("flac"),
-        Some("audio/wav" | "audio/x-wav") => hint.with_extension("wav"),
-        _ => &mut hint,
-    };
+    apply_mime_hint(header("content-type").as_deref(), &mut hint);
     let body = Shared(Mutex::new(answer.into_body().into_reader()));
     let reader = IcyReader::new(body, every, Some(stream.clone()));
     let source = MediaSourceStream::new(
@@ -257,6 +250,76 @@ fn open_url(url: &str, stream: &Arc<Stream>) -> Result<Opened, String> {
         opened.tags.insert("icy-br".into(), kbps.to_string());
     }
     Ok(opened)
+}
+
+#[cfg(feature = "http")]
+fn apply_mime_hint(content_type: Option<&str>, hint: &mut Hint) {
+    let mime = content_type
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    match mime.as_str() {
+        "audio/mpeg" | "audio/mp3" => {
+            hint.with_extension("mp3");
+        }
+        "audio/aac" | "audio/aacp" => {
+            hint.with_extension("aac");
+        }
+        "audio/mp4" | "audio/x-m4a" | "audio/m4a" => {
+            hint.with_extension("m4a");
+        }
+        "audio/ogg" | "application/ogg" => {
+            hint.with_extension("ogg");
+        }
+        "audio/flac" | "audio/x-flac" => {
+            hint.with_extension("flac");
+        }
+        "audio/wav" | "audio/x-wav" => {
+            hint.with_extension("wav");
+        }
+        "audio/aiff" | "audio/x-aiff" => {
+            hint.with_extension("aiff");
+        }
+        _ => {}
+    }
+}
+
+/// Without the feature `http` there is no network to fetch a source's stream address.
+#[cfg(not(feature = "http"))]
+fn open_stream_address(
+    _addr: &alpaca_sources::StreamAddress,
+    _stream: &Arc<Stream>,
+) -> Result<(Opened, Option<u64>), String> {
+    Err("this build has no network for streams".into())
+}
+
+/// Opens a source's HTTP(S) stream address with byte-range seeking when the server supports
+/// it, returning the probed container and optional content length.
+#[cfg(feature = "http")]
+fn open_stream_address(
+    addr: &alpaca_sources::StreamAddress,
+    stream: &Arc<Stream>,
+) -> Result<(Opened, Option<u64>), String> {
+    if !alpaca_sources::is_web(&addr.url) {
+        return Err("the source gave an invalid stream address".into());
+    }
+    let (source, content_type, byte_len) = crate::http_range::HttpRangeSource::open(
+        &addr.url,
+        &addr.headers,
+        addr.sought,
+        stream.clone(),
+    )?;
+    let mut hint = Hint::new();
+    if !addr.extension.is_empty() {
+        hint.with_extension(&addr.extension);
+    }
+    apply_mime_hint(content_type.as_deref(), &mut hint);
+    let media = MediaSourceStream::new(Box::new(source), MediaSourceStreamOptions::default());
+    let opened = probed(media, &hint)?;
+    Ok((opened, byte_len))
 }
 
 /// Finds out what `source` is and picks the track that plays.
@@ -363,6 +426,50 @@ pub fn spawn(
 /// What opens a source's sound when its turn has come, on the thread that reads it.
 pub type Opener = Box<dyn FnOnce() -> Result<Box<dyn Read + Send>, String> + Send>;
 
+/// What opens a source's sound (plain samples or a stream address) on its own thread.
+pub type SourceOpener = Box<dyn FnOnce() -> Result<alpaca_sources::Sound, String> + Send>;
+
+/// Starts reading sound from a music source (`Sound::Pcm` or `Sound::Stream`), on its own
+/// thread. The stream's sample rate starts at 0 and is published once the source opens (or
+/// the HTTP container is probed).
+pub fn spawn_source(
+    open: SourceOpener,
+    start_ms: i32,
+    what: String,
+) -> (Arc<Stream>, rtrb::Consumer<f32>) {
+    let (mut ring, consumer) = rtrb::RingBuffer::new(RING_SAMPLES);
+    let stream = Arc::new(Stream {
+        frames_played: AtomicU64::new(0),
+        decoded_all: AtomicBool::new(false),
+        ended: AtomicBool::new(false),
+        cancel: AtomicBool::new(false),
+        sample_rate: AtomicU32::new(0),
+        news: Mutex::new(News::default()),
+    });
+    let state = stream.clone();
+    let spawned = std::thread::Builder::new()
+        .name("alpaca-source".into())
+        .spawn(move || {
+            let outcome = open().and_then(|sound| match sound {
+                alpaca_sources::Sound::Pcm(mut reader) => {
+                    state
+                        .sample_rate
+                        .store(alpaca_sources::SAMPLE_RATE, Ordering::Release);
+                    plain(&mut reader, &mut ring, &state)
+                }
+                alpaca_sources::Sound::Stream(addr) => decode_stream(&addr, start_ms, ring, &state),
+            });
+            if let Err(message) = outcome {
+                state.failed(&what, message);
+            }
+            state.decoded_all.store(true, Ordering::Release);
+        });
+    if spawned.is_err() {
+        stream.decoded_all.store(true, Ordering::Release);
+    }
+    (stream, consumer)
+}
+
 /// Starts reading plain sound from what `open` gives, on its own thread, as [`spawn`] does
 /// for a file: 16-bit samples, two channels, the low byte first, at `sample_rate`. `what`
 /// names it when something goes wrong.
@@ -444,10 +551,81 @@ fn plain(
     }
 }
 
+fn decode_stream(
+    addr: &alpaca_sources::StreamAddress,
+    start_ms: i32,
+    ring: rtrb::Producer<f32>,
+    stream: &Arc<Stream>,
+) -> Result<(), String> {
+    let (
+        Opened {
+            mut format,
+            track_id,
+            params,
+            ..
+        },
+        byte_len,
+    ) = open_stream_address(addr, stream)?;
+    let mut decoder = symphonia::default::get_codecs()
+        .make(&params, &DecoderOptions::default())
+        .map_err(|e| e.to_string())?;
+    let rate = params.sample_rate.unwrap_or(44_100);
+    let length_ms = params
+        .n_frames
+        .zip(params.time_base)
+        .map_or(0, |(frames, base)| {
+            let time = base.calc_time(frames);
+            (time.seconds * 1000 + (time.frac * 1000.0) as u64) as i32
+        });
+    let bitrate_kbps = match (byte_len, length_ms) {
+        (Some(bytes), ms) if ms > 0 => (bytes * 8 / ms as u64) as i32,
+        _ => 0,
+    };
+    if let Ok(mut news) = stream.news.lock() {
+        news.info = Some(FileInfo {
+            length_ms,
+            sample_rate: rate,
+            channels: params.channels.map_or(2, |c| c.count() as u32),
+            bitrate_kbps,
+            tags: BTreeMap::new(),
+            codec: symphonia::default::get_codecs()
+                .get_codec(params.codec)
+                .map(|d| d.short_name.to_string())
+                .unwrap_or_default(),
+        });
+    }
+    stream.sample_rate.store(rate, Ordering::Release);
+    if start_ms > 0 && !addr.sought {
+        seek_format(&mut *format, &mut *decoder, track_id, start_ms);
+    }
+    decode_packets(&mut *format, track_id, &mut *decoder, ring, stream)
+}
+
+fn seek_format(
+    format: &mut dyn FormatReader,
+    decoder: &mut dyn symphonia::core::codecs::Decoder,
+    track_id: u32,
+    start_ms: i32,
+) {
+    let time = Time::new(
+        (start_ms / 1000) as u64,
+        f64::from(start_ms % 1000) / 1000.0,
+    );
+    // a stream that cannot seek plays from where it is
+    let _ = format.seek(
+        SeekMode::Accurate,
+        SeekTo::Time {
+            time,
+            track_id: Some(track_id),
+        },
+    );
+    decoder.reset();
+}
+
 fn decode(
     location: &Path,
     start_ms: i32,
-    mut ring: rtrb::Producer<f32>,
+    ring: rtrb::Producer<f32>,
     stream: &Arc<Stream>,
 ) -> Result<(), String> {
     let radio = is_url(location);
@@ -492,20 +670,18 @@ fn decode(
         stream.sample_rate.store(rate, Ordering::Release);
     }
     if start_ms > 0 && !radio {
-        let time = Time::new(
-            (start_ms / 1000) as u64,
-            f64::from(start_ms % 1000) / 1000.0,
-        );
-        // a file that cannot seek plays from where it is
-        let _ = format.seek(
-            SeekMode::Accurate,
-            SeekTo::Time {
-                time,
-                track_id: Some(track_id),
-            },
-        );
-        decoder.reset();
+        seek_format(&mut *format, &mut *decoder, track_id, start_ms);
     }
+    decode_packets(&mut *format, track_id, &mut *decoder, ring, stream)
+}
+
+fn decode_packets(
+    format: &mut dyn FormatReader,
+    track_id: u32,
+    decoder: &mut dyn symphonia::core::codecs::Decoder,
+    mut ring: rtrb::Producer<f32>,
+    stream: &Arc<Stream>,
+) -> Result<(), String> {
     let mut samples: Option<SampleBuffer<f32>> = None;
     let mut stereo: Vec<f32> = Vec::new();
     loop {

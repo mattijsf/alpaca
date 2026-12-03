@@ -4,8 +4,8 @@
 //! list and the buttons.
 
 use super::{
-    Dialog, Entry, Spot, HINT_H, INSET, PAD, RADIUS, ROWS, ROW_H, SMALL_RADIUS, TEXT, TITLE, TOP,
-    WIDTH,
+    Dialog, Entry, Spot, HINT_H, INSET, LABEL_H, PAD, RADIUS, ROWS, ROW_H, SMALL_RADIUS, STATUS_H,
+    TEXT, TITLE, TOP, WIDTH,
 };
 use crate::paint::{Color, Shape};
 use crate::parts;
@@ -60,9 +60,13 @@ impl Dialog {
             room,
             Cut::End,
         );
-        self.draw_field(&mut out, active);
-        if self.rows.is_some() {
-            self.draw_list(&mut out, row);
+        if self.inputs.is_empty() {
+            self.draw_field(&mut out, active);
+            if self.rows.is_some() {
+                self.draw_list(&mut out, row);
+            }
+        } else {
+            self.draw_inputs(&mut out, active);
         }
         self.draw_buttons(&mut out);
         // the line around the dialog, over all of it
@@ -89,6 +93,7 @@ impl Dialog {
             field: &self.field,
             placeholder: &self.placeholder,
             active,
+            masked: false,
         };
         parts::field(
             out,
@@ -96,6 +101,50 @@ impl Dialog {
             &shown,
             &mut self.scroll,
             &self.palette,
+        );
+    }
+
+    /// Labeled form inputs and the status line under them.
+    fn draw_inputs(&mut self, out: &mut Pen, active: bool) {
+        let p = self.palette;
+        let room = (WIDTH - 2 * PAD) as f32;
+        let focus = self.active_input;
+        for (index, input) in self.inputs.iter_mut().enumerate() {
+            let label_y = Dialog::input_label_top(index) as f32 + LABEL_H as f32 / 2.0 - 1.0;
+            out.text(
+                &input.label,
+                PAD as f32,
+                label_y,
+                TEXT,
+                false,
+                p.text,
+                room,
+                Cut::End,
+            );
+            let shown = parts::Shown {
+                field: &input.field,
+                placeholder: &input.placeholder,
+                active: active && index == focus && !self.busy,
+                masked: input.secret,
+            };
+            parts::field(
+                out,
+                Dialog::input_rect(index),
+                &shown,
+                &mut input.scroll,
+                &p,
+            );
+        }
+        let status_y = self.status_top() as f32 + STATUS_H as f32 / 2.0;
+        out.text(
+            &self.status,
+            PAD as f32,
+            status_y,
+            TEXT,
+            false,
+            p.dim,
+            room,
+            Cut::End,
         );
     }
 
@@ -162,11 +211,12 @@ impl Dialog {
         for (done, says) in [(true, self.done.as_str()), (false, "Cancel")] {
             let r = self.button_rect(done);
             let spot = if done { Spot::Done } else { Spot::Cancel };
-            let over = self.over(spot);
-            let face = match (done, over) {
-                (true, _) => p.accent,
-                (false, true) => p.control_lit,
-                (false, false) => p.control,
+            let over = self.over(spot) && !(done && self.busy);
+            let face = match (done, self.busy, over) {
+                (true, true, _) => p.control,
+                (true, false, _) => p.accent,
+                (false, _, true) => p.control_lit,
+                (false, _, false) => p.control,
             };
             let (x, y) = (r.left as f32, r.top as f32);
             let (w, h) = (r.width as f32, r.height as f32);
@@ -175,7 +225,11 @@ impl Dialog {
             let shine = if done && over { p.hover } else { Color(0) };
             out.fill(x, y, w, h, SMALL_RADIUS, shine);
             let wide = out.width(says, TEXT, false);
-            let ink = if done { p.knob } else { p.text };
+            let ink = match (done, self.busy) {
+                (true, true) => p.dim,
+                (true, false) => p.knob,
+                (false, _) => p.text,
+            };
             let cy = y + h / 2.0;
             out.text(
                 says,
