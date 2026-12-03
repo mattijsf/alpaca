@@ -891,13 +891,10 @@ As of 2026-12-03:
 1. Music sources on every system, by the cross-platform sources design (decided with the
    owner on 2026-12-03): the contract in the `alpaca-sources` repository (step 1, done),
    a desktop plugin that stays running (step 2, done), Librespot as a plugin on every
-   desktop (step 3), then Subsonic built into the player, Android, Jellyfin, Plex and a
-   template for others. For step 3 the source side is merged in `alpaca-source-librespot`;
-   the player still has to take `alpaca-sources` at `35ea3f7` (a program found with
-   `.exe` on Windows, no console window, a request that panics answered as failed), and
-   the owner has to sign in himself in the Windows VM and the Linux container before it
-   is seen there. A service's name goes in one build file only; the player stays party
-   agnostic.
+   desktop (step 3, merged; the owner's sign-in and playback in the Windows VM and the
+   Linux container are not checked yet), then Subsonic built into the player (next),
+   Android, Jellyfin, Plex and a template for others. A service's name goes in one build
+   file only; the player stays party agnostic.
 2. Songs and folders the listener adds by hand (open, drop, the library's commands) are
    still read on the main thread, so dropping a large folder can pause the app. A kept
    playlist no longer is: the same reading off the main thread fits here.
