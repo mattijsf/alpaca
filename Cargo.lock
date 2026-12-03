@@ -47,6 +47,7 @@ dependencies = [
  "alpaca-shelves",
  "alpaca-skin",
  "alpaca-sources",
+ "alpaca-sources-builtin",
  "alpaca-tags",
  "alpaca-ui",
  "insta",
@@ -154,9 +155,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "alpaca-source-subsonic"
+version = "0.1.0"
+source = "git+https://github.com/mattijsf/alpaca-sources?rev=29a235c7620d10774a79bdb2c024e2b326fb0678#29a235c7620d10774a79bdb2c024e2b326fb0678"
+dependencies = [
+ "alpaca-sources",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "alpaca-sources"
 version = "0.1.0"
-source = "git+https://github.com/mattijsf/alpaca-sources?rev=35ea3f72549f9b1786769e76157e487a1c1a0f92#35ea3f72549f9b1786769e76157e487a1c1a0f92"
+source = "git+https://github.com/mattijsf/alpaca-sources?rev=29a235c7620d10774a79bdb2c024e2b326fb0678#29a235c7620d10774a79bdb2c024e2b326fb0678"
+
+[[package]]
+name = "alpaca-sources-builtin"
+version = "0.1.0"
+source = "git+https://github.com/mattijsf/alpaca-sources?rev=29a235c7620d10774a79bdb2c024e2b326fb0678#29a235c7620d10774a79bdb2c024e2b326fb0678"
+dependencies = [
+ "alpaca-source-subsonic",
+ "alpaca-sources",
+]
 
 [[package]]
 name = "alpaca-tags"
@@ -2463,6 +2483,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_json"
+version = "1.0.154"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+dependencies = [
+ "itoa",
+ "memchr",
+ "serde",
+ "serde_core",
+ "zmij",
+]
+
+[[package]]
 name = "serde_repr"
 version = "0.1.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3888,6 +3921,12 @@ name = "zlib-rs"
 version = "0.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac"
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zopfli"

@@ -3,8 +3,8 @@
 //! A dialog: its field takes what is typed, its list is gone through by the keys and the
 //! wheel, and a button or a key takes the answer.
 
-use alpaca_ui::dialog::{Dialog, Entry, Outcome, Spot};
-use alpaca_ui::paint::draw;
+use alpaca_ui::dialog::{Dialog, Entry, Input, Outcome, Spot};
+use alpaca_ui::paint::{draw, Shape};
 use alpaca_ui::panel::Palette;
 use alpaca_ui::text::UiFonts;
 use alpaca_ui::Canvas;
@@ -171,4 +171,51 @@ fn a_dialog_draws_as_many_shapes_whatever_it_shows() {
     let alpha = |x: i32, y: i32| canvas.pixels[(y * w + x) as usize] >> 24;
     assert_eq!(alpha(w / 2, h / 2), 0xff);
     assert_eq!(alpha(0, 0), 0);
+}
+
+#[test]
+fn a_form_dialog_cycles_inputs_masks_secrets_and_blocks_submit_while_busy() {
+    let mut fonts = fonts();
+    let inputs = vec![
+        Input::new("Server", "https://example.org", false, "music.local"),
+        Input::new("Password", "", true, ""),
+    ];
+    let mut dialog = Dialog::form(
+        "Sign in",
+        "Tab moves between fields",
+        "Sign In",
+        inputs,
+        Palette::dark(),
+    );
+    assert!(dialog.is_form());
+    // focus starts on the first empty input (password)
+    assert!(dialog.active_secret());
+    assert_eq!(dialog.typed("s3cr3t"), Outcome::Typed);
+    assert_eq!(dialog.values(), ["music.local", "s3cr3t"]);
+
+    // Shift+Tab moves back to Server; Tab moves forward again
+    assert_eq!(dialog.key("shift+tab"), Outcome::Changed);
+    assert!(!dialog.active_secret());
+    assert_eq!(dialog.typed(":4533"), Outcome::Typed);
+    assert_eq!(dialog.values(), ["music.local:4533", "s3cr3t"]);
+    assert_eq!(dialog.key("tab"), Outcome::Changed);
+    assert!(dialog.active_secret());
+
+    // drawn shapes mask the password with bullets and never contain the raw secret
+    let shapes = dialog.draw(&mut fonts, true, 1.0, &entry);
+    let texts: Vec<&str> = shapes
+        .iter()
+        .filter_map(|s| match s {
+            Shape::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(texts.contains(&"••••••"), "{texts:?}");
+    assert!(!texts.iter().any(|t| t.contains("s3cr3t")));
+
+    // busy disables typing and Return, while Escape still cancels
+    dialog.busy = true;
+    assert_eq!(dialog.typed("x"), Outcome::Nothing);
+    assert_eq!(dialog.key("return"), Outcome::Nothing);
+    assert_eq!(dialog.key("escape"), Outcome::Cancel);
 }

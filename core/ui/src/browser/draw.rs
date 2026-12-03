@@ -86,6 +86,7 @@ impl Browser {
             field: &self.field,
             placeholder: &self.placeholder,
             active,
+            masked: false,
         };
         parts::field(&mut out, self.field_rect(), &shown, &mut self.scroll, &p);
 
@@ -167,6 +168,7 @@ impl Browser {
             field: &self.field,
             placeholder: &self.placeholder,
             active,
+            masked: false,
         };
         parts::field(&mut out, self.field_rect(), &shown, &mut self.scroll, &p);
         self.draw_lists(&mut out, active, rows);

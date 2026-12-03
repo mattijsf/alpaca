@@ -32,6 +32,8 @@ pub mod decode;
 pub mod device;
 mod entry;
 mod heard;
+#[cfg(feature = "http")]
+mod http_range;
 pub mod output;
 mod playlist;
 mod transport;
@@ -87,6 +89,9 @@ struct Next {
     stream: Option<Arc<Stream>>,
     /// Its ring while there is no output to queue it in.
     unheard: Option<rtrb::Consumer<f32>>,
+    /// Its ring until its sample rate is known and it can be queued on the same output (or
+    /// handed over on transition when its sample rate differs).
+    waiting: Option<rtrb::Consumer<f32>>,
 }
 
 /// The player.

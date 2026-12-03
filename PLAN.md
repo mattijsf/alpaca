@@ -284,6 +284,16 @@ they come back in this order (What to do next has it too):
     yet: a number in a range, text the listener types; a setting that changes what a
     source lists shows in the library after the next scan, not at once.
   - [x] A source that stays running (2026-12-03): a plugin, asked in frames (see the log).
+  - [x] Built-in sources and HTTP stream playback with seeking (2026-12-03): Subsonic is
+    built into the player through `alpaca-sources-builtin` (named only in the root
+    `Cargo.toml`, so player code stays party-agnostic). Built-in sources stay hidden until
+    added through Preferences > Sources > Add Source…, sign in through a player-drawn form
+    dialog with masked secrets, keep credentials in a user-only file under `Source Data/`,
+    and hand over HTTP stream addresses that the player decodes over `ureq` + Symphonia
+    with HTTP `Range` seeking (or server-side `timeOffset` when transcoding). Verified on
+    the Mac with `--dump` and against a live Navidrome 0.65.0 container in Docker (44.1 kHz
+    FLAC, 48 kHz FLAC, 192 kbps MP3, seeking, cover art, playlists, folders, genres, and
+    128 kbps transcoding).
   - [ ] Open: adding a source by its GitHub address or a file (no store, by the
     cross-platform sources design), the App Store's sandbox (ExtensionKit there,
     `spikes/`), and the version check.
@@ -892,9 +902,9 @@ As of 2026-12-03:
    owner on 2026-12-03): the contract in the `alpaca-sources` repository (step 1, done),
    a desktop plugin that stays running (step 2, done), Librespot as a plugin on every
    desktop (step 3, merged; the owner's sign-in and playback in the Windows VM and the
-   Linux container are not checked yet), then Subsonic built into the player (next),
-   Android, Jellyfin, Plex and a template for others. A service's name goes in one build
-   file only; the player stays party agnostic.
+   Linux container are not checked yet), Subsonic built into the player on the desktop
+   (step 4, done), then Android (step 5, next), Jellyfin, Plex and a template for others.
+   A service's name goes in one build file only; the player stays party agnostic.
 2. Songs and folders the listener adds by hand (open, drop, the library's commands) are
    still read on the main thread, so dropping a large folder can pause the app. A kept
    playlist no longer is: the same reading off the main thread fits here.
@@ -916,6 +926,21 @@ skins (`core/resources/wasabi`, from Alpaca's `defaultset`); the stand-in fonts,
 where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
+
+- 2026-12-03, built-in music sources and HTTP stream playback with Range seeking (step 4
+  of the cross-platform sources design): the contract (`alpaca-sources` v1.2) gained
+  `Sound::Stream` / `StreamAddress` and form sign-in fields (`Field`, `sign_in_fields`,
+  `sign_in_with`), plus the `alpaca-source-subsonic` and feature-gated
+  `alpaca-sources-builtin` crates. The player decodes HTTP stream sources through a
+  seekable `ureq` `MediaSource` (`HttpRangeSource`) with lazy `Range` requests, skips
+  range seeking for server-sought transcodes, and handles mixed sample-rate transitions
+  cleanly. `alpaca-ui` gained masked password inputs and multi-field form dialogs, and
+  Preferences > Sources gained Add Source… and Remove for built-in sources while keeping
+  player Rust code party-agnostic (the feature is named only in the root `Cargo.toml`).
+  Verified with recorded tests, conformance checks, `--dump` captures of the Add Source,
+  Sign In form, and Sources preferences windows on the Mac, and a live Navidrome 0.65.0
+  Docker container (FLAC 44.1/48 kHz, MP3, Range seek, 128 kbps transcode, covers,
+  playlists, folders, genres).
 
 - 2026-12-03, a source's program is found on Windows: `run` in `source.txt` names the
   program without `.exe`, and the contract now looks for it with the system's suffix too,

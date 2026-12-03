@@ -324,6 +324,7 @@ fn a_sign_in_that_fails_says_why_and_one_given_up_says_nothing() {
             "Play softly",
             "Plan",
             "Folder",
+            "Add Source…",
             "Sources are kept in",
             "Show Sources Folder",
         ]
@@ -455,4 +456,246 @@ fn a_sign_in_keeps_what_it_says_while_a_setting_is_set_and_brings_the_settings_a
         app.signing_in().is_none()
     });
     assert_eq!(says(&app, "Quality").as_deref(), Some("low"));
+}
+
+/// A source that signs in through form fields (server, user, password).
+struct FormSource(Arc<Mutex<Option<String>>>);
+
+impl MusicSource for FormSource {
+    fn id(&self) -> &'static str {
+        "form"
+    }
+
+    fn name(&self) -> &'static str {
+        "Form Source"
+    }
+
+    fn ask(&self, _question: &Question, _page: u32) -> Result<Answer, String> {
+        Ok(Answer::default())
+    }
+
+    fn account(&self) -> Account {
+        match self.0.lock().unwrap().as_ref() {
+            Some(who) => Account::In(who.clone()),
+            None => Account::Out,
+        }
+    }
+
+    fn sign_in_fields(&self) -> Vec<alpaca_sources::Field> {
+        vec![
+            alpaca_sources::Field {
+                id: "server".into(),
+                label: "Server".into(),
+                placeholder: "https://example.org".into(),
+                secret: false,
+                value: String::new(),
+            },
+            alpaca_sources::Field {
+                id: "password".into(),
+                label: "Password".into(),
+                placeholder: String::new(),
+                secret: true,
+                value: String::new(),
+            },
+        ]
+    }
+
+    fn sign_in_with(&self, values: &[(String, String)]) -> Result<(), String> {
+        let server = values
+            .iter()
+            .find(|(k, _)| k == "server")
+            .map_or("", |(_, v)| v.as_str());
+        let password = values
+            .iter()
+            .find(|(k, _)| k == "password")
+            .map_or("", |(_, v)| v.as_str());
+        if password != "open-sesame" {
+            return Err("Wrong password".into());
+        }
+        *self.0.lock().unwrap() = Some(format!("alice@{server}"));
+        Ok(())
+    }
+
+    fn sign_out(&self) -> Result<(), String> {
+        *self.0.lock().unwrap() = None;
+        Ok(())
+    }
+}
+
+#[test]
+fn a_source_with_sign_in_fields_uses_the_form_dialog_and_masks_secrets() {
+    let config = alpaca_scratch::folder("accounts-form");
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config),
+        Player::silent(),
+    );
+    app.start();
+    app.step();
+    app.step();
+    let form = Arc::new(FormSource(Arc::new(Mutex::new(None))));
+    app.player.borrow_mut().set_sources(vec![form]);
+    app.command(command::PREFERENCES);
+    until(&mut app, "form source account", |app| {
+        says(app, "Account").as_deref() == Some("Not signed in")
+    });
+
+    // clicking Sign In opens the form dialog rather than starting browser sign-in
+    app.set_preference("source.in.form", "");
+    assert!(app.dialog_shown());
+    assert!(app.signing_in().is_none());
+
+    // type server, Tab to password, type wrong password, confirm secret cannot be copied
+    let dialog = alpaca_app::DIALOG_WINDOW;
+    assert!(app.type_text(dialog, "music.test"));
+    assert!(app.key_in(dialog, "tab"));
+    assert!(app.type_text(dialog, "wrong"));
+    assert!(app.key_in(dialog, "ctrl+a"));
+    assert_eq!(app.selected_text(), "");
+
+    // submit wrong password: dialog stays open with error after background attempt
+    assert!(app.key_in(dialog, "return"));
+    until(&mut app, "failed form sign-in", |app| {
+        app.signing_in().is_none()
+    });
+    assert!(app.dialog_shown());
+    assert_eq!(says(&app, "Account").as_deref(), Some("Not signed in"));
+
+    // replace password with the right one and submit: dialog closes and account is signed in
+    assert!(app.key_in(dialog, "ctrl+a"));
+    assert!(app.type_text(dialog, "open-sesame"));
+    assert!(app.key_in(dialog, "return"));
+    until(&mut app, "successful form sign-in", |app| {
+        !app.dialog_shown() && app.signing_in().is_none()
+    });
+    assert_eq!(
+        says(&app, "Account").as_deref(),
+        Some("Signed in as alice@music.test")
+    );
+}
+
+#[test]
+fn built_in_sources_stay_hidden_until_added_persist_and_can_be_removed() {
+    let config = alpaca_scratch::folder("accounts-builtin");
+    let start = |config: &std::path::Path| {
+        let mut app = App::with(
+            Options::default(),
+            &resources(),
+            (1728, 1000),
+            Some(config.to_path_buf()),
+            Player::silent(),
+        );
+        app.start();
+        app.step();
+        app.step();
+        app
+    };
+    let mut app = start(&config);
+    // before adding, no built-in sources are active
+    assert!(app.source_names().is_empty());
+
+    // open Add Source… via Preferences > Sources and pick the first built-in source
+    app.set_preference("sources.add", "");
+    assert!(app.dialog_shown());
+    assert!(app.key_in(alpaca_app::DIALOG_WINDOW, "return"));
+    assert_eq!(app.source_names().len(), 1);
+    let added_id = app.player.borrow().sources()[0].id().to_string();
+    // adding a built-in source with sign-in fields opens its sign-in form right away
+    assert!(app.dialog_shown());
+    assert!(app.key_in(alpaca_app::DIALOG_WINDOW, "escape"));
+    assert!(!app.dialog_shown());
+
+    // persists across restarts
+    app.save();
+    let mut again = start(&config);
+    assert_eq!(again.source_names().len(), 1);
+    assert!(has(&again, &format!("source.remove.{added_id}")));
+
+    // removing drops it and persists
+    again.set_preference(&format!("source.remove.{added_id}"), "");
+    assert!(again.source_names().is_empty());
+    again.save();
+    let third = start(&config);
+    assert!(third.source_names().is_empty());
+}
+
+#[test]
+#[ignore = "requires a live server via ALPACA_LIVE_SERVER, ALPACA_LIVE_USER, ALPACA_LIVE_PASS"]
+fn live_built_in_source_scans_plays_seeks_and_transcodes() {
+    let server = std::env::var("ALPACA_LIVE_SERVER").expect("ALPACA_LIVE_SERVER");
+    let user = std::env::var("ALPACA_LIVE_USER").expect("ALPACA_LIVE_USER");
+    let pass = std::env::var("ALPACA_LIVE_PASS").expect("ALPACA_LIVE_PASS");
+    let config = alpaca_scratch::folder("accounts-live-builtin");
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config),
+        Player::silent(),
+    );
+    app.start();
+    app.step();
+    app.step();
+    // add first built-in source via Add Source…
+    app.set_preference("sources.add", "");
+    assert!(app.key_in(alpaca_app::DIALOG_WINDOW, "return"));
+    assert!(app.dialog_shown());
+    // fill in server, user, password in the sign-in form and submit
+    let dialog = alpaca_app::DIALOG_WINDOW;
+    assert!(app.type_text(dialog, &server));
+    assert!(app.key_in(dialog, "tab"));
+    assert!(app.type_text(dialog, &user));
+    assert!(app.key_in(dialog, "tab"));
+    assert!(app.type_text(dialog, &pass));
+    assert!(app.key_in(dialog, "return"));
+    until(&mut app, "live sign-in", |app| {
+        !app.dialog_shown() && app.signing_in().is_none()
+    });
+    scanned(&mut app);
+    assert_eq!(says(&app, "In the library").as_deref(), Some("3 tracks"));
+
+    // play all tracks from the source, seek the first, and play all 3 to completion
+    app.command(command::SOURCE);
+    {
+        let mut player = app.player.borrow_mut();
+        assert_eq!(player.entries().len(), 3);
+        player.seek_to(2_000);
+        let over = Instant::now() + Duration::from_secs(15);
+        while player.status() != alpaca_player::Status::Stopped && Instant::now() < over {
+            player.poll();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(player.status(), alpaca_player::Status::Stopped);
+        assert!(player.failure().is_none(), "{:?}", player.failure());
+        assert!(
+            player
+                .entries()
+                .iter()
+                .any(|e| e.info.sample_rate == 48_000),
+            "expected 48 kHz FLAC track sample rate to be detected"
+        );
+    }
+
+    // switch quality to 128 kbps transcoded MP3 and play + seek again
+    let id = app.player.borrow().sources()[0].id().to_string();
+    app.set_preference(&format!("source.set.{id}/quality"), "128");
+    until(&mut app, "quality set to 128", |app| {
+        says(app, "Quality").as_deref() == Some("128")
+    });
+    {
+        let mut player = app.player.borrow_mut();
+        player.play_index(0);
+        player.seek_to(2_000);
+        let over = Instant::now() + Duration::from_secs(15);
+        while player.index() == 0
+            && player.status() != alpaca_player::Status::Stopped
+            && Instant::now() < over
+        {
+            player.poll();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(player.failure().is_none(), "{:?}", player.failure());
+    }
 }
