@@ -42,9 +42,9 @@ alpaca-shelves = { path = "core/shelves" }
 alpaca-skin = { path = "core/skin" }
 # the contract with music sources, shared with the sources, by revision until it
 # is tagged
-alpaca-sources = { git = "https://github.com/mattijsf/alpaca-sources", rev = "fcb9e53ee57ebb0ec6f0aaf8208e8124b6c6ca10" }
+alpaca-sources = { git = "https://github.com/mattijsf/alpaca-sources", rev = "ee6dac2612f8adbedf58db5b1d21ce4980357259" }
 # the music sources built into the player: the one build file that names them
-alpaca-sources-builtin = { git = "https://github.com/mattijsf/alpaca-sources", rev = "fcb9e53ee57ebb0ec6f0aaf8208e8124b6c6ca10", features = ["subsonic", "jellyfin"] }
+alpaca-sources-builtin = { git = "https://github.com/mattijsf/alpaca-sources", rev = "ee6dac2612f8adbedf58db5b1d21ce4980357259", features = ["subsonic", "jellyfin", "plex"] }
 alpaca-tags = { path = "core/tags" }
 alpaca-ui = { path = "core/ui" }
 # the containers and codecs the player plays and the tags are read from

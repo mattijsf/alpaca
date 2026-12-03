@@ -157,7 +157,17 @@ dependencies = [
 [[package]]
 name = "alpaca-source-jellyfin"
 version = "0.1.0"
-source = "git+https://github.com/mattijsf/alpaca-sources?rev=fcb9e53ee57ebb0ec6f0aaf8208e8124b6c6ca10#fcb9e53ee57ebb0ec6f0aaf8208e8124b6c6ca10"
+source = "git+https://github.com/mattijsf/alpaca-sources?rev=ee6dac2612f8adbedf58db5b1d21ce4980357259#ee6dac2612f8adbedf58db5b1d21ce4980357259"
+dependencies = [
+ "alpaca-sources",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "alpaca-source-plex"
+version = "0.1.0"
+source = "git+https://github.com/mattijsf/alpaca-sources?rev=ee6dac2612f8adbedf58db5b1d21ce4980357259#ee6dac2612f8adbedf58db5b1d21ce4980357259"
 dependencies = [
  "alpaca-sources",
  "serde_json",
@@ -167,7 +177,7 @@ dependencies = [
 [[package]]
 name = "alpaca-source-subsonic"
 version = "0.1.0"
-source = "git+https://github.com/mattijsf/alpaca-sources?rev=fcb9e53ee57ebb0ec6f0aaf8208e8124b6c6ca10#fcb9e53ee57ebb0ec6f0aaf8208e8124b6c6ca10"
+source = "git+https://github.com/mattijsf/alpaca-sources?rev=ee6dac2612f8adbedf58db5b1d21ce4980357259#ee6dac2612f8adbedf58db5b1d21ce4980357259"
 dependencies = [
  "alpaca-sources",
  "serde_json",
@@ -177,14 +187,15 @@ dependencies = [
 [[package]]
 name = "alpaca-sources"
 version = "0.1.0"
-source = "git+https://github.com/mattijsf/alpaca-sources?rev=fcb9e53ee57ebb0ec6f0aaf8208e8124b6c6ca10#fcb9e53ee57ebb0ec6f0aaf8208e8124b6c6ca10"
+source = "git+https://github.com/mattijsf/alpaca-sources?rev=ee6dac2612f8adbedf58db5b1d21ce4980357259#ee6dac2612f8adbedf58db5b1d21ce4980357259"
 
 [[package]]
 name = "alpaca-sources-builtin"
 version = "0.1.0"
-source = "git+https://github.com/mattijsf/alpaca-sources?rev=fcb9e53ee57ebb0ec6f0aaf8208e8124b6c6ca10#fcb9e53ee57ebb0ec6f0aaf8208e8124b6c6ca10"
+source = "git+https://github.com/mattijsf/alpaca-sources?rev=ee6dac2612f8adbedf58db5b1d21ce4980357259#ee6dac2612f8adbedf58db5b1d21ce4980357259"
 dependencies = [
  "alpaca-source-jellyfin",
+ "alpaca-source-plex",
  "alpaca-source-subsonic",
  "alpaca-sources",
 ]
