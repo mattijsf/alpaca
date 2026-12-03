@@ -296,6 +296,35 @@ fn a_list_is_saved_and_read_back() {
     .unwrap();
     let mut third = Player::silent();
     assert_eq!(third.add_list(&pls), Ok(1));
+    let over = Instant::now() + Duration::from_secs(5);
+    while third.reading() && Instant::now() < over {
+        third.take_filled();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    third.take_filled();
+    assert!(third.entries()[0].read);
+    assert_eq!(third.entries()[0].info.length_ms, 1000);
+}
+
+#[test]
+fn add_location_reads_off_main_thread_and_keeps_overlapping_batches() {
+    let first = tone_file("async-a.wav", 440.0, 1.0, 44100);
+    let second = tone_file("async-b.wav", 660.0, 2.0, 44100);
+    let mut player = Player::silent();
+    assert_eq!(player.add_location(&first), 1);
+    assert!(!player.entries()[0].read);
+    // a second batch while the first may still be running does not drop the first
+    assert_eq!(player.add_location(&second), 1);
+    assert!(!player.entries()[1].read);
+    let over = Instant::now() + Duration::from_secs(5);
+    while player.reading() && Instant::now() < over {
+        player.take_filled();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    player.take_filled();
+    assert!(player.entries().iter().all(|e| e.read));
+    assert_eq!(player.entries()[0].info.length_ms, 1000);
+    assert_eq!(player.entries()[1].info.length_ms, 2000);
 }
 
 /// `audio` as a radio stream sends it: after every `every` bytes a block with the song's title.

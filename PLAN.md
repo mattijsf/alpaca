@@ -719,14 +719,15 @@ they come back in this order (What to do next has it too):
   too short to see, as a tap on a trackpad, still shows the button pressed for a moment. On
   the Mac the skin's windows are one group around the main one, which Mission Control shows
   as one, and the app has Alpaca's icon.
-- [x] A kept playlist comes back at the start without its files being opened (2026-12-02).
+- [x] A kept playlist comes back at the start without its files being opened (2026-12-02),
+  and songs, folders and playlist files added by hand (open, drop, Add Files/Folder,
+  playlist files, and the Media Library) are read off the main thread too (2026-12-03).
   The settings keep each file's title and length beside the list (`songs.shown`), as
-  Winamp's list keeps them; a file is read when it plays, on the decoder's thread, or when
-  its file info is asked. A list kept before that is read on a thread after the start. A
-  file no longer there stays in the list, as in Winamp, and is passed over when its turn
-  comes. Before, every file was opened on the main thread at the start: one in a folder
-  the system guards held the start until the system's question was answered, and a long
-  list made the start slow.
+  Winamp's list keeps them; a file is read on the background reader (`alpaca-read`), when
+  it plays on the decoder's thread, or when its file info is asked. Overlapping drops keep
+  all background batches alive, and playing from the Media Library uses the title, artist
+  and length SQLite already holds without opening the files on the main thread. A file no
+  longer there stays in a kept list, as in Winamp, and is passed over when its turn comes.
 - [x] The Mac's shell tells the app where its screens are, and again when one comes, goes or
   changes (`alpaca_app_set_screens`).
 - [ ] A shell for Windows and Linux (`apps/desktop`, Rust, on `alpaca_core::app::App` as a
@@ -905,20 +906,17 @@ As of 2026-12-03:
    Linux container are not checked yet), Subsonic built into the player on the desktop
    (step 4, done), then Android (step 5, next), Jellyfin, Plex and a template for others.
    A service's name goes in one build file only; the player stays party agnostic.
-2. Songs and folders the listener adds by hand (open, drop, the library's commands) are
-   still read on the main thread, so dropping a large folder can pause the app. A kept
-   playlist no longer is: the same reading off the main thread fits here.
-3. The library the core draws on the phones: a Folders place that is empty on a phone,
+2. The library the core draws on the phones: a Folders place that is empty on a phone,
    covers not yet seen with real music on the Pixel, then iOS on the same crates.
-4. What the engine could offer, since the rest of the cost is its own: a tick that says what
+3. What the engine could offer, since the rest of the cost is its own: a tick that says what
    changed without building the draw lists; the playlist as something that says when it
    changed (it is asked for whole, several times a tick).
-5. Milkdrop's cost further: the rest is projectM's arithmetic and the system's OpenGL,
+4. Milkdrop's cost further: the rest is projectM's arithmetic and the system's OpenGL,
    which a shell cannot reach. What was tried and is not worth it is in the log, ANGLE
    included. Left: a Metal renderer for projectM, which is a port of its own.
-6. Step 7, the App Store: the sandbox (files by bookmark, the network for radio), signing.
+5. Step 7, the App Store: the sandbox (files by bookmark, the network for radio), signing.
    The plug-in folder and the settings are already under the app's own names.
-7. AVS.
+6. AVS.
 
 What comes with the app: walkit-classic (the skin shown first, and the one under every
 classic skin) and walkit-modern, walkit's example skins; Alpaca's own element set under modern
@@ -926,6 +924,17 @@ skins (`core/resources/wasabi`, from Alpaca's `defaultset`); the stand-in fonts,
 where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
+
+- 2026-12-03, songs, folders and playlist files added by hand (open, drop, Add
+  Files/Folder, `.m3u`/`.m3u8`/`.pls`, and playing from the Media Library) no longer open
+  audio files on the main thread. `Player::add_location`, `add_locations` and `add_list`
+  append `Entry::unread` entries immediately (using `#EXTINF` title and length when
+  present) and read their tags on a background `alpaca-read` thread; `read_later` now
+  tracks multiple concurrent batches so a second drop never cancels the first, and
+  `clear` drops pending readers. `play_library` adds local tracks directly from the
+  SQLite metadata without reopening files. `Player::seek_to` no longer clamps to 0 when
+  seeking an unread file whose duration is not yet loaded. Covered by player and app
+  tests.
 
 - 2026-12-03, built-in music sources and HTTP stream playback with Range seeking (step 4
   of the cross-platform sources design): the contract (`alpaca-sources` v1.2) gained
