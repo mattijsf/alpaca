@@ -136,8 +136,8 @@ pub struct Player {
     pub rack: Rack,
     /// Up to where the visualizer window has taken the samples heard.
     wave_cursor: usize,
-    /// The files of the playlist that are being read on a thread, as they are read.
-    reading: Option<std::sync::mpsc::Receiver<Entry>>,
+    /// The files of the playlist that are being read on background threads, as they are read.
+    reading: Vec<std::sync::mpsc::Receiver<Entry>>,
     /// Set when entries that were not read were, until it is asked.
     filled: bool,
 }
@@ -184,7 +184,7 @@ impl Player {
             open: None,
             rack: Rack::default(),
             wave_cursor: 0,
-            reading: None,
+            reading: Vec::new(),
             filled: false,
         }
     }

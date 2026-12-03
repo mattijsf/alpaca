@@ -347,13 +347,8 @@ impl App {
     /// Adds songs, folders of songs, playlist files and radio streams to the playlist; how
     /// many entries joined.
     pub fn add(&mut self, locations: &[String]) -> usize {
-        let added = {
-            let mut player = self.player.borrow_mut();
-            locations
-                .iter()
-                .map(|l| player.add_location(Path::new(l)))
-                .sum()
-        };
+        let paths: Vec<&Path> = locations.iter().map(Path::new).collect();
+        let added = self.player.borrow_mut().add_locations(&paths);
         self.refresh_skin();
         added
     }

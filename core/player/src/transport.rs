@@ -494,7 +494,14 @@ impl Player {
         if self.entry().is_some_and(|e| decode::is_url(&e.path)) {
             return;
         }
-        let ms = ms.clamp(0, self.length_ms().max(0));
+        let length = self.length_ms();
+        let ms = if length > 0 {
+            ms.clamp(0, length)
+        } else if self.entry().is_some_and(|e| !e.read) {
+            ms.max(0)
+        } else {
+            0
+        };
         match self.status {
             Status::Stopped => self.resume_ms = ms,
             status => self.load(ms, status == Status::Playing),

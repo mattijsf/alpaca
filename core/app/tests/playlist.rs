@@ -701,6 +701,8 @@ fn a_file_tells_what_it_is_and_the_list_becomes_a_page() {
     ));
     app.command(command::HTML_LIST);
     assert_eq!(app.take_requests(), [Request::Ask(Ask::SaveHtml)]);
+    // wait for the background reader to fill in every entry's duration before exporting HTML
+    wait_read(&mut app);
     let page = dir.join("list.html");
     app.picked(Ask::SaveHtml, &[page.to_string_lossy().into_owned()]);
     assert_eq!(app.take_requests(), [Request::Open(page.clone())]);
@@ -754,6 +756,7 @@ fn the_skin_itself_selects_a_row_and_its_button_removes_it() {
 #[test]
 fn the_system_is_told_of_the_song_when_something_changed() {
     let (mut app, _dir) = with_songs("now-playing", &["a.wav", "b.wav"]);
+    wait_read(&mut app);
     // nothing plays: said once
     assert_eq!(app.now_playing_change(), Some(None));
     assert_eq!(app.now_playing_change(), None);
@@ -782,6 +785,37 @@ fn the_system_is_told_of_the_song_when_something_changed() {
     assert_eq!(app.now_playing_change().flatten().unwrap().title, "a");
     app.media_key(MediaKey::Stop);
     assert_eq!(app.now_playing_change(), Some(None), "nothing plays");
+}
+
+fn wait_read(app: &mut App) {
+    let over = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.player.borrow().reading() && std::time::Instant::now() < over {
+        app.step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    app.step();
+}
+
+#[test]
+fn dropped_folder_entries_join_unread_and_fill_on_step() {
+    let dir = scratch("drop-async");
+    let folder = dir.join("album");
+    std::fs::create_dir_all(&folder).unwrap();
+    song(&folder, "01.wav");
+    song(&folder, "02.wav");
+    let mut app = start("", &dir);
+    app.drop_at(None, &[folder.to_string_lossy().into_owned()]);
+    {
+        let player = app.player.borrow();
+        assert_eq!(player.entries().len(), 2);
+        assert!(player.entries().iter().all(|e| !e.read));
+    }
+    wait_read(&mut app);
+    let player = app.player.borrow();
+    assert!(player
+        .entries()
+        .iter()
+        .all(|e| e.read && e.info.length_ms == 1000));
 }
 
 #[test]
