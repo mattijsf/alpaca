@@ -290,10 +290,18 @@ they come back in this order (What to do next has it too):
     added through Preferences > Sources > Add Source…, sign in through a player-drawn form
     dialog with masked secrets, keep credentials in a user-only file under `Source Data/`,
     and hand over HTTP stream addresses that the player decodes over `ureq` + Symphonia
-    with HTTP `Range` seeking (or server-side `timeOffset` when transcoding). Verified on
-    the Mac with `--dump` and against a live Navidrome 0.65.0 container in Docker (44.1 kHz
-    FLAC, 48 kHz FLAC, 192 kbps MP3, seeking, cover art, playlists, folders, genres, and
-    128 kbps transcoding).
+    with HTTP `Range` seeking (or server-side `timeOffset` / `StartTimeTicks` when
+    transcoding). Verified on the Mac with `--dump` and against live Navidrome 0.65.0 and
+    Jellyfin 12.4.0 containers in Docker (44.1 kHz FLAC, 48 kHz FLAC, 192 kbps MP3,
+    seeking, cover art, playlists, folders, genres, and 128 kbps transcoding).
+  - [x] Jellyfin built into the desktop player (2026-12-03): `alpaca-source-jellyfin`
+    added in `alpaca-sources` (`fcb9e53`) and enabled in `Cargo.toml` alongside Subsonic
+    (`features = ["subsonic", "jellyfin"]`), with zero service names in `.rs` files. Uses
+    `MediaBrowser` token authentication (`Users/AuthenticateByName`, `Sessions/Logout`,
+    token stored with `0600` permissions on Unix, password never written to disk),
+    server-paged library queries, cover art with album fallback, and `Sound::Stream`
+    direct play and MP3 transcoding with `StartTimeTicks`. Verified with `--dump` and
+    end-to-end against a live Jellyfin 12.4.0 Docker container.
   - [ ] Open: adding a source by its GitHub address or a file (no store, by the
     cross-platform sources design), the App Store's sandbox (ExtensionKit there,
     `spikes/`), and the version check.
@@ -903,8 +911,8 @@ As of 2026-12-03:
    owner on 2026-12-03): the contract in the `alpaca-sources` repository (step 1, done),
    a desktop plugin that stays running (step 2, done), Librespot as a plugin on every
    desktop (step 3, merged; the owner's sign-in and playback in the Windows VM and the
-   Linux container are not checked yet), Subsonic built into the player on the desktop
-   (step 4, done), then Android (step 5, next), Jellyfin, Plex and a template for others.
+   Linux container are not checked yet), Subsonic and Jellyfin built into the player on
+   the desktop (done), then Android (step 5, next), Plex and a template for others.
    A service's name goes in one build file only; the player stays party agnostic.
 2. The library the core draws on the phones: a Folders place that is empty on a phone,
    covers not yet seen with real music on the Pixel, then iOS on the same crates.
@@ -924,6 +932,15 @@ skins (`core/resources/wasabi`, from Alpaca's `defaultset`); the stand-in fonts,
 where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
+
+- 2026-12-03, Jellyfin built into the desktop player. Added `alpaca-source-jellyfin` and
+  the `jellyfin` feature on `alpaca-sources-builtin` in `alpaca-sources` (`#2`, `fcb9e53`),
+  then enabled `features = ["subsonic", "jellyfin"]` in root `Cargo.toml` (keeping `.rs`
+  files free of service names). Verified recorded-response tests and conformance, visual
+  `--dump` of Add a music source and Sign in to Jellyfin on the Mac, and end-to-end
+  sign-in, library scan, 44.1 kHz / 48 kHz FLAC and MP3 playback, HTTP `Range` seeking,
+  and 128 kbps MP3 transcoding with `StartTimeTicks` against a live Jellyfin 12.4.0 Docker
+  container.
 
 - 2026-12-03, songs, folders and playlist files added by hand (open, drop, Add
   Files/Folder, `.m3u`/`.m3u8`/`.pls`, and playing from the Media Library) no longer open

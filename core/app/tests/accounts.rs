@@ -638,8 +638,15 @@ fn live_built_in_source_scans_plays_seeks_and_transcodes() {
     app.start();
     app.step();
     app.step();
-    // add first built-in source via Add Source…
+    // add built-in source via Add Source… (optional ALPACA_LIVE_PICK selects by index)
+    let pick: usize = std::env::var("ALPACA_LIVE_PICK")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
     app.set_preference("sources.add", "");
+    for _ in 0..pick {
+        assert!(app.key_in(alpaca_app::DIALOG_WINDOW, "down"));
+    }
     assert!(app.key_in(alpaca_app::DIALOG_WINDOW, "return"));
     assert!(app.dialog_shown());
     // fill in server, user, password in the sign-in form and submit
