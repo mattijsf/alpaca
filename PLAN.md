@@ -911,6 +911,17 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-03, a music source can be a plugin: a program that stays running (`kind plugin` in
+  its `source.txt`), started the first time it is asked and asked in frames over its
+  standard input and output, many requests at once, sound pulled a chunk at a time with
+  the next asked ahead. A question costs about 35 µs, against about 2 ms to start even a
+  program that does nothing (measured with the Mac under load). A plugin that stops fails
+  what waited with its last words and is started again at the next question; one that
+  answers to another major version is not asked. All of it is in the alpaca-sources
+  repository (step 2 of the cross-platform sources design); the player only takes the new
+  revision. An app test plays a Python plugin's two tracks to their end; not tried in the
+  app on a screen.
+
 - 2026-12-03, the contract with music sources (`alpaca-sources`) moved to a repository of
   its own, with its history, so the sources can depend on it without the player: step 1 of
   the cross-platform sources design. The player takes it by revision; nothing the app does

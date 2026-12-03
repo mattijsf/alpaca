@@ -156,7 +156,7 @@ dependencies = [
 [[package]]
 name = "alpaca-sources"
 version = "0.1.0"
-source = "git+https://github.com/mattijsf/alpaca-sources?rev=35f267ebd35f4a02ce311c619728f63b426a398c#35f267ebd35f4a02ce311c619728f63b426a398c"
+source = "git+https://github.com/mattijsf/alpaca-sources?rev=2a99fdb36d59c868a6c1abd6c59fa9ca6530af76#2a99fdb36d59c868a6c1abd6c59fa9ca6530af76"
 
 [[package]]
 name = "alpaca-tags"

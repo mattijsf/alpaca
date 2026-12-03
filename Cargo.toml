@@ -42,7 +42,7 @@ alpaca-shelves = { path = "core/shelves" }
 alpaca-skin = { path = "core/skin" }
 # the contract with music sources, shared with the sources, by revision until it
 # is tagged
-alpaca-sources = { git = "https://github.com/mattijsf/alpaca-sources", rev = "35f267ebd35f4a02ce311c619728f63b426a398c" }
+alpaca-sources = { git = "https://github.com/mattijsf/alpaca-sources", rev = "2a99fdb36d59c868a6c1abd6c59fa9ca6530af76" }
 alpaca-tags = { path = "core/tags" }
 alpaca-ui = { path = "core/ui" }
 # the containers and codecs the player plays and the tags are read from
