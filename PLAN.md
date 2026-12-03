@@ -302,6 +302,16 @@ they come back in this order (What to do next has it too):
     server-paged library queries, cover art with album fallback, and `Sound::Stream`
     direct play and MP3 transcoding with `StartTimeTicks`. Verified with `--dump` and
     end-to-end against a live Jellyfin 12.4.0 Docker container.
+  - [x] Plex built into the desktop player (2026-12-03): `alpaca-source-plex` added in
+    `alpaca-sources` (`ee6dac2`) and enabled in `Cargo.toml` alongside Subsonic and
+    Jellyfin (`features = ["subsonic", "jellyfin", "plex"]`), with zero service names in
+    `.rs` files. Uses plex.tv PIN linking (`Step::Open("https://plex.tv/link")` +
+    `Step::Say` code), server & music library discovery (local-first probing with plain
+    HTTP fallback for `plex.direct`, switchable in Preferences), `DELETE /api/v2/users/signout`
+    on sign-out, `0600` token storage, server-paged library queries, cover art, and
+    `Sound::Stream` direct play and MP3 transcoding with `offset` seeking. Verified with
+    recorded-response tests, conformance, and `--dump` on the Mac (not run against a live
+    plex.tv account).
   - [ ] Open: adding a source by its GitHub address or a file (no store, by the
     cross-platform sources design), the App Store's sandbox (ExtensionKit there,
     `spikes/`), and the version check.
@@ -911,8 +921,8 @@ As of 2026-12-03:
    owner on 2026-12-03): the contract in the `alpaca-sources` repository (step 1, done),
    a desktop plugin that stays running (step 2, done), Librespot as a plugin on every
    desktop (step 3, merged; the owner's sign-in and playback in the Windows VM and the
-   Linux container are not checked yet), Subsonic and Jellyfin built into the player on
-   the desktop (done), then Android (step 5, next), Plex and a template for others.
+   Linux container are not checked yet), Subsonic, Jellyfin and Plex built into the
+   player on the desktop (done), then Android (step 5, next) and a template for others.
    A service's name goes in one build file only; the player stays party agnostic.
 2. The library the core draws on the phones: a Folders place that is empty on a phone,
    covers not yet seen with real music on the Pixel, then iOS on the same crates.
@@ -932,6 +942,14 @@ skins (`core/resources/wasabi`, from Alpaca's `defaultset`); the stand-in fonts,
 where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
+
+- 2026-12-03, Plex built into the desktop player. Added `alpaca-source-plex` and the
+  `plex` feature on `alpaca-sources-builtin` in `alpaca-sources` (`#3`, `ee6dac2`), then
+  enabled `features = ["subsonic", "jellyfin", "plex"]` in root `Cargo.toml` (keeping
+  `.rs` files free of service names). Supports plex.tv PIN linking, server & music
+  library discovery and switching in Preferences, server-paged library queries, cover
+  art, and direct/transcoded HTTP streaming with `X-Plex-Token` in headers. Verified with
+  recorded-response tests, conformance, `--dump` on the Mac, and `tools/gate.sh`.
 
 - 2026-12-03, Jellyfin built into the desktop player. Added `alpaca-source-jellyfin` and
   the `jellyfin` feature on `alpaca-sources-builtin` in `alpaca-sources` (`#2`, `fcb9e53`),
