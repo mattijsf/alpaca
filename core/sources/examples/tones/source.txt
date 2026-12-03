@@ -1,2 +1,0 @@
-name	Tones
-run	python3	tones.py

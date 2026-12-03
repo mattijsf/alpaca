@@ -14,7 +14,6 @@ members = [
     "core/scratch",
     "core/shelves",
     "core/skin",
-    "core/sources",
     "core/tags",
     "core/ui",
     "apps/desktop",
@@ -41,7 +40,9 @@ alpaca-player = { path = "core/player" }
 alpaca-scratch = { path = "core/scratch" }
 alpaca-shelves = { path = "core/shelves" }
 alpaca-skin = { path = "core/skin" }
-alpaca-sources = { path = "core/sources" }
+# the contract with music sources, shared with the sources, by revision until it
+# is tagged
+alpaca-sources = { git = "https://github.com/mattijsf/alpaca-sources", rev = "35f267ebd35f4a02ce311c619728f63b426a398c" }
 alpaca-tags = { path = "core/tags" }
 alpaca-ui = { path = "core/ui" }
 # the containers and codecs the player plays and the tags are read from

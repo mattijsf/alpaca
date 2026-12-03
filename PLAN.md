@@ -230,7 +230,7 @@ they come back in this order (What to do next has it too):
     and writes a track's sound as plain samples; the player plays it through the same chain
     as a file, gapless, with seeking; its tracks stay in the playlist between runs. The main
     menu's Play names each source and plays all it has. Played on the Mac with the example
-    `core/sources/examples/tones`. Not run on Windows.
+    `tones` (now in the alpaca-sources repository). Not run on Windows.
   - [x] A track says more of itself, for the Media Library to file it by: after its
     length its number on the album, the disc, the year, the genre and who the album is by.
     A line may end after any part, so a source written before this is read as it was, and
@@ -910,6 +910,14 @@ skins (`core/resources/wasabi`, from Alpaca's `defaultset`); the stand-in fonts,
 where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
+
+- 2026-12-03, the contract with music sources (`alpaca-sources`) moved to a repository of
+  its own, with its history, so the sources can depend on it without the player: step 1 of
+  the cross-platform sources design. The player takes it by revision; nothing the app does
+  changed. The contract gained folders and genres as questions, an `unknown` answer for a
+  question a source does not know, and a version: a program source says `api` in its
+  `source.txt`, 1.0 when left out, and one of another major version is not offered. Beside
+  it, a conformance crate whose checks every source runs; the example `tones` passes them.
 
 - 2026-12-02, the brand: the icon is an alpaca in headphones on a deep green plate, redrawn
   from the owner's pick: cream head and wool, tan ears and muzzle, an orange

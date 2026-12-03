@@ -7,5 +7,4 @@ core/audio       44.8
 core/dsp         84.6
 core/player      82.4
 core/skin        81.2
-core/sources     92.2
 core/ui          96.1

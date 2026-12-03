@@ -11,16 +11,15 @@
 
 [uses]
 alpaca-dsp:
-alpaca-sources:
 alpaca-tags:
 alpaca-library:
-alpaca-shelves: alpaca-library alpaca-sources
-alpaca-browse: alpaca-library alpaca-shelves alpaca-sources alpaca-ui
-alpaca-player: alpaca-dsp alpaca-sources alpaca-tags
+alpaca-shelves: alpaca-library
+alpaca-browse: alpaca-library alpaca-shelves alpaca-ui
+alpaca-player: alpaca-dsp alpaca-tags
 alpaca-audio: alpaca-player
 alpaca-ui:
 alpaca-skin:
-alpaca-app: alpaca-dsp alpaca-sources alpaca-library alpaca-shelves alpaca-browse alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
+alpaca-app: alpaca-dsp alpaca-library alpaca-shelves alpaca-browse alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
 alpaca-desktop: alpaca-app alpaca-player
 alpaca-android: alpaca-browse alpaca-library alpaca-shelves alpaca-ui
 # for tests only: every crate may name it under its dev-dependencies
@@ -45,7 +44,6 @@ jni: alpaca-android
 
 [portable]
 alpaca-dsp
-alpaca-sources
 alpaca-ui
 # builds for both; it still asks the clock for its timings and looks for the system's
 # Arial and Tahoma by path (PLAN.md)
