@@ -140,6 +140,8 @@ pub struct Player {
     reading: Vec<std::sync::mpsc::Receiver<Entry>>,
     /// Set when entries that were not read were, until it is asked.
     filled: bool,
+    /// Moves whenever `playlist` or an entry's shown title or length changes.
+    playlist_version: u64,
 }
 
 impl Player {
@@ -186,7 +188,18 @@ impl Player {
             wave_cursor: 0,
             reading: Vec::new(),
             filled: false,
+            playlist_version: 0,
         }
+    }
+
+    /// A number that moves whenever the playlist or any entry's title or length changes, so
+    /// the skin engine reads the playlist once per change instead of on every tick.
+    pub fn playlist_version(&self) -> u64 {
+        self.playlist_version
+    }
+
+    pub(crate) fn playlist_changed(&mut self) {
+        self.playlist_version = self.playlist_version.wrapping_add(1);
     }
 }
 

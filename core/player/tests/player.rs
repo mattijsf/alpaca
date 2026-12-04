@@ -455,3 +455,35 @@ fn a_list_just_put_there_starts_with_any_song_when_shuffle_is_on() {
     player.previous();
     assert_eq!(player.index(), 4);
 }
+
+#[test]
+fn playlist_version_moves_on_every_list_change() {
+    let mut player = Player::silent();
+    let v0 = player.playlist_version();
+    player.set_volume(100);
+    player.set_shuffle(true);
+    assert_eq!(player.playlist_version(), v0);
+
+    player.add(&tone_file("v1.wav", 440.0, 0.2, 44100)).unwrap();
+    let v1 = player.playlist_version();
+    assert!(v1 > v0);
+
+    player.add(&tone_file("v2.wav", 440.0, 0.2, 44100)).unwrap();
+    let v2 = player.playlist_version();
+    assert!(v2 > v1);
+
+    player.reverse();
+    let v3 = player.playlist_version();
+    assert!(v3 > v2);
+
+    player.remove(&[0]);
+    let v4 = player.playlist_version();
+    assert!(v4 > v3);
+
+    player.clear();
+    let v5 = player.playlist_version();
+    assert!(v5 > v4);
+    // clearing an already empty playlist leaves the version alone
+    player.clear();
+    assert_eq!(player.playlist_version(), v5);
+}

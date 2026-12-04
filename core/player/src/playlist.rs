@@ -17,6 +17,7 @@ impl Player {
     /// Says why the file could not be read as audio.
     pub fn add(&mut self, path: &Path) -> Result<usize, String> {
         self.playlist.push(Entry::read(path)?);
+        self.playlist_changed();
         Ok(self.playlist.len() - 1)
     }
 
@@ -73,6 +74,7 @@ impl Player {
         self.forget_next();
         self.playlist
             .push(Entry::unread(location, &Entry::name_of(location), 0));
+        self.playlist_changed();
         to_read.push(location.to_path_buf());
         1
     }
@@ -99,7 +101,10 @@ impl Player {
     /// Empties the playlist and stops.
     pub fn clear(&mut self) {
         self.stop();
-        self.playlist.clear();
+        if !self.playlist.is_empty() {
+            self.playlist.clear();
+            self.playlist_changed();
+        }
         self.reading.clear();
         self.index = 0;
         // the songs shuffle went through were this list's
@@ -133,11 +138,15 @@ impl Player {
         let before = (0..self.index.min(self.playlist.len()))
             .filter(|row| keep(*row))
             .count();
+        let was = self.playlist.len();
         let mut row = 0;
         self.playlist.retain(|_| {
             row += 1;
             keep(row - 1)
         });
+        if self.playlist.len() != was {
+            self.playlist_changed();
+        }
         self.index = if current_stays {
             before
         } else {
@@ -159,6 +168,7 @@ impl Player {
             self.index = at;
         }
         self.playlist = list.into_iter().map(|(_, entry)| entry).collect();
+        self.playlist_changed();
         self.shuffled.clear();
     }
 
@@ -251,6 +261,7 @@ impl Player {
             };
             if let Ok(entry) = Entry::read(&path) {
                 self.playlist[row] = entry;
+                self.playlist_changed();
             }
         }
     }
@@ -296,11 +307,16 @@ impl Player {
             loop {
                 match reading.try_recv() {
                     Ok(read) => {
+                        let mut updated = false;
                         for entry in &mut self.playlist {
                             if !entry.read && entry.path == read.path {
                                 *entry = read.clone();
                                 self.filled = true;
+                                updated = true;
                             }
+                        }
+                        if updated {
+                            self.playlist_changed();
                         }
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -433,6 +449,7 @@ impl Player {
             };
             self.forget_next();
             self.playlist.push(Entry::unread(&path, &title, ms));
+            self.playlist_changed();
             to_read.push(path);
             added += 1;
         }

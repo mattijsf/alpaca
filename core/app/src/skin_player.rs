@@ -158,6 +158,9 @@ impl walkit::player::Player for SkinPlayer {
             })
             .collect()
     }
+    fn playlist_version(&self) -> Option<u64> {
+        Some(self.0.borrow().playlist_version())
+    }
     fn track_index(&self) -> i32 {
         self.0.borrow().index() as i32
     }
