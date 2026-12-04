@@ -11,7 +11,7 @@
 //! the screen asks of it (`screenTaken`): to close, to show the keyboard, to play tracks;
 //! and the covers it wants read ([`crate::covers`]).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -72,6 +72,8 @@ pub(crate) struct Screen {
     scale: f32,
     /// What the window asked of the view, not taken yet.
     asked: Vec<Asked>,
+    /// Location (URI or path) of the track currently playing, if any.
+    playing: Option<PathBuf>,
 }
 
 /// A screen the view holds.
@@ -122,6 +124,7 @@ impl Screen {
             fonts: UiFonts::new(read(REGULAR), read(BOLD)),
             scale: 1.0,
             asked: Vec::new(),
+            playing: None,
         }
     }
 
@@ -154,7 +157,7 @@ impl Screen {
         window.browser.note = window.note();
         // the phone has no folders to add: only what asks the sources again
         window.browser.extra = window.offer(true).filter(|offer| offer == REFRESH);
-        let (stamp, pages) = window.shows(self.index.as_ref(), (0, None, &[]));
+        let (stamp, pages) = window.shows(self.index.as_ref(), (0, self.playing.as_deref(), &[]));
         let (covers, large) = (&mut self.covers, &mut self.large);
         let art = match self.index.as_ref() {
             Some(index) => window.pictures((index, &pages), (covers, large), self.scale),
@@ -307,6 +310,28 @@ pub fn screen_keyboard<'l>(
     env.with_env(|_env| {
         with(held, |screen| {
             screen.window.browser.set_searching(open);
+        })
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Tells the screen the location (URI or path) of the track currently playing, or null/empty if none.
+#[jni_mangle("nl.mattix.alpaca.core.shared.ScreenNative")]
+pub fn screen_playing<'l>(
+    mut env: EnvUnowned<'l>,
+    _class: JClass<'l>,
+    held: jlong,
+    location: JString<'l>,
+) {
+    env.with_env(|env| -> Result<()> {
+        let playing = if location.is_null() {
+            None
+        } else {
+            let text = location.try_to_string(env)?;
+            (!text.is_empty()).then(|| PathBuf::from(text))
+        };
+        with(held, |screen| {
+            screen.playing = playing;
         })
     })
     .resolve::<ThrowRuntimeExAndDefault>();
@@ -594,30 +619,31 @@ mod tests {
         tap(&mut screen, 1);
         screen.step();
         assert_eq!(screen.window.browser.front(), Pane::Tracks);
-        // Pip, the second of the album: a tap selects it without starting playback
+        // Pip, the second of the album: a single tap plays the album from it without keeping selection
         tap(&mut screen, 1);
-        screen.step();
-        assert!(screen.asked.is_empty(), "tap selects without auto-playing");
-        assert_eq!(screen.window.browser.list(Pane::Tracks).chosen(), Some(1));
-        // tapping Play plays the selected track
-        let (play_x, play_y) = (300, 760 - 16 - 23);
-        let scale = screen.scale;
-        let pressed = screen
-            .window
-            .browser
-            .press(&mut screen.fonts, play_x, play_y, scale);
-        screen.did(pressed);
-        let released = screen.window.browser.release(play_x, play_y, false);
-        screen.did(released);
         let flags = screen.step();
         assert_ne!(flags & BUSY, 0, "what is asked is still to be taken");
+        assert_eq!(screen.window.browser.list(Pane::Tracks).chosen(), None);
         let asked = std::mem::take(&mut screen.asked);
         let [Asked::Play(tracks, from)] = &asked[..] else {
             panic!("asked {asked:?}");
         };
         let titles: Vec<&str> = tracks.iter().map(|t| t.title.as_str()).collect();
-        assert_eq!((titles, *from), (vec!["Pip"], None));
-        assert_eq!(tracks[0].location, format!("{PLACE}11"));
+        assert_eq!((titles, *from), (vec!["Seed", "Pip"], Some(1)));
+        assert_eq!(tracks[1].location, format!("{PLACE}11"));
+        let scale = screen.scale;
+        // Finish the slide transition, then verify setting/clearing the playing track redraws
+        screen
+            .window
+            .browser
+            .animate(std::time::Instant::now() + std::time::Duration::from_millis(250));
+        screen.step();
+        assert_eq!(screen.step() & DREW, 0, "steady state before marking");
+        screen.playing = Some(std::path::PathBuf::from(format!("{PLACE}10")));
+        assert_ne!(screen.step() & DREW, 0, "marking playing track redraws");
+        assert_eq!(screen.step() & DREW, 0, "steady state does not redraw");
+        screen.playing = None;
+        assert_ne!(screen.step() & DREW, 0, "clearing playing track redraws");
         // Back three times to the places, and once more closes
         let back = |screen: &mut Screen| {
             let outcome = screen.window.browser.key("back");

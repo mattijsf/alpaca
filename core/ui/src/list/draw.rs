@@ -69,10 +69,12 @@ impl List {
             let head = there && self.is_head(index);
             let chosen = there && self.is_picked(index);
             let under = there && over.and_then(Hit::row) == Some(index);
+            let marked = there && self.marked.contains(&index);
             let back = match (chosen, lit, under) {
                 (true, true, _) => p.accent,
                 (true, false, _) => p.select,
                 (false, _, true) => p.hover,
+                (false, _, false) if self.touch && marked => p.accent.alpha(32),
                 (false, _, false) => Color(0),
             };
             self.draw_row_back(out, (x, top, w, high as f32), back);
@@ -89,7 +91,6 @@ impl List {
                 let row = (x, top, w, high as f32);
                 self.draw_marks(out, p, row, (index, there, bright), over);
             }
-            let marked = there && self.marked.contains(&index);
             if self.stacked() {
                 let row = (x, top, w, high as f32);
                 self.draw_stacked(out, p, row, &cells, (bright, marked, main));
@@ -267,16 +268,12 @@ impl List {
             (middle - 9.0, middle + 10.0)
         };
         let last = self.columns.iter().rposition(|c| c.right && kept(c));
-        let lead = self.columns.iter().take(main).position(|c| c.right);
-        let names = match lead.map(said).filter(|number| !number.is_empty()) {
-            Some(number) => format!("{number}  {}", said(main)),
-            None => said(main).to_string(),
-        };
+        let names = said(main);
         let (size, small) = (self.text(), self.small());
         let room = (end - from).max(0.0);
         let tail = out.text_right(last.map_or("", said), end, first, size, dim, room / 3.0);
         let left = (room - tail - INSET as f32).max(0.0);
-        out.text(&names, from, first, size, marked, ink, left, Cut::End);
+        out.text(names, from, first, size, marked, ink, left, Cut::End);
         out.text(&under, from, second, small, false, dim, room, Cut::End);
     }
 

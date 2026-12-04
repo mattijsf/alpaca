@@ -834,18 +834,13 @@ fn on_a_phone_one_list_shows_at_a_time_and_a_tap_goes_on_to_the_next() {
     let at = phone_row(&browser, 0);
     assert_eq!(finger(&mut browser, at, at), Outcome::Picked(Pane::Albums));
     assert_eq!(browser.front(), Pane::Tracks);
-    // a tap on a track selects it without starting playback; tapping it again deselects
+    // a tap on a track starts playback from it
     let at = phone_row(&browser, 3);
-    assert_eq!(finger(&mut browser, at, at), Outcome::Picked(Pane::Tracks));
+    assert_eq!(finger(&mut browser, at, at), Outcome::Start);
     assert_eq!(
         (browser.front(), browser.list(Pane::Tracks).chosen()),
         (Pane::Tracks, Some(3))
     );
-    assert_eq!(finger(&mut browser, at, at), Outcome::Picked(Pane::Tracks));
-    assert_eq!(browser.list(Pane::Tracks).chosen(), None);
-    // select it again, then tap Play
-    assert_eq!(finger(&mut browser, at, at), Outcome::Picked(Pane::Tracks));
-    assert_eq!(browser.list(Pane::Tracks).chosen(), Some(3));
 
     // Back goes one list back, and from the places closes on key("back")
     let mut fonts = UiFonts::new(None, None);
@@ -1011,7 +1006,7 @@ fn on_a_phone_a_finger_takes_the_rows_along_by_part_of_a_row() {
     let top = browser.rect(Pane::Tracks).top as f32;
     browser.touch_down(&mut fonts, (x, top + 0.25 * high), 1.0, now);
     let tapped = browser.touch_up((x, top + 0.25 * high), now);
-    assert_eq!(tapped, Outcome::Picked(Pane::Tracks));
+    assert_eq!(tapped, Outcome::Start);
     assert_eq!(browser.list(Pane::Tracks).chosen(), Some(1));
 }
 
@@ -1111,11 +1106,11 @@ fn on_a_phone_a_finger_drags_a_list_along_and_a_tap_is_no_drag() {
     let from = phone_row(&browser, 1);
     finger(&mut browser, from, (from.0, from.1 + 10 * high));
     assert_eq!(browser.list(Pane::Tracks).shown(height).0, 0);
-    // a finger that moves less than a little taps to select
+    // a finger that moves less than a little taps to start playback
     let at = phone_row(&browser, 2);
     assert_eq!(
         finger(&mut browser, at, (at.0 + 3, at.1 - 4)),
-        Outcome::Picked(Pane::Tracks)
+        Outcome::Start
     );
     assert_eq!(browser.list(Pane::Tracks).chosen(), Some(2));
 }
@@ -1135,16 +1130,31 @@ fn on_a_phone_the_field_asks_for_the_keyboard_and_the_buttons_share_the_bottom()
     browser.press(&mut fonts, clear.0, clear.1, 1.0);
     assert_eq!(browser.release(clear.0, clear.1, false), Outcome::Typed);
     assert_eq!(browser.field.text(), "");
-    // Enqueue and Play, side by side along the bottom, and the one the place offers too
-    let bottom = 760 - 16 - 23;
-    assert_eq!(browser.spot(100, bottom), Some(Spot::Enqueue));
-    assert_eq!(browser.spot(300, bottom), Some(Spot::Play));
+    // Overflow (⋮) menu in the top nav bar offers Play All, Enqueue All, and optional Extra
+    let overflow = (400 - 16 - 36 - 8 - 18, 56 / 2);
+    assert_eq!(browser.spot(overflow.0, overflow.1), Some(Spot::Overflow));
+    browser.press(&mut fonts, overflow.0, overflow.1, 1.0);
+    assert_eq!(
+        browser.release(overflow.0, overflow.1, false),
+        Outcome::Changed
+    );
+    let item0 = (400 - 16 - 90, 56 + 6 + 23);
+    let item1 = (400 - 16 - 90, 56 + 6 + 46 + 23);
+    assert_eq!(browser.spot(item0.0, item0.1), Some(Spot::MenuItem(0)));
+    assert_eq!(browser.spot(item1.0, item1.1), Some(Spot::MenuItem(1)));
+    browser.press(&mut fonts, item0.0, item0.1, 1.0);
+    assert_eq!(browser.release(item0.0, item0.1, false), Outcome::Play);
+    // Extra item appears in the overflow menu when offered
     browser.extra = Some("Refresh".into());
-    assert_eq!(browser.spot(60, bottom), Some(Spot::Extra));
-    assert_eq!(browser.spot(200, bottom), Some(Spot::Enqueue));
-    assert_eq!(browser.spot(340, bottom), Some(Spot::Play));
-    browser.press(&mut fonts, 340, bottom, 1.0);
-    assert_eq!(browser.release(340, bottom, false), Outcome::Play);
+    browser.press(&mut fonts, overflow.0, overflow.1, 1.0);
+    assert_eq!(
+        browser.release(overflow.0, overflow.1, false),
+        Outcome::Changed
+    );
+    let item2 = (400 - 16 - 90, 56 + 6 + 2 * 46 + 23);
+    assert_eq!(browser.spot(item2.0, item2.1), Some(Spot::MenuItem(2)));
+    browser.press(&mut fonts, item2.0, item2.1, 1.0);
+    assert_eq!(browser.release(item2.0, item2.1, false), Outcome::Extra);
     // no title to drag it by, no corner to size it by
     assert_eq!(browser.spot(396, 750), None);
     assert_eq!(browser.spot(396, 4), None);

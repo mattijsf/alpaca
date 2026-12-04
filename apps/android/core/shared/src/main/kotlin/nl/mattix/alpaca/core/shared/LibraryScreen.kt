@@ -92,6 +92,9 @@ class LibraryScreen private constructor(
     /** Tells the screen whether the keyboard is currently accepting input for the search field. */
     fun keyboard(open: Boolean) = ScreenNative.screenKeyboard(open(), open)
 
+    /** Tells the screen the location (URI) of the currently playing track, or null when nothing plays. */
+    fun playing(location: String?) = ScreenNative.screenPlaying(open(), location)
+
     /**
      * Follows the index and draws where something changed; the flags [DREW], [WHOLE], [BUSY]
      * and [MOVING] say what came of it.

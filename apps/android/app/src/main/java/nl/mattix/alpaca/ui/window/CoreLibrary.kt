@@ -68,6 +68,7 @@ fun CoreLibrary(
         val right = insets.getRight(density, direction)
         val bottom = insets.getBottom(density)
         val imeOpen = WindowInsets.ime.getBottom(density) > 0
+        val playingUri = vm.state.currentTrack?.uri
         AndroidView(
             factory = { context ->
                 CoreLibraryView(context, screen) { request ->
@@ -86,6 +87,7 @@ fun CoreLibrary(
             update = {
                 it.inset(left, top, right, bottom)
                 it.keyboardOpen(imeOpen)
+                it.playing(playingUri)
             },
             onRelease = { it.release() },
             modifier = modifier,

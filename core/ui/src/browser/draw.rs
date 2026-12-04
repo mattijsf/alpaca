@@ -4,8 +4,8 @@
 //! bottom with the buttons, and the corner it is sized by.
 
 use super::{
-    Browser, Pane, Rows, Spot, BACK, BOTTOM, FOOT, GAP, GRIP, HEAD_PAD, HEAD_PICTURE, NAV, PAD,
-    SIDES, SIDE_W, STATUS, TOP,
+    Browser, Pane, Rows, Spot, BACK, BOTTOM, FOOT_BOTTOM, GAP, GRIP, HEAD_PAD, HEAD_PICTURE, NAV,
+    PAD, SIDES, SIDE_W, STATUS, TOP,
 };
 use crate::paint::{Color, Shape};
 use crate::parts;
@@ -169,14 +169,12 @@ impl Browser {
         if self.front == Pane::Tracks {
             self.draw_head(&mut out, rows.cover.clone());
         }
-        // Hairline separator above the bottom action bar
-        let sep_y = h - (FOOT + STATUS) as f32;
-        out.line(&[(0.0, sep_y), (w, sep_y)], 1.0, p.edge);
-        let line = sep_y + STATUS as f32 / 2.0 + 1.0;
+        // Slim status footer along the bottom (no action buttons — those live in the overflow menu)
+        let line = h - FOOT_BOTTOM as f32 - STATUS as f32 / 2.0;
         let room = w - 2.0 * SIDES as f32;
         let from = SIDES as f32;
         out.text(&self.status, from, line, TEXT, false, p.dim, room, Cut::End);
-        self.draw_buttons(&mut out, COMPACT_TEXT);
+        self.draw_compact_menu(&mut out);
         out.shapes
     }
 
@@ -231,8 +229,8 @@ impl Browser {
         } else {
             SIDES as f32
         };
-        let close_r = self.close_rect();
-        let title_room = (close_r.left as f32 - title_x - 10.0).max(0.0);
+        let overflow_r = self.overflow_rect();
+        let title_room = (overflow_r.left as f32 - title_x - 10.0).max(0.0);
         out.text(
             title,
             title_x,
@@ -244,7 +242,28 @@ impl Browser {
             Cut::End,
         );
 
+        // Overflow (⋮) menu button, left of Close
+        let ov_bg = if self.pressed == Some(Spot::Overflow) || self.menu_open {
+            p.control_lit
+        } else {
+            p.control
+        };
+        out.fill(
+            overflow_r.left as f32,
+            overflow_r.top as f32,
+            overflow_r.width as f32,
+            overflow_r.height as f32,
+            overflow_r.width as f32 / 2.0,
+            ov_bg,
+        );
+        let ocx = overflow_r.left as f32 + overflow_r.width as f32 / 2.0;
+        let ocy = overflow_r.top as f32 + overflow_r.height as f32 / 2.0;
+        for dy in [-5.5, 0.0, 5.5] {
+            out.fill(ocx - 1.6, ocy + dy - 1.6, 3.2, 3.2, 1.6, p.text);
+        }
+
         // Close button (always visible on top-right)
+        let close_r = self.close_rect();
         let close_bg = if self.pressed == Some(Spot::Close) {
             p.control_lit
         } else {
@@ -341,6 +360,67 @@ impl Browser {
                 &[(cx - 4.2, ccy - 4.2 * side), (cx + 4.2, ccy + 4.2 * side)],
                 1.6,
                 clear_ink,
+            );
+        }
+    }
+
+    /// Dropdown overflow menu in compact mode (Play All, Enqueue All, optional Extra).
+    /// Always emits a constant number of shapes so damage-diffing works cleanly.
+    fn draw_compact_menu(&self, out: &mut Pen) {
+        let p = self.palette;
+        let menu = self.menu_rect();
+        let open = self.menu_open && menu.width > 0;
+        let bg = if open { p.card } else { Color(0) };
+        let ring = if open { p.edge } else { Color(0) };
+        out.fill(
+            menu.left as f32,
+            menu.top as f32,
+            menu.width as f32,
+            menu.height as f32,
+            COMPACT_RADIUS,
+            bg,
+        );
+        out.ring(
+            menu.left as f32,
+            menu.top as f32,
+            menu.width as f32,
+            menu.height as f32,
+            COMPACT_RADIUS,
+            ring,
+        );
+        let labels = [
+            "Play All",
+            "Enqueue All",
+            self.extra.as_deref().unwrap_or(""),
+        ];
+        for (i, label) in labels.iter().enumerate() {
+            let item = self.menu_item_rect(i);
+            let visible = open && item.width > 0;
+            let row_bg = if visible && self.pressed == Some(Spot::MenuItem(i)) {
+                p.control_lit
+            } else {
+                Color(0)
+            };
+            out.fill(
+                item.left as f32 + 6.0,
+                item.top as f32 + 2.0,
+                (item.width as f32 - 12.0).max(0.0),
+                (item.height as f32 - 4.0).max(0.0),
+                8.0,
+                row_bg,
+            );
+            let ink = if visible { p.text } else { Color(0) };
+            let text = if visible { *label } else { "" };
+            let room = (item.width as f32 - 32.0).max(0.0);
+            out.text(
+                text,
+                item.left as f32 + 16.0,
+                item.top as f32 + item.height as f32 / 2.0,
+                COMPACT_TEXT,
+                false,
+                ink,
+                room,
+                Cut::End,
             );
         }
     }
@@ -466,57 +546,14 @@ impl Browser {
             };
             let (x, y) = (r.left as f32, r.top as f32);
             let (bw, bh) = (r.width as f32, r.height as f32);
-            let radius = if self.compact {
-                COMPACT_RADIUS
-            } else {
-                SMALL_RADIUS
-            };
-            out.fill(x, y, bw, bh, radius, face);
+            out.fill(x, y, bw, bh, SMALL_RADIUS, face);
             // the button that plays lightens under the mouse
             let shine = if play && over { p.hover } else { Color(0) };
-            out.fill(x, y, bw, bh, radius, shine);
+            out.fill(x, y, bw, bh, SMALL_RADIUS, shine);
             let wide = out.width(says, size, false);
             let ink = if play { p.knob } else { p.text };
-            if play && self.compact {
-                let icon_w = 10.0;
-                let total = icon_w + 6.0 + wide;
-                let start = x + (bw - total) / 2.0;
-                let cy = y + bh / 2.0;
-                // Solid-looking play triangle (outer + inner fill strokes)
-                out.line(
-                    &[
-                        (start, cy - 5.2),
-                        (start + 8.5, cy),
-                        (start, cy + 5.2),
-                        (start, cy - 5.2),
-                    ],
-                    2.0,
-                    ink,
-                );
-                out.line(
-                    &[
-                        (start + 1.5, cy - 2.6),
-                        (start + 5.6, cy),
-                        (start + 1.5, cy + 2.6),
-                        (start + 1.5, cy - 2.6),
-                    ],
-                    2.2,
-                    ink,
-                );
-                out.text(
-                    says,
-                    start + icon_w + 6.0,
-                    cy,
-                    size,
-                    true,
-                    ink,
-                    bw,
-                    Cut::End,
-                );
-            } else {
-                let at = (x + (bw - wide) / 2.0, y + bh / 2.0);
-                out.text(says, at.0, at.1, size, false, ink, bw, Cut::End);
-            }
+            let at = (x + (bw - wide) / 2.0, y + bh / 2.0);
+            out.text(says, at.0, at.1, size, false, ink, bw, Cut::End);
         }
     }
 }

@@ -981,6 +981,20 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-04, highlighted the currently playing track and streamlined the mobile Media
+  Library (`core/android/src/screen.rs`, `LibraryScreen.kt`, `ScreenNative.kt`,
+  `CoreLibrary.kt`, `CoreLibraryView.kt`, `core/browse/src/laid.rs`,
+  `core/browse/src/screen.rs`, `core/ui/src/browser.rs`, `core/ui/src/browser/draw.rs`,
+  `core/ui/src/list/draw.rs`). Wired `vm.state.currentTrack?.uri` through
+  `LibraryScreen.playing(location)` into `Window::shows`, adding a subtle accent tint behind
+  the playing track row on touch lists. Replaced the bottom Play/Enqueue bar with a top-bar
+  overflow (`⋮`) menu (`Play All`, `Enqueue All`, optional `Refresh`) to give lists full
+  vertical room, restored single-tap track playback without lingering selection, removed
+  track numbers from mobile track rows, kept the album info card visible on mobile when
+  opening an album from the tile grid, and updated the local search placeholder to
+  `Search library`. Verified with `alpaca-ui` and `alpaca-android` tests, visually inspected
+  compact golden pictures, `tools/gate.sh`, and `./gradlew gate`.
+
 - 2026-12-04, wired compact search caret visibility and blinking to keyboard state
   (`core/ui/src/browser.rs`, `core/ui/src/browser/draw.rs`, `core/ui/src/browser/finger.rs`,
   `core/android/src/screen.rs`, `LibraryScreen.kt`, `CoreLibrary.kt`, `CoreLibraryView.kt`).
