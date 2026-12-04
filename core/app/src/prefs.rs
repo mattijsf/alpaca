@@ -367,16 +367,48 @@ impl App {
         ]
     }
 
-    /// The app's version and where its settings are kept.
+    /// The app's version, update check, and where its settings are kept.
     fn about_rows(&self) -> Vec<Row> {
-        vec![
-            text("Alpaca", env!("CARGO_PKG_VERSION")),
-            text(
-                "Settings",
-                &folder(self.config.clone()).unwrap_or_else(|| "Not kept on this system".into()),
-            ),
-            action("settings.reveal", "Show Settings Folder"),
-        ]
+        use super::update::Status;
+        let mut rows = vec![text("Alpaca", env!("CARGO_PKG_VERSION"))];
+        let mut check_btn = action("update.check", "Check for Updates");
+        match self.accounts.app_update() {
+            Status::Idle => {}
+            Status::Checking => {
+                rows.push(text("Updates", "Checking…"));
+                check_btn.off = true;
+            }
+            Status::UpToDate => rows.push(text("Updates", "Up to date")),
+            Status::Available(latest) => {
+                rows.push(text(
+                    "Updates",
+                    &format!("Version {} is available", latest.version),
+                ));
+                rows.push(action("update.open", "Download Update…"));
+            }
+            Status::Failed(why) => rows.push(text("Updates", why)),
+        }
+        rows.push(check_btn);
+        rows.push(text(
+            "Settings",
+            &folder(self.config.clone()).unwrap_or_else(|| "Not kept on this system".into()),
+        ));
+        rows.push(action("settings.reveal", "Show Settings Folder"));
+        rows
+    }
+
+    /// Starts an off-main-thread check against `https://alpaca.fm/update.json`.
+    fn check_app_update(&mut self) {
+        use super::update::{self, Status};
+        if matches!(self.accounts.app_update(), Status::Checking) {
+            return;
+        }
+        self.accounts.set_app_update(Status::Checking);
+        self.panels_stale = true;
+        self.accounts.start("", move || {
+            let status = update::check(update::UPDATE_URL, env!("CARGO_PKG_VERSION"));
+            super::accounts::News::AppUpdate(status)
+        });
     }
 
     /// Sets the preference `id` to `value` as a row's [`Row::value`] spells values out, or does
@@ -457,6 +489,13 @@ impl App {
             "settings.reveal" => {
                 if let Some(folder) = self.config.clone() {
                     self.request(Request::Reveal(folder));
+                }
+            }
+            "update.check" => self.check_app_update(),
+            "update.open" => {
+                if let super::update::Status::Available(latest) = self.accounts.app_update() {
+                    let page = latest.page.clone();
+                    self.request(Request::Browse(page));
                 }
             }
             _ => {}
