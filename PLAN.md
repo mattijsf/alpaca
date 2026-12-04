@@ -333,6 +333,14 @@ they come back in this order (What to do next has it too):
     `https://` `page`), compares versions numerically, and shows **Download Update…**
     (opening the page in the browser; no automatic install) when a newer release exists
     (`core/app/src/update.rs`).
+  - [x] Built-in Rust music sources on Android (`core/android` JNI + `:core:shared`,
+    2026-12-04): `core/android/src/sources.rs` exposes `alpaca-sources-builtin` (the same
+    built-in sources enabled in root `Cargo.toml`, with zero service names in `.rs` or
+    `.kt` files) via `SourcesNative` and `SourceAuthNative`, wrapped in
+    `apps/android/core/shared` (`BuiltinSources`, `BuiltinSource`, `SignInCancellation`).
+    Builds for `arm64-v8a`, `x86_64`, and host JVM test fixtures; verified with JVM unit
+    tests against the compiled native library. Next: wire `BuiltinSources` into
+    `apps/android/app` (`LibrarySources`, `SourcesPrefs`, and HTTP stream playback).
   - [ ] Open: the App Store's sandbox (ExtensionKit there, `spikes/`).
 - [ ] 9. The Media Library: every song the listener has, and later what the sources have,
   by artist, album, genre and folder, searched as one types, played or enqueued from
@@ -942,7 +950,8 @@ As of 2026-12-03:
    desktop (step 3, merged; the owner's sign-in and playback in the Windows VM and the
    Linux container are not checked yet), Subsonic, Jellyfin and Plex built into the
    player on the desktop and the Rust plugin template in `alpaca-sources` (done), then
-   Android (step 5, next). A service's name goes in one build file only; the player stays
+   Android (step 5: `core/android` JNI + `:core:shared` bridge done; wiring into
+   `apps/android/app` next). A service's name goes in one build file only; the player stays
    party agnostic.
 2. The library the core draws on the phones: a Folders place that is empty on a phone,
    covers not yet seen with real music on the Pixel, then iOS on the same crates.
@@ -962,6 +971,16 @@ skins (`core/resources/wasabi`, from Alpaca's `defaultset`); the stand-in fonts,
 where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
+
+- 2026-12-04, built-in Rust music sources bridged to Android (`core/android/src/sources.rs`,
+  `apps/android/core/shared`). Added packed-buffer JNI bindings (`SourcesNative` and
+  `SourceAuthNative`, plus ProGuard keep rules for `SignInSteps`) exposing
+  `alpaca-sources-builtin` (discovery, opening, account state, form/OAuth sign-in with
+  cancellation, sign-out, settings, queries, stream URLs/headers, and cover art) with zero
+  service names in `.rs` or `.kt` files. Wrapped in Kotlin (`BuiltinSources`,
+  `BuiltinSource`, `SignInCancellation`) and verified with `cargo ndk` (`arm64-v8a`,
+  `x86_64`), `:core:shared:testDebugUnitTest` against the compiled native library,
+  `detekt`, and `tools/gate.sh`.
 
 - 2026-12-04, desktop app version check (`core/app/src/update.rs`). Preferences > About
   adds **Check for Updates**, fetching `https://alpaca.fm/update.json` off the main

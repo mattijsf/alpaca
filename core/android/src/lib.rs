@@ -26,3 +26,4 @@ pub mod covers;
 pub mod index;
 mod packed;
 pub mod screen;
+pub mod sources;
