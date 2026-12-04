@@ -31,11 +31,11 @@ walkit: alpaca-app alpaca-skin alpaca-ui
 symphonia: alpaca-player alpaca-tags
 rusqlite: alpaca-library
 rustfft: alpaca-player
-ureq: alpaca-player
+ureq: alpaca-player alpaca-app
 cpal: alpaca-audio
 coreaudio-rs: alpaca-audio
 image: alpaca-skin
-zip: alpaca-skin
+zip: alpaca-skin alpaca-app
 winit: alpaca-desktop
 softbuffer: alpaca-desktop
 windows-sys: alpaca-desktop

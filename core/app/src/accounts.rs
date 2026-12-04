@@ -61,6 +61,10 @@ pub(super) enum News {
     In(Result<(), String>, Account, Said),
     /// A sign-out is over, likewise.
     Out(Result<(), String>, Account, Said),
+    /// A plugin install from GitHub finished.
+    Installed(Result<super::install::Installed, String>),
+    /// A plugin update check against GitHub finished.
+    UpdateCheck(Result<Option<String>, String>),
     /// The source broke while it was asked: nothing is known of how it ended.
     Broke,
 }
@@ -92,6 +96,8 @@ pub(super) struct Accounts {
     /// Whether the Preferences or the library's window showed at the last look: the
     /// sources are asked each time one of them comes up.
     shown: bool,
+    /// Status or error message from the last plugin install under Preferences > Sources.
+    install_note: Option<String>,
 }
 
 impl Default for Accounts {
@@ -110,6 +116,7 @@ impl Default for Accounts {
             left: Vec::new(),
             busy: 0,
             shown: false,
+            install_note: None,
         }
     }
 }
@@ -147,6 +154,16 @@ impl Accounts {
         std::mem::take(&mut self.left)
     }
 
+    /// Records status or error text from installing a plugin.
+    pub(super) fn set_install_note(&mut self, note: Option<String>) {
+        self.install_note = note;
+    }
+
+    /// Records a status line under source `id` in Preferences.
+    pub(super) fn set_said(&mut self, id: &str, text: String) {
+        self.said.insert(id.to_string(), text);
+    }
+
     /// Puts back sources a scan that failed did not get to.
     pub(super) fn put_back(&mut self, left: Vec<String>) {
         self.left.extend(left);
@@ -162,7 +179,7 @@ impl Accounts {
 
     /// Starts `work` on a thread, which ends by saying the one thing `work` gives of the
     /// source `id`. A source that breaks on the way is said to have.
-    fn start<Work>(&mut self, id: &str, work: Work) -> Option<JoinHandle<()>>
+    pub(super) fn start<Work>(&mut self, id: &str, work: Work) -> Option<JoinHandle<()>>
     where
         Work: FnOnce() -> News + Send + 'static,
     {
@@ -485,6 +502,33 @@ impl App {
                         }
                     }
                 }
+                News::Installed(done) => match done {
+                    Ok(installed) => {
+                        let note = match installed.tag {
+                            Some(tag) => format!("Installed {} ({tag})", installed.name),
+                            None => format!("Installed {}", installed.name),
+                        };
+                        self.accounts.install_note = Some(note);
+                        self.reload_sources();
+                        self.signed(None);
+                    }
+                    Err(why) => {
+                        self.accounts.install_note = Some(why);
+                    }
+                },
+                News::UpdateCheck(done) => match done {
+                    Ok(Some(tag)) => {
+                        self.accounts
+                            .said
+                            .insert(id, format!("Update available: {tag}"));
+                    }
+                    Ok(None) => {
+                        self.accounts.said.insert(id, "Up to date".into());
+                    }
+                    Err(why) => {
+                        self.accounts.said.insert(id, why);
+                    }
+                },
             }
             self.accounts.busy = self.accounts.busy.saturating_sub(1);
         }
@@ -568,7 +612,18 @@ impl App {
             if let Some(why) = self.accounts.refused.get(id) {
                 rows.push(text(why, ""));
             }
-            if App::is_builtin_source(id) {
+            let installed_plugin = !App::is_builtin_source(id)
+                && self
+                    .sources_folder()
+                    .is_some_and(|dir| dir.join(id).exists());
+            if installed_plugin && self.plugin_origin(id).is_some() {
+                rows.push(row(
+                    &format!("source.update.{id}"),
+                    "Check for Update",
+                    Kind::Action,
+                ));
+            }
+            if App::is_builtin_source(id) || installed_plugin {
                 rows.push(row(&format!("source.remove.{id}"), "Remove", Kind::Action));
             }
         }
@@ -577,6 +632,19 @@ impl App {
         }
         rows.push(row("", "Folder", Kind::Heading));
         rows.push(row("sources.add", "Add Source…", Kind::Action));
+        rows.push(row(
+            "sources.install.url",
+            "Install from GitHub…",
+            Kind::Action,
+        ));
+        rows.push(row(
+            "sources.install.file",
+            "Install from File…",
+            Kind::Action,
+        ));
+        if let Some(note) = &self.accounts.install_note {
+            rows.push(text(note, ""));
+        }
         let folder = self.sources_folder();
         let folder = folder.map(|folder| folder.to_string_lossy().into_owned());
         let none = || "No folder on this system".to_string();
@@ -590,6 +658,10 @@ impl App {
     pub(super) fn set_source_row(&mut self, id: &str, value: &str) -> bool {
         if id == "sources.add" {
             self.ask(super::dialogs::Asked::AddSource);
+        } else if id == "sources.install.url" {
+            self.ask(super::dialogs::Asked::InstallSourceUrl);
+        } else if id == "sources.install.file" {
+            self.request(Request::Ask(super::Ask::SourcePlugin));
         } else if id == "sources.reveal" {
             if let Some(folder) = self.sources_folder() {
                 // the folder is the listener's to fill: it is there from the first look
@@ -601,7 +673,9 @@ impl App {
         } else if let Some(source) = id.strip_prefix("source.out.") {
             self.sign_out(source);
         } else if let Some(source) = id.strip_prefix("source.remove.") {
-            self.remove_builtin_source(source);
+            self.remove_source(source);
+        } else if let Some(source) = id.strip_prefix("source.update.") {
+            self.start_check_plugin_update(source);
         } else if id.starts_with("source.cancel.") {
             self.cancel_sign_in();
         } else if let Some(of) = id.strip_prefix(SETS) {

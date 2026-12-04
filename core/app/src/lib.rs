@@ -29,6 +29,7 @@ mod commands;
 mod dialogs;
 mod effects;
 mod icon;
+mod install;
 mod library;
 mod menu;
 mod now_playing;

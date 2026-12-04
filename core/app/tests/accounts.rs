@@ -325,6 +325,8 @@ fn a_sign_in_that_fails_says_why_and_one_given_up_says_nothing() {
             "Plan",
             "Folder",
             "Add Source…",
+            "Install from GitHub…",
+            "Install from File…",
             "Sources are kept in",
             "Show Sources Folder",
         ]
@@ -619,6 +621,76 @@ fn built_in_sources_stay_hidden_until_added_persist_and_can_be_removed() {
     again.save();
     let third = start(&config);
     assert!(third.source_names().is_empty());
+}
+
+#[test]
+fn plugin_archive_installs_after_confirmation_and_can_be_removed() {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    let config = alpaca_scratch::folder("accounts-install-file");
+    let archive_path = config.join("sample-plugin.zip");
+    {
+        let file = std::fs::File::create(&archive_path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let opts = SimpleFileOptions::default();
+        writer.start_file("sample/source.txt", opts).unwrap();
+        writer
+            .write_all(b"name\tSample Plugin\napi\t1.2\nrun\t/bin/true\n")
+            .unwrap();
+        writer.finish().unwrap();
+    }
+
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config.clone()),
+        Player::silent(),
+    );
+    app.start();
+    app.step();
+    app.step();
+    app.take_requests();
+
+    // Install from File asks the shell for a .zip archive.
+    app.set_preference("sources.install.file", "");
+    assert_eq!(
+        app.take_requests(),
+        [Request::Ask(alpaca_app::Ask::SourcePlugin)]
+    );
+
+    // Picking an archive opens the confirmation dialog first (never installs silently).
+    app.picked(
+        alpaca_app::Ask::SourcePlugin,
+        &[archive_path.to_string_lossy().into_owned()],
+    );
+    assert!(app.dialog_shown());
+    assert!(!config.join("Sources/sample/source.txt").exists());
+
+    // Confirming installs into Sources/sample/ and reloads active sources.
+    assert!(app.key_in(alpaca_app::DIALOG_WINDOW, "return"));
+    assert!(!app.dialog_shown());
+    assert!(config.join("Sources/sample/source.txt").is_file());
+    assert!(app.source_names().iter().any(|n| n == "Sample Plugin"));
+    assert!(says(&app, "Installed Sample Plugin").is_some());
+
+    // Remove deletes the installed plugin folder and unloads the source.
+    app.set_preference("source.remove.sample", "");
+    assert!(!config.join("Sources/sample").exists());
+    assert!(!app.source_names().iter().any(|n| n == "Sample Plugin"));
+
+    // Install from GitHub opens a prompt and validates bad URLs immediately.
+    app.set_preference("sources.install.url", "");
+    assert!(app.dialog_shown());
+    assert!(app.type_text(alpaca_app::DIALOG_WINDOW, "https://example.com/bad"));
+    assert!(app.key_in(alpaca_app::DIALOG_WINDOW, "return"));
+    assert!(!app.dialog_shown());
+    assert!(says(
+        &app,
+        "Only github.com repository and release addresses are supported."
+    )
+    .is_some());
 }
 
 #[test]

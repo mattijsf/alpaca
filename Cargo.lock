@@ -52,6 +52,8 @@ dependencies = [
  "alpaca-ui",
  "insta",
  "proptest",
+ "serde_json",
+ "ureq",
  "walkit",
  "zip",
 ]

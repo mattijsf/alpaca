@@ -108,6 +108,7 @@ pub alpaca_app::Ask::Presets
 pub alpaca_app::Ask::SaveHtml
 pub alpaca_app::Ask::SaveList
 pub alpaca_app::Ask::Skin
+pub alpaca_app::Ask::SourcePlugin
 pub alpaca_app::Ask::Url
 impl alpaca_app::Ask
 pub fn alpaca_app::Ask::from_name(&str) -> core::option::Option<alpaca_app::Ask>

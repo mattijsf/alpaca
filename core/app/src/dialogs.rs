@@ -39,6 +39,10 @@ pub(super) enum Asked {
     Bookmarks,
     /// Available built-in sources and installed plugins, to add a source.
     AddSource,
+    /// A GitHub repository or release .zip URL to download and install as a plugin.
+    InstallSourceUrl,
+    /// Confirmation showing where a local plugin archive comes from before installing it.
+    ConfirmInstallFile,
     /// Fields a music source asks for to sign in (such as server address, user, password).
     SignIn,
 }
@@ -72,6 +76,8 @@ pub(super) struct DialogWindow {
     /// For form-based sign-in: the source's id and the ordered field ids.
     sign_in_source: String,
     sign_in_fields: Vec<String>,
+    /// For confirming a local plugin archive install: the chosen `.zip` path.
+    install_file: Option<std::path::PathBuf>,
     /// The row last pressed, and when.
     last_row: Option<(usize, Instant)>,
 }
@@ -142,7 +148,14 @@ impl App {
                 let hint = "Pick a built-in source to add, or see installed plugins";
                 Dialog::new("Add a music source", hint, "Add", true, palette)
             }
-            Asked::SignIn => return,
+            Asked::InstallSourceUrl => {
+                let hint = "GitHub repo or .zip URL — runs as a program on this computer";
+                let mut dialog =
+                    Dialog::new("Install a music source", hint, "Install", false, palette);
+                dialog.placeholder = "https://github.com/owner/repo".into();
+                dialog
+            }
+            Asked::ConfirmInstallFile | Asked::SignIn => return,
             Asked::JumpToTime => {
                 let player = self.player.borrow();
                 let hint = format!(
@@ -213,6 +226,7 @@ impl App {
             sources,
             sign_in_source: String::new(),
             sign_in_fields: Vec::new(),
+            install_file: None,
             last_row: None,
         });
         self.panel_focus(DIALOG_WINDOW);
@@ -266,6 +280,53 @@ impl App {
             sources: Vec::new(),
             sign_in_source: source_id.to_string(),
             sign_in_fields: field_ids,
+            install_file: None,
+            last_row: None,
+        });
+        self.panel_focus(DIALOG_WINDOW);
+        self.dialog_moved = true;
+    }
+
+    /// Opens a confirmation dialog showing where `archive` comes from and warning that a
+    /// plugin runs as a program on this computer before installing it.
+    pub(super) fn ask_confirm_install_file(&mut self, archive: &std::path::Path) {
+        let palette = self.palette();
+        let path_str = archive.to_string_lossy().into_owned();
+        let hint = "A plugin runs as a program on this computer.";
+        let dialog = Dialog::form(
+            "Install music source?",
+            hint,
+            "Install",
+            vec![Input::new("Archive", "", false, &path_str)],
+            palette,
+        );
+        let look = self.panel_look;
+        let (w, h) = dialog.pixels(look.scale);
+        let (w, h) = (look.points(w), look.points(h));
+        let view = self.view;
+        let at = (
+            view.x + (view.w - w).max(0) / 2,
+            view.y + (view.h - h).max(0) / 3,
+        );
+        self.dialog = Some(DialogWindow {
+            asked: Asked::ConfirmInstallFile,
+            dialog,
+            at,
+            canvas: Canvas::new(0, 0),
+            shapes: Vec::new(),
+            generation: 0,
+            changed: Rect::new(0, 0, 0, 0),
+            grab: None,
+            pressed: false,
+            focused: true,
+            names: Vec::new(),
+            found: Vec::new(),
+            skins: Vec::new(),
+            before: None,
+            sources: Vec::new(),
+            sign_in_source: String::new(),
+            sign_in_fields: Vec::new(),
+            install_file: Some(archive.to_path_buf()),
             last_row: None,
         });
         self.panel_focus(DIALOG_WINDOW);
@@ -444,6 +505,16 @@ impl App {
                             if choice.addable && self.add_builtin_source(&choice.id) {
                                 self.sign_in(&choice.id);
                             }
+                        }
+                    }
+                    Asked::InstallSourceUrl => {
+                        if !typed.is_empty() {
+                            self.start_install_source_github(&typed);
+                        }
+                    }
+                    Asked::ConfirmInstallFile => {
+                        if let Some(path) = window.install_file {
+                            self.install_source_from_file(&path);
                         }
                     }
                     Asked::SignIn => {}

@@ -317,9 +317,18 @@ they come back in this order (What to do next has it too):
     implementation, `alpaca_sources::plugin::serve` binary entry point, `source.txt`,
     `README.md`, and conformance tests covering both direct calls and compiled-binary
     discovery via `alpaca_sources::find`.
-  - [ ] Open: adding a source by its GitHub address or a file (no store, by the
-    cross-platform sources design), the App Store's sandbox (ExtensionKit there,
-    `spikes/`), and the version check.
+  - [x] Installing desktop plugins by GitHub address or archive file (2026-12-04):
+    Preferences > Sources now offers **Install from GitHub…** (accepts `owner/repo`,
+    `https://github.com/owner/repo`, or a release `.zip` URL; picks the archive for the
+    current OS and CPU architecture; verifies the published SHA-256 digest before
+    unpacking; records `origin.txt` and offers **Check for Update**), **Install from
+    File…** (prompts for a `.zip` archive, shows where it comes from and that a plugin
+    runs as a program on this computer before unpacking without carrying quarantine
+    flags), and **Remove** for installed plugins. Unpacking validates `source.txt` (and
+    its contract major version), blocks zip-slip paths and symlinks, and sets execute
+    permissions on Unix (`core/app/src/install.rs`).
+  - [ ] Open: the App Store's sandbox (ExtensionKit there, `spikes/`), and the app's
+    version check.
 - [ ] 9. The Media Library: every song the listener has, and later what the sources have,
   by artist, album, genre and folder, searched as one types, played or enqueued from
   there, for hundreds of thousands of tracks. Decided with the owner on 2026-11-30: an
@@ -948,6 +957,17 @@ skins (`core/resources/wasabi`, from Alpaca's `defaultset`); the stand-in fonts,
 where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
+
+- 2026-12-04, installing desktop music source plugins from GitHub or a local `.zip`
+  archive (`core/app/src/install.rs`). Preferences > Sources adds **Install from
+  GitHub…** (resolves the latest release asset for the current OS/arch, verifies its
+  published SHA-256 digest via GitHub's asset `digest` or checksum file, unpacks safely
+  into `Sources/<id>/`, records `origin.txt` for **Check for Update**), **Install from
+  File…** (opens a confirmation dialog warning that a plugin runs as a program on this
+  computer, unpacks fresh files without carrying quarantine flags), and **Remove** for
+  installed plugins. Verified with unit tests (NIST SHA-256 vectors, zip-slip and bad
+  API rejection, GitHub asset selection, SHA-256 mismatch, update checks), app
+  integration tests, `--dump` on the Mac, and `tools/gate.sh`.
 
 - 2026-12-03, Rust music source plugin template added in `alpaca-sources` (`#4`,
   `0b05265`). `template/` provides a starter `MusicSource` crate, `plugin::serve` binary,

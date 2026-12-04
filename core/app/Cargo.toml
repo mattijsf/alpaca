@@ -20,14 +20,15 @@ alpaca-player = { workspace = true }
 alpaca-audio = { workspace = true }
 alpaca-ui = { workspace = true }
 alpaca-skin = { workspace = true }
+serde_json = "1"
+ureq = "3"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 alpaca-scratch = { workspace = true }
 proptest = "1"
 # the menus as text, kept in files that fail when a menu changes
 insta = "1"
-# the tests make skins of their own
-zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true
