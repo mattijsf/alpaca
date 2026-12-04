@@ -981,6 +981,11 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-04, vertically centered track duration in mobile stacked rows
+  (`core/ui/src/list/draw.rs`) so it aligns with the per-track `⋮` overflow button, and
+  clipped the subtitle line to the same width so long subtitles never collide with the
+  duration. Regenerated and visually verified `browser-compact-tracks-dark-1x.png`.
+
 - 2026-12-04, added per-track overflow (`⋮`) menus to the mobile Media Library
   (`core/ui/src/list.rs`, `core/ui/src/list/draw.rs`, `core/ui/src/browser.rs`,
   `core/ui/src/browser/draw.rs`, `core/browse/src/screen.rs`). Each compact track row now

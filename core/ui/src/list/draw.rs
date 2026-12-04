@@ -273,10 +273,10 @@ impl List {
         let names = said(main);
         let (size, small) = (self.text(), self.small());
         let room = (end - from).max(0.0);
-        let tail = out.text_right(last.map_or("", said), end, first, size, dim, room / 3.0);
+        let tail = out.text_right(last.map_or("", said), end, middle, size, dim, room / 3.0);
         let left = (room - tail - INSET as f32).max(0.0);
         out.text(names, from, first, size, marked, ink, left, Cut::End);
-        out.text(&under, from, second, small, false, dim, room, Cut::End);
+        out.text(&under, from, second, small, false, dim, left, Cut::End);
         if self.more {
             let dot_ink = if there { dim } else { Color(0) };
             let mx = x + w - MORE_W as f32 / 2.0 - 2.0;
