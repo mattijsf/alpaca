@@ -26,6 +26,43 @@ const LEAST: f32 = 60.0;
 const STOP: f32 = 12.0;
 /// The most speed a list is thrown at.
 const MOST: f32 = 6000.0;
+/// How long a pane slide transition lasts in the compact layout.
+const TRANSITION: Duration = Duration::from_millis(180);
+/// Fraction of the screen width a pane slides in across.
+const SLIDE_PART: f32 = 0.28;
+
+/// A horizontal slide transition when moving forward or back between lists in the compact layout.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Transition {
+    direction: f32,
+    width: f32,
+    started: Instant,
+    offset_x: f32,
+}
+
+impl Transition {
+    fn new(direction: f32, width: f32, at: Instant) -> Self {
+        let travel = width * SLIDE_PART;
+        Self {
+            direction,
+            width,
+            started: at,
+            offset_x: direction * travel,
+        }
+    }
+
+    fn advance(&mut self, now: Instant) -> bool {
+        let t =
+            now.saturating_duration_since(self.started).as_secs_f32() / TRANSITION.as_secs_f32();
+        if t >= 1.0 {
+            self.offset_x = 0.0;
+            return false;
+        }
+        let eased = 1.0 - (1.0 - t).powi(3);
+        self.offset_x = self.direction * self.width * SLIDE_PART * (1.0 - eased);
+        true
+    }
+}
 
 /// A finger on a list: where it went down, and how far the list had gone up then. It is
 /// a tap until it moved further than [`SLOP`], and scrolls the list after.
@@ -144,11 +181,35 @@ impl Browser {
         self.release(x as i32, y as i32, false)
     }
 
-    /// Takes a thrown list on to where it is at `now`. True when it moved. It stops when
-    /// it is slow enough, at its end, and when another list shows.
+    /// Starts a horizontal slide transition (`direction`: +1 forward, -1 back) in compact mode.
+    pub(super) fn start_transition(&mut self, direction: f32) {
+        if self.compact {
+            self.fling = None;
+            self.transition = Some(Transition::new(
+                direction,
+                self.size.0 as f32,
+                Instant::now(),
+            ));
+        }
+    }
+
+    /// Current horizontal pixel-unit offset for an active pane slide transition.
+    pub(super) fn transition_offset(&self) -> i32 {
+        self.transition.map_or(0, |t| t.offset_x.round() as i32)
+    }
+
+    /// Takes a thrown list or a pane slide transition on to where it is at `now`. True when
+    /// something moved.
     pub fn animate(&mut self, now: Instant) -> bool {
+        let mut moved = false;
+        if let Some(transition) = self.transition.as_mut() {
+            if !transition.advance(now) {
+                self.transition = None;
+            }
+            moved = true;
+        }
         let Some(fling) = self.fling.as_mut() else {
-            return false;
+            return moved;
         };
         let took = now.saturating_duration_since(fling.at).as_secs_f32();
         let left = (-FRICTION * took).exp();
@@ -158,21 +219,22 @@ impl Browser {
         let (pane, slow) = (fling.pane, fling.speed.abs() < STOP);
         if pane != self.front {
             self.fling = None;
-            return false;
+            return moved;
         }
         let height = self.rect(pane).height;
         let list = self.list_mut(pane);
         let to = list.offset() + gone;
-        let moved = list.scroll_by_offset(to, height);
+        let scrolled = list.scroll_by_offset(to, height);
         let end = to <= 0.0 || to >= list.reach(height);
         if slow || end {
             self.fling = None;
         }
-        moved
+        moved || scrolled
     }
 
-    /// Whether a thrown list still moves: [`Browser::animate`] is to be asked again soon.
+    /// Whether a thrown list or a pane slide transition still moves: [`Browser::animate`] is
+    /// to be asked again soon.
     pub fn moving(&self) -> bool {
-        self.fling.is_some()
+        self.fling.is_some() || self.transition.is_some()
     }
 }

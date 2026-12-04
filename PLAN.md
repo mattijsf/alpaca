@@ -981,6 +981,15 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-04, redesigned the compact/mobile Media Library UX (`core/ui/src/browser.rs`,
+  `core/ui/src/browser/draw.rs`, `core/ui/src/browser/finger.rs`, `core/browse/src/screen.rs`).
+  Added a two-row mobile header with a navigation bar (Back arrow, screen title, always-visible
+  Close button) above a full-width search bar with a one-tap clear button, smooth 180 ms
+  ease-out horizontal slide transitions when moving forward or back between lists, and
+  tap-to-select/deselect on track rows instead of single-tap auto-play (with a clear `▶ Play`
+  button and hairline-separated bottom action bar). Updated compact browser/Android tests and
+  visually verified all three regenerated compact golden pictures.
+
 - 2026-12-04, wired `walkit`'s change-only window draws and playlist version caching into
   Alpaca (`core/player`, `core/app/src/skin_player.rs`, `core/skin/src/lib.rs`).
   `Player::playlist_version` now bumps on every playlist or entry title/length mutation and

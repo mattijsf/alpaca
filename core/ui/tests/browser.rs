@@ -835,17 +835,22 @@ fn on_a_phone_one_list_shows_at_a_time_and_a_tap_goes_on_to_the_next() {
     let at = phone_row(&browser, 0);
     assert_eq!(finger(&mut browser, at, at), Outcome::Picked(Pane::Albums));
     assert_eq!(browser.front(), Pane::Tracks);
-    // a tap on a track plays from it
+    // a tap on a track selects it without starting playback; tapping it again deselects
     let at = phone_row(&browser, 3);
-    assert_eq!(finger(&mut browser, at, at), Outcome::Start);
+    assert_eq!(finger(&mut browser, at, at), Outcome::Picked(Pane::Tracks));
     assert_eq!(
         (browser.front(), browser.list(Pane::Tracks).chosen()),
         (Pane::Tracks, Some(3))
     );
+    assert_eq!(finger(&mut browser, at, at), Outcome::Picked(Pane::Tracks));
+    assert_eq!(browser.list(Pane::Tracks).chosen(), None);
+    // select it again, then tap Play
+    assert_eq!(finger(&mut browser, at, at), Outcome::Picked(Pane::Tracks));
+    assert_eq!(browser.list(Pane::Tracks).chosen(), Some(3));
 
-    // Back goes one list back, and from the places closes
+    // Back goes one list back, and from the places closes on key("back")
     let mut fonts = UiFonts::new(None, None);
-    let back = (8 + 20, 56 / 2);
+    let back = (12 + 20, 48 / 2);
     assert_eq!(browser.spot(back.0, back.1), Some(Spot::Back));
     browser.press(&mut fonts, back.0, back.1, 1.0);
     assert_eq!(browser.release(back.0, back.1, false), Outcome::Changed);
@@ -853,12 +858,31 @@ fn on_a_phone_one_list_shows_at_a_time_and_a_tap_goes_on_to_the_next() {
     assert_eq!(browser.key("back"), Outcome::Changed);
     assert_eq!(browser.key("back"), Outcome::Changed);
     assert_eq!(browser.front(), Pane::Side);
-    assert_eq!(
-        browser.spot(back.0, back.1),
-        Some(Spot::Field),
-        "no Back at the places: the field is there"
-    );
+    assert_eq!(browser.spot(back.0, back.1), None);
     assert_eq!(browser.key("back"), Outcome::Close);
+}
+
+#[test]
+fn on_a_phone_back_slides_and_close_closes_from_any_list() {
+    let mut browser = phone();
+    let mut fonts = UiFonts::new(None, None);
+    let at = phone_row(&browser, 1);
+    assert_eq!(finger(&mut browser, at, at), Outcome::Picked(Pane::Side));
+    assert!(browser.moving(), "moving forward starts a slide transition");
+    browser.animate(Instant::now() + Duration::from_millis(250));
+    assert!(!browser.moving(), "slide transition finishes");
+
+    assert_eq!(browser.key("back"), Outcome::Changed);
+    assert_eq!(browser.front(), Pane::Side);
+    assert!(browser.moving(), "back starts a slide transition");
+    browser.animate(Instant::now() + Duration::from_millis(250));
+    assert!(!browser.moving(), "slide transition finishes");
+
+    // Close button in the top-right nav bar closes from any pane
+    let close = (400 - 12 - 20, 48 / 2);
+    assert_eq!(browser.spot(close.0, close.1), Some(Spot::Close));
+    browser.press(&mut fonts, close.0, close.1, 1.0);
+    assert_eq!(browser.release(close.0, close.1, false), Outcome::Close);
 }
 
 #[test]
@@ -965,7 +989,7 @@ fn on_a_phone_a_finger_takes_the_rows_along_by_part_of_a_row() {
     let top = browser.rect(Pane::Tracks).top as f32;
     browser.touch_down(&mut fonts, (x, top + 0.25 * high), 1.0, now);
     let tapped = browser.touch_up((x, top + 0.25 * high), now);
-    assert_eq!(tapped, Outcome::Start);
+    assert_eq!(tapped, Outcome::Picked(Pane::Tracks));
     assert_eq!(browser.list(Pane::Tracks).chosen(), Some(1));
 }
 
@@ -1065,11 +1089,11 @@ fn on_a_phone_a_finger_drags_a_list_along_and_a_tap_is_no_drag() {
     let from = phone_row(&browser, 1);
     finger(&mut browser, from, (from.0, from.1 + 10 * high));
     assert_eq!(browser.list(Pane::Tracks).shown(height).0, 0);
-    // a finger that moves less than a little taps
+    // a finger that moves less than a little taps to select
     let at = phone_row(&browser, 2);
     assert_eq!(
         finger(&mut browser, at, (at.0 + 3, at.1 - 4)),
-        Outcome::Start
+        Outcome::Picked(Pane::Tracks)
     );
     assert_eq!(browser.list(Pane::Tracks).chosen(), Some(2));
 }
@@ -1078,10 +1102,17 @@ fn on_a_phone_a_finger_drags_a_list_along_and_a_tap_is_no_drag() {
 fn on_a_phone_the_field_asks_for_the_keyboard_and_the_buttons_share_the_bottom() {
     let mut browser = phone();
     let mut fonts = UiFonts::new(None, None);
-    let field = (200, 56 / 2);
+    let field = (200, 48 + 48 / 2);
     assert_eq!(browser.spot(field.0, field.1), Some(Spot::Field));
     browser.press(&mut fonts, field.0, field.1, 1.0);
     assert_eq!(browser.release(field.0, field.1, false), Outcome::Write);
+    // ClearSearch button appears when text is typed and clears the query on tap
+    assert_eq!(browser.typed("blue"), Outcome::Typed);
+    let clear = (400 - 12 - 19, 48 + 48 / 2);
+    assert_eq!(browser.spot(clear.0, clear.1), Some(Spot::ClearSearch));
+    browser.press(&mut fonts, clear.0, clear.1, 1.0);
+    assert_eq!(browser.release(clear.0, clear.1, false), Outcome::Typed);
+    assert_eq!(browser.field.text(), "");
     // Enqueue and Play, side by side along the bottom, and the one the place offers too
     let bottom = 760 - 30;
     assert_eq!(browser.spot(100, bottom), Some(Spot::Enqueue));
@@ -1092,7 +1123,7 @@ fn on_a_phone_the_field_asks_for_the_keyboard_and_the_buttons_share_the_bottom()
     assert_eq!(browser.spot(340, bottom), Some(Spot::Play));
     browser.press(&mut fonts, 340, bottom, 1.0);
     assert_eq!(browser.release(340, bottom, false), Outcome::Play);
-    // no title to drag it by, no corner to size it by, no close button
+    // no title to drag it by, no corner to size it by
     assert_eq!(browser.spot(396, 750), None);
     assert_eq!(browser.spot(396, 4), None);
     // a desktop again: its least size, and the mouse picks as it presses

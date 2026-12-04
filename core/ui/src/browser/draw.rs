@@ -4,7 +4,7 @@
 //! bottom with the buttons, and the corner it is sized by.
 
 use super::{
-    Browser, Pane, Rows, Spot, BACK, BAR, BOTTOM, FOOT, GAP, GRIP, HEAD_PAD, HEAD_PICTURE, PAD,
+    Browser, Pane, Rows, Spot, BACK, BOTTOM, FOOT, GAP, GRIP, HEAD_PAD, HEAD_PICTURE, NAV, PAD,
     SIDES, SIDE_W, STATUS, TOP,
 };
 use crate::paint::{Color, Shape};
@@ -23,6 +23,8 @@ const HEAD_TITLE: f32 = 17.0;
 const NOTE_DOWN: f32 = 84.0;
 /// The size of the text of the compact layout's buttons and line, for a finger.
 const COMPACT_TEXT: f32 = 15.0;
+/// Corner radius of compact action buttons and nav pills.
+const COMPACT_RADIUS: f32 = 10.0;
 
 /// What gives a row's picture.
 type Cover<'a> = &'a dyn Fn(usize) -> Option<std::sync::Arc<crate::paint::Picture>>;
@@ -124,7 +126,10 @@ impl Browser {
                 Pane::Tracks => rows.thumbs,
                 _ => none,
             };
-            let at = self.rect(pane);
+            let mut at = self.rect(pane);
+            if self.compact {
+                at.left += self.transition_offset();
+            }
             self.list_mut(pane)
                 .draw(out, at, &p, (lit, over), row, pictures);
             let ring = if lit && !self.compact {
@@ -137,9 +142,9 @@ impl Browser {
         }
     }
 
-    /// The compact layout as shapes: Back and the field along the top, the list in front
-    /// under them, and the line and the buttons along the bottom. A window of one size
-    /// with one list in front always gives as many shapes.
+    /// The compact layout as shapes: navigation bar (Back, screen title, Close), search bar
+    /// underneath, the active list (gliding horizontally during a transition), and a separated
+    /// bottom action bar with status and touch-sized buttons.
     fn draw_compact(
         &mut self,
         fonts: &mut UiFonts,
@@ -155,34 +160,129 @@ impl Browser {
             scale,
         };
         out.fill(0.0, 0.0, w, h, 0.0, p.window);
-        // Back, as a mark pointing left; not there at the places
-        let ink = if self.front == Pane::Side {
-            Color(0)
+        self.draw_compact_nav(&mut out);
+        self.draw_compact_search(&mut out, active);
+        self.draw_lists(&mut out, active, rows);
+        self.draw_note(&mut out);
+        if self.front == Pane::Tracks {
+            self.draw_head(&mut out, rows.cover.clone());
+        }
+        // Hairline separator above the bottom action bar
+        let sep_y = h - (FOOT + STATUS) as f32;
+        out.line(&[(0.0, sep_y), (w, sep_y)], 1.0, p.edge);
+        let line = h - (FOOT + STATUS / 2) as f32;
+        let room = w - 2.0 * SIDES as f32;
+        let from = SIDES as f32 + 2.0;
+        out.text(&self.status, from, line, TEXT, false, p.dim, room, Cut::End);
+        self.draw_buttons(&mut out, COMPACT_TEXT);
+        out.shapes
+    }
+
+    /// Top navigation bar in compact mode: Back arrow (when drilled in), screen title, and Close.
+    fn draw_compact_nav(&self, out: &mut Pen) {
+        let p = self.palette;
+        let has_back = self.front != Pane::Side;
+        let cy = NAV as f32 / 2.0;
+
+        // Back button (left arrow with shaft + chevron)
+        let back_r = self.back_rect();
+        let back_bg = if has_back && self.pressed == Some(Spot::Back) {
+            p.control_lit
         } else {
-            p.text
+            Color(0)
         };
-        let (cx, cy) = ((SIDES + BACK / 2) as f32, BAR as f32 / 2.0);
-        let mark = [(cx + 4.0, cy - 8.0), (cx - 4.0, cy), (cx + 4.0, cy + 8.0)];
-        out.line(&mark, 2.0, ink);
+        let back_ink = if has_back { p.text } else { Color(0) };
+        out.fill(
+            SIDES as f32,
+            ((NAV - BACK) / 2) as f32,
+            BACK as f32,
+            BACK as f32,
+            COMPACT_RADIUS,
+            back_bg,
+        );
+        let bcx = (SIDES + BACK / 2) as f32;
+        out.line(
+            &[
+                (bcx + 1.0, cy - 6.5),
+                (bcx - 5.5, cy),
+                (bcx + 1.0, cy + 6.5),
+            ],
+            2.0,
+            back_ink,
+        );
+        out.line(&[(bcx - 5.0, cy), (bcx + 7.0, cy)], 2.0, back_ink);
+
+        // Screen title
+        let title = match self.front {
+            Pane::Side => self.title.as_str(),
+            Pane::Artists => "Browse",
+            Pane::Albums => "Albums",
+            Pane::Tracks => self.head.as_ref().map_or("Tracks", |h| h.title.as_str()),
+        };
+        let title_x = if has_back {
+            (back_r.right() + GAP) as f32
+        } else {
+            (SIDES + 2) as f32
+        };
+        let close_r = self.close_rect();
+        let title_room = (close_r.left as f32 - title_x - GAP as f32).max(0.0);
+        out.text(
+            title,
+            title_x,
+            cy,
+            HEAD_TITLE,
+            true,
+            p.text,
+            title_room,
+            Cut::End,
+        );
+
+        // Close button (always visible on top-right)
+        let close_bg = if self.pressed == Some(Spot::Close) {
+            p.control_lit
+        } else {
+            p.control
+        };
+        out.fill(
+            close_r.left as f32,
+            close_r.top as f32,
+            close_r.width as f32,
+            close_r.height as f32,
+            close_r.width as f32 / 2.0,
+            close_bg,
+        );
+        let ccx = close_r.left as f32 + close_r.width as f32 / 2.0;
+        let ccy = close_r.top as f32 + close_r.height as f32 / 2.0;
+        for side in [1.0, -1.0] {
+            out.line(
+                &[(ccx - 5.0, ccy - 5.0 * side), (ccx + 5.0, ccy + 5.0 * side)],
+                1.8,
+                p.text,
+            );
+        }
+    }
+
+    /// Compact search bar underneath the nav bar, with a clear (×) button when non-empty.
+    fn draw_compact_search(&mut self, out: &mut Pen, active: bool) {
+        let p = self.palette;
         let shown = parts::Shown {
             field: &self.field,
             placeholder: &self.placeholder,
             active,
             masked: false,
         };
-        parts::field(&mut out, self.field_rect(), &shown, &mut self.scroll, &p);
-        self.draw_lists(&mut out, active, rows);
-        self.draw_note(&mut out);
-        if self.front == Pane::Tracks {
-            self.draw_head(&mut out, rows.cover.clone());
+        parts::field(out, self.field_rect(), &shown, &mut self.scroll, &p);
+        let clear_r = self.clear_search_rect();
+        let clear_ink = if clear_r.width > 0 { p.dim } else { Color(0) };
+        let cx = clear_r.left as f32 + clear_r.width as f32 / 2.0;
+        let cy = clear_r.top as f32 + clear_r.height as f32 / 2.0;
+        for side in [1.0, -1.0] {
+            out.line(
+                &[(cx - 4.0, cy - 4.0 * side), (cx + 4.0, cy + 4.0 * side)],
+                1.5,
+                clear_ink,
+            );
         }
-        // the line over the buttons, and the buttons sharing the width
-        let line = h - (FOOT + STATUS / 2) as f32;
-        let room = w - 2.0 * SIDES as f32;
-        let from = SIDES as f32 + 4.0;
-        out.text(&self.status, from, line, TEXT, false, p.dim, room, Cut::End);
-        self.draw_buttons(&mut out, COMPACT_TEXT);
-        out.shapes
     }
 
     /// What the place of the tracks says while there are none ([`Browser::note`]), in
@@ -206,7 +306,10 @@ impl Browser {
         let Some(head) = self.head.as_ref() else {
             return;
         };
-        let (p, r) = (self.palette, self.head_rect());
+        let (p, mut r) = (self.palette, self.head_rect());
+        if self.compact {
+            r.left += self.transition_offset();
+        }
         let (x, y) = (r.left as f32, r.top as f32);
         let (w, h) = (r.width as f32, r.height as f32);
         out.fill(x, y, w, h, SMALL_RADIUS, p.card);
@@ -298,14 +401,46 @@ impl Browser {
             };
             let (x, y) = (r.left as f32, r.top as f32);
             let (bw, bh) = (r.width as f32, r.height as f32);
-            out.fill(x, y, bw, bh, SMALL_RADIUS, face);
+            let radius = if self.compact {
+                COMPACT_RADIUS
+            } else {
+                SMALL_RADIUS
+            };
+            out.fill(x, y, bw, bh, radius, face);
             // the button that plays lightens under the mouse
             let shine = if play && over { p.hover } else { Color(0) };
-            out.fill(x, y, bw, bh, SMALL_RADIUS, shine);
+            out.fill(x, y, bw, bh, radius, shine);
             let wide = out.width(says, size, false);
             let ink = if play { p.knob } else { p.text };
-            let at = (x + (bw - wide) / 2.0, y + bh / 2.0);
-            out.text(says, at.0, at.1, size, false, ink, bw, Cut::End);
+            if play && self.compact {
+                let icon_w = 12.0;
+                let total = icon_w + 4.0 + wide;
+                let start = x + (bw - total) / 2.0;
+                let cy = y + bh / 2.0;
+                out.line(
+                    &[
+                        (start, cy - 5.0),
+                        (start + 8.5, cy),
+                        (start, cy + 5.0),
+                        (start, cy - 5.0),
+                    ],
+                    1.8,
+                    ink,
+                );
+                out.text(
+                    says,
+                    start + icon_w + 4.0,
+                    cy,
+                    size,
+                    true,
+                    ink,
+                    bw,
+                    Cut::End,
+                );
+            } else {
+                let at = (x + (bw - wide) / 2.0, y + bh / 2.0);
+                out.text(says, at.0, at.1, size, false, ink, bw, Cut::End);
+            }
         }
     }
 }
