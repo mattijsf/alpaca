@@ -45,6 +45,7 @@ mod skin_player;
 mod sources;
 mod tips;
 mod ui_fonts;
+mod update;
 mod visualizer;
 mod worn;
 

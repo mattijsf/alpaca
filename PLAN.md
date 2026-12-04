@@ -327,8 +327,13 @@ they come back in this order (What to do next has it too):
     flags), and **Remove** for installed plugins. Unpacking validates `source.txt` (and
     its contract major version), blocks zip-slip paths and symlinks, and sets execute
     permissions on Unix (`core/app/src/install.rs`).
-  - [ ] Open: the App Store's sandbox (ExtensionKit there, `spikes/`), and the app's
-    version check.
+  - [x] App version check (2026-12-04): Preferences > About offers **Check for
+    Updates**, which fetches `https://alpaca.fm/update.json` off the main thread
+    (bounded to 16 KiB, matching Android's `SourceUpdates` schema: `version` +
+    `https://` `page`), compares versions numerically, and shows **Download Update…**
+    (opening the page in the browser; no automatic install) when a newer release exists
+    (`core/app/src/update.rs`).
+  - [ ] Open: the App Store's sandbox (ExtensionKit there, `spikes/`).
 - [ ] 9. The Media Library: every song the listener has, and later what the sources have,
   by artist, album, genre and folder, searched as one types, played or enqueued from
   there, for hundreds of thousands of tracks. Decided with the owner on 2026-11-30: an
@@ -957,6 +962,13 @@ skins (`core/resources/wasabi`, from Alpaca's `defaultset`); the stand-in fonts,
 where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
+
+- 2026-12-04, desktop app version check (`core/app/src/update.rs`). Preferences > About
+  adds **Check for Updates**, fetching `https://alpaca.fm/update.json` off the main
+  thread (matching Android's `SourceUpdates` two-field schema), comparing numeric version
+  parts, and offering **Download Update…** to open the release page in the browser when a
+  newer version is published. Verified with unit tests, `--dump` on the Mac, and
+  `tools/gate.sh`.
 
 - 2026-12-04, installing desktop music source plugins from GitHub or a local `.zip`
   archive (`core/app/src/install.rs`). Preferences > Sources adds **Install from

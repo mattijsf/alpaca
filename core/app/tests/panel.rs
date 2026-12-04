@@ -583,3 +583,24 @@ fn a_control_says_what_it_is_for_once_the_mouse_rests_on_it() {
     app.pointer_leave();
     assert_eq!(app.tooltip(), "");
 }
+
+#[test]
+fn about_page_offers_check_for_updates() {
+    let app = start("about-updates");
+    let pages = app.preference_pages();
+    let about = pages
+        .iter()
+        .find(|page| page.title == "About")
+        .expect("About page");
+    let labels: Vec<&str> = about.rows.iter().map(|r| r.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Alpaca",
+            "Check for Updates",
+            "Settings",
+            "Show Settings Folder"
+        ]
+    );
+    assert_eq!(about.rows[1].id, "update.check");
+}

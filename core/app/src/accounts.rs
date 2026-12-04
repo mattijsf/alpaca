@@ -65,6 +65,8 @@ pub(super) enum News {
     Installed(Result<super::install::Installed, String>),
     /// A plugin update check against GitHub finished.
     UpdateCheck(Result<Option<String>, String>),
+    /// An app version check against `alpaca.fm/update.json` finished.
+    AppUpdate(super::update::Status),
     /// The source broke while it was asked: nothing is known of how it ended.
     Broke,
 }
@@ -98,6 +100,8 @@ pub(super) struct Accounts {
     shown: bool,
     /// Status or error message from the last plugin install under Preferences > Sources.
     install_note: Option<String>,
+    /// Status of the app version check shown under Preferences > About.
+    app_update: super::update::Status,
 }
 
 impl Default for Accounts {
@@ -117,6 +121,7 @@ impl Default for Accounts {
             busy: 0,
             shown: false,
             install_note: None,
+            app_update: super::update::Status::Idle,
         }
     }
 }
@@ -152,6 +157,16 @@ impl Accounts {
     /// The sources the listener signed out of since this was last asked.
     pub(super) fn take_left(&mut self) -> Vec<String> {
         std::mem::take(&mut self.left)
+    }
+
+    /// Current status of the app version check.
+    pub(super) fn app_update(&self) -> &super::update::Status {
+        &self.app_update
+    }
+
+    /// Sets the app version check status.
+    pub(super) fn set_app_update(&mut self, status: super::update::Status) {
+        self.app_update = status;
     }
 
     /// Records status or error text from installing a plugin.
@@ -529,6 +544,9 @@ impl App {
                         self.accounts.said.insert(id, why);
                     }
                 },
+                News::AppUpdate(status) => {
+                    self.accounts.app_update = status;
+                }
             }
             self.accounts.busy = self.accounts.busy.saturating_sub(1);
         }
