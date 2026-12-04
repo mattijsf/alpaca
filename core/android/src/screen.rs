@@ -566,7 +566,7 @@ mod tests {
         assert!(screen.asked.is_empty(), "tap selects without auto-playing");
         assert_eq!(screen.window.browser.list(Pane::Tracks).chosen(), Some(1));
         // tapping Play plays the selected track
-        let (play_x, play_y) = (300, 760 - 30);
+        let (play_x, play_y) = (300, 760 - 16 - 23);
         let scale = screen.scale;
         let pressed = screen
             .window
@@ -597,7 +597,7 @@ mod tests {
         assert_eq!(screen.asked, [Asked::Close]);
         screen.asked.clear();
         // Close button in the top-right nav bar also emits Asked::Close
-        let (close_x, close_y) = (400 - 12 - 20, 48 / 2);
+        let (close_x, close_y) = (400 - 16 - 18, 56 / 2);
         let pressed = screen
             .window
             .browser

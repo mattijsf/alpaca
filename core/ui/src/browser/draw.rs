@@ -21,10 +21,12 @@ const TITLE: f32 = 14.0;
 const HEAD_TITLE: f32 = 17.0;
 /// How far under the top of the tracks their note stands, at most.
 const NOTE_DOWN: f32 = 84.0;
-/// The size of the text of the compact layout's buttons and line, for a finger.
+/// The size of the text of the compact layout's buttons and titles, for a finger.
 const COMPACT_TEXT: f32 = 15.0;
-/// Corner radius of compact action buttons and nav pills.
-const COMPACT_RADIUS: f32 = 10.0;
+const COMPACT_ROOT_TITLE: f32 = 20.0;
+const COMPACT_SUB_TITLE: f32 = 18.0;
+/// Corner radius of compact search bar, cards, and action buttons.
+const COMPACT_RADIUS: f32 = 12.0;
 
 /// What gives a row's picture.
 type Cover<'a> = &'a dyn Fn(usize) -> Option<std::sync::Arc<crate::paint::Picture>>;
@@ -170,9 +172,9 @@ impl Browser {
         // Hairline separator above the bottom action bar
         let sep_y = h - (FOOT + STATUS) as f32;
         out.line(&[(0.0, sep_y), (w, sep_y)], 1.0, p.edge);
-        let line = h - (FOOT + STATUS / 2) as f32;
+        let line = sep_y + STATUS as f32 / 2.0 + 1.0;
         let room = w - 2.0 * SIDES as f32;
-        let from = SIDES as f32 + 2.0;
+        let from = SIDES as f32;
         out.text(&self.status, from, line, TEXT, false, p.dim, room, Cut::End);
         self.draw_buttons(&mut out, COMPACT_TEXT);
         out.shapes
@@ -193,14 +195,14 @@ impl Browser {
         };
         let back_ink = if has_back { p.text } else { Color(0) };
         out.fill(
-            SIDES as f32,
+            (SIDES - 6) as f32,
             ((NAV - BACK) / 2) as f32,
             BACK as f32,
             BACK as f32,
             COMPACT_RADIUS,
             back_bg,
         );
-        let bcx = (SIDES + BACK / 2) as f32;
+        let bcx = (SIDES - 6 + BACK / 2) as f32;
         out.line(
             &[
                 (bcx + 1.0, cy - 6.5),
@@ -219,18 +221,23 @@ impl Browser {
             Pane::Albums => "Albums",
             Pane::Tracks => self.head.as_ref().map_or("Tracks", |h| h.title.as_str()),
         };
-        let title_x = if has_back {
-            (back_r.right() + GAP) as f32
+        let title_size = if has_back {
+            COMPACT_SUB_TITLE
         } else {
-            (SIDES + 2) as f32
+            COMPACT_ROOT_TITLE
+        };
+        let title_x = if has_back {
+            (back_r.right() + 4) as f32
+        } else {
+            SIDES as f32
         };
         let close_r = self.close_rect();
-        let title_room = (close_r.left as f32 - title_x - GAP as f32).max(0.0);
+        let title_room = (close_r.left as f32 - title_x - 10.0).max(0.0);
         out.text(
             title,
             title_x,
             cy,
-            HEAD_TITLE,
+            title_size,
             true,
             p.text,
             title_room,
@@ -255,31 +262,80 @@ impl Browser {
         let ccy = close_r.top as f32 + close_r.height as f32 / 2.0;
         for side in [1.0, -1.0] {
             out.line(
-                &[(ccx - 5.0, ccy - 5.0 * side), (ccx + 5.0, ccy + 5.0 * side)],
+                &[(ccx - 4.8, ccy - 4.8 * side), (ccx + 4.8, ccy + 4.8 * side)],
                 1.8,
                 p.text,
             );
         }
     }
 
-    /// Compact search bar underneath the nav bar, with a clear (×) button when non-empty.
+    /// Compact search bar underneath the nav bar: magnifying glass icon, rounded surface,
+    /// subtle border (accent only while actively searching), and a clear (×) button when non-empty.
     fn draw_compact_search(&mut self, out: &mut Pen, active: bool) {
         let p = self.palette;
-        let shown = parts::Shown {
-            field: &self.field,
-            placeholder: &self.placeholder,
-            active,
-            masked: false,
-        };
-        parts::field(out, self.field_rect(), &shown, &mut self.scroll, &p);
+        let r = self.field_rect();
+        let (x, y) = (r.left as f32, r.top as f32);
+        let (w, h) = (r.width as f32, r.height as f32);
+        let focused = active && self.searching;
+        out.fill(x, y, w, h, COMPACT_RADIUS, p.card);
+        out.ring(
+            x,
+            y,
+            w,
+            h,
+            COMPACT_RADIUS,
+            if focused { p.accent } else { p.edge },
+        );
+        // Magnifying glass icon on the left
+        let cy = y + h / 2.0;
+        let gx = x + 17.5;
+        let gy = cy - 1.0;
+        out.ring(gx - 5.0, gy - 5.0, 10.0, 10.0, 5.0, p.dim);
+        out.line(&[(gx + 3.5, gy + 3.5), (gx + 7.2, gy + 7.2)], 1.6, p.dim);
+
+        // Text or placeholder with generous padding after the icon and before the clear button
+        let raw = self.field.text();
         let clear_r = self.clear_search_rect();
+        let right_pad = if clear_r.width > 0 {
+            clear_r.width as f32
+        } else {
+            14.0
+        };
+        let text_left = x + 36.0;
+        let room = (x + w - right_pad - text_left).max(0.0);
+        let (said, color) = if raw.is_empty() {
+            (self.placeholder.as_str(), p.dim)
+        } else {
+            (raw, p.text)
+        };
+        let drawn = out.text(
+            said,
+            text_left,
+            cy,
+            COMPACT_TEXT - 1.0,
+            false,
+            color,
+            room,
+            Cut::End,
+        );
+
+        // Caret only while actively searching
+        let caret_x = if raw.is_empty() {
+            text_left
+        } else {
+            (text_left + drawn + 1.0).min(text_left + room)
+        };
+        let caret_color = if focused { p.text } else { Color(0) };
+        out.fill(caret_x, y + 9.0, 1.5, h - 18.0, 0.5, caret_color);
+
+        // Clear (×) button on the right when non-empty
         let clear_ink = if clear_r.width > 0 { p.dim } else { Color(0) };
         let cx = clear_r.left as f32 + clear_r.width as f32 / 2.0;
-        let cy = clear_r.top as f32 + clear_r.height as f32 / 2.0;
+        let ccy = clear_r.top as f32 + clear_r.height as f32 / 2.0;
         for side in [1.0, -1.0] {
             out.line(
-                &[(cx - 4.0, cy - 4.0 * side), (cx + 4.0, cy + 4.0 * side)],
-                1.5,
+                &[(cx - 4.2, ccy - 4.2 * side), (cx + 4.2, ccy + 4.2 * side)],
+                1.6,
                 clear_ink,
             );
         }
@@ -312,7 +368,12 @@ impl Browser {
         }
         let (x, y) = (r.left as f32, r.top as f32);
         let (w, h) = (r.width as f32, r.height as f32);
-        out.fill(x, y, w, h, SMALL_RADIUS, p.card);
+        let radius = if self.compact {
+            COMPACT_RADIUS
+        } else {
+            SMALL_RADIUS
+        };
+        out.fill(x, y, w, h, radius, p.card);
         let pad = HEAD_PAD as f32;
         let side = if head.pictured {
             HEAD_PICTURE as f32
@@ -413,23 +474,34 @@ impl Browser {
             let wide = out.width(says, size, false);
             let ink = if play { p.knob } else { p.text };
             if play && self.compact {
-                let icon_w = 12.0;
-                let total = icon_w + 4.0 + wide;
+                let icon_w = 10.0;
+                let total = icon_w + 6.0 + wide;
                 let start = x + (bw - total) / 2.0;
                 let cy = y + bh / 2.0;
+                // Solid-looking play triangle (outer + inner fill strokes)
                 out.line(
                     &[
-                        (start, cy - 5.0),
+                        (start, cy - 5.2),
                         (start + 8.5, cy),
-                        (start, cy + 5.0),
-                        (start, cy - 5.0),
+                        (start, cy + 5.2),
+                        (start, cy - 5.2),
                     ],
-                    1.8,
+                    2.0,
+                    ink,
+                );
+                out.line(
+                    &[
+                        (start + 1.5, cy - 2.6),
+                        (start + 5.6, cy),
+                        (start + 1.5, cy + 2.6),
+                        (start + 1.5, cy - 2.6),
+                    ],
+                    2.2,
                     ink,
                 );
                 out.text(
                     says,
-                    start + icon_w + 4.0,
+                    start + icon_w + 6.0,
                     cy,
                     size,
                     true,

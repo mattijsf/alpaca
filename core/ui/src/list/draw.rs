@@ -38,7 +38,8 @@ impl List {
         let high = self.row_height();
         let (x, y) = (at.left as f32, at.top as f32);
         let (w, h) = (at.width as f32, at.height as f32);
-        out.fill(x, y, w, h, 6.0, p.card);
+        let card_radius = if self.touch { 12.0 } else { 6.0 };
+        out.fill(x, y, w, h, card_radius, p.card);
         let spans = self.spans(at.width);
         if self.titled() {
             self.draw_head(out, at, p, over, &spans);
@@ -74,14 +75,7 @@ impl List {
                 (false, _, true) => p.hover,
                 (false, _, false) => Color(0),
             };
-            out.fill(
-                x + 3.0,
-                top + 1.0,
-                w - 6.0 - BAR_W as f32,
-                high as f32 - 2.0,
-                4.0,
-                back,
-            );
+            self.draw_row_back(out, (x, top, w, high as f32), back);
             let bright = chosen && lit;
             // the picture, or the place of one
             let has = self.pictured() && there;
@@ -129,8 +123,9 @@ impl List {
                 } else {
                     0
                 };
-                let room = (*wide - 2 * INSET - taken - mark).max(0) as f32;
-                let from = x + (*left + INSET + taken) as f32;
+                let inset = if self.touch { 14 } else { INSET };
+                let room = (*wide - 2 * inset - taken - mark).max(0) as f32;
+                let from = x + (*left + inset + taken) as f32;
                 // a column that is left out says nothing
                 let said = if *wide > 0 { said } else { "" };
                 let (start, drawn) = if head {
@@ -169,6 +164,22 @@ impl List {
         self.draw_bar(out, at, p, over);
     }
 
+    /// Background pill behind a row.
+    fn draw_row_back(&self, out: &mut Pen, (x, top, w, high): (f32, f32, f32, f32), back: Color) {
+        if self.touch {
+            out.fill(x + 6.0, top + 2.0, w - 12.0, high - 4.0, 8.0, back);
+        } else {
+            out.fill(
+                x + 3.0,
+                top + 1.0,
+                w - 6.0 - BAR_W as f32,
+                high - 2.0,
+                4.0,
+                back,
+            );
+        }
+    }
+
     /// A row's picture at its start, the row's left edge and top at `at`: whether the row
     /// has a place for one, and the picture, or nothing yet. Always one shape.
     fn draw_picture(
@@ -182,7 +193,8 @@ impl List {
         let side = self.side() as f32;
         let edge = (self.row_height() as f32 - side) / 2.0;
         let round = if self.picture > THUMB { 4.0 } else { 3.0 };
-        let at = (x + INSET as f32, top + edge);
+        let inset = if self.touch { 14 } else { INSET };
+        let at = (x + inset as f32, top + edge);
         Self::draw_cover(out, p, (at.0, at.1, side, round), (has, shown), name);
     }
 
@@ -228,8 +240,13 @@ impl List {
         (bright, marked, main): (bool, bool, usize),
     ) {
         let said = |at: usize| cells.get(at).map_or("", String::as_str);
-        let from = x + (INSET + self.lead()) as f32;
-        let end = x + w - (BAR_W + INSET) as f32;
+        let inset = if self.touch { 14 } else { INSET };
+        let from = x + (inset + self.lead()) as f32;
+        let end = if self.touch {
+            x + w - inset as f32
+        } else {
+            x + w - (BAR_W + INSET) as f32
+        };
         let (ink, dim) = match (bright, marked) {
             (true, _) => (p.knob, p.knob),
             (false, true) => (p.accent, p.dim),
@@ -277,7 +294,8 @@ impl List {
     ) {
         let ink = if bright { p.knob } else { p.dim };
         let edge = (high - icon::SIDE) / 2.0;
-        let from = x + (INSET + self.nest(index)) as f32 + 2.0;
+        let inset = if self.touch { 14 } else { INSET };
+        let from = x + (inset + self.nest(index)) as f32 + 2.0;
         match self.icons.get(index).copied().flatten().filter(|_| there) {
             Some(icon) => icon.draw(out, from, top + edge, ink),
             None => Icon::blank(out),
@@ -311,7 +329,12 @@ impl List {
             (true, false) => p.dim.alpha(110),
         };
         let right = (at.left + at.width) as f32;
-        out.fill(right - 8.0, top as f32, 4.0, tall as f32, 2.0, bar);
+        if self.touch {
+            let touch_bar = if tall > 0 { p.dim.alpha(80) } else { Color(0) };
+            out.fill(right - 5.0, top as f32, 3.0, tall as f32, 1.5, touch_bar);
+        } else {
+            out.fill(right - 8.0, top as f32, 4.0, tall as f32, 2.0, bar);
+        }
     }
 
     /// The rows as tiles: each a picture, or the place of one, with the row's first cell

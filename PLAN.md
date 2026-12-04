@@ -981,6 +981,15 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-04, polished mobile Media Library proportions, spacing, and visual balance
+  (`core/ui/src/browser.rs`, `core/ui/src/browser/draw.rs`, `core/ui/src/list.rs`,
+  `core/ui/src/list/draw.rs`). Standardized on a 16dp outer horizontal grid, 12dp corner
+  radii, generous breathing room around the list card and bottom action bar (16dp bottom
+  margin, solid play triangle), a calm mobile search bar with a magnifying-glass icon that
+  only shows its focus ring and caret while actively searching, symmetric touch row pills
+  with a sleek 3px scroll indicator, and proper initial Places focus highlight. Verified
+  with updated browser/Android tests, visually inspected golden pictures, and `tools/gate.sh`.
+
 - 2026-12-04, redesigned the compact/mobile Media Library UX (`core/ui/src/browser.rs`,
   `core/ui/src/browser/draw.rs`, `core/ui/src/browser/finger.rs`, `core/browse/src/screen.rs`).
   Added a two-row mobile header with a navigation bar (Back arrow, screen title, always-visible

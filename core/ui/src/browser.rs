@@ -80,15 +80,19 @@ const PANES_LEAST: i32 = 112;
 const TILES_PART: f32 = 0.66;
 /// The compact layout: a two-row top bar (navigation bar with Back, title and Close; search
 /// bar underneath), the list in front, and the status line and action buttons along the bottom.
-const NAV: i32 = 48;
-const SEARCH: i32 = 48;
+const NAV: i32 = 56;
+const SEARCH: i32 = 54;
 const BAR: i32 = NAV + SEARCH;
-const BAR_FIELD: i32 = 38;
+const BAR_FIELD: i32 = 40;
 const BACK: i32 = 40;
-const FOOT: i32 = 64;
-const FOOT_BUTTON: i32 = 44;
-const STATUS: i32 = 24;
-const SIDES: i32 = 12;
+const CLOSE_BTN: i32 = 36;
+const LIST_BOTTOM_GAP: i32 = 10;
+const FOOT: i32 = 68;
+const FOOT_BUTTON: i32 = 46;
+const FOOT_BOTTOM: i32 = 16;
+const STATUS: i32 = 30;
+const SIDES: i32 = 16;
+const COMPACT_GAP: i32 = 12;
 
 /// One of the window's four lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -283,6 +287,8 @@ pub struct Browser {
     fling: Option<Fling>,
     /// In the compact layout, a slide transition when switching lists.
     transition: Option<Transition>,
+    /// Whether the compact search bar is actively focused for typing.
+    pub(crate) searching: bool,
 }
 
 impl Browser {
@@ -330,6 +336,7 @@ impl Browser {
             touch: None,
             fling: None,
             transition: None,
+            searching: false,
         }
     }
 
@@ -341,6 +348,10 @@ impl Browser {
             self.list_mut(pane).set_touch(compact);
         }
         (self.front, self.touch, self.fling, self.transition) = (Pane::Side, None, None, None);
+        self.searching = false;
+        if compact {
+            self.focus = Pane::Side;
+        }
         let (w, h) = self.size;
         self.set_size(w, h);
     }
@@ -370,6 +381,7 @@ impl Browser {
         match order.iter().position(|pane| *pane == self.front) {
             Some(at) if at > 0 => {
                 (self.front, self.focus) = (order[at - 1], order[at - 1]);
+                self.searching = false;
                 self.start_transition(-1.0);
                 true
             }
@@ -384,6 +396,7 @@ impl Browser {
         let at = order.iter().position(|shown| *shown == pane);
         if let Some(next) = at.and_then(|at| order.get(at + 1)) {
             (self.front, self.focus) = (*next, *next);
+            self.searching = false;
             self.start_transition(1.0);
         }
     }
@@ -412,7 +425,8 @@ impl Browser {
         if self.head.is_none() {
             return Rect::new(tracks.left, tracks.top, 0, 0);
         }
-        Rect::new(tracks.left, tracks.top - GAP - HEAD, tracks.width, HEAD)
+        let gap = if self.compact { COMPACT_GAP } else { GAP };
+        Rect::new(tracks.left, tracks.top - gap - HEAD, tracks.width, HEAD)
     }
 
     /// Puts the close button at the top left, as a Mac's windows have it, or at the top
@@ -518,11 +532,11 @@ impl Browser {
         let (w, h) = self.size;
         if self.compact {
             let head = if self.head.is_some() && pane == Pane::Tracks {
-                HEAD + GAP
+                HEAD + COMPACT_GAP
             } else {
                 0
             };
-            let high = h - BAR - FOOT - STATUS - head;
+            let high = h - BAR - FOOT - STATUS - LIST_BOTTOM_GAP - head;
             return Rect::new(SIDES, BAR + head, w - 2 * SIDES, high);
         }
         let left = PAD + SIDE_W + GAP;
@@ -589,7 +603,12 @@ impl Browser {
 
     fn close_rect(&self) -> Rect {
         if self.compact {
-            return Rect::new(self.size.0 - SIDES - BACK, (NAV - BACK) / 2, BACK, BACK);
+            return Rect::new(
+                self.size.0 - SIDES - CLOSE_BTN,
+                (NAV - CLOSE_BTN) / 2,
+                CLOSE_BTN,
+                CLOSE_BTN,
+            );
         }
         if self.close_left {
             Rect::new(18, (TOP - CLOSE_DOT) / 2, CLOSE_DOT, CLOSE_DOT)
@@ -603,7 +622,7 @@ impl Browser {
         if !self.compact || self.front == Pane::Side {
             return Rect::default();
         }
-        Rect::new(SIDES, (NAV - BACK) / 2, BACK, BACK)
+        Rect::new(SIDES - 6, (NAV - BACK) / 2, BACK, BACK)
     }
 
     /// The button inside the compact search field that clears what is typed.
@@ -619,7 +638,7 @@ impl Browser {
     fn field_rect(&self) -> Rect {
         if self.compact {
             let wide = (self.size.0 - 2 * SIDES).max(0);
-            return Rect::new(SIDES, NAV + (SEARCH - BAR_FIELD) / 2, wide, BAR_FIELD);
+            return Rect::new(SIDES, NAV + 2, wide, BAR_FIELD);
         }
         let right = if self.close_left {
             PAD
@@ -639,9 +658,9 @@ impl Browser {
     fn foot_rect(&self, at: i32) -> Rect {
         let (w, h) = self.size;
         let count = if self.extra.is_some() { 3 } else { 2 };
-        let wide = (w - 2 * SIDES - (count - 1) * GAP) / count;
-        let left = w - SIDES - (at + 1) * wide - at * GAP;
-        Rect::new(left, h - FOOT + (FOOT - FOOT_BUTTON) / 2, wide, FOOT_BUTTON)
+        let wide = (w - 2 * SIDES - (count - 1) * COMPACT_GAP) / count;
+        let left = w - SIDES - (at + 1) * wide - at * COMPACT_GAP;
+        Rect::new(left, h - FOOT_BOTTOM - FOOT_BUTTON, wide, FOOT_BUTTON)
     }
 
     fn button_rect(&self, play: bool) -> Rect {
@@ -961,6 +980,7 @@ impl Browser {
             let hit = self.list(pane).hit(self.rect(pane), x, y);
             return match hit {
                 Some(Hit::Row(row) | Hit::Link(row, _)) => {
+                    self.searching = false;
                     self.focus = pane;
                     if pane == Pane::Tracks {
                         // A single tap selects one track (tapping it again clears the selection);
@@ -1000,12 +1020,25 @@ impl Browser {
             }
             Some(Spot::ClearSearch) => {
                 self.field = Field::default();
+                self.searching = false;
                 Outcome::Typed
             }
-            Some(Spot::Field) => Outcome::Write,
-            Some(Spot::Play) => Outcome::Play,
-            Some(Spot::Enqueue) => Outcome::Enqueue,
-            Some(Spot::Extra) => Outcome::Extra,
+            Some(Spot::Field) => {
+                self.searching = true;
+                Outcome::Write
+            }
+            Some(Spot::Play) => {
+                self.searching = false;
+                Outcome::Play
+            }
+            Some(Spot::Enqueue) => {
+                self.searching = false;
+                Outcome::Enqueue
+            }
+            Some(Spot::Extra) => {
+                self.searching = false;
+                Outcome::Extra
+            }
             Some(_) => Outcome::Changed,
             None => Outcome::Nothing,
         }
@@ -1130,9 +1163,12 @@ impl Browser {
     /// What is typed changed. In the compact layout a search typed at the places shows
     /// the tracks it finds, as the places alone would show nothing of it.
     fn searched(&mut self) -> Outcome {
-        if self.compact && self.front == Pane::Side && !self.field.text().is_empty() {
-            self.show(Pane::Tracks);
-            self.start_transition(1.0);
+        if self.compact {
+            self.searching = !self.field.text().is_empty();
+            if self.front == Pane::Side && self.searching {
+                self.show(Pane::Tracks);
+                self.start_transition(1.0);
+            }
         }
         Outcome::Typed
     }

@@ -792,9 +792,8 @@ fn finger(browser: &mut Browser, at: (i32, i32), to: (i32, i32)) -> Outcome {
 fn phone_row(browser: &Browser, row: i32) -> (i32, i32) {
     let pane = browser.front();
     let at = browser.rect(pane);
-    let head = if pane == Pane::Side { 0 } else { HEAD_H };
     let high = browser.list(pane).row_height();
-    (at.left + 20, at.top + head + row * high + high / 2)
+    (at.left + 20, at.top + row * high + high / 2)
 }
 
 #[test]
@@ -850,7 +849,7 @@ fn on_a_phone_one_list_shows_at_a_time_and_a_tap_goes_on_to_the_next() {
 
     // Back goes one list back, and from the places closes on key("back")
     let mut fonts = UiFonts::new(None, None);
-    let back = (12 + 20, 48 / 2);
+    let back = (16 - 6 + 20, 56 / 2);
     assert_eq!(browser.spot(back.0, back.1), Some(Spot::Back));
     browser.press(&mut fonts, back.0, back.1, 1.0);
     assert_eq!(browser.release(back.0, back.1, false), Outcome::Changed);
@@ -879,7 +878,7 @@ fn on_a_phone_back_slides_and_close_closes_from_any_list() {
     assert!(!browser.moving(), "slide transition finishes");
 
     // Close button in the top-right nav bar closes from any pane
-    let close = (400 - 12 - 20, 48 / 2);
+    let close = (400 - 16 - 18, 56 / 2);
     assert_eq!(browser.spot(close.0, close.1), Some(Spot::Close));
     browser.press(&mut fonts, close.0, close.1, 1.0);
     assert_eq!(browser.release(close.0, close.1, false), Outcome::Close);
@@ -1102,19 +1101,19 @@ fn on_a_phone_a_finger_drags_a_list_along_and_a_tap_is_no_drag() {
 fn on_a_phone_the_field_asks_for_the_keyboard_and_the_buttons_share_the_bottom() {
     let mut browser = phone();
     let mut fonts = UiFonts::new(None, None);
-    let field = (200, 48 + 48 / 2);
+    let field = (200, 56 + 2 + 20);
     assert_eq!(browser.spot(field.0, field.1), Some(Spot::Field));
     browser.press(&mut fonts, field.0, field.1, 1.0);
     assert_eq!(browser.release(field.0, field.1, false), Outcome::Write);
     // ClearSearch button appears when text is typed and clears the query on tap
     assert_eq!(browser.typed("blue"), Outcome::Typed);
-    let clear = (400 - 12 - 19, 48 + 48 / 2);
+    let clear = (400 - 16 - 20, 56 + 2 + 20);
     assert_eq!(browser.spot(clear.0, clear.1), Some(Spot::ClearSearch));
     browser.press(&mut fonts, clear.0, clear.1, 1.0);
     assert_eq!(browser.release(clear.0, clear.1, false), Outcome::Typed);
     assert_eq!(browser.field.text(), "");
     // Enqueue and Play, side by side along the bottom, and the one the place offers too
-    let bottom = 760 - 30;
+    let bottom = 760 - 16 - 23;
     assert_eq!(browser.spot(100, bottom), Some(Spot::Enqueue));
     assert_eq!(browser.spot(300, bottom), Some(Spot::Play));
     browser.extra = Some("Refresh".into());

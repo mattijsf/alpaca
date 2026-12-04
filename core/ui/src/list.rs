@@ -51,7 +51,7 @@ const TEXT: f32 = 13.0;
 const SMALL: f32 = 11.0;
 /// For a finger ([`List::set_touch`]): how much higher a row is, how much larger its
 /// picture, and the sizes of the text.
-const TOUCH_HIGHER: i32 = 30;
+const TOUCH_HIGHER: i32 = 24;
 const TOUCH_LARGER: i32 = 14;
 const TOUCH_TEXT: f32 = 15.0;
 const TOUCH_SMALL: f32 = 12.0;
