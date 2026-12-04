@@ -156,6 +156,138 @@ impl App {
         removed
     }
 
+    /// Removes either a built-in source or an installed plugin folder under `Sources/<id>/`.
+    pub(super) fn remove_source(&mut self, id: &str) -> bool {
+        if App::is_builtin_source(id) {
+            return self.remove_builtin_source(id);
+        }
+        if let Some(folder) = self.sources_folder().map(|dir| dir.join(id)) {
+            if folder.exists() {
+                if let Err(err) = std::fs::remove_dir_all(&folder) {
+                    self.accounts
+                        .set_install_note(Some(format!("Could not remove {id}: {err}")));
+                    self.panels_stale = true;
+                    return false;
+                }
+            }
+        }
+        let removed = {
+            let mut player = self.player.borrow_mut();
+            let mut sources = player.sources().to_vec();
+            let before = sources.len();
+            sources.retain(|s| s.id() != id);
+            let gone = sources.len() != before;
+            player.set_sources(sources);
+            gone
+        };
+        if removed {
+            self.accounts.forget(id);
+            self.panels_stale = true;
+            self.request(Request::Menu);
+            self.signed(Some(id.to_string()));
+        }
+        removed
+    }
+
+    /// Re-reads the `Sources/` folder and re-attaches active built-in sources, after a
+    /// plugin is installed or updated.
+    pub(super) fn reload_sources(&mut self) {
+        let mut found: Vec<Arc<dyn MusicSource>> = Vec::new();
+        if let Some(folder) = self.sources_folder() {
+            let kept = self
+                .config
+                .as_ref()
+                .map(|config| config.join("Source Data"));
+            found = sources::find(&folder, kept.as_deref());
+        }
+        let added = self.added_builtins();
+        for builtin in alpaca_sources_builtin::available() {
+            let wanted = added.iter().any(|id| id == builtin.id);
+            let exists = found.iter().any(|s| s.id() == builtin.id);
+            if wanted && !exists {
+                let data = self.source_data_folder(builtin.id);
+                found.push(builtin.open(&data));
+            }
+        }
+        let ids: Vec<String> = found.iter().map(|s| s.id().to_string()).collect();
+        self.player.borrow_mut().set_sources(found);
+        self.panels_stale = true;
+        self.request(Request::Menu);
+        for id in ids {
+            self.ask_source_account(&id);
+        }
+    }
+
+    /// Recorded GitHub origin of an installed plugin, if any.
+    pub(super) fn plugin_origin(&self, id: &str) -> Option<super::install::Origin> {
+        let dir = self.sources_folder()?.join(id);
+        super::install::read_origin(&dir)
+    }
+
+    /// Installs a plugin from a local `.zip` archive after the listener confirmed.
+    pub(super) fn install_source_from_file(&mut self, archive: &Path) {
+        let Some(sources_dir) = self.sources_folder() else {
+            self.accounts
+                .set_install_note(Some("No Sources folder on this system.".into()));
+            self.panels_stale = true;
+            return;
+        };
+        match super::install::install_file(archive, &sources_dir) {
+            Ok(installed) => {
+                self.accounts
+                    .set_install_note(Some(format!("Installed {}", installed.name)));
+                self.reload_sources();
+                self.signed(None);
+            }
+            Err(why) => {
+                self.accounts.set_install_note(Some(why));
+                self.panels_stale = true;
+            }
+        }
+    }
+
+    /// Downloads, verifies SHA-256, and installs a plugin from a GitHub address on a
+    /// background thread.
+    pub(super) fn start_install_source_github(&mut self, raw: &str) {
+        if let Err(why) = super::install::parse_address(raw) {
+            self.accounts.set_install_note(Some(why));
+            self.panels_stale = true;
+            return;
+        }
+        let Some(sources_dir) = self.sources_folder() else {
+            self.accounts
+                .set_install_note(Some("No Sources folder on this system.".into()));
+            self.panels_stale = true;
+            return;
+        };
+        let address = raw.trim().to_string();
+        let target = super::install::Target::current();
+        self.accounts
+            .set_install_note(Some(format!("Installing from {address}…")));
+        self.panels_stale = true;
+        self.accounts.start("", move || {
+            let http = super::install::UreqHttp::new();
+            let done = super::install::install_github(&address, &sources_dir, target, &http);
+            super::accounts::News::Installed(done)
+        });
+    }
+
+    /// Checks whether a newer GitHub release exists for the installed plugin `id`.
+    pub(super) fn start_check_plugin_update(&mut self, id: &str) {
+        let Some(plugin_dir) = self.sources_folder().map(|dir| dir.join(id)) else {
+            return;
+        };
+        let key = id.to_string();
+        self.accounts
+            .set_said(&key, "Checking for updates…".to_string());
+        self.panels_stale = true;
+        self.accounts.start(&key, move || {
+            let http = super::install::UreqHttp::new();
+            let done = super::install::check_update(&plugin_dir, &http);
+            super::accounts::News::UpdateCheck(done)
+        });
+    }
+
     /// The choices listed by "Add Source…": available built-in sources and installed plugins.
     pub(super) fn source_choices(&self) -> Vec<SourceChoice> {
         let active = self.player.borrow().sources().to_vec();

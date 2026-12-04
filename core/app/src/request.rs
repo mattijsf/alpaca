@@ -241,12 +241,14 @@ pub enum Ask {
     SaveHtml,
     /// An effect plug-in, to add to the rack.
     Plugin,
+    /// A music source plugin archive (`.zip`), to install.
+    SourcePlugin,
     /// Folders of music, for the Media Library to keep track of.
     LibraryFolders,
 }
 
 impl Ask {
-    const ALL: [(Ask, &'static str); 10] = [
+    const ALL: [(Ask, &'static str); 11] = [
         (Ask::OpenSongs, "open_songs"),
         (Ask::AddSongs, "add_songs"),
         (Ask::AddFolders, "add_folders"),
@@ -256,6 +258,7 @@ impl Ask {
         (Ask::Presets, "presets"),
         (Ask::SaveHtml, "save_html"),
         (Ask::Plugin, "plugin"),
+        (Ask::SourcePlugin, "source_plugin"),
         (Ask::LibraryFolders, "library_folders"),
     ];
 
@@ -324,6 +327,7 @@ impl Ask {
             Ask::LoadList => open(true, false, false, &LIST_TYPES, "Load Playlist"),
             Ask::Skin => open(true, false, false, &SKIN_TYPES, "Open Skin"),
             Ask::Plugin => open(true, false, false, &["lua"], "Add Plug-in"),
+            Ask::SourcePlugin => open(true, false, false, &["zip"], "Install Music Source"),
             Ask::Presets => open(
                 false,
                 true,

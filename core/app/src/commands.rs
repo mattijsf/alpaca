@@ -296,6 +296,7 @@ impl App {
                 Ok(index) => self.show_effect_page(index),
                 Err(reason) => self.request(Request::Error(format!("{first}: {reason}"))),
             },
+            Ask::SourcePlugin => self.ask_confirm_install_file(Path::new(first)),
             Ask::LibraryFolders => self.add_library_folders(answer),
             Ask::Presets => {
                 self.settings.set("presets", Some(first));
