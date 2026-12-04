@@ -16,7 +16,11 @@ use crate::{Canvas, Rect};
 pub struct UiFonts {
     regular: Option<Rc<Font>>,
     bold: Option<Rc<Font>>,
+    fallbacks: Vec<Rc<Font>>,
 }
+
+/// A private-use codepoint guaranteed to map to `.notdef` in any normal font.
+const NOTDEF_PROBE: char = '\u{10FFFD}';
 
 /// The size from which bold text in a font with no bold cut is thickened, in pixels an em.
 const THICKENED_FROM: f32 = 16.0;
@@ -29,7 +33,18 @@ impl UiFonts {
         UiFonts {
             regular: parse(regular),
             bold: parse(bold),
+            fallbacks: Vec::new(),
         }
+    }
+
+    /// Adds fallback fonts used when the primary font does not contain a glyph.
+    #[must_use]
+    pub fn with_fallbacks(mut self, fallbacks: Vec<Vec<u8>>) -> UiFonts {
+        self.fallbacks = fallbacks
+            .into_iter()
+            .filter_map(|b| Font::parse(Rc::from(b)))
+            .collect();
+        self
     }
 
     /// The font for text of `px` pixels an em that is `bold` or not, and whether its letters
@@ -46,12 +61,69 @@ impl UiFonts {
         }
     }
 
+    /// True if `font` has a real glyph for `c` (not `.notdef`).
+    fn has_glyph(font: &Font, c: char, px: f32) -> bool {
+        if c.is_whitespace() {
+            return true;
+        }
+        let glyph = font.glyph(c, Style::Modern, px);
+        let notdef = font.glyph(NOTDEF_PROBE, Style::Modern, px);
+        !(glyph.w == notdef.w
+            && glyph.h == notdef.h
+            && glyph.advance == notdef.advance
+            && glyph.coverage == notdef.coverage)
+    }
+
+    /// Lays out `text` using the primary font with fallback fonts for missing glyphs,
+    /// omitting unrenderable characters instead of drawing `.notdef` tofu boxes.
+    fn run_with_fallbacks(
+        &self,
+        font: &Font,
+        text: &str,
+        px: f32,
+        bold: i32,
+    ) -> Vec<(i32, Rc<walkit::truetype::Glyph>)> {
+        if text.is_ascii() {
+            return font.run(text, Style::Modern, px, bold);
+        }
+        let mut out = Vec::with_capacity(text.len());
+        let mut x = 0;
+        let mut last: Option<char> = None;
+        for c in text.chars() {
+            if Self::has_glyph(font, c, px) {
+                if let Some(prev) = last {
+                    x += font.kerning(prev, c, Style::Modern, px);
+                }
+                let glyph = font.glyph(c, Style::Modern, px);
+                let step = glyph.advance + bold;
+                out.push((x, glyph));
+                x += step;
+                last = Some(c);
+            } else if let Some(fb) = self.fallbacks.iter().find(|fb| Self::has_glyph(fb, c, px)) {
+                let glyph = fb.glyph(c, Style::Modern, px);
+                let step = glyph.advance + bold;
+                out.push((x, glyph));
+                x += step;
+                last = None;
+            }
+            // Characters absent from primary and all fallback fonts (e.g. color emojis or
+            // variation selectors) are skipped cleanly instead of drawing a `.notdef` box.
+        }
+        out
+    }
+
     /// How wide `text` draws at `px` pixels an em.
     pub fn width(&mut self, text: &str, px: f32, bold: bool) -> i32 {
         let Some((font, thick)) = self.face(px, bold) else {
             return 0;
         };
-        font.width(text, Style::Modern, px, i32::from(thick))
+        let stroke = i32::from(thick);
+        if text.is_ascii() {
+            return font.width(text, Style::Modern, px, stroke);
+        }
+        let run = self.run_with_fallbacks(&font, text, px, stroke);
+        run.last()
+            .map_or(0, |(at, glyph)| at + glyph.advance + stroke)
     }
 
     /// How high a capital letter stands at `px` pixels an em: text is centered by it.
@@ -81,7 +153,7 @@ pub(crate) fn write(
     let Some((font, thick)) = fonts.face(px, bold) else {
         return;
     };
-    let letters = font.run(text, Style::Modern, px, i32::from(thick));
+    let letters = fonts.run_with_fallbacks(&font, text, px, i32::from(thick));
     // a font with no bold cut is drawn twice, a pixel apart
     let strokes: &[i32] = if thick { &[0, 1] } else { &[0] };
     let w = canvas.w;

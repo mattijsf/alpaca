@@ -981,6 +981,13 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-04, added fallback symbol fonts, `.notdef` tofu suppression, and top/bottom touch
+  list padding (`core/ui/src/text.rs`, `core/ui/src/list.rs`, `core/android/src/screen.rs`).
+  `UiFonts::with_fallbacks` now falls back to Android's `NotoSansSymbols` fonts for missing
+  glyphs and cleanly skips unrenderable characters (e.g. color emojis) instead of drawing
+  `.notdef` tofu boxes. Added `TOUCH_PAD = 6` top/bottom internal padding inside touch list
+  cards so the first and last rows have clean breathing room from the rounded card edge.
+
 - 2026-12-04, vertically centered track duration in mobile stacked rows
   (`core/ui/src/list/draw.rs`) so it aligns with the per-track `⋮` overflow button, and
   clipped the subtitle line to the same width so long subtitles never collide with the

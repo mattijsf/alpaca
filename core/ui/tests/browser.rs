@@ -793,7 +793,7 @@ fn phone_row(browser: &Browser, row: i32) -> (i32, i32) {
     let pane = browser.front();
     let at = browser.rect(pane);
     let high = browser.list(pane).row_height();
-    (at.left + 20, at.top + row * high + high / 2)
+    (at.left + 20, at.top + 6 + row * high + high / 2)
 }
 
 #[test]
@@ -908,7 +908,7 @@ fn on_a_phone_each_track_has_an_overflow_menu_to_play_or_enqueue_it() {
     let mut fonts = UiFonts::new(None, None);
     let rect = browser.rect(Pane::Tracks);
     let high = browser.list(Pane::Tracks).row_height();
-    let more = (rect.right() - 16, rect.top + 3 * high + high / 2);
+    let more = (rect.right() - 16, rect.top + 6 + 3 * high + high / 2);
     assert_eq!(
         browser.spot(more.0, more.1),
         Some(Spot::In(Pane::Tracks, Hit::More(3)))
@@ -1025,7 +1025,7 @@ fn on_a_phone_a_finger_takes_the_rows_along_by_part_of_a_row() {
     assert!(!browser.moving());
     assert_eq!(browser.list(Pane::Tracks).chosen(), None);
     // a tap a quarter row down is on the second row, half of which went up out of sight
-    let top = browser.rect(Pane::Tracks).top as f32;
+    let top = (browser.rect(Pane::Tracks).top + 6) as f32;
     browser.touch_down(&mut fonts, (x, top + 0.25 * high), 1.0, now);
     let tapped = browser.touch_up((x, top + 0.25 * high), now);
     assert_eq!(tapped, Outcome::Start);

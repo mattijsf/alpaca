@@ -57,6 +57,9 @@ const TOUCH_HIGHER: i32 = 24;
 const TOUCH_LARGER: i32 = 14;
 const TOUCH_TEXT: f32 = 15.0;
 const TOUCH_SMALL: f32 = 12.0;
+/// Top and bottom internal padding inside a touch list card so the first and last rows
+/// do not kiss the rounded card edge.
+pub const TOUCH_PAD: i32 = 6;
 
 /// A column of a list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -686,10 +689,18 @@ impl List {
         }
     }
 
+    fn pad(&self) -> i32 {
+        if self.touch {
+            TOUCH_PAD
+        } else {
+            0
+        }
+    }
+
     /// How many whole rows show in a list `height` high: one at least, and of tiles
     /// one line of them.
     pub fn fit(&self, height: i32) -> usize {
-        let rows = height - if self.titled() { HEAD_H } else { 0 };
+        let rows = height - if self.titled() { HEAD_H } else { 0 } - 2 * self.pad();
         (rows / self.row_height()).max(1) as usize * self.across()
     }
 
@@ -728,7 +739,13 @@ impl List {
     /// Where the rows are in the list's box `at`.
     fn rows_rect(&self, at: Rect) -> Rect {
         let head = if self.titled() { HEAD_H } else { 0 };
-        Rect::new(at.left, at.top + head, at.width, at.height - head)
+        let pad = self.pad();
+        Rect::new(
+            at.left,
+            at.top + head + pad,
+            at.width,
+            (at.height - head - 2 * pad).max(0),
+        )
     }
 
     /// The left edge and the width of every column in a list `width` wide.
@@ -802,11 +819,17 @@ impl List {
         }
         let rows = self.rows_rect(at);
         if y < rows.top {
+            if !self.titled() {
+                return None;
+            }
             let spans = self.spans(at.width);
             let column = spans
                 .iter()
                 .position(|(left, wide)| *wide > 0 && x - at.left < left + wide);
             return column.map(Hit::Head);
+        }
+        if y >= rows.bottom() {
+            return None;
         }
         if !self.touch && x >= at.right() - BAR_W && self.handle(at).is_some() {
             return Some(Hit::Bar);
