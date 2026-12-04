@@ -77,6 +77,9 @@ pub struct Read {
     /// track: it then joined the library at that time and not when a scan first listed
     /// it. A file joins when a scan finds it.
     pub added: i64,
+    /// The folder the track lives in, where a catalog says so (such as a phone's media
+    /// index); empty when the catalog does not name one.
+    pub folder: String,
 }
 
 /// Music from somewhere else than the listener's folders, filed beside it: what a music

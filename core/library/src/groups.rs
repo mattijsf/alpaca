@@ -61,7 +61,7 @@ struct List {
 }
 
 /// How many tracks a folder holds.
-const IN_FOLDER: &str = "(SELECT count(*) FROM track t WHERE t.source = 0 AND t.folder = f.id)";
+const IN_FOLDER: &str = "(SELECT count(*) FROM track t WHERE t.folder = f.id)";
 
 impl Index {
     /// Has the list `kind` come ordered `by`, turned round or not, until it is told
@@ -215,7 +215,7 @@ impl Index {
             tracks: IN_FOLDER,
             from: format!(
                 "FROM folder f WHERE f.path LIKE ? ESCAPE '\\' {found}
-                 AND EXISTS (SELECT 1 FROM track t WHERE t.source = 0 AND t.folder = f.id)"
+                 AND EXISTS (SELECT 1 FROM track t WHERE t.folder = f.id)"
             ),
             values: vec![Value::Text(having(named))],
             own: "f.path",

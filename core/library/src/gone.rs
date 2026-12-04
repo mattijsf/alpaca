@@ -101,9 +101,8 @@ impl Index {
             .execute("DELETE FROM track WHERE id IN (SELECT id FROM gone)", [])
             .map_err(said)?;
         self.run(
-            "DELETE FROM folder WHERE id IN (SELECT id FROM gone_folder)
-                 AND NOT EXISTS (SELECT 1 FROM track t
-                                 WHERE t.source = 0 AND t.folder = folder.id);
+            "DELETE FROM folder WHERE (id IN (SELECT id FROM gone_folder) OR root = -1)
+                 AND NOT EXISTS (SELECT 1 FROM track t WHERE t.folder = folder.id);
              DELETE FROM gone; DELETE FROM gone_folder;",
         )?;
         Ok(gone)

@@ -60,7 +60,20 @@ class PhoneListingTest {
         val listed = PhoneListing.of(listOf(roads)).single()
 
         assertEquals(
-            ListedTrack("42", "Roads", "Portishead", "Dummy", "Portishead", "Trip-Hop", 1994, 8, 1, 303_000, 1_700_000_000),
+            ListedTrack(
+                "42",
+                "Roads",
+                "Portishead",
+                "Dummy",
+                "Portishead",
+                "Trip-Hop",
+                1994,
+                8,
+                1,
+                303_000,
+                1_700_000_000,
+                "Music/Portishead/Dummy/",
+            ),
             listed,
         )
     }
@@ -69,7 +82,7 @@ class PhoneListingTest {
     fun `what a file does not say is listed as not known`() {
         val listed = PhoneListing.of(listOf(file("Track 1", "", "", 3))).single()
 
-        assertEquals(ListedTrack("1", "Track 1", "", "", "", "", 0, 0, 0, 1000, 0), listed)
+        assertEquals(ListedTrack("1", "Track 1", "", "", "", "", 0, 0, 0, 1000, 0, "Music/"), listed)
     }
 
     @Test
