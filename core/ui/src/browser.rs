@@ -289,6 +289,9 @@ pub struct Browser {
     transition: Option<Transition>,
     /// Whether the compact search bar is actively focused for typing.
     pub(crate) searching: bool,
+    /// When the compact search caret started its current blink cycle, and whether it is visible.
+    pub(crate) caret_since: Option<Instant>,
+    pub(crate) caret_shown: bool,
 }
 
 impl Browser {
@@ -337,6 +340,8 @@ impl Browser {
             fling: None,
             transition: None,
             searching: false,
+            caret_since: None,
+            caret_shown: false,
         }
     }
 
@@ -348,7 +353,7 @@ impl Browser {
             self.list_mut(pane).set_touch(compact);
         }
         (self.front, self.touch, self.fling, self.transition) = (Pane::Side, None, None, None);
-        self.searching = false;
+        self.set_searching(false);
         if compact {
             self.focus = Pane::Side;
         }
@@ -374,6 +379,24 @@ impl Browser {
         }
     }
 
+    /// Sets whether the compact search field is currently accepting keyboard input.
+    /// When true, resets the caret blink timer to visible; when false, hides the caret.
+    pub fn set_searching(&mut self, searching: bool) {
+        self.searching = searching;
+        if searching {
+            self.caret_since = Some(Instant::now());
+            self.caret_shown = true;
+        } else {
+            self.caret_since = None;
+            self.caret_shown = false;
+        }
+    }
+
+    /// Whether the compact search field's caret is blinking and needs periodic stepping.
+    pub fn blinking(&self) -> bool {
+        self.compact && self.searching
+    }
+
     /// In the compact layout, goes one list back. False at the places, where there is
     /// none before.
     pub fn back(&mut self) -> bool {
@@ -381,7 +404,7 @@ impl Browser {
         match order.iter().position(|pane| *pane == self.front) {
             Some(at) if at > 0 => {
                 (self.front, self.focus) = (order[at - 1], order[at - 1]);
-                self.searching = false;
+                self.set_searching(false);
                 self.start_transition(-1.0);
                 true
             }
@@ -396,7 +419,7 @@ impl Browser {
         let at = order.iter().position(|shown| *shown == pane);
         if let Some(next) = at.and_then(|at| order.get(at + 1)) {
             (self.front, self.focus) = (*next, *next);
-            self.searching = false;
+            self.set_searching(false);
             self.start_transition(1.0);
         }
     }
@@ -980,7 +1003,7 @@ impl Browser {
             let hit = self.list(pane).hit(self.rect(pane), x, y);
             return match hit {
                 Some(Hit::Row(row) | Hit::Link(row, _)) => {
-                    self.searching = false;
+                    self.set_searching(false);
                     self.focus = pane;
                     if pane == Pane::Tracks {
                         // A single tap selects one track (tapping it again clears the selection);
@@ -1020,23 +1043,23 @@ impl Browser {
             }
             Some(Spot::ClearSearch) => {
                 self.field = Field::default();
-                self.searching = false;
+                self.set_searching(false);
                 Outcome::Typed
             }
             Some(Spot::Field) => {
-                self.searching = true;
+                self.set_searching(true);
                 Outcome::Write
             }
             Some(Spot::Play) => {
-                self.searching = false;
+                self.set_searching(false);
                 Outcome::Play
             }
             Some(Spot::Enqueue) => {
-                self.searching = false;
+                self.set_searching(false);
                 Outcome::Enqueue
             }
             Some(Spot::Extra) => {
-                self.searching = false;
+                self.set_searching(false);
                 Outcome::Extra
             }
             Some(_) => Outcome::Changed,
@@ -1164,8 +1187,9 @@ impl Browser {
     /// the tracks it finds, as the places alone would show nothing of it.
     fn searched(&mut self) -> Outcome {
         if self.compact {
-            self.searching = !self.field.text().is_empty();
-            if self.front == Pane::Side && self.searching {
+            let active = !self.field.text().is_empty();
+            self.set_searching(active);
+            if self.front == Pane::Side && active {
                 self.show(Pane::Tracks);
                 self.start_transition(1.0);
             }

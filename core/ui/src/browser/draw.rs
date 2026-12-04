@@ -319,13 +319,17 @@ impl Browser {
             Cut::End,
         );
 
-        // Caret only while actively searching
+        // Caret only while actively searching and on the visible half of its blink cycle
         let caret_x = if raw.is_empty() {
             text_left
         } else {
             (text_left + drawn + 1.0).min(text_left + room)
         };
-        let caret_color = if focused { p.text } else { Color(0) };
+        let caret_color = if focused && self.caret_shown {
+            p.text
+        } else {
+            Color(0)
+        };
         out.fill(caret_x, y + 9.0, 1.5, h - 18.0, 0.5, caret_color);
 
         // Clear (×) button on the right when non-empty

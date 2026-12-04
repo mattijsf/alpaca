@@ -885,6 +885,29 @@ fn on_a_phone_back_slides_and_close_closes_from_any_list() {
 }
 
 #[test]
+fn on_a_phone_the_search_caret_blinks_only_while_keyboard_is_active() {
+    let mut browser = phone();
+    assert!(!browser.blinking(), "caret is off before keyboard opens");
+    let now = Instant::now();
+    assert!(!browser.animate(now + Duration::from_millis(600)));
+
+    browser.set_searching(true);
+    assert!(browser.blinking(), "caret blinks while accepting input");
+    assert!(
+        browser.animate(now + Duration::from_millis(600)),
+        "caret toggles off after half a blink period"
+    );
+    assert!(
+        browser.animate(now + Duration::from_millis(1200)),
+        "caret toggles back on after a full blink period"
+    );
+
+    browser.set_searching(false);
+    assert!(!browser.blinking(), "caret stops when keyboard closes");
+    assert!(!browser.animate(now + Duration::from_millis(1800)));
+}
+
+#[test]
 fn on_a_phone_a_search_typed_at_the_places_shows_the_tracks() {
     let mut browser = phone();
     assert_eq!(browser.typed("ap"), Outcome::Typed);

@@ -5,6 +5,7 @@ package nl.mattix.alpaca.ui.window
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -66,6 +67,7 @@ fun CoreLibrary(
         val top = insets.getTop(density)
         val right = insets.getRight(density, direction)
         val bottom = insets.getBottom(density)
+        val imeOpen = WindowInsets.ime.getBottom(density) > 0
         AndroidView(
             factory = { context ->
                 CoreLibraryView(context, screen) { request ->
@@ -81,7 +83,10 @@ fun CoreLibrary(
                     }
                 }.also { view = it }
             },
-            update = { it.inset(left, top, right, bottom) },
+            update = {
+                it.inset(left, top, right, bottom)
+                it.keyboardOpen(imeOpen)
+            },
             onRelease = { it.release() },
             modifier = modifier,
         )

@@ -89,6 +89,9 @@ class LibraryScreen private constructor(
     /** Text typed on the keyboard. */
     fun text(typed: String) = ScreenNative.screenText(open(), typed)
 
+    /** Tells the screen whether the keyboard is currently accepting input for the search field. */
+    fun keyboard(open: Boolean) = ScreenNative.screenKeyboard(open(), open)
+
     /**
      * Follows the index and draws where something changed; the flags [DREW], [WHOLE], [BUSY]
      * and [MOVING] say what came of it.
@@ -167,6 +170,9 @@ class LibraryScreen private constructor(
 
         /** A list a finger threw still moves: step again at the next frame. */
         const val MOVING = 8
+
+        /** The search field caret is blinking: step again on a light cadence. */
+        const val BLINKING = 16
 
         private const val DOWN = 0
         private const val MOVE = 1

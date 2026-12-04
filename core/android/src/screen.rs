@@ -42,6 +42,8 @@ const WHOLE: jint = 2;
 const BUSY: jint = 4;
 /// A list a finger threw still moves: the view steps again at its next frame.
 const MOVING: jint = 8;
+/// The compact search caret is blinking: the view steps again on a light cadence.
+const BLINKING: jint = 16;
 
 /// The kinds of what the screen asks of the view, as `screenTaken` packs them.
 const CLOSE: i32 = 1;
@@ -170,6 +172,9 @@ impl Screen {
         if window.browser.moving() {
             flags |= MOVING;
         }
+        if window.browser.blinking() {
+            flags |= BLINKING;
+        }
         if window.asking || self.asks.waiting() || !self.asked.is_empty() {
             flags |= BUSY;
         }
@@ -286,6 +291,22 @@ pub fn screen_text<'l>(
         with(held, |screen| {
             let outcome = screen.window.browser.typed(&text);
             screen.did(outcome);
+        })
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Tells the screen whether the soft keyboard is currently accepting input for the search field.
+#[jni_mangle("nl.mattix.alpaca.core.shared.ScreenNative")]
+pub fn screen_keyboard<'l>(
+    mut env: EnvUnowned<'l>,
+    _class: JClass<'l>,
+    held: jlong,
+    open: jboolean,
+) {
+    env.with_env(|_env| {
+        with(held, |screen| {
+            screen.window.browser.set_searching(open);
         })
     })
     .resolve::<ThrowRuntimeExAndDefault>();
@@ -430,7 +451,7 @@ mod tests {
 
     use alpaca_ui::{Canvas, Rect};
 
-    use super::{rows, taken, Asked, Screen, BUSY, DREW, WHOLE};
+    use super::{rows, taken, Asked, Screen, BLINKING, BUSY, DREW, WHOLE};
     use crate::packed::In;
 
     const PLACE: &str = "content://media/external/audio/media/";
@@ -514,6 +535,19 @@ mod tests {
         assert_eq!(
             screen.window.browser.extra, None,
             "no folders to add on a phone"
+        );
+        assert_eq!(
+            first & BLINKING,
+            0,
+            "caret does not blink before keyboard opens"
+        );
+        screen.window.browser.set_searching(true);
+        assert_ne!(screen.step() & BLINKING, 0, "caret blinks while searching");
+        screen.window.browser.set_searching(false);
+        assert_eq!(
+            screen.step() & BLINKING,
+            0,
+            "caret stops blinking when keyboard closes"
         );
     }
 
