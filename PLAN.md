@@ -981,6 +981,14 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-04, added per-track overflow (`⋮`) menus to the mobile Media Library
+  (`core/ui/src/list.rs`, `core/ui/src/list/draw.rs`, `core/ui/src/browser.rs`,
+  `core/ui/src/browser/draw.rs`, `core/browse/src/screen.rs`). Each compact track row now
+  shows a right-edge `⋮` button (`Hit::More(row)`) that opens an anchored dropdown menu
+  with **Play** and **Enqueue** for that single track (clearing selection immediately after).
+  Verified with `alpaca-ui` and `alpaca-android` tests, visually inspected the updated
+  compact tracks golden picture, and passed `tools/gate.sh`.
+
 - 2026-12-04, highlighted the currently playing track and streamlined the mobile Media
   Library (`core/android/src/screen.rs`, `LibraryScreen.kt`, `ScreenNative.kt`,
   `CoreLibrary.kt`, `CoreLibraryView.kt`, `core/browse/src/laid.rs`,

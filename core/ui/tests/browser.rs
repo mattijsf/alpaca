@@ -903,6 +903,28 @@ fn on_a_phone_the_search_caret_blinks_only_while_keyboard_is_active() {
 }
 
 #[test]
+fn on_a_phone_each_track_has_an_overflow_menu_to_play_or_enqueue_it() {
+    let mut browser = phone_tracks();
+    let mut fonts = UiFonts::new(None, None);
+    let rect = browser.rect(Pane::Tracks);
+    let high = browser.list(Pane::Tracks).row_height();
+    let more = (rect.right() - 16, rect.top + 3 * high + high / 2);
+    assert_eq!(
+        browser.spot(more.0, more.1),
+        Some(Spot::In(Pane::Tracks, Hit::More(3)))
+    );
+    // Tapping the per-track overflow opens the track menu without starting playback
+    assert_eq!(finger(&mut browser, more, more), Outcome::Changed);
+    // Enqueue (row 1 of the track menu) picks row 3 and emits Outcome::Enqueue
+    let enqueue_y = more.1 + 23;
+    let menu_x = rect.right() - 90;
+    assert_eq!(browser.spot(menu_x, enqueue_y), Some(Spot::MenuItem(1)));
+    browser.press(&mut fonts, menu_x, enqueue_y, 1.0);
+    assert_eq!(browser.release(menu_x, enqueue_y, false), Outcome::Enqueue);
+    assert_eq!(browser.list(Pane::Tracks).chosen(), Some(3));
+}
+
+#[test]
 fn on_a_phone_a_search_typed_at_the_places_shows_the_tracks() {
     let mut browser = phone();
     assert_eq!(browser.typed("ap"), Outcome::Typed);

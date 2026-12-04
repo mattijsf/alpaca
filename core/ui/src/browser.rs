@@ -155,6 +155,15 @@ pub enum Spot {
     MenuItem(usize),
 }
 
+/// Which compact overflow menu is currently open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Menu {
+    /// Top-bar overflow menu: Play All, Enqueue All, optional Extra.
+    Bar,
+    /// Per-track overflow menu for `row`, anchored at `y` in window units.
+    Track { row: usize, y: i32 },
+}
+
 /// An edge or a corner the mouse holds: its sides, where the mouse took it and the
 /// window's size then.
 #[derive(Debug, Clone, Copy)]
@@ -299,8 +308,8 @@ pub struct Browser {
     /// When the compact search caret started its current blink cycle, and whether it is visible.
     pub(crate) caret_since: Option<Instant>,
     pub(crate) caret_shown: bool,
-    /// Whether the compact overflow menu is currently open.
-    pub(crate) menu_open: bool,
+    /// Which compact overflow menu is currently open, if any.
+    pub(crate) menu: Option<Menu>,
 }
 
 impl Browser {
@@ -351,7 +360,7 @@ impl Browser {
             searching: false,
             caret_since: None,
             caret_shown: false,
-            menu_open: false,
+            menu: None,
         }
     }
 
@@ -362,8 +371,9 @@ impl Browser {
         for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
             self.list_mut(pane).set_touch(compact);
         }
+        self.tracks.set_more(compact);
         (self.front, self.touch, self.fling, self.transition) = (Pane::Side, None, None, None);
-        self.menu_open = false;
+        self.menu = None;
         self.set_searching(false);
         if compact {
             self.focus = Pane::Side;
@@ -701,24 +711,42 @@ impl Browser {
         )
     }
 
-    /// How many rows the compact overflow menu has: Play All, Enqueue All, and optional Extra.
+    /// How many rows the open compact overflow menu has.
     pub(crate) fn menu_count(&self) -> usize {
-        if self.extra.is_some() {
-            3
-        } else {
-            2
+        match self.menu {
+            Some(Menu::Track { .. }) => 2,
+            Some(Menu::Bar) => {
+                if self.extra.is_some() {
+                    3
+                } else {
+                    2
+                }
+            }
+            None => 0,
         }
     }
 
-    /// The box of the compact overflow dropdown menu, anchored under the overflow button.
+    /// The box of the compact overflow dropdown menu, anchored under the overflow button
+    /// or beside the tapped track row.
     pub(crate) fn menu_rect(&self) -> Rect {
-        if !self.compact || !self.menu_open {
+        let Some(menu) = self.menu else {
+            return Rect::default();
+        };
+        if !self.compact {
             return Rect::default();
         }
         let rows = self.menu_count() as i32;
         let h = rows * MENU_ROW_H + 2 * MENU_PAD;
         let w = MENU_W.min(self.size.0 - 2 * SIDES);
-        Rect::new(self.size.0 - SIDES - w, NAV, w, h)
+        let top = match menu {
+            Menu::Bar => NAV,
+            Menu::Track { y, .. } => {
+                let min_top = BAR;
+                let max_top = (self.size.1 - FOOT_BOTTOM - STATUS - h).max(min_top);
+                (y - h / 2).clamp(min_top, max_top)
+            }
+        };
+        Rect::new(self.size.0 - SIDES - w, top, w, h)
     }
 
     /// The box of row `index` inside the open compact overflow menu.
@@ -813,7 +841,7 @@ impl Browser {
         if x < 0 || y < 0 || x >= w || y >= h {
             return None;
         }
-        if self.compact && self.menu_open {
+        if self.compact && self.menu.is_some() {
             for i in 0..self.menu_count() {
                 if inside(self.menu_item_rect(i), x, y) {
                     return Some(Spot::MenuItem(i));
@@ -1071,6 +1099,11 @@ impl Browser {
                         Outcome::Picked(pane)
                     }
                 }
+                Some(Hit::More(row)) if pane == Pane::Tracks => {
+                    self.set_searching(false);
+                    self.menu = Some(Menu::Track { row, y });
+                    Outcome::Changed
+                }
                 Some(Hit::Fold(row)) => Outcome::Folded(pane, row),
                 Some(Hit::Head(column)) => {
                     let list = self.list_mut(pane);
@@ -1084,13 +1117,31 @@ impl Browser {
                 _ => Outcome::Changed,
             };
         }
-        if self.menu_open {
+        if let Some(menu) = self.menu {
             let spot = self.spot(x, y);
-            self.menu_open = false;
-            return match pressed {
-                Some(Spot::MenuItem(0)) if spot == Some(Spot::MenuItem(0)) => Outcome::Play,
-                Some(Spot::MenuItem(1)) if spot == Some(Spot::MenuItem(1)) => Outcome::Enqueue,
-                Some(Spot::MenuItem(2)) if spot == Some(Spot::MenuItem(2)) => Outcome::Extra,
+            self.menu = None;
+            return match (menu, pressed) {
+                (Menu::Bar, Some(Spot::MenuItem(0))) if spot == Some(Spot::MenuItem(0)) => {
+                    Outcome::Play
+                }
+                (Menu::Bar, Some(Spot::MenuItem(1))) if spot == Some(Spot::MenuItem(1)) => {
+                    Outcome::Enqueue
+                }
+                (Menu::Bar, Some(Spot::MenuItem(2))) if spot == Some(Spot::MenuItem(2)) => {
+                    Outcome::Extra
+                }
+                (Menu::Track { row, .. }, Some(Spot::MenuItem(0)))
+                    if spot == Some(Spot::MenuItem(0)) =>
+                {
+                    self.tracks.pick_alone(row);
+                    Outcome::Play
+                }
+                (Menu::Track { row, .. }, Some(Spot::MenuItem(1)))
+                    if spot == Some(Spot::MenuItem(1)) =>
+                {
+                    self.tracks.pick_alone(row);
+                    Outcome::Enqueue
+                }
                 _ => Outcome::Changed,
             };
         }
@@ -1099,7 +1150,7 @@ impl Browser {
             Some(Spot::Close) => Outcome::Close,
             Some(Spot::Overflow) => {
                 self.set_searching(false);
-                self.menu_open = true;
+                self.menu = Some(Menu::Bar);
                 Outcome::Changed
             }
             Some(Spot::Back) => {
@@ -1167,8 +1218,8 @@ impl Browser {
     pub fn key(&mut self, key: &str) -> Outcome {
         // a phone's Back closes an open overflow menu, goes one list back, or closes the window
         if key == "back" {
-            if self.menu_open {
-                self.menu_open = false;
+            if self.menu.is_some() {
+                self.menu = None;
                 return Outcome::Changed;
             }
             return if self.back() {

@@ -4,8 +4,8 @@
 //! bottom with the buttons, and the corner it is sized by.
 
 use super::{
-    Browser, Pane, Rows, Spot, BACK, BOTTOM, FOOT_BOTTOM, GAP, GRIP, HEAD_PAD, HEAD_PICTURE, NAV,
-    PAD, SIDES, SIDE_W, STATUS, TOP,
+    Browser, Menu, Pane, Rows, Spot, BACK, BOTTOM, FOOT_BOTTOM, GAP, GRIP, HEAD_PAD, HEAD_PICTURE,
+    NAV, PAD, SIDES, SIDE_W, STATUS, TOP,
 };
 use crate::paint::{Color, Shape};
 use crate::parts;
@@ -243,7 +243,7 @@ impl Browser {
         );
 
         // Overflow (⋮) menu button, left of Close
-        let ov_bg = if self.pressed == Some(Spot::Overflow) || self.menu_open {
+        let ov_bg = if self.pressed == Some(Spot::Overflow) || self.menu == Some(Menu::Bar) {
             p.control_lit
         } else {
             p.control
@@ -364,12 +364,12 @@ impl Browser {
         }
     }
 
-    /// Dropdown overflow menu in compact mode (Play All, Enqueue All, optional Extra).
-    /// Always emits a constant number of shapes so damage-diffing works cleanly.
+    /// Dropdown overflow menu in compact mode (top bar: Play All / Enqueue All / Extra;
+    /// per-track: Play / Enqueue). Always emits a constant number of shapes for damage-diffing.
     fn draw_compact_menu(&self, out: &mut Pen) {
         let p = self.palette;
         let menu = self.menu_rect();
-        let open = self.menu_open && menu.width > 0;
+        let open = self.menu.is_some() && menu.width > 0;
         let bg = if open { p.card } else { Color(0) };
         let ring = if open { p.edge } else { Color(0) };
         out.fill(
@@ -388,11 +388,14 @@ impl Browser {
             COMPACT_RADIUS,
             ring,
         );
-        let labels = [
-            "Play All",
-            "Enqueue All",
-            self.extra.as_deref().unwrap_or(""),
-        ];
+        let labels = match self.menu {
+            Some(Menu::Track { .. }) => ["Play", "Enqueue", ""],
+            _ => [
+                "Play All",
+                "Enqueue All",
+                self.extra.as_deref().unwrap_or(""),
+            ],
+        };
         for (i, label) in labels.iter().enumerate() {
             let item = self.menu_item_rect(i);
             let visible = open && item.width > 0;

@@ -41,6 +41,8 @@ pub const NEST: i32 = 14;
 /// How much of a row's end the mark takes that shows or hides the rows under it
 /// ([`List::set_folds`]).
 pub const FOLD_W: i32 = 22;
+/// How much of a touch row's end the per-row overflow (`⋮`) button takes ([`List::set_more`]).
+pub const MORE_W: i32 = 36;
 /// The strip at the right the list is scrolled by, and the least its handle is high.
 const BAR_W: i32 = 12;
 const HANDLE_LEAST: i32 = 24;
@@ -133,6 +135,8 @@ pub enum Hit {
     /// ([`List::set_folds`]), by the row. It is not on its row: a press on it picks
     /// nothing.
     Fold(usize),
+    /// The overflow (`⋮`) button at the end of a touch row ([`List::set_more`]), by the row.
+    More(usize),
     /// The strip the list is scrolled by.
     Bar,
 }
@@ -142,7 +146,7 @@ impl Hit {
     pub fn row(self) -> Option<usize> {
         match self {
             Hit::Row(row) | Hit::Link(row, _) => Some(row),
-            Hit::Head(_) | Hit::Fold(_) | Hit::Bar => None,
+            Hit::Head(_) | Hit::Fold(_) | Hit::More(_) | Hit::Bar => None,
         }
     }
 }
@@ -217,6 +221,8 @@ pub struct List {
     /// The cells in sight that lead somewhere, as they were last drawn: only what the
     /// listener sees a name in answers as one.
     links: Vec<Link>,
+    /// Whether touch rows show a per-row overflow (`⋮`) button on their right edge.
+    more: bool,
 }
 
 impl List {
@@ -248,6 +254,7 @@ impl List {
             marked: Vec::new(),
             held: None,
             links: Vec::new(),
+            more: false,
         }
     }
 
@@ -297,6 +304,11 @@ impl List {
     /// its other columns say in a line under it. Or a mouse again.
     pub fn set_touch(&mut self, touch: bool) {
         self.touch = touch;
+    }
+
+    /// Shows or hides a per-row overflow (`⋮`) button at the right edge of touch rows.
+    pub fn set_more(&mut self, more: bool) {
+        self.more = more;
     }
 
     /// Whether the line of column titles shows: not for a finger, whose rows say what
@@ -796,7 +808,7 @@ impl List {
                 .position(|(left, wide)| *wide > 0 && x - at.left < left + wide);
             return column.map(Hit::Head);
         }
-        if x >= at.right() - BAR_W && self.handle(at).is_some() {
+        if !self.touch && x >= at.right() - BAR_W && self.handle(at).is_some() {
             return Some(Hit::Bar);
         }
         let (first, nudge) = self.top(at.height);
@@ -815,6 +827,10 @@ impl List {
         // the mark at a row's end that shows or hides the rows under it
         if self.fold(row).is_some() && x >= at.right() - BAR_W - FOLD_W {
             return Some(Hit::Fold(row));
+        }
+        // per-row overflow (⋮) button on touch rows
+        if self.touch && self.more && x >= at.right() - MORE_W {
+            return Some(Hit::More(row));
         }
         // on what the row says in a column that leads somewhere
         let across = x - at.left;
