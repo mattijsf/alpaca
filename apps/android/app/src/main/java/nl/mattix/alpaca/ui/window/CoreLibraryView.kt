@@ -59,6 +59,9 @@ class CoreLibraryView(
     /** The text the keyboard is composing, sent to the screen already; replaced as it changes. */
     private var composing = ""
 
+    /** Whether the soft keyboard is currently open over this view. */
+    private var imeOpen = false
+
     init {
         isFocusable = true
         isFocusableInTouchMode = true
@@ -75,6 +78,22 @@ class CoreLibraryView(
         if (next == bars) return
         bars.set(next)
         resize()
+    }
+
+    /** Tracks whether the soft keyboard is open so the search caret only blinks while accepting input. */
+    fun keyboardOpen(open: Boolean) {
+        if (imeOpen == open) return
+        imeOpen = open
+        screen.keyboard(open)
+        invalidate()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) {
+            screen.keyboard(false)
+            invalidate()
+        }
     }
 
     override fun onLayout(
@@ -129,6 +148,8 @@ class CoreLibraryView(
             postInvalidateOnAnimation()
         } else if (flags and LibraryScreen.BUSY != 0) {
             postInvalidateDelayed(BUSY_MS)
+        } else if (flags and LibraryScreen.BLINKING != 0) {
+            postInvalidateDelayed(BLINK_MS)
         }
     }
 
@@ -268,7 +289,9 @@ class CoreLibraryView(
         /** The search is typed: the keyboard goes, the results stay. */
         private fun done() {
             composing = ""
+            screen.keyboard(false)
             keyboard()?.hideSoftInputFromWindow(windowToken, 0)
+            invalidate()
         }
     }
 
@@ -286,5 +309,8 @@ class CoreLibraryView(
     private companion object {
         /** How soon a busy screen is stepped again. */
         const val BUSY_MS = 50L
+
+        /** How often a blinking search caret is checked for its next toggle. */
+        const val BLINK_MS = 100L
     }
 }

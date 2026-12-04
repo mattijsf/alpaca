@@ -43,6 +43,11 @@ internal object ScreenNative {
         text: String,
     )
 
+    @JvmStatic external fun screenKeyboard(
+        screen: Long,
+        open: Boolean,
+    )
+
     @JvmStatic external fun screenStep(screen: Long): Int
 
     @JvmStatic external fun screenFrame(screen: Long): IntArray

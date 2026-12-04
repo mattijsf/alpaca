@@ -30,6 +30,8 @@ const MOST: f32 = 6000.0;
 const TRANSITION: Duration = Duration::from_millis(180);
 /// Fraction of the screen width a pane slides in across.
 const SLIDE_PART: f32 = 0.28;
+/// Half-period of the compact search caret blink, in milliseconds.
+const BLINK_HALF_MS: u128 = 530;
 
 /// A horizontal slide transition when moving forward or back between lists in the compact layout.
 #[derive(Debug, Clone, Copy)]
@@ -202,6 +204,15 @@ impl Browser {
     /// something moved.
     pub fn animate(&mut self, now: Instant) -> bool {
         let mut moved = false;
+        if self.compact && self.searching {
+            let since = *self.caret_since.get_or_insert(now);
+            let shown = (now.saturating_duration_since(since).as_millis() / BLINK_HALF_MS)
+                .is_multiple_of(2);
+            if shown != self.caret_shown {
+                self.caret_shown = shown;
+                moved = true;
+            }
+        }
         if let Some(transition) = self.transition.as_mut() {
             if !transition.advance(now) {
                 self.transition = None;

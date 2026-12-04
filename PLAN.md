@@ -981,6 +981,13 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-04, wired compact search caret visibility and blinking to keyboard state
+  (`core/ui/src/browser.rs`, `core/ui/src/browser/draw.rs`, `core/ui/src/browser/finger.rs`,
+  `core/android/src/screen.rs`, `LibraryScreen.kt`, `CoreLibrary.kt`, `CoreLibraryView.kt`).
+  The search caret and focus ring now hide whenever the soft keyboard is dismissed
+  (`WindowInsets.ime` / `Typing.done()` / window focus loss), and blink at a 530 ms cadence
+  driven by `LibraryScreen.BLINKING` while the keyboard is accepting input.
+
 - 2026-12-04, polished mobile Media Library proportions, spacing, and visual balance
   (`core/ui/src/browser.rs`, `core/ui/src/browser/draw.rs`, `core/ui/src/list.rs`,
   `core/ui/src/list/draw.rs`). Standardized on a 16dp outer horizontal grid, 12dp corner
