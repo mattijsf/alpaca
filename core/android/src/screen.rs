@@ -58,6 +58,11 @@ const REGULAR: &[&str] = &[
     "/system/fonts/Roboto-Regular.ttf",
 ];
 const BOLD: &[&str] = &["/system/fonts/RobotoStatic-Medium.ttf"];
+/// Fallback symbol fonts for glyphs not present in Roboto (stars, notes, arrows, etc.).
+const FALLBACKS: &[&str] = &[
+    "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
+    "/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf",
+];
 
 /// The window, what it shows and what it asked for.
 pub(crate) struct Screen {
@@ -115,13 +120,17 @@ impl Screen {
             let _ = index.set_patience(PATIENCE);
         }
         let read = |paths: &[&str]| paths.iter().find_map(|path| std::fs::read(path).ok());
+        let fallbacks = FALLBACKS
+            .iter()
+            .filter_map(|path| std::fs::read(path).ok())
+            .collect();
         Screen {
             window,
             covers: Covers::default(),
             large: Covers::few(4, Phone::default()),
             index,
             asks: Asks::default(),
-            fonts: UiFonts::new(read(REGULAR), read(BOLD)),
+            fonts: UiFonts::new(read(REGULAR), read(BOLD)).with_fallbacks(fallbacks),
             scale: 1.0,
             asked: Vec::new(),
             playing: None,
@@ -529,7 +538,7 @@ mod tests {
         let pane = browser.front();
         let at = browser.rect(pane);
         let high = browser.list(pane).row_height();
-        let (x, y) = (at.left + 20, at.top + row * high + high / 2);
+        let (x, y) = (at.left + 20, at.top + 6 + row * high + high / 2);
         let scale = screen.scale;
         let pressed = screen.window.browser.press(&mut screen.fonts, x, y, scale);
         screen.did(pressed);
