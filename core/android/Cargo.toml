@@ -15,6 +15,8 @@ crate-type = ["cdylib"]
 alpaca-browse = { workspace = true }
 alpaca-library = { workspace = true }
 alpaca-shelves = { workspace = true }
+alpaca-sources = { workspace = true }
+alpaca-sources-builtin = { workspace = true }
 alpaca-ui = { workspace = true }
 jni = "0.22"
 
