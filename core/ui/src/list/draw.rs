@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use super::{Hit, Link, List, BAR_W, FOLD_W, HEAD_H, INSET, THUMB, TILE_PAD};
+use super::{Hit, Link, List, BAR_W, FOLD_W, HEAD_H, INSET, MORE_W, THUMB, TILE_PAD};
 use crate::icon::{self, Icon};
 use crate::paint::{Color, Picture};
 use crate::panel::Palette;
@@ -93,7 +93,7 @@ impl List {
             }
             if self.stacked() {
                 let row = (x, top, w, high as f32);
-                self.draw_stacked(out, p, row, &cells, (bright, marked, main));
+                self.draw_stacked(out, p, row, &cells, (there, bright, marked, main));
                 continue;
             }
             for (place, (column, (left, wide))) in self.columns.iter().zip(&spans).enumerate() {
@@ -238,12 +238,14 @@ impl List {
         p: &Palette,
         (x, top, w, high): (f32, f32, f32, f32),
         cells: &[String],
-        (bright, marked, main): (bool, bool, usize),
+        (there, bright, marked, main): (bool, bool, bool, usize),
     ) {
         let said = |at: usize| cells.get(at).map_or("", String::as_str);
         let inset = if self.touch { 14 } else { INSET };
         let from = x + (inset + self.lead()) as f32;
-        let end = if self.touch {
+        let end = if self.touch && self.more {
+            x + w - MORE_W as f32 - 2.0
+        } else if self.touch {
             x + w - inset as f32
         } else {
             x + w - (BAR_W + INSET) as f32
@@ -275,6 +277,13 @@ impl List {
         let left = (room - tail - INSET as f32).max(0.0);
         out.text(names, from, first, size, marked, ink, left, Cut::End);
         out.text(&under, from, second, small, false, dim, room, Cut::End);
+        if self.more {
+            let dot_ink = if there { dim } else { Color(0) };
+            let mx = x + w - MORE_W as f32 / 2.0 - 2.0;
+            for dy in [-4.5, 0.0, 4.5] {
+                out.fill(mx - 1.4, middle + dy - 1.4, 2.8, 2.8, 1.4, dot_ink);
+            }
+        }
     }
 
     /// What a row of a list with icons starts and ends with: its icon, and the mark that

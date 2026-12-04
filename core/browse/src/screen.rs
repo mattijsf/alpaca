@@ -114,7 +114,12 @@ impl Window {
                 Outcome::Follow(Pane::Tracks, row, column) => self.led(index, row, column),
                 // a source's playlists show under it, or no more
                 Outcome::Folded(Pane::Side, row) => self.fold(index, row),
-                Outcome::Play | Outcome::Enqueue => tracks = self.chosen(index),
+                Outcome::Play | Outcome::Enqueue => {
+                    tracks = self.chosen(index);
+                    if self.browser.compact() {
+                        self.browser.choose(Pane::Tracks, None);
+                    }
+                }
                 // one track: the list it is in, from it on; else as the button
                 Outcome::Start => {
                     match self.list_from(index) {
