@@ -35,7 +35,8 @@ class MusicSource(
          * The sources this install can play from, This Phone first. A source that is
          * installed but not signed in is included, so the listener can reach its sign-in.
          */
-        fun present(extra: List<MusicSource> = PackSources.found.map { it.source }): List<MusicSource> = listOf(LOCAL) + extra
+        fun present(extra: List<MusicSource> = BuiltinSourceRegistry.allExtras().map { it.source }): List<MusicSource> =
+            listOf(LOCAL) + extra
 
         /**
          * A source this install knows nothing about, named from a row's own address:

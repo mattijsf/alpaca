@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,18 +18,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,6 +49,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.core.shared.BuiltinDescriptor
 import nl.mattix.alpaca.state.ExtraSource
 import nl.mattix.alpaca.state.LibraryAccess
 import nl.mattix.alpaca.state.MusicPermission
@@ -84,6 +91,10 @@ data class SourcesPrefs(
     /** The skin a source asks for, or null for Default. */
     val skinOf: (MusicSource) -> String? = { null },
     val onSkin: (MusicSource, String?) -> Unit = { _, _ -> },
+    /** Built-in Rust sources compiled into the app that have not been added yet. */
+    val addable: List<BuiltinDescriptor> = emptyList(),
+    /** Adds one of [addable] by its id and opens its page. */
+    val onAddBuiltin: (String) -> MusicSource? = { null },
 )
 
 /** What the phone's page shows and can do; see [nl.mattix.alpaca.state.PhoneLibrary]. */
@@ -114,6 +125,7 @@ internal fun SourcesSection(
 ) {
     val links = LocalUriHandler.current
     val words = rememberWords()
+    var pickingBuiltin by remember { mutableStateOf(false) }
     Section(stringResource(R.string.prefs_sources_section))
     Group {
         NavRow(
@@ -135,6 +147,15 @@ internal fun SourcesSection(
                 route = sourceRoute(extra.source),
             )
         }
+        if (sources.addable.isNotEmpty()) {
+            NavRow(
+                title = stringResource(R.string.prefs_sources_add_builtin_title),
+                summary = stringResource(R.string.prefs_sources_add_builtin_summary),
+                tag = "prefs.source.add_builtin",
+                leading = Icons.Outlined.Add,
+                onClick = { pickingBuiltin = true },
+            )
+        }
         // always last, and a link: the available sources are listed on the site, not in this build
         NavRow(
             title = stringResource(R.string.prefs_sources_more_title),
@@ -143,6 +164,32 @@ internal fun SourcesSection(
             icon = Icons.AutoMirrored.Filled.OpenInNew,
             leading = Icons.Outlined.AddCircleOutline,
             onClick = { links.openUri(MORE_SOURCES_URL) },
+        )
+    }
+    if (pickingBuiltin) {
+        AlertDialog(
+            onDismissRequest = { pickingBuiltin = false },
+            title = { Text(stringResource(R.string.prefs_sources_add_builtin_title)) },
+            text = {
+                Column {
+                    sources.addable.forEach { desc ->
+                        ListItem(
+                            headlineContent = { Text(desc.name) },
+                            modifier =
+                                Modifier
+                                    .clickable {
+                                        pickingBuiltin = false
+                                        sources.onAddBuiltin(desc.id)?.let(onSource)
+                                    }.testTag("prefs.source.add.${desc.id}"),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pickingBuiltin = false }) {
+                    Text(stringResource(R.string.prefs_builtin_cancel))
+                }
+            },
         )
     }
 }

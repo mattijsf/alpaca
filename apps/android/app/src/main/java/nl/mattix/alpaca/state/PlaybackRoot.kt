@@ -124,7 +124,10 @@ object PlaybackRoot {
     ): MixedQueueBackend {
         val phone = SourceLanes.phone { Media3PlaybackHost.backend(app, emptyList()) }
         val player = MixedQueueBackend(listOf(phone), restored.tracks, restored.currentIndex, scope)
-        lanes = SourceLanes(player) { extra -> extra.backend(app, scope) }.also { it.follow(scope) { PackSources.found } }
+        lanes =
+            SourceLanes(
+                player,
+            ) { extra -> extra.backend(app, scope) }.also { it.follow(scope) { BuiltinSourceRegistry.allExtras() } }
         return player
     }
 

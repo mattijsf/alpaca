@@ -22,9 +22,11 @@ class ReadableSourcesTest {
     /** A source that opens nothing and remembers what it was asked to open. */
     private class Recording : DataSource {
         var opened: Uri? = null
+        var headers: Map<String, String> = emptyMap()
 
         override fun open(dataSpec: DataSpec): Long {
             opened = dataSpec.uri
+            headers = dataSpec.httpRequestHeaders
             return 0
         }
 
@@ -95,5 +97,28 @@ class ReadableSourcesTest {
         sources.createDataSource().open(DataSpec(row))
 
         assertEquals(2, asked)
+    }
+
+    @Test
+    fun `resolved stream rewrites uri and attaches headers`() {
+        val upstream = Recording()
+        val sources =
+            resolvedStreamSources({ upstream }) { uri ->
+                assertEquals("example:track-1", uri)
+                ResolvedStream("https://media.example.org/stream/1", mapOf("Authorization" to "Bearer secret"))
+            }
+
+        sources.createDataSource().open(DataSpec(Uri.parse("example:track-1")))
+
+        assertEquals(Uri.parse("https://media.example.org/stream/1"), upstream.opened)
+        assertEquals("Bearer secret", upstream.headers["Authorization"])
+    }
+
+    @Test(expected = java.io.IOException::class)
+    fun `resolved stream throws when source returns null`() {
+        val upstream = Recording()
+        resolvedStreamSources({ upstream }) { null }
+            .createDataSource()
+            .open(DataSpec(Uri.parse("example:missing")))
     }
 }

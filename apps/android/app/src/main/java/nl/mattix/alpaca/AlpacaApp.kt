@@ -4,6 +4,7 @@ package nl.mattix.alpaca
 
 import android.app.Application
 import nl.mattix.alpaca.backend.media3.Media3PlaybackHost
+import nl.mattix.alpaca.state.BuiltinSourceRegistry
 import nl.mattix.alpaca.state.PackSources
 import nl.mattix.alpaca.state.PlaybackRoot
 import nl.mattix.alpaca.wal.ClassicBase
@@ -32,6 +33,7 @@ class AlpacaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         PackSources.attach(this)
+        BuiltinSourceRegistry.attach(this)
         ClassicBase.attach(this)
         Media3PlaybackHost.wake = { PlaybackRoot.backend(it) }
         thread(name = "wal-gate") {
