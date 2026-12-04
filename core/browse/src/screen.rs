@@ -116,10 +116,16 @@ impl Window {
                 Outcome::Folded(Pane::Side, row) => self.fold(index, row),
                 Outcome::Play | Outcome::Enqueue => tracks = self.chosen(index),
                 // one track: the list it is in, from it on; else as the button
-                Outcome::Start => match self.list_from(index) {
-                    Some((list, at)) => (tracks, from) = (list, Some(at)),
-                    None => tracks = self.chosen(index),
-                },
+                Outcome::Start => {
+                    match self.list_from(index) {
+                        Some((list, at)) => (tracks, from) = (list, Some(at)),
+                        None => tracks = self.chosen(index),
+                    }
+                    // On touch screens, tapping a track starts it without leaving a selection bar.
+                    if self.browser.compact() {
+                        self.browser.choose(Pane::Tracks, None);
+                    }
+                }
                 _ => {}
             }
         }

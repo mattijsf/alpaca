@@ -298,12 +298,18 @@ impl Window {
             Some((at, turned))
         });
         tracks.sorted = sorted;
-        // albums as tiles say all that the card would
+        // albums as tiles say all that the card would on desktop; on mobile the tiles leave
+        // the screen when opening an album, so keep the album info card on top
         let tiles = self.browser.list(Pane::Albums).tiles();
-        self.browser.head = self.head(index).filter(|_| !tiles);
-        self.browser.placeholder = match self.place_name() {
-            "" => "Search".to_string(),
-            name => format!("Search {name}"),
+        self.browser.head = self
+            .head(index)
+            .filter(|_| !tiles || self.browser.compact());
+        self.browser.placeholder = match self.place() {
+            Place::Source(_) => match self.place_name() {
+                "" => "Search".to_string(),
+                name => format!("Search {name}"),
+            },
+            _ => "Search library".to_string(),
         };
     }
 

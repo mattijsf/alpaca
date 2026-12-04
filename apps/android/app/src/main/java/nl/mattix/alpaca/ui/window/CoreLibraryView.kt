@@ -62,6 +62,9 @@ class CoreLibraryView(
     /** Whether the soft keyboard is currently open over this view. */
     private var imeOpen = false
 
+    /** Location (URI) of the currently playing track last sent to the screen. */
+    private var playingUri: String? = null
+
     init {
         isFocusable = true
         isFocusableInTouchMode = true
@@ -85,6 +88,14 @@ class CoreLibraryView(
         if (imeOpen == open) return
         imeOpen = open
         screen.keyboard(open)
+        invalidate()
+    }
+
+    /** Highlights the currently playing track in the library's track list. */
+    fun playing(location: String?) {
+        if (playingUri == location) return
+        playingUri = location
+        screen.playing(location)
         invalidate()
     }
 

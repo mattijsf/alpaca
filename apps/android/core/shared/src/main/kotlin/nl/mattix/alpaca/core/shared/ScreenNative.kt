@@ -7,6 +7,7 @@ package nl.mattix.alpaca.core.shared
  * [screenClose]; every other method takes it first. What goes wrong is thrown as a
  * `RuntimeException` with the reason.
  */
+@Suppress("TooManyFunctions") // JNI mirror of core/android/src/screen.rs
 internal object ScreenNative {
     init {
         HostLibrary.load()
@@ -46,6 +47,11 @@ internal object ScreenNative {
     @JvmStatic external fun screenKeyboard(
         screen: Long,
         open: Boolean,
+    )
+
+    @JvmStatic external fun screenPlaying(
+        screen: Long,
+        location: String?,
     )
 
     @JvmStatic external fun screenStep(screen: Long): Int

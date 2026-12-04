@@ -78,21 +78,24 @@ const PANES_PART: f32 = 0.42;
 const PANES_LEAST: i32 = 112;
 /// The part tiles take: more, a tile being as high as several rows.
 const TILES_PART: f32 = 0.66;
-/// The compact layout: a two-row top bar (navigation bar with Back, title and Close; search
-/// bar underneath), the list in front, and the status line and action buttons along the bottom.
+/// The compact layout: a two-row top bar (navigation bar with Back, title, Overflow menu
+/// and Close; search bar underneath), the list in front taking the rest of the screen,
+/// and a slim status line along the bottom.
 const NAV: i32 = 56;
 const SEARCH: i32 = 54;
 const BAR: i32 = NAV + SEARCH;
 const BAR_FIELD: i32 = 40;
 const BACK: i32 = 40;
 const CLOSE_BTN: i32 = 36;
-const LIST_BOTTOM_GAP: i32 = 10;
-const FOOT: i32 = 68;
-const FOOT_BUTTON: i32 = 46;
-const FOOT_BOTTOM: i32 = 16;
-const STATUS: i32 = 30;
+const NAV_BTN_GAP: i32 = 8;
+const LIST_BOTTOM_GAP: i32 = 6;
+const STATUS: i32 = 28;
+const FOOT_BOTTOM: i32 = 8;
 const SIDES: i32 = 16;
 const COMPACT_GAP: i32 = 12;
+const MENU_W: i32 = 180;
+const MENU_ROW_H: i32 = 46;
+const MENU_PAD: i32 = 6;
 
 /// One of the window's four lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +149,10 @@ pub enum Spot {
     Back,
     /// In the compact layout, the button that clears the search field.
     ClearSearch,
+    /// In the compact layout, the overflow (⋮) menu button in the navigation bar.
+    Overflow,
+    /// In the compact layout, an item inside the open overflow menu (0=Play All, 1=Enqueue All, 2=Extra).
+    MenuItem(usize),
 }
 
 /// An edge or a corner the mouse holds: its sides, where the mouse took it and the
@@ -292,6 +299,8 @@ pub struct Browser {
     /// When the compact search caret started its current blink cycle, and whether it is visible.
     pub(crate) caret_since: Option<Instant>,
     pub(crate) caret_shown: bool,
+    /// Whether the compact overflow menu is currently open.
+    pub(crate) menu_open: bool,
 }
 
 impl Browser {
@@ -342,6 +351,7 @@ impl Browser {
             searching: false,
             caret_since: None,
             caret_shown: false,
+            menu_open: false,
         }
     }
 
@@ -353,6 +363,7 @@ impl Browser {
             self.list_mut(pane).set_touch(compact);
         }
         (self.front, self.touch, self.fling, self.transition) = (Pane::Side, None, None, None);
+        self.menu_open = false;
         self.set_searching(false);
         if compact {
             self.focus = Pane::Side;
@@ -559,7 +570,7 @@ impl Browser {
             } else {
                 0
             };
-            let high = h - BAR - FOOT - STATUS - LIST_BOTTOM_GAP - head;
+            let high = h - BAR - STATUS - FOOT_BOTTOM - LIST_BOTTOM_GAP - head;
             return Rect::new(SIDES, BAR + head, w - 2 * SIDES, high);
         }
         let left = PAD + SIDE_W + GAP;
@@ -676,19 +687,57 @@ impl Browser {
         )
     }
 
-    /// The buttons of the compact layout, which share the width: the one the place
-    /// offers, Enqueue, Play; `at` is the place of one of them from the right.
-    fn foot_rect(&self, at: i32) -> Rect {
-        let (w, h) = self.size;
-        let count = if self.extra.is_some() { 3 } else { 2 };
-        let wide = (w - 2 * SIDES - (count - 1) * COMPACT_GAP) / count;
-        let left = w - SIDES - (at + 1) * wide - at * COMPACT_GAP;
-        Rect::new(left, h - FOOT_BOTTOM - FOOT_BUTTON, wide, FOOT_BUTTON)
+    /// The overflow (⋮) button in the compact navigation bar, left of Close.
+    pub(crate) fn overflow_rect(&self) -> Rect {
+        if !self.compact {
+            return Rect::default();
+        }
+        let close = self.close_rect();
+        Rect::new(
+            close.left - NAV_BTN_GAP - CLOSE_BTN,
+            close.top,
+            CLOSE_BTN,
+            CLOSE_BTN,
+        )
+    }
+
+    /// How many rows the compact overflow menu has: Play All, Enqueue All, and optional Extra.
+    pub(crate) fn menu_count(&self) -> usize {
+        if self.extra.is_some() {
+            3
+        } else {
+            2
+        }
+    }
+
+    /// The box of the compact overflow dropdown menu, anchored under the overflow button.
+    pub(crate) fn menu_rect(&self) -> Rect {
+        if !self.compact || !self.menu_open {
+            return Rect::default();
+        }
+        let rows = self.menu_count() as i32;
+        let h = rows * MENU_ROW_H + 2 * MENU_PAD;
+        let w = MENU_W.min(self.size.0 - 2 * SIDES);
+        Rect::new(self.size.0 - SIDES - w, NAV, w, h)
+    }
+
+    /// The box of row `index` inside the open compact overflow menu.
+    pub(crate) fn menu_item_rect(&self, index: usize) -> Rect {
+        let menu = self.menu_rect();
+        if menu.width == 0 || index >= self.menu_count() {
+            return Rect::default();
+        }
+        Rect::new(
+            menu.left,
+            menu.top + MENU_PAD + index as i32 * MENU_ROW_H,
+            menu.width,
+            MENU_ROW_H,
+        )
     }
 
     fn button_rect(&self, play: bool) -> Rect {
         if self.compact {
-            return self.foot_rect(i32::from(!play));
+            return Rect::default();
         }
         let (w, h) = self.size;
         let top = h - BOTTOM + (BOTTOM - BUTTON_H) / 2;
@@ -699,13 +748,10 @@ impl Browser {
     /// Where the third button is, wider than the two for a few words; nowhere without
     /// one.
     fn extra_rect(&self) -> Rect {
-        let play = self.button_rect(true);
-        if self.extra.is_none() {
+        if self.compact || self.extra.is_none() {
             return Rect::new(0, 0, 0, 0);
         }
-        if self.compact {
-            return self.foot_rect(2);
-        }
+        let play = self.button_rect(true);
         Rect::new(play.left - GAP - EXTRA_W, play.top, EXTRA_W, BUTTON_H)
     }
 
@@ -767,8 +813,20 @@ impl Browser {
         if x < 0 || y < 0 || x >= w || y >= h {
             return None;
         }
+        if self.compact && self.menu_open {
+            for i in 0..self.menu_count() {
+                if inside(self.menu_item_rect(i), x, y) {
+                    return Some(Spot::MenuItem(i));
+                }
+            }
+            if inside(self.overflow_rect(), x, y) {
+                return Some(Spot::Overflow);
+            }
+            return None;
+        }
         let fixed = [
             (self.close_rect(), Spot::Close),
+            (self.overflow_rect(), Spot::Overflow),
             (self.clear_search_rect(), Spot::ClearSearch),
             (self.field_rect(), Spot::Field),
             (self.grip_rect(), Spot::Grip),
@@ -1005,18 +1063,10 @@ impl Browser {
                 Some(Hit::Row(row) | Hit::Link(row, _)) => {
                     self.set_searching(false);
                     self.focus = pane;
+                    self.list_mut(pane).pick_alone(row);
                     if pane == Pane::Tracks {
-                        // A single tap selects one track (tapping it again clears the selection);
-                        // the Play and Enqueue buttons act on what is selected.
-                        let height = self.rect(pane).height;
-                        if self.list(pane).picked() == [(row, row)] {
-                            self.list_mut(pane).choose(None, height);
-                        } else {
-                            self.list_mut(pane).pick_alone(row);
-                        }
-                        Outcome::Picked(pane)
+                        Outcome::Start
                     } else {
-                        self.list_mut(pane).pick_alone(row);
                         self.onward(pane);
                         Outcome::Picked(pane)
                     }
@@ -1034,9 +1084,24 @@ impl Browser {
                 _ => Outcome::Changed,
             };
         }
+        if self.menu_open {
+            let spot = self.spot(x, y);
+            self.menu_open = false;
+            return match pressed {
+                Some(Spot::MenuItem(0)) if spot == Some(Spot::MenuItem(0)) => Outcome::Play,
+                Some(Spot::MenuItem(1)) if spot == Some(Spot::MenuItem(1)) => Outcome::Enqueue,
+                Some(Spot::MenuItem(2)) if spot == Some(Spot::MenuItem(2)) => Outcome::Extra,
+                _ => Outcome::Changed,
+            };
+        }
         match pressed {
             Some(spot) if self.spot(x, y) != Some(spot) => Outcome::Changed,
             Some(Spot::Close) => Outcome::Close,
+            Some(Spot::Overflow) => {
+                self.set_searching(false);
+                self.menu_open = true;
+                Outcome::Changed
+            }
             Some(Spot::Back) => {
                 self.back();
                 Outcome::Changed
@@ -1100,8 +1165,12 @@ impl Browser {
     /// arrows right and left show and hide the rows under the row chosen, where it has
     /// any ([`Outcome::Folded`]). The rest is the field's ([`Field::key`]).
     pub fn key(&mut self, key: &str) -> Outcome {
-        // a phone's Back goes one list back, and from the places closes the window
+        // a phone's Back closes an open overflow menu, goes one list back, or closes the window
         if key == "back" {
+            if self.menu_open {
+                self.menu_open = false;
+                return Outcome::Changed;
+            }
             return if self.back() {
                 Outcome::Changed
             } else {
