@@ -67,9 +67,9 @@ import kotlinx.coroutines.flow.first
 import nl.mattix.alpaca.BuildConfig
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.state.AndroidAutoStore
+import nl.mattix.alpaca.state.BuiltinSourceRegistry
 import nl.mattix.alpaca.state.DspOps
 import nl.mattix.alpaca.state.LibraryAccess
-import nl.mattix.alpaca.state.PackSources
 import nl.mattix.alpaca.state.PluginOps
 import nl.mattix.alpaca.state.SkinKind
 import nl.mattix.alpaca.state.Store
@@ -177,7 +177,7 @@ fun PreferencesScreen(
                                 onScan = vm.phoneLibrary::scan,
                                 onCount = vm.phoneLibrary::refresh,
                             ),
-                        extras = PackSources.found,
+                        extras = BuiltinSourceRegistry.allExtras(),
                         signedIn =
                             vm.state.reach
                                 ?.signedIn
@@ -191,6 +191,8 @@ fun PreferencesScreen(
                         skins = vm.state.skinEntries.filter { it.kind == SkinKind.CLASSIC },
                         skinOf = vm.sourceSkinOps.skins::of,
                         onSkin = vm.sourceSkinOps::choose,
+                        addable = BuiltinSourceRegistry.addable,
+                        onAddBuiltin = BuiltinSourceRegistry::add,
                     ),
                 androidAuto = androidAutoPrefsOf(vm, offered = remember { AndroidAutoStore.companionInstalled(context) }),
                 widget =

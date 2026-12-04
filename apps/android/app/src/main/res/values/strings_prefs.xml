@@ -333,6 +333,16 @@
     <string name="prefs_updates_open">Open download page</string>
     <string name="prefs_updates_failed">Could not check for a newer version.</string>
     <string name="prefs_updates_retry">Try again</string>
+    <string name="prefs_sources_add_builtin_title">Add built-in source</string>
+    <string name="prefs_sources_add_builtin_summary">Connect to a music server built into Alpaca</string>
+    <string name="prefs_builtin_account_section">Account</string>
+    <string name="prefs_builtin_signed_in_as">Signed in as %1$s</string>
+    <string name="prefs_builtin_signed_in">Signed in</string>
+    <string name="prefs_builtin_sign_in">Sign in</string>
+    <string name="prefs_builtin_signing_in">Signing in…</string>
+    <string name="prefs_builtin_sign_out">Sign out</string>
+    <string name="prefs_builtin_cancel">Cancel</string>
+    <string name="prefs_builtin_remove">Remove source</string>
 
     <!-- SupportPrefs.kt -->
     <string name="prefs_support_intro">Alpaca is free and has no ads. If you enjoy it, you can leave a tip. A tip unlocks nothing: everything in Alpaca stays free, with or without one.</string>

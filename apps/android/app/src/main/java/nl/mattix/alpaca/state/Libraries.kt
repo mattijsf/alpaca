@@ -32,9 +32,9 @@ object Libraries {
         val app = context.applicationContext
         return synchronized(this) {
             held.getOrPut(source) {
-                val pack = PackSources.found.firstOrNull { it.source == source }
-                val browse = pack?.browse(app)
-                val offered = pack?.groupsOffered(app) ?: GroupsOffered.NONE
+                val extra = BuiltinSourceRegistry.allExtras().firstOrNull { it.source == source }
+                val browse = extra?.browse(app)
+                val offered = (extra as? PackSource)?.groupsOffered(app) ?: GroupsOffered.NONE
                 when {
                     browse == null -> {
                         phone(app)

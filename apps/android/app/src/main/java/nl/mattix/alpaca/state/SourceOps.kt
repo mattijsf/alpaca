@@ -21,8 +21,8 @@ class SourceOps(
     private val state: WinampState,
     private val sources: LibrarySources,
     private val library: LibraryOps,
-    /** The sources beyond the phone, asked for each time; see [PackSources.found]. */
-    private val extras: () -> List<ExtraSource> = { PackSources.found },
+    /** The sources beyond the phone, asked for each time; see [BuiltinSourceRegistry.allExtras]. */
+    private val extras: () -> List<ExtraSource> = BuiltinSourceRegistry::allExtras,
     /** Asks the packs that have not answered yet to answer; see [PackSources.reachUnanswered]. */
     private val reachUnanswered: () -> Unit = PackSources::reachUnanswered,
     /** Where each source's credential is read. */

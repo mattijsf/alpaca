@@ -339,8 +339,13 @@ they come back in this order (What to do next has it too):
     `.kt` files) via `SourcesNative` and `SourceAuthNative`, wrapped in
     `apps/android/core/shared` (`BuiltinSources`, `BuiltinSource`, `SignInCancellation`).
     Builds for `arm64-v8a`, `x86_64`, and host JVM test fixtures; verified with JVM unit
-    tests against the compiled native library. Next: wire `BuiltinSources` into
-    `apps/android/app` (`LibrarySources`, `SourcesPrefs`, and HTTP stream playback).
+    tests against the compiled native library. Wired into `apps/android/app` and
+    `:backend:media3` (`BuiltinSourceRegistry`, `BuiltinExtraSource`, `BuiltinBrowseSource`,
+    `BuiltinSourcePage`, `SourcesPrefs` add-builtin dialog, and `streamMedia3Backend` with
+    per-track HTTP stream & header resolution): built-in sources stay hidden until added in
+    Preferences > Music sources, support form and browser/code sign-in, settings, library
+    browsing, and Media3 playback with EQ/balance/DSP/visualizer tap. Not yet tested live on
+    a phone against a server.
   - [ ] Open: the App Store's sandbox (ExtensionKit there, `spikes/`).
 - [ ] 9. The Media Library: every song the listener has, and later what the sources have,
   by artist, album, genre and folder, searched as one types, played or enqueued from
@@ -949,10 +954,10 @@ As of 2026-12-03:
    a desktop plugin that stays running (step 2, done), Librespot as a plugin on every
    desktop (step 3, merged; the owner's sign-in and playback in the Windows VM and the
    Linux container are not checked yet), Subsonic, Jellyfin and Plex built into the
-   player on the desktop and the Rust plugin template in `alpaca-sources` (done), then
-   Android (step 5: `core/android` JNI + `:core:shared` bridge done; wiring into
-   `apps/android/app` next). A service's name goes in one build file only; the player stays
-   party agnostic.
+   player on the desktop and the Rust plugin template in `alpaca-sources` (done), and
+   Android (step 5: built-in Rust sources bridged and wired into Preferences, library
+   browsing, and Media3 HTTP stream playback; live device test against a server still to
+   do). A service's name goes in one build file only; the player stays party agnostic.
 2. The library the core draws on the phones: a Folders place that is empty on a phone,
    covers not yet seen with real music on the Pixel, then iOS on the same crates.
 3. What the engine could offer, since the rest of the cost is its own: a tick that says what
@@ -971,6 +976,16 @@ skins (`core/resources/wasabi`, from Alpaca's `defaultset`); the stand-in fonts,
 where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
+
+- 2026-12-04, built-in Rust music sources wired into the Android app (`apps/android/app`,
+  `:backend:media3`). Added `ResolvedStream` + `streamMedia3Backend` in `:backend:media3`
+  (resolving `<source>:<track>` URIs to HTTP stream URLs and auth headers on Media3's
+  loading thread through `ResolvingDataSource`, keeping EQ/balance/DSP/visualizer tap),
+  `BuiltinBrowseSource`, `BuiltinExtraSource`, `BuiltinSourceRegistry` (hidden until added
+  in Preferences > Music sources, persisted privately), and `BuiltinSourcePage` (form and
+  browser/code sign-in, settings, remove). Verified with `:backend:media3` unit tests,
+  `BuiltinSourceRegistryTest`, `NamesNoServiceTest`, `SourcesPrefsTest`, and full
+  `./gradlew gate` (not yet run live on a phone against a server).
 
 - 2026-12-04, built-in Rust music sources bridged to Android (`core/android/src/sources.rs`,
   `apps/android/core/shared`). Added packed-buffer JNI bindings (`SourcesNative` and

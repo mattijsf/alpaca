@@ -76,7 +76,7 @@ class SourceSkins(
 }
 
 /** Whether [source] takes a skin of its own, as the pack that brings it says; see [ExtraSource.skinnable]. */
-fun takesSkin(source: MusicSource): Boolean = PackSources.found.any { it.source == source && it.skinnable }
+fun takesSkin(source: MusicSource): Boolean = BuiltinSourceRegistry.allExtras().any { it.source == source && it.skinnable }
 
 /**
  * Wears the skin of whichever source the current track is from. It is told the source when
