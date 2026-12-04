@@ -21,7 +21,7 @@ mod finger;
 use std::sync::Arc;
 use std::time::Instant;
 
-use self::finger::{Fling, Touch};
+use self::finger::{Fling, Touch, Transition};
 use crate::field::Field;
 use crate::icon::Icon;
 use crate::list::{Column, Hit, List, HEAD_H};
@@ -78,15 +78,17 @@ const PANES_PART: f32 = 0.42;
 const PANES_LEAST: i32 = 112;
 /// The part tiles take: more, a tile being as high as several rows.
 const TILES_PART: f32 = 0.66;
-/// The compact layout: the bar on top, the field and Back in it, the buttons along the
-/// bottom and the line over them, and the room at the sides.
-const BAR: i32 = 56;
-const BAR_FIELD: i32 = 40;
+/// The compact layout: a two-row top bar (navigation bar with Back, title and Close; search
+/// bar underneath), the list in front, and the status line and action buttons along the bottom.
+const NAV: i32 = 48;
+const SEARCH: i32 = 48;
+const BAR: i32 = NAV + SEARCH;
+const BAR_FIELD: i32 = 38;
 const BACK: i32 = 40;
-const FOOT: i32 = 60;
+const FOOT: i32 = 64;
 const FOOT_BUTTON: i32 = 44;
 const STATUS: i32 = 24;
-const SIDES: i32 = 8;
+const SIDES: i32 = 12;
 
 /// One of the window's four lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,6 +140,8 @@ pub enum Spot {
     Edge(u8),
     /// In the compact layout, the button that goes one list back.
     Back,
+    /// In the compact layout, the button that clears the search field.
+    ClearSearch,
 }
 
 /// An edge or a corner the mouse holds: its sides, where the mouse took it and the
@@ -277,6 +281,8 @@ pub struct Browser {
     touch: Option<Touch>,
     /// In the compact layout, a list a finger threw, while it moves.
     fling: Option<Fling>,
+    /// In the compact layout, a slide transition when switching lists.
+    transition: Option<Transition>,
 }
 
 impl Browser {
@@ -323,6 +329,7 @@ impl Browser {
             front: Pane::Side,
             touch: None,
             fling: None,
+            transition: None,
         }
     }
 
@@ -333,7 +340,7 @@ impl Browser {
         for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
             self.list_mut(pane).set_touch(compact);
         }
-        (self.front, self.touch, self.fling) = (Pane::Side, None, None);
+        (self.front, self.touch, self.fling, self.transition) = (Pane::Side, None, None, None);
         let (w, h) = self.size;
         self.set_size(w, h);
     }
@@ -352,6 +359,7 @@ impl Browser {
     pub fn show(&mut self, pane: Pane) {
         if self.order().contains(&pane) {
             (self.front, self.focus) = (pane, pane);
+            self.transition = None;
         }
     }
 
@@ -362,6 +370,7 @@ impl Browser {
         match order.iter().position(|pane| *pane == self.front) {
             Some(at) if at > 0 => {
                 (self.front, self.focus) = (order[at - 1], order[at - 1]);
+                self.start_transition(-1.0);
                 true
             }
             _ => false,
@@ -375,6 +384,7 @@ impl Browser {
         let at = order.iter().position(|shown| *shown == pane);
         if let Some(next) = at.and_then(|at| order.get(at + 1)) {
             (self.front, self.focus) = (*next, *next);
+            self.start_transition(1.0);
         }
     }
 
@@ -579,7 +589,7 @@ impl Browser {
 
     fn close_rect(&self) -> Rect {
         if self.compact {
-            return Rect::default();
+            return Rect::new(self.size.0 - SIDES - BACK, (NAV - BACK) / 2, BACK, BACK);
         }
         if self.close_left {
             Rect::new(18, (TOP - CLOSE_DOT) / 2, CLOSE_DOT, CLOSE_DOT)
@@ -593,15 +603,23 @@ impl Browser {
         if !self.compact || self.front == Pane::Side {
             return Rect::default();
         }
-        Rect::new(SIDES, (BAR - BACK) / 2, BACK, BACK)
+        Rect::new(SIDES, (NAV - BACK) / 2, BACK, BACK)
+    }
+
+    /// The button inside the compact search field that clears what is typed.
+    fn clear_search_rect(&self) -> Rect {
+        if !self.compact || self.field.text().is_empty() {
+            return Rect::default();
+        }
+        let field = self.field_rect();
+        let size = BAR_FIELD;
+        Rect::new(field.right() - size, field.top, size, size)
     }
 
     fn field_rect(&self) -> Rect {
         if self.compact {
-            let back = self.back_rect().width;
-            let left = SIDES + if back > 0 { back + GAP } else { 0 };
-            let wide = self.size.0 - left - SIDES;
-            return Rect::new(left, (BAR - BAR_FIELD) / 2, wide, BAR_FIELD);
+            let wide = (self.size.0 - 2 * SIDES).max(0);
+            return Rect::new(SIDES, NAV + (SEARCH - BAR_FIELD) / 2, wide, BAR_FIELD);
         }
         let right = if self.close_left {
             PAD
@@ -709,6 +727,7 @@ impl Browser {
         }
         let fixed = [
             (self.close_rect(), Spot::Close),
+            (self.clear_search_rect(), Spot::ClearSearch),
             (self.field_rect(), Spot::Field),
             (self.grip_rect(), Spot::Grip),
             (self.button_rect(true), Spot::Play),
@@ -942,11 +961,19 @@ impl Browser {
             let hit = self.list(pane).hit(self.rect(pane), x, y);
             return match hit {
                 Some(Hit::Row(row) | Hit::Link(row, _)) => {
-                    self.list_mut(pane).pick_alone(row);
                     self.focus = pane;
                     if pane == Pane::Tracks {
-                        Outcome::Start
+                        // A single tap selects one track (tapping it again clears the selection);
+                        // the Play and Enqueue buttons act on what is selected.
+                        let height = self.rect(pane).height;
+                        if self.list(pane).picked() == [(row, row)] {
+                            self.list_mut(pane).choose(None, height);
+                        } else {
+                            self.list_mut(pane).pick_alone(row);
+                        }
+                        Outcome::Picked(pane)
                     } else {
+                        self.list_mut(pane).pick_alone(row);
                         self.onward(pane);
                         Outcome::Picked(pane)
                     }
@@ -966,9 +993,14 @@ impl Browser {
         }
         match pressed {
             Some(spot) if self.spot(x, y) != Some(spot) => Outcome::Changed,
+            Some(Spot::Close) => Outcome::Close,
             Some(Spot::Back) => {
                 self.back();
                 Outcome::Changed
+            }
+            Some(Spot::ClearSearch) => {
+                self.field = Field::default();
+                Outcome::Typed
             }
             Some(Spot::Field) => Outcome::Write,
             Some(Spot::Play) => Outcome::Play,
@@ -1100,6 +1132,7 @@ impl Browser {
     fn searched(&mut self) -> Outcome {
         if self.compact && self.front == Pane::Side && !self.field.text().is_empty() {
             self.show(Pane::Tracks);
+            self.start_transition(1.0);
         }
         Outcome::Typed
     }

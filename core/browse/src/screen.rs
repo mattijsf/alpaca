@@ -176,8 +176,11 @@ impl Window {
             return format!("{lists}{asking}");
         }
         let tracks = match (list.picked_count(), list.count()) {
-            (0 | 1, 1) => "1 track".to_string(),
-            (0 | 1, count) => format!("{count} tracks"),
+            (0, 1) => "1 track".to_string(),
+            (0, count) => format!("{count} tracks"),
+            (1, count) if self.browser.compact() => format!("1 picked of {count} tracks"),
+            (1, 1) => "1 track".to_string(),
+            (1, count) => format!("{count} tracks"),
             (picked, count) => format!("{picked} picked of {count} tracks"),
         };
         // what a search found at the sources, under what the library holds of it

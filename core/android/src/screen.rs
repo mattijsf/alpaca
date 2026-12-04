@@ -560,8 +560,21 @@ mod tests {
         tap(&mut screen, 1);
         screen.step();
         assert_eq!(screen.window.browser.front(), Pane::Tracks);
-        // Pip, the second of the album
+        // Pip, the second of the album: a tap selects it without starting playback
         tap(&mut screen, 1);
+        screen.step();
+        assert!(screen.asked.is_empty(), "tap selects without auto-playing");
+        assert_eq!(screen.window.browser.list(Pane::Tracks).chosen(), Some(1));
+        // tapping Play plays the selected track
+        let (play_x, play_y) = (300, 760 - 30);
+        let scale = screen.scale;
+        let pressed = screen
+            .window
+            .browser
+            .press(&mut screen.fonts, play_x, play_y, scale);
+        screen.did(pressed);
+        let released = screen.window.browser.release(play_x, play_y, false);
+        screen.did(released);
         let flags = screen.step();
         assert_ne!(flags & BUSY, 0, "what is asked is still to be taken");
         let asked = std::mem::take(&mut screen.asked);
@@ -569,8 +582,8 @@ mod tests {
             panic!("asked {asked:?}");
         };
         let titles: Vec<&str> = tracks.iter().map(|t| t.title.as_str()).collect();
-        assert_eq!((titles, *from), (vec!["Seed", "Pip"], Some(1)));
-        assert_eq!(tracks[1].location, format!("{PLACE}11"));
+        assert_eq!((titles, *from), (vec!["Pip"], None));
+        assert_eq!(tracks[0].location, format!("{PLACE}11"));
         // Back three times to the places, and once more closes
         let back = |screen: &mut Screen| {
             let outcome = screen.window.browser.key("back");
@@ -581,6 +594,17 @@ mod tests {
         }
         assert_eq!(screen.window.browser.front(), Pane::Side);
         back(&mut screen);
+        assert_eq!(screen.asked, [Asked::Close]);
+        screen.asked.clear();
+        // Close button in the top-right nav bar also emits Asked::Close
+        let (close_x, close_y) = (400 - 12 - 20, 48 / 2);
+        let pressed = screen
+            .window
+            .browser
+            .press(&mut screen.fonts, close_x, close_y, scale);
+        screen.did(pressed);
+        let released = screen.window.browser.release(close_x, close_y, false);
+        screen.did(released);
         assert_eq!(screen.asked, [Asked::Close]);
     }
 
