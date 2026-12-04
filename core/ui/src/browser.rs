@@ -310,6 +310,11 @@ pub struct Browser {
     pub(crate) caret_shown: bool,
     /// Which compact overflow menu is currently open, if any.
     pub(crate) menu: Option<Menu>,
+    /// Whether the currently marked track is actively playing (animates the 3-bar viz).
+    pub(crate) playing_active: bool,
+    pub(crate) viz_since: Option<Instant>,
+    /// When the user pressed down on the compact Back button (for long-press to root).
+    pub(crate) back_held: Option<Instant>,
 }
 
 impl Browser {
@@ -361,6 +366,9 @@ impl Browser {
             caret_since: None,
             caret_shown: false,
             menu: None,
+            playing_active: false,
+            viz_since: None,
+            back_held: None,
         }
     }
 
@@ -374,6 +382,7 @@ impl Browser {
         self.tracks.set_more(compact);
         (self.front, self.touch, self.fling, self.transition) = (Pane::Side, None, None, None);
         self.menu = None;
+        self.back_held = None;
         self.set_searching(false);
         if compact {
             self.focus = Pane::Side;
@@ -416,6 +425,33 @@ impl Browser {
     /// Whether the compact search field's caret is blinking and needs periodic stepping.
     pub fn blinking(&self) -> bool {
         self.compact && self.searching
+    }
+
+    /// Tells the compact browser whether playback is actively running so the playing track's
+    /// 3-bar equalizer indicator animates while playing and rests calmly when paused.
+    pub fn set_playing_active(&mut self, active: bool) {
+        if self.playing_active == active {
+            return;
+        }
+        self.playing_active = active;
+        if active {
+            self.viz_since = Some(Instant::now());
+        } else {
+            self.viz_since = None;
+            self.tracks.set_viz_phase(0.0);
+        }
+    }
+
+    /// In the compact layout, jumps straight back to the root Places list.
+    pub fn to_root(&mut self) -> bool {
+        if self.front == Pane::Side {
+            return false;
+        }
+        (self.front, self.focus) = (Pane::Side, Pane::Side);
+        self.menu = None;
+        self.set_searching(false);
+        self.start_transition(-1.0);
+        true
     }
 
     /// In the compact layout, goes one list back. False at the places, where there is
@@ -897,6 +933,11 @@ impl Browser {
     /// the caret goes there; in a list a row is chosen and the keys go to that list.
     pub fn press(&mut self, fonts: &mut UiFonts, x: i32, y: i32, scale: f32) -> Outcome {
         self.pressed = self.spot(x, y);
+        if self.compact && self.pressed == Some(Spot::Back) {
+            self.back_held = Some(Instant::now());
+        } else {
+            self.back_held = None;
+        }
         // a finger on a list picks nothing yet: it may go on to scroll the list
         if let (true, Some(Spot::In(pane, _))) = (self.compact, self.pressed) {
             let offset = self.list(pane).offset();
@@ -991,6 +1032,7 @@ impl Browser {
             return self.lift(x, y);
         }
         let pressed = self.pressed.take();
+        self.back_held = None;
         for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
             self.list_mut(pane).release();
         }
@@ -1081,6 +1123,7 @@ impl Browser {
     /// and nothing more.
     fn lift(&mut self, x: i32, y: i32) -> Outcome {
         let pressed = self.pressed.take();
+        self.back_held = None;
         if let Some(touch) = self.touch.take() {
             if touch.scrolled {
                 return Outcome::Changed;
@@ -1188,6 +1231,7 @@ impl Browser {
     pub fn let_go(&mut self) {
         self.pressed = None;
         self.touch = None;
+        self.back_held = None;
         for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
             self.list_mut(pane).release();
         }

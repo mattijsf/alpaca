@@ -65,6 +65,9 @@ class CoreLibraryView(
     /** Location (URI) of the currently playing track last sent to the screen. */
     private var playingUri: String? = null
 
+    /** Whether playback was actively running (animating the playing indicator). */
+    private var playingActive = false
+
     init {
         isFocusable = true
         isFocusableInTouchMode = true
@@ -91,11 +94,15 @@ class CoreLibraryView(
         invalidate()
     }
 
-    /** Highlights the currently playing track in the library's track list. */
-    fun playing(location: String?) {
-        if (playingUri == location) return
+    /** Highlights the currently playing track and animates its indicator while actively playing. */
+    fun playing(
+        location: String?,
+        active: Boolean,
+    ) {
+        if (playingUri == location && playingActive == active) return
         playingUri = location
-        screen.playing(location)
+        playingActive = active
+        screen.playing(location, active)
         invalidate()
     }
 

@@ -99,11 +99,12 @@ impl Window {
         }
         // the albums the tracks in sight are on, small at each track's start
         if self.browser.list(Pane::Tracks).pictured() {
+            let side = px(self.browser.list(Pane::Tracks).picture_side().max(THUMB));
             for (album, location) in &pages.of {
                 if *album != 0 && !covers.asked(*album) {
                     covers.ask(*album, Where::Track(location.clone()));
                 }
-                art.thumbs.push(covers.small(*album, px(THUMB)));
+                art.thumbs.push(covers.small(*album, side));
             }
         }
         // the album picked, large in the card over its tracks: the index's, or one a

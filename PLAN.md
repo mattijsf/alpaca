@@ -981,6 +981,16 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-04, added animated 3-bar playing equalizer indicator, richer 46dp cover / 60dp
+  mobile track row layout, and long-press Back to root (`core/ui/src/list.rs`,
+  `core/ui/src/list/draw.rs`, `core/ui/src/browser.rs`, `core/ui/src/browser/finger.rs`,
+  `core/browse/src/art.rs`, `core/android/src/screen.rs`, `ScreenNative.kt`,
+  `LibraryScreen.kt`, `CoreLibrary.kt`, `CoreLibraryView.kt`). Mobile track rows now draw
+  an animated 3-bar equalizer (`┃┃┃`) in accent color before the playing track's title
+  (dancing while `Transport.Playing`, resting calmly when paused), request sharp 46dp
+  thumbnails in 60dp rows with 15.5px/13px typography, and jump straight to the root Places
+  list when Back (`←`) is held for 450 ms.
+
 - 2026-12-04, added fallback symbol fonts, `.notdef` tofu suppression, and top/bottom touch
   list padding (`core/ui/src/text.rs`, `core/ui/src/list.rs`, `core/android/src/screen.rs`).
   `UiFonts::with_fallbacks` now falls back to Android's `NotoSansSymbols` fonts for missing

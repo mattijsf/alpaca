@@ -55,8 +55,11 @@ const SMALL: f32 = 11.0;
 /// picture, and the sizes of the text.
 const TOUCH_HIGHER: i32 = 24;
 const TOUCH_LARGER: i32 = 14;
-const TOUCH_TEXT: f32 = 15.0;
-const TOUCH_SMALL: f32 = 12.0;
+/// On touch screens, track rows use a 46dp cover inside a 60dp row (matching mobile players).
+const TOUCH_THUMB: i32 = 46;
+const TOUCH_THUMB_H: i32 = 60;
+const TOUCH_TEXT: f32 = 15.5;
+const TOUCH_SMALL: f32 = 13.0;
 /// Top and bottom internal padding inside a touch list card so the first and last rows
 /// do not kiss the rounded card edge.
 pub const TOUCH_PAD: i32 = 6;
@@ -226,6 +229,8 @@ pub struct List {
     links: Vec<Link>,
     /// Whether touch rows show a per-row overflow (`⋮`) button on their right edge.
     more: bool,
+    /// Animation phase (seconds) for the 3-bar playing equalizer indicator; 0.0 when static.
+    viz_phase: f32,
 }
 
 impl List {
@@ -258,6 +263,7 @@ impl List {
             held: None,
             links: Vec::new(),
             more: false,
+            viz_phase: 0.0,
         }
     }
 
@@ -314,6 +320,21 @@ impl List {
         self.more = more;
     }
 
+    /// Sets the animation phase (in seconds) for the 3-bar playing indicator on marked rows.
+    pub fn set_viz_phase(&mut self, phase: f32) {
+        self.viz_phase = phase;
+    }
+
+    /// Whether any row in the list is marked (e.g. currently playing).
+    pub fn has_marked(&self) -> bool {
+        !self.marked.is_empty()
+    }
+
+    /// The side of a row's picture as it shows, in units; 0 for none.
+    pub fn picture_side(&self) -> i32 {
+        self.side()
+    }
+
     /// Whether the line of column titles shows: not for a finger, whose rows say what
     /// the columns would in two lines.
     fn titled(&self) -> bool {
@@ -329,6 +350,7 @@ impl List {
     fn side(&self) -> i32 {
         match (self.picture, self.touch) {
             (0, _) => 0,
+            (THUMB, true) => TOUCH_THUMB,
             (side, true) => side + TOUCH_LARGER,
             (side, false) => side,
         }
@@ -449,6 +471,7 @@ impl List {
     pub fn row_height(&self) -> i32 {
         match (self.tiles, self.touch) {
             (true, _) => self.tile_width() + TILE_LINES,
+            (false, true) if self.row_h == THUMB_H => TOUCH_THUMB_H,
             (false, true) => self.row_h + TOUCH_HIGHER,
             (false, false) => self.row_h,
         }
@@ -456,10 +479,15 @@ impl List {
 
     /// How much of a row's start its picture or icon takes, with the room after it.
     fn lead(&self) -> i32 {
+        let gap = if self.touch && self.side() > 0 {
+            12
+        } else {
+            INSET
+        };
         match (self.side(), self.icons.is_empty()) {
             (0, true) => 0,
             (0, false) => icon::SIDE as i32 + INSET,
-            (side, _) => side + INSET,
+            (side, _) => side + gap,
         }
     }
 

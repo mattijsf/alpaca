@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.viewinterop.AndroidView
+import nl.mattix.alpaca.core.model.Transport
 import nl.mattix.alpaca.core.shared.LibraryScreen
 import nl.mattix.alpaca.core.shared.ScreenRequest
 import nl.mattix.alpaca.state.Libraries
@@ -69,6 +70,7 @@ fun CoreLibrary(
         val bottom = insets.getBottom(density)
         val imeOpen = WindowInsets.ime.getBottom(density) > 0
         val playingUri = vm.state.currentTrack?.uri
+        val playingActive = vm.state.transport == Transport.Playing
         AndroidView(
             factory = { context ->
                 CoreLibraryView(context, screen) { request ->
@@ -87,7 +89,7 @@ fun CoreLibrary(
             update = {
                 it.inset(left, top, right, bottom)
                 it.keyboardOpen(imeOpen)
-                it.playing(playingUri)
+                it.playing(playingUri, playingActive)
             },
             onRelease = { it.release() },
             modifier = modifier,
