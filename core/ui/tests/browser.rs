@@ -925,6 +925,36 @@ fn on_a_phone_each_track_has_an_overflow_menu_to_play_or_enqueue_it() {
 }
 
 #[test]
+fn on_a_phone_long_press_back_goes_straight_to_root_and_playing_viz_animates() {
+    let mut browser = phone();
+    let mut fonts = UiFonts::new(None, None);
+    // Drill down to Tracks: Side -> Artists -> Albums -> Tracks
+    for _ in 0..3 {
+        let at = phone_row(&browser, 1);
+        finger(&mut browser, at, at);
+    }
+    assert_eq!(browser.front(), Pane::Tracks);
+    browser.animate(Instant::now() + Duration::from_millis(250));
+    assert!(!browser.moving());
+
+    // Playing viz animates only while actively playing with a marked track
+    browser.list_mut(Pane::Tracks).mark(&[2]);
+    browser.set_playing_active(true);
+    assert!(browser.moving());
+    assert!(browser.animate(Instant::now() + Duration::from_millis(50)));
+    browser.set_playing_active(false);
+    assert!(!browser.moving());
+
+    // Long-press Back (450 ms) jumps straight from Tracks to root (Side)
+    let back = (16 - 6 + 20, 56 / 2);
+    let now = Instant::now();
+    browser.touch_down(&mut fonts, (back.0 as f32, back.1 as f32), 1.0, now);
+    assert!(browser.moving(), "holding Back waits for long press");
+    assert!(browser.animate(now + Duration::from_millis(500)));
+    assert_eq!(browser.front(), Pane::Side);
+}
+
+#[test]
 fn on_a_phone_a_search_typed_at_the_places_shows_the_tracks() {
     let mut browser = phone();
     assert_eq!(browser.typed("ap"), Outcome::Typed);

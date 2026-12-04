@@ -324,13 +324,15 @@ pub fn screen_keyboard<'l>(
     .resolve::<ThrowRuntimeExAndDefault>();
 }
 
-/// Tells the screen the location (URI or path) of the track currently playing, or null/empty if none.
+/// Tells the screen the location (URI or path) of the track currently playing, or null/empty if none,
+/// and whether playback is actively running (animating the playing indicator).
 #[jni_mangle("nl.mattix.alpaca.core.shared.ScreenNative")]
 pub fn screen_playing<'l>(
     mut env: EnvUnowned<'l>,
     _class: JClass<'l>,
     held: jlong,
     location: JString<'l>,
+    active: jboolean,
 ) {
     env.with_env(|env| -> Result<()> {
         let playing = if location.is_null() {
@@ -341,6 +343,7 @@ pub fn screen_playing<'l>(
         };
         with(held, |screen| {
             screen.playing = playing;
+            screen.window.browser.set_playing_active(active);
         })
     })
     .resolve::<ThrowRuntimeExAndDefault>();

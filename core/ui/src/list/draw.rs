@@ -193,7 +193,7 @@ impl List {
     ) {
         let side = self.side() as f32;
         let edge = (self.row_height() as f32 - side) / 2.0;
-        let round = if self.picture > THUMB { 4.0 } else { 3.0 };
+        let round = if self.side() > THUMB { 4.0 } else { 3.0 };
         let inset = if self.touch { 14 } else { INSET };
         let at = (x + inset as f32, top + edge);
         Self::draw_cover(out, p, (at.0, at.1, side, round), (has, shown), name);
@@ -267,7 +267,7 @@ impl List {
         let (first, second) = if under.is_empty() {
             (middle, middle)
         } else {
-            (middle - 9.0, middle + 10.0)
+            (middle - 9.5, middle + 10.5)
         };
         let last = self.columns.iter().rposition(|c| c.right && kept(c));
         let names = said(main);
@@ -275,7 +275,37 @@ impl List {
         let room = (end - from).max(0.0);
         let tail = out.text_right(last.map_or("", said), end, middle, size, dim, room / 3.0);
         let left = (room - tail - INSET as f32).max(0.0);
-        out.text(names, from, first, size, marked, ink, left, Cut::End);
+        // 3-bar playing equalizer indicator right in front of the playing track's title
+        let viz_color = if there && marked { ink } else { Color(0) };
+        let (bar_w, bar_gap, max_h, min_h) = (2.2_f32, 1.6_f32, 11.0_f32, 3.0_f32);
+        let base_y = first + 5.0;
+        let levels = if self.viz_phase == 0.0 {
+            [0.65_f32, 1.0, 0.45]
+        } else {
+            let t = self.viz_phase;
+            [
+                0.5 + 0.5 * (t * 5.2).sin(),
+                0.5 + 0.5 * (t * 6.8 + 1.9).sin(),
+                0.5 + 0.5 * (t * 4.4 + 3.7).sin(),
+            ]
+        };
+        for (i, level) in levels.iter().enumerate() {
+            let bh = min_h + (max_h - min_h) * level;
+            let bx = from + i as f32 * (bar_w + bar_gap);
+            out.fill(bx, base_y - bh, bar_w, bh, 1.0, viz_color);
+        }
+        let viz_shift = if there && marked { 15.0 } else { 0.0 };
+        let title_left = (left - viz_shift).max(0.0);
+        out.text(
+            names,
+            from + viz_shift,
+            first,
+            size,
+            marked,
+            ink,
+            title_left,
+            Cut::End,
+        );
         out.text(&under, from, second, small, false, dim, left, Cut::End);
         if self.more {
             let dot_ink = if there { dim } else { Color(0) };

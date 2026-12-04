@@ -52,6 +52,7 @@ internal object ScreenNative {
     @JvmStatic external fun screenPlaying(
         screen: Long,
         location: String?,
+        active: Boolean,
     )
 
     @JvmStatic external fun screenStep(screen: Long): Int

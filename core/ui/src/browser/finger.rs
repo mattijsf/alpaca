@@ -32,6 +32,8 @@ const TRANSITION: Duration = Duration::from_millis(180);
 const SLIDE_PART: f32 = 0.28;
 /// Half-period of the compact search caret blink, in milliseconds.
 const BLINK_HALF_MS: u128 = 530;
+/// How long the compact Back button must be held to jump straight to root.
+const LONG_PRESS: Duration = Duration::from_millis(450);
 
 /// A horizontal slide transition when moving forward or back between lists in the compact layout.
 #[derive(Debug, Clone, Copy)]
@@ -128,6 +130,9 @@ impl Browser {
     ) -> Outcome {
         let thrown = self.fling.take().is_some();
         let outcome = self.press(fonts, x as i32, y as i32, scale);
+        if self.compact && self.pressed == Some(super::Spot::Back) {
+            self.back_held = Some(at);
+        }
         if let Some(pane) = self.touch.as_ref().map(|touch| touch.pane) {
             let mut touch = Touch::new(pane, y, self.list(pane).offset(), at);
             touch.scrolled = thrown;
@@ -213,6 +218,27 @@ impl Browser {
                 moved = true;
             }
         }
+        if self.compact
+            && self.pressed == Some(super::Spot::Back)
+            && self
+                .back_held
+                .is_some_and(|t| now.saturating_duration_since(t) >= LONG_PRESS)
+        {
+            self.pressed = None;
+            self.back_held = None;
+            self.to_root();
+            moved = true;
+        }
+        if self.compact
+            && self.playing_active
+            && self.front == Pane::Tracks
+            && self.tracks.has_marked()
+        {
+            let since = *self.viz_since.get_or_insert(now);
+            let elapsed = now.saturating_duration_since(since).as_secs_f32();
+            self.tracks.set_viz_phase(elapsed + 0.01);
+            moved = true;
+        }
         if let Some(transition) = self.transition.as_mut() {
             if !transition.advance(now) {
                 self.transition = None;
@@ -243,9 +269,13 @@ impl Browser {
         moved || scrolled
     }
 
-    /// Whether a thrown list or a pane slide transition still moves: [`Browser::animate`] is
-    /// to be asked again soon.
+    /// Whether a thrown list, pane slide transition, long-press Back, or playing equalizer
+    /// animation still moves: [`Browser::animate`] is to be asked again soon.
     pub fn moving(&self) -> bool {
-        self.fling.is_some() || self.transition.is_some()
+        let viz = self.compact
+            && self.playing_active
+            && self.front == Pane::Tracks
+            && self.tracks.has_marked();
+        self.fling.is_some() || self.transition.is_some() || self.back_held.is_some() || viz
     }
 }
