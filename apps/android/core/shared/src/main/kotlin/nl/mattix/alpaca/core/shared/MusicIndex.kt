@@ -36,6 +36,7 @@ data class ListedTrack(
     val disc: Int,
     val lengthMs: Int,
     val added: Long,
+    val folder: String = "",
 )
 
 /** A page of a catalog's tracks, and whether another follows. */
@@ -330,6 +331,7 @@ class MusicIndex private constructor(
                     .int(it.disc)
                     .int(it.lengthMs)
                     .long(it.added)
+                    .text(it.folder)
             }
             return packed.bytes()
         }

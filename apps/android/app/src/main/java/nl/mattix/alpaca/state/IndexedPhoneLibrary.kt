@@ -333,7 +333,7 @@ class IndexedPhoneLibrary(
          * The version of how the files are listed to the index ([PhoneListing]). It is part of
          * the stamp, so a change to the listing reads the phone again.
          */
-        private const val SHELF_VERSION = 2
+        private const val SHELF_VERSION = 3
 
         /** How many files the index is handed at a time. */
         private const val PAGE = 2_000

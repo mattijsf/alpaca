@@ -78,7 +78,7 @@ pub(crate) fn catalogs(bytes: &[u8]) -> Option<Vec<Catalog>> {
 
 /// A page of a catalog's tracks: whether another follows, how many tracks, then each
 /// one's id there, title, artist, album, album artist and genre, its year, number, disc
-/// and length in milliseconds, and when the listener got it.
+/// and length in milliseconds, when the listener got it, and the folder it lives in.
 pub(crate) fn page(bytes: &[u8]) -> Option<Page> {
     let mut from = In::new(bytes);
     let more = from.int()? != 0;
@@ -96,6 +96,7 @@ pub(crate) fn page(bytes: &[u8]) -> Option<Page> {
             disc: from.int()?,
             length_ms: from.int()?,
             added: from.long()?,
+            folder: from.text()?,
         };
         tracks.push((id, read));
     }

@@ -647,3 +647,64 @@ fn a_catalogs_track_joined_the_library_when_the_catalog_says() {
     music.scan(&index);
     assert_eq!(titles(&index, &newest), ["New", "Mid", "Old again"]);
 }
+
+#[test]
+fn a_catalogs_tracks_file_their_folders() {
+    let music = Music::default();
+    let in_folder = |title: &str, folder: &str| Read {
+        folder: folder.into(),
+        ..read("Sky", "Clouds", 1, title)
+    };
+    music.catalog(
+        "phone",
+        Some(vec![page(&[
+            ("1", in_folder("Mist", "Music/Ambient")),
+            ("2", in_folder("Rain", "Music/Ambient")),
+            ("3", in_folder("Wind", "Music/Acoustic")),
+        ])]),
+    );
+    let index = Index::in_memory().unwrap();
+    music.scan(&index);
+
+    assert_eq!(index.folder_count("").unwrap(), 2);
+    let folders = index.folders("", 0, 10).unwrap();
+    let names: Vec<(&str, i64)> = folders
+        .iter()
+        .map(|f| (f.name.as_str(), f.tracks))
+        .collect();
+    assert_eq!(names, [("Music/Acoustic", 1), ("Music/Ambient", 2)]);
+
+    let ambient = folders.iter().find(|f| f.name == "Music/Ambient").unwrap();
+    let in_ambient = index
+        .tracks(&View::of(Scope::Folder(ambient.id)), 0, 10)
+        .unwrap();
+    let locs: Vec<&str> = in_ambient.iter().map(|t| t.location.as_str()).collect();
+    assert_eq!(locs, ["source:phone/1", "source:phone/2"]);
+
+    // Index::at still finds catalog tracks that carry a folder.
+    let looked = index.at(&["source:phone/1".to_string()]).unwrap();
+    assert_eq!(looked.len(), 1);
+    assert_eq!(looked[0].title, "Mist");
+
+    // Moving the only track out of Music/Acoustic preserves plays and prunes the empty folder.
+    index
+        .played(std::path::Path::new("source:phone/3"), 5_000)
+        .unwrap();
+    music.catalog(
+        "phone",
+        Some(vec![page(&[
+            ("1", in_folder("Mist", "Music/Ambient")),
+            ("2", in_folder("Rain", "Music/Ambient")),
+            ("3", in_folder("Wind", "Music/Ambient")),
+        ])]),
+    );
+    music.scan(&index);
+    let after = index.folders("", 0, 10).unwrap();
+    assert_eq!(after.len(), 1);
+    assert_eq!(
+        (after[0].name.as_str(), after[0].tracks),
+        ("Music/Ambient", 3)
+    );
+    let wind = &index.at(&["source:phone/3".to_string()]).unwrap()[0];
+    assert_eq!(wind.plays, 1);
+}

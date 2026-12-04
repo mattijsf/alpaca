@@ -18,9 +18,9 @@ class LibraryScreenTest {
         MusicIndex.open(file).use { index ->
             val songs =
                 listOf(
-                    ListedTrack("10", "Seed", "Apple", "Core", "", "Rock", 1991, 1, 0, 200_000, 1_001L),
-                    ListedTrack("11", "Pip", "Apple", "Core", "", "Rock", 1992, 2, 0, 200_000, 1_002L),
-                    ListedTrack("20", "Mist", "Björk", "Clouds", "", "Rock", 1991, 1, 0, 200_000, 1_001L),
+                    ListedTrack("10", "Seed", "Apple", "Core", "", "Rock", 1991, 1, 0, 200_000, 1_001L, "Music/Apple"),
+                    ListedTrack("11", "Pip", "Apple", "Core", "", "Rock", 1992, 2, 0, 200_000, 1_002L, "Music/Apple"),
+                    ListedTrack("20", "Mist", "Björk", "Clouds", "", "Rock", 1991, 1, 0, 200_000, 1_001L, "Music/Björk"),
                 )
             index.scan(listOf(IndexCatalog("phone", "This phone", PLACE, "1"))) { _, _ -> ListedPage(songs, more = false) }
         }

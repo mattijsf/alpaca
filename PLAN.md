@@ -692,8 +692,9 @@ they come back in this order (What to do next has it too):
     now), and 1 to 8 ms for the artists and the albums; every album 17 and 27 ms.
     The first listing is the cost to look at next: the window could show what the index
     has while it is listed, as the desktop's does. Still Kotlin: what is kept of a source behind a server (`LibraryIndex`), all
-    the sources as one (`AllLibrary`), the plays (`PlayLog`), and the phone's folders,
-    which come from its media index since the shared index files folders for files only.
+    the sources as one (`AllLibrary`), and the plays (`PlayLog`). Catalog tracks now also
+    file their folder (`Read::folder`, 2026-12-04), so the shared index and the core-drawn
+    Media Library populate the Folders place on Android without a schema version bump.
 
 - [x] One repository for every app, named Alpaca (formerly Andamp): the core in `core/`, what
   every app brings in `core/resources/`, the Mac's app in `apps/mac/`, the Android app in
@@ -958,8 +959,9 @@ As of 2026-12-03:
    Android (step 5: built-in Rust sources bridged and wired into Preferences, library
    browsing, and Media3 HTTP stream playback; live device test against a server still to
    do). A service's name goes in one build file only; the player stays party agnostic.
-2. The library the core draws on the phones: a Folders place that is empty on a phone,
-   covers not yet seen with real music on the Pixel, then iOS on the same crates.
+2. The library the core draws on the phones: Folders on Android now populated through
+   `Read::folder` (2026-12-04); covers still to verify with real music on the Pixel, then
+   iOS on the same crates.
 3. What the engine could offer, since the rest of the cost is its own: a tick that says what
    changed without building the draw lists; the playlist as something that says when it
    changed (it is asked for whole, several times a tick).
@@ -976,6 +978,16 @@ skins (`core/resources/wasabi`, from Alpaca's `defaultset`); the stand-in fonts,
 where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
+
+- 2026-12-04, catalog folders in `alpaca-library` and the core-drawn Media Library on
+  Android (`core/library`, `core/android`, `:core:shared`, `apps/android/app`). Added
+  `Read::folder` so catalog tracks (such as Android's MediaStore tracks) file their folder
+  row (`root = -1`, pruned when emptied, no SQLite schema bump) while keeping `place + name`
+  locations for playback, `Index::at`, `Index::played`, and cover loading. Passed
+  `PhoneFile.folder` through `ListedTrack` / `PhoneListing` and bumped
+  `IndexedPhoneLibrary.SHELF_VERSION` to 3 so existing phones populate Folders on next open.
+  Verified with `alpaca-library` and `alpaca-android` Rust tests, `:core:shared` JVM tests
+  against the rebuilt native library, `tools/gate.sh`, and `./gradlew gate`.
 
 - 2026-12-04, built-in Rust music sources wired into the Android app (`apps/android/app`,
   `:backend:media3`). Added `ResolvedStream` + `streamMedia3Backend` in `:backend:media3`

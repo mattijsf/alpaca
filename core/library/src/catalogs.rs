@@ -111,14 +111,14 @@ impl Index {
     }
 
     /// The tracks the index has of the catalog with the row `catalog`: each id there with
-    /// its row.
-    pub(crate) fn listed(&self, catalog: i64) -> Result<Vec<(String, i64)>, String> {
+    /// its row and folder row.
+    pub(crate) fn listed(&self, catalog: i64) -> Result<Vec<(String, i64, i64)>, String> {
         let mut asked = self
             .db
-            .prepare_cached("SELECT name, id FROM track WHERE source = ?1 AND folder = 0")
+            .prepare_cached("SELECT name, id, folder FROM track WHERE source = ?1")
             .map_err(said)?;
         let rows = asked
-            .query_map([catalog], |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_map([catalog], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
             .map_err(said)?;
         rows.collect::<Result<_, _>>().map_err(said)
     }
@@ -130,30 +130,45 @@ impl Index {
     pub(crate) fn list(
         &self,
         (catalog, name): (i64, &str),
+        existing: Option<(i64, i64)>,
         read: &Read,
         now: i64,
     ) -> Result<bool, String> {
+        let folder = if read.folder.is_empty() {
+            0
+        } else {
+            self.catalog_folder(&read.folder)?
+        };
+        let moved = match existing {
+            Some((id, prev)) if prev != folder => self
+                .db
+                .prepare_cached("UPDATE track SET folder = ?1 WHERE id = ?2")
+                .and_then(|mut put| put.execute(params![folder, id]))
+                .map_err(said)?,
+            _ => 0,
+        };
         let mut put = self
             .db
             .prepare_cached(
-                "INSERT INTO track (source, name, title, artist, album, album_artist, genre,
+                "INSERT INTO track (source, folder, name, title, artist, album, album_artist, genre,
                     year, track, disc, length_ms, added)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
                  ON CONFLICT (source, folder, name) DO UPDATE SET
-                    title = ?3, artist = ?4, album = ?5, album_artist = ?6, genre = ?7,
-                    year = ?8, track = ?9, disc = ?10, length_ms = ?11
-                 WHERE track.title IS NOT ?3 COLLATE BINARY
-                    OR track.artist IS NOT ?4 COLLATE BINARY
-                    OR track.album IS NOT ?5 COLLATE BINARY
-                    OR track.album_artist IS NOT ?6 COLLATE BINARY
-                    OR track.genre IS NOT ?7 COLLATE BINARY
-                    OR track.year <> ?8 OR track.track <> ?9 OR track.disc <> ?10
-                    OR track.length_ms <> ?11",
+                    title = ?4, artist = ?5, album = ?6, album_artist = ?7, genre = ?8,
+                    year = ?9, track = ?10, disc = ?11, length_ms = ?12
+                 WHERE track.title IS NOT ?4 COLLATE BINARY
+                    OR track.artist IS NOT ?5 COLLATE BINARY
+                    OR track.album IS NOT ?6 COLLATE BINARY
+                    OR track.album_artist IS NOT ?7 COLLATE BINARY
+                    OR track.genre IS NOT ?8 COLLATE BINARY
+                    OR track.year <> ?9 OR track.track <> ?10 OR track.disc <> ?11
+                    OR track.length_ms <> ?12",
             )
             .map_err(said)?;
         let changed = put
             .execute(params![
                 catalog,
+                folder,
                 name,
                 read.title,
                 read.artist,
@@ -167,7 +182,7 @@ impl Index {
                 if read.added > 0 { read.added } else { now }
             ])
             .map_err(said)?;
-        Ok(changed > 0)
+        Ok(moved > 0 || changed > 0)
     }
 
     /// The artists the catalog with the row `catalog` lists are `artists` now, each as

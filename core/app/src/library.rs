@@ -128,6 +128,7 @@ fn read(file: &Path) -> Option<Read> {
         disc: number("disc"),
         length_ms: tags.length_ms,
         added: 0,
+        folder: String::new(),
     })
 }
 
@@ -162,6 +163,7 @@ fn page(source: &dyn MusicSource, page: u32) -> Option<Page> {
             disc: track.disc,
             length_ms: track.length_ms,
             added: 0,
+            folder: String::new(),
         };
         (track.id, read)
     });
