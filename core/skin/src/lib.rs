@@ -33,6 +33,7 @@ use walkit::draw::{DrawCmd, Rect};
 use walkit::files::{self, LayeredFiles, MemoryFiles, SkinFiles};
 use walkit::host::{Clock, SavedSettings, SkinSetup, WindowId};
 use walkit::player::Player;
+use walkit::runtime::WindowChanges;
 use walkit::SkinRuntime;
 
 use crate::fonts::Fonts;
@@ -274,36 +275,51 @@ impl Skin {
             return 0;
         }
         self.stats.steps += 1;
-        // windows that only moved keep their pixels
-        if let Some(placed) = self.runtime.take_placed_only() {
-            if placed.len() == self.windows.len()
-                && placed
-                    .iter()
-                    .all(|(id, _)| self.windows.iter().any(|w| w.id == id.0))
-            {
-                let mut old = std::mem::take(&mut self.windows);
-                for (id, rect) in placed {
-                    // every one is there: checked above
-                    let Some(at) = old.iter().position(|w| w.id == id.0) else {
-                        continue;
-                    };
-                    let mut window = old.swap_remove(at);
-                    window.rect = rect;
-                    self.windows.push(window);
+        let (partial, mut drawn) = if self.windows.is_empty() {
+            (false, self.draw_all_windows())
+        } else {
+            match self.runtime.changed_windows() {
+                WindowChanges::Nothing => {
+                    self.stats.engine_nanos += began.elapsed().as_nanos() as u64;
+                    return 0;
                 }
-                self.stats.engine_nanos += began.elapsed().as_nanos() as u64;
-                return MOVED;
+                WindowChanges::Placed if self.apply_placed_only() => {
+                    self.stats.engine_nanos += began.elapsed().as_nanos() as u64;
+                    return MOVED;
+                }
+                WindowChanges::Windows(_) => (true, self.runtime.draw_changed_windows()),
+                WindowChanges::Placed | WindowChanges::All => (false, self.draw_all_windows()),
             }
-        }
-        let ids = self.runtime.drawn_window_ids();
-        let drawn = self.runtime.draw_windows_owned();
+        };
+        let ids = if partial {
+            self.runtime.drawn_window_ids()
+        } else {
+            drawn.iter().map(|(id, _)| *id).collect()
+        };
         self.stats.engine_nanos += began.elapsed().as_nanos() as u64;
 
         let began = Instant::now();
         let mut flags = 0;
         let mut old = std::mem::take(&mut self.windows);
         let before: Vec<u32> = old.iter().map(|w| w.id).collect();
-        for (id, d) in ids.into_iter().zip(drawn) {
+        for id in ids {
+            let next = drawn
+                .iter()
+                .position(|(cid, _)| *cid == id)
+                .map(|at| drawn.swap_remove(at).1);
+            let Some(d) = next else {
+                // unchanged window: keep its pixels and draw list, only refresh its place
+                if let Some(at) = old.iter().position(|w| w.id == id.0) {
+                    let mut window = old.swap_remove(at);
+                    let rect = self.runtime.window_rect(id);
+                    if window.rect != rect {
+                        flags |= MOVED;
+                        window.rect = rect;
+                    }
+                    self.windows.push(window);
+                }
+                continue;
+            };
             // a skin's container for something it never shows comes out one pixel large
             if d.rect.width < 2 || d.rect.height < 2 {
                 continue;
@@ -363,6 +379,37 @@ impl Skin {
         }
         self.stats.draw_nanos += began.elapsed().as_nanos() as u64;
         flags
+    }
+
+    /// Updates window places in-place when only positions changed, keeping existing pixels.
+    fn apply_placed_only(&mut self) -> bool {
+        let Some(placed) = self.runtime.take_placed_only() else {
+            return false;
+        };
+        if placed.len() != self.windows.len()
+            || !placed
+                .iter()
+                .all(|(id, _)| self.windows.iter().any(|w| w.id == id.0))
+        {
+            return false;
+        }
+        let mut old = std::mem::take(&mut self.windows);
+        for (id, rect) in placed {
+            let Some(at) = old.iter().position(|w| w.id == id.0) else {
+                continue;
+            };
+            let mut window = old.swap_remove(at);
+            window.rect = rect;
+            self.windows.push(window);
+        }
+        true
+    }
+
+    /// Draws all visible windows bottom to top with their ids.
+    fn draw_all_windows(&mut self) -> Vec<(WindowId, walkit::runtime::DrawnWindow)> {
+        let ids = self.runtime.drawn_window_ids();
+        let all = self.runtime.draw_windows_owned();
+        ids.into_iter().zip(all).collect()
     }
 
     /// What the skin keeps for the next time it is worn, as it is now.

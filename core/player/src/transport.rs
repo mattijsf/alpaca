@@ -178,6 +178,7 @@ impl Player {
             &track.artist,
             track.length_ms,
         ));
+        self.playlist_changed();
         self.playlist.len() - 1
     }
 
@@ -186,6 +187,7 @@ impl Player {
     pub fn add_entry(&mut self, entry: Entry) {
         self.forget_next();
         self.playlist.push(entry);
+        self.playlist_changed();
     }
 
     /// Starts reading `entry` from `start_ms`: a file or a stream decoded at `rate`, or a
@@ -647,6 +649,7 @@ impl Player {
         };
         let (info, station, title) = (news.info.take(), news.station.take(), news.title.take());
         drop(news);
+        let changed = info.is_some() || station.is_some() || title.is_some();
         let Some(entry) = self.playlist.get_mut(self.index) else {
             return;
         };
@@ -675,6 +678,9 @@ impl Player {
                 None => title.clone(),
             };
             entry.info.tags.insert("title".into(), title);
+        }
+        if changed {
+            self.playlist_changed();
         }
     }
 }

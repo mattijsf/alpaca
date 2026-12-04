@@ -962,9 +962,11 @@ As of 2026-12-03:
 2. The library the core draws on the phones: Folders on Android now populated through
    `Read::folder` (2026-12-04); covers still to verify with real music on the Pixel, then
    iOS on the same crates.
-3. What the engine could offer, since the rest of the cost is its own: a tick that says what
-   changed without building the draw lists; the playlist as something that says when it
-   changed (it is asked for whole, several times a tick).
+3. What the engine could offer, since the rest of the cost is its own: done (2026-12-04) —
+   `alpaca-player` + `SkinPlayer` now expose `playlist_version()` so `walkit` caches the
+   playlist per change instead of reading it whole on every tick, and `alpaca-skin`
+   (`Skin::step`) now uses `walkit`'s `changed_windows()` / `draw_changed_windows()` to skip
+   unchanged windows.
 4. Milkdrop's cost further: the rest is projectM's arithmetic and the system's OpenGL,
    which a shell cannot reach. What was tried and is not worth it is in the log, ANGLE
    included. Left: a Metal renderer for projectM, which is a port of its own.
@@ -978,6 +980,15 @@ skins (`core/resources/wasabi`, from Alpaca's `defaultset`); the stand-in fonts,
 where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
+
+- 2026-12-04, wired `walkit`'s change-only window draws and playlist version caching into
+  Alpaca (`core/player`, `core/app/src/skin_player.rs`, `core/skin/src/lib.rs`).
+  `Player::playlist_version` now bumps on every playlist or entry title/length mutation and
+  is exposed through `SkinPlayer::playlist_version`, so `walkit` reads the playlist once per
+  change instead of cloning it every tick and row. `Skin::step` now queries
+  `SkinRuntime::changed_windows()` (`Nothing` / `Placed` / `Windows` / `All`) and calls
+  `draw_changed_windows()` so unchanged windows keep their pixels without diffing. Verified
+  with `alpaca-player`, `alpaca-skin`, `alpaca-app` tests, and full `tools/gate.sh`.
 
 - 2026-12-04, catalog folders in `alpaca-library` and the core-drawn Media Library on
   Android (`core/library`, `core/android`, `:core:shared`, `apps/android/app`). Added

@@ -176,6 +176,7 @@ pub fn alpaca_player::Player::vu(&self) -> (i32, i32)
 pub fn alpaca_player::Player::waveform(&self) -> alloc::vec::Vec<f32>
 impl alpaca_player::Player
 pub fn alpaca_player::Player::new(alpaca_player::device::Open) -> alpaca_player::Player
+pub fn alpaca_player::Player::playlist_version(&self) -> u64
 pub fn alpaca_player::Player::silent() -> alpaca_player::Player
 impl core::ops::drop::Drop for alpaca_player::Player
 pub fn alpaca_player::Player::drop(&mut self)
