@@ -40,6 +40,9 @@ class CoreLibraryView(
     /** What the system bars and the keyboard take of the window, as it was last told. */
     private val bars = Rect()
 
+    /** Extra bottom scroll padding (in pixels) when content extends behind the gesture bar. */
+    private var bottomPad = 0
+
     /** What they take of this view: none where a parent keeps the view clear of them. */
     private val insets = Rect()
     private val fill = Paint()
@@ -79,10 +82,12 @@ class CoreLibraryView(
         top: Int,
         right: Int,
         bottom: Int,
+        bottomScrollPad: Int = 0,
     ) {
         val next = Rect(left, top, right, bottom)
-        if (next == bars) return
+        if (next == bars && bottomPad == bottomScrollPad) return
         bars.set(next)
+        bottomPad = bottomScrollPad
         resize()
     }
 
@@ -144,7 +149,7 @@ class CoreLibraryView(
         )
         val w = (width - insets.left - insets.right).coerceAtLeast(0)
         val h = (height - insets.top - insets.bottom).coerceAtLeast(0)
-        if (w > 0 && h > 0) screen.size(w, h, resources.displayMetrics.density)
+        if (w > 0 && h > 0) screen.size(w, h, resources.displayMetrics.density, bottomPad)
         invalidate()
     }
 

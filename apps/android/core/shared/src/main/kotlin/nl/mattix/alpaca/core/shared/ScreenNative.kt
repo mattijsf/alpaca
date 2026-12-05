@@ -25,6 +25,7 @@ internal object ScreenNative {
         width: Int,
         height: Int,
         density: Float,
+        bottomInset: Int,
     )
 
     @JvmStatic external fun screenTouch(

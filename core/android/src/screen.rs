@@ -235,12 +235,17 @@ pub fn screen_size<'l>(
     w: jint,
     h: jint,
     density: jfloat,
+    bottom_inset: jint,
 ) {
     env.with_env(|_env| {
         with(held, |screen| {
             screen.scale = density.max(0.5);
             let units = |pixels: jint| (pixels as f32 / screen.scale).floor() as i32;
             screen.window.browser.set_size(units(w), units(h));
+            screen
+                .window
+                .browser
+                .set_bottom_inset(units(bottom_inset).max(0));
         })
     })
     .resolve::<ThrowRuntimeExAndDefault>();

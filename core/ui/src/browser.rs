@@ -82,10 +82,10 @@ const TILES_PART: f32 = 0.66;
 /// Overflow menu, Close), collapsible search bar, horizontal filter chip strip on root
 /// views, full-bleed list, and a slim status footer.
 const NAV: i32 = 54;
-const SEARCH: i32 = 48;
-const BAR_FIELD: i32 = 38;
-const CHIPS_H: i32 = 44;
-const CHIP_H: i32 = 32;
+pub(super) const SEARCH: i32 = 48;
+pub(super) const BAR_FIELD: i32 = 38;
+pub(super) const CHIPS_H: i32 = 44;
+pub(super) const CHIP_H: i32 = 32;
 const CHIP_GAP: i32 = 8;
 const BACK: i32 = 38;
 const CLOSE_BTN: i32 = 34;
@@ -93,8 +93,6 @@ const NAV_BTN_GAP: i32 = 8;
 const COMPACT_HEAD: i32 = 112;
 const COMPACT_HEAD_COVER: i32 = 84;
 const HEAD_PILL_H: i32 = 30;
-const STATUS: i32 = 26;
-const FOOT_BOTTOM: i32 = 8;
 const SIDES: i32 = 16;
 const MENU_W: i32 = 196;
 const MENU_ROW_H: i32 = 46;
@@ -345,10 +343,29 @@ pub struct Browser {
     pub(crate) sources: Vec<Chip>,
     /// Horizontal scroll offset of the compact filter chip strip, in units.
     pub(crate) chip_scroll: f32,
-    /// Active horizontal drag on the compact filter chip strip: `(start_x, start_scroll, dragged)`.
-    pub(crate) chip_touch: Option<(f32, f32, bool)>,
+    /// Active horizontal drag on the compact filter chip strip.
+    pub(crate) chip_touch: Option<finger::ChipTouch>,
+    /// Active horizontal fling inertia on the compact filter chip strip: `(speed, at)`.
+    pub(crate) chip_fling: Option<(f32, Instant)>,
+    /// Smoothly gliding active chip pill indicator between tabs.
+    pub(crate) chip_pill_anim: Option<finger::ChipPillAnim>,
+    /// Smoothly auto-scrolling the chip strip to keep a tapped chip in view.
+    pub(crate) chip_scroll_anim: Option<(f32, f32, Instant)>,
     /// Whether the collapsible search bar is currently expanded in compact mode.
     pub(crate) search_open: bool,
+    /// Animated expand/collapse progress (0.0..=1.0) of the compact search bar.
+    pub(crate) search_progress: f32,
+    /// Active search bar expand/collapse animation: `(from, to, started)`.
+    pub(crate) search_anim: Option<(f32, f32, Instant)>,
+    /// Last menu shown (kept while fading out after `menu` becomes `None`).
+    pub(crate) menu_shown: Option<Menu>,
+    /// Animated pop-in / fade-out progress (0.0..=1.0) of the compact menu.
+    pub(crate) menu_progress: f32,
+    /// Active menu animation: `(from, to, started)`.
+    pub(crate) menu_anim: Option<(f32, f32, Instant)>,
+    /// Extra bottom scroll padding (in units) for compact edge-to-edge scrolling behind
+    /// the system gesture indicator.
+    bottom_inset: i32,
 }
 
 impl Browser {
@@ -407,7 +424,16 @@ impl Browser {
             sources: Vec::new(),
             chip_scroll: 0.0,
             chip_touch: None,
+            chip_fling: None,
+            chip_pill_anim: None,
+            chip_scroll_anim: None,
             search_open: false,
+            search_progress: 0.0,
+            search_anim: None,
+            menu_shown: None,
+            menu_progress: 0.0,
+            menu_anim: None,
+            bottom_inset: 0,
         }
     }
 
@@ -421,9 +447,17 @@ impl Browser {
         self.tracks.set_more(compact);
         (self.front, self.touch, self.fling, self.transition) = (Pane::Side, None, None, None);
         self.menu = None;
+        self.menu_shown = None;
+        self.menu_progress = 0.0;
+        self.menu_anim = None;
         self.back_held = None;
         self.chip_touch = None;
+        self.chip_fling = None;
+        self.chip_pill_anim = None;
+        self.chip_scroll_anim = None;
         self.search_open = false;
+        self.search_progress = 0.0;
+        self.search_anim = None;
         self.set_searching(false);
         if compact {
             let root = self.root_pane();
@@ -431,6 +465,16 @@ impl Browser {
         }
         let (w, h) = self.size;
         self.set_size(w, h);
+    }
+
+    /// Sets extra bottom scroll padding (in units) for compact lists so content scrolls
+    /// underneath a system navigation/gesture bar while clearing it at the bottom.
+    pub fn set_bottom_inset(&mut self, inset: i32) {
+        let inset = inset.max(0);
+        self.bottom_inset = inset;
+        for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
+            self.list_mut(pane).set_bottom_inset(inset);
+        }
     }
 
     /// Sets the filter chips and source switcher items for direct browsing in compact mode.
@@ -464,16 +508,54 @@ impl Browser {
         self.front == self.root_pane()
     }
 
-    /// Whether the compact filter chip strip is currently visible.
-    pub(crate) fn chips_visible(&self) -> bool {
-        self.compact && self.has_chips() && self.at_root() && !self.search_open
+    /// Whether the current view has a filter chip strip (ignoring search open state).
+    pub(crate) fn has_root_chips(&self) -> bool {
+        self.compact && self.has_chips() && self.at_root()
     }
 
-    /// Height of the compact top chrome (nav + optional search + optional filter chips).
+    /// Whether the compact filter chip strip is currently interactive.
+    pub(crate) fn chips_visible(&self) -> bool {
+        self.has_root_chips() && !self.search_open
+    }
+
+    /// Height of the compact top chrome (nav + smoothly interpolated chips/search bar).
     pub(crate) fn compact_top(&self) -> i32 {
-        let search = if self.search_open { SEARCH } else { 0 };
-        let chips = if self.chips_visible() { CHIPS_H } else { 0 };
-        NAV + search + chips
+        let t = self.search_progress;
+        let chrome = if self.has_root_chips() {
+            (CHIPS_H as f32 * (1.0 - t) + SEARCH as f32 * t).round() as i32
+        } else {
+            (SEARCH as f32 * t).round() as i32
+        };
+        NAV + chrome
+    }
+
+    /// Opens a compact dropdown menu with a pop-in transition.
+    pub(crate) fn open_menu(&mut self, menu: Menu) {
+        self.menu = Some(menu);
+        self.menu_shown = Some(menu);
+        self.menu_progress = 0.0;
+        self.menu_anim = Some((0.0, 1.0, Instant::now()));
+    }
+
+    /// Closes the compact dropdown menu with a quick fade-out transition.
+    pub(crate) fn close_menu(&mut self) {
+        if self.menu.take().is_some() && self.menu_progress > 0.01 {
+            self.menu_anim = Some((self.menu_progress, 0.0, Instant::now()));
+        }
+    }
+
+    /// Expands or collapses the compact search bar, optionally animating the transition.
+    pub(crate) fn set_search_open(&mut self, open: bool, animate: bool) {
+        self.search_open = open;
+        let target = if open { 1.0 } else { 0.0 };
+        if animate && self.compact {
+            if (self.search_progress - target).abs() > 0.01 {
+                self.search_anim = Some((self.search_progress, target, Instant::now()));
+            }
+        } else {
+            self.search_progress = target;
+            self.search_anim = None;
+        }
     }
 
     /// Whether the window is laid out for a phone.
@@ -534,7 +616,7 @@ impl Browser {
             return false;
         }
         (self.front, self.focus) = (root, root);
-        self.menu = None;
+        self.close_menu();
         self.set_searching(false);
         self.start_transition(-1.0);
         true
@@ -714,7 +796,7 @@ impl Browser {
             } else {
                 0
             };
-            let high = (h - top - STATUS - FOOT_BOTTOM - head).max(0);
+            let high = (h - top - head).max(0);
             return Rect::new(0, top + head, w, high);
         }
         let left = PAD + SIDE_W + GAP;
@@ -838,9 +920,9 @@ impl Browser {
         )
     }
 
-    /// The horizontal filter chip strip box, when visible.
+    /// The horizontal filter chip strip box, when present on a root view.
     pub(crate) fn chips_rect(&self) -> Rect {
-        if !self.chips_visible() {
+        if !self.has_root_chips() {
             return Rect::default();
         }
         Rect::new(0, NAV, self.size.0, CHIPS_H)
@@ -863,17 +945,24 @@ impl Browser {
         (total - self.size.0).max(0) as f32
     }
 
-    /// Box of filter chip `index` inside the chip strip.
-    pub(crate) fn chip_rect(&self, index: usize) -> Rect {
-        if !self.chips_visible() || index >= self.chips.len().min(MAX_CHIPS) {
-            return Rect::default();
-        }
-        let mut x = SIDES - self.chip_scroll.round() as i32;
+    /// Unscrolled `(x, width)` of filter chip `index` in content coordinates.
+    pub(crate) fn chip_content_span(&self, index: usize) -> (f32, f32) {
+        let mut x = SIDES;
         for i in 0..index {
             x += self.chip_width(i) + CHIP_GAP;
         }
+        (x as f32, self.chip_width(index) as f32)
+    }
+
+    /// Box of filter chip `index` inside the chip strip.
+    pub(crate) fn chip_rect(&self, index: usize) -> Rect {
+        if !self.has_root_chips() || index >= self.chips.len().min(MAX_CHIPS) {
+            return Rect::default();
+        }
+        let (cx, cw) = self.chip_content_span(index);
+        let x = (cx - self.chip_scroll).round() as i32;
         let top = NAV + (CHIPS_H - CHIP_H) / 2;
-        Rect::new(x, top, self.chip_width(index), CHIP_H)
+        Rect::new(x, top, cw as i32, CHIP_H)
     }
 
     /// The button inside the compact search field that clears what is typed (or closes search).
@@ -921,9 +1010,9 @@ impl Browser {
         )
     }
 
-    /// How many rows the open compact overflow menu has.
-    pub(crate) fn menu_count(&self) -> usize {
-        match self.menu {
+    /// How many rows a given compact overflow/source menu has.
+    pub(crate) fn menu_count_for(&self, menu: Option<Menu>) -> usize {
+        match menu {
             Some(Menu::Track { .. }) => 2,
             Some(Menu::Bar) => {
                 if self.extra.is_some() {
@@ -937,15 +1026,21 @@ impl Browser {
         }
     }
 
-    /// The box of the compact overflow dropdown menu, anchored under its trigger.
-    pub(crate) fn menu_rect(&self) -> Rect {
-        let Some(menu) = self.menu else {
+    /// How many rows the open compact overflow menu has.
+    pub(crate) fn menu_count(&self) -> usize {
+        self.menu_count_for(self.menu)
+    }
+
+    /// The box of `menu`, anchored under its trigger.
+    pub(crate) fn menu_rect_for(&self, menu: Option<Menu>) -> Rect {
+        let Some(menu) = menu else {
             return Rect::default();
         };
-        if !self.compact || self.menu_count() == 0 {
+        let count = self.menu_count_for(Some(menu));
+        if !self.compact || count == 0 {
             return Rect::default();
         }
-        let rows = self.menu_count() as i32;
+        let rows = count as i32;
         let h = rows * MENU_ROW_H + 2 * MENU_PAD;
         let w = MENU_W.min(self.size.0 - 2 * SIDES);
         let (left, top) = match menu {
@@ -953,25 +1048,30 @@ impl Browser {
             Menu::Sources => (SIDES, NAV),
             Menu::Track { y, .. } => {
                 let min_top = self.compact_top();
-                let max_top = (self.size.1 - FOOT_BOTTOM - STATUS - h).max(min_top);
+                let max_top = (self.size.1 - self.bottom_inset - 8 - h).max(min_top);
                 (self.size.0 - SIDES - w, (y - h / 2).clamp(min_top, max_top))
             }
         };
         Rect::new(left, top, w, h)
     }
 
-    /// The box of row `index` inside the open compact overflow menu.
-    pub(crate) fn menu_item_rect(&self, index: usize) -> Rect {
-        let menu = self.menu_rect();
-        if menu.width == 0 || index >= self.menu_count() {
+    /// The box of row `index` inside `menu`.
+    pub(crate) fn menu_item_rect_for(&self, menu: Option<Menu>, index: usize) -> Rect {
+        let rect = self.menu_rect_for(menu);
+        if rect.width == 0 || index >= self.menu_count_for(menu) {
             return Rect::default();
         }
         Rect::new(
-            menu.left,
-            menu.top + MENU_PAD + index as i32 * MENU_ROW_H,
-            menu.width,
+            rect.left,
+            rect.top + MENU_PAD + index as i32 * MENU_ROW_H,
+            rect.width,
             MENU_ROW_H,
         )
+    }
+
+    /// The box of row `index` inside the open compact overflow menu.
+    pub(crate) fn menu_item_rect(&self, index: usize) -> Rect {
+        self.menu_item_rect_for(self.menu, index)
     }
 
     fn button_rect(&self, play: bool) -> Rect {
@@ -1232,8 +1332,8 @@ impl Browser {
         }
         let pressed = self.pressed.take();
         self.back_held = None;
-        if let Some((_, _, dragged)) = self.chip_touch.take() {
-            if dragged {
+        if let Some(ct) = self.chip_touch.take() {
+            if ct.dragged {
                 return Outcome::Changed;
             }
         }
@@ -1361,11 +1461,38 @@ impl Browser {
         }
     }
 
+    fn lift_chip(&mut self, i: usize) -> Outcome {
+        let Some(chip) = self.chips.get(i).cloned() else {
+            return Outcome::Changed;
+        };
+        let old_idx = self
+            .chips
+            .iter()
+            .position(|c| Some(c.row) == self.side.chosen());
+        self.set_searching(false);
+        self.side.pick_alone(chip.row);
+        self.front = self.root_pane();
+        self.focus = self.front;
+        if old_idx != Some(i) {
+            let dir = if old_idx.is_some_and(|old| i < old) {
+                -1.0
+            } else {
+                1.0
+            };
+            self.start_transition(dir);
+            if let Some(old) = old_idx {
+                self.start_chip_pill_anim(old, i);
+            }
+            self.scroll_chip_into_view(i);
+        }
+        Outcome::Picked(Pane::Side)
+    }
+
     fn lift(&mut self, x: i32, y: i32) -> Outcome {
         let pressed = self.pressed.take();
         self.back_held = None;
-        if let Some((_, _, dragged)) = self.chip_touch.take() {
-            if dragged {
+        if let Some(ct) = self.chip_touch.take() {
+            if ct.dragged {
                 return Outcome::Changed;
             }
         }
@@ -1389,7 +1516,7 @@ impl Browser {
                 }
                 Some(Hit::More(row)) if pane == Pane::Tracks => {
                     self.set_searching(false);
-                    self.menu = Some(Menu::Track { row, y });
+                    self.open_menu(Menu::Track { row, y });
                     Outcome::Changed
                 }
                 Some(Hit::Fold(row)) => Outcome::Folded(pane, row),
@@ -1407,7 +1534,7 @@ impl Browser {
         }
         if let Some(menu) = self.menu {
             let spot = self.spot(x, y);
-            self.menu = None;
+            self.close_menu();
             return self.lift_menu(menu, pressed, spot);
         }
         match pressed {
@@ -1415,17 +1542,17 @@ impl Browser {
             Some(Spot::Close) => Outcome::Close,
             Some(Spot::Overflow) => {
                 self.set_searching(false);
-                self.menu = Some(Menu::Bar);
+                self.open_menu(Menu::Bar);
                 Outcome::Changed
             }
             Some(Spot::Source) => {
                 self.set_searching(false);
-                self.menu = Some(Menu::Sources);
+                self.open_menu(Menu::Sources);
                 Outcome::Changed
             }
             Some(Spot::SearchToggle) => {
                 if self.search_open {
-                    self.search_open = false;
+                    self.set_search_open(false, true);
                     self.set_searching(false);
                     if !self.field.text().is_empty() {
                         self.field = Field::default();
@@ -1433,21 +1560,12 @@ impl Browser {
                     }
                     Outcome::Changed
                 } else {
-                    self.search_open = true;
+                    self.set_search_open(true, true);
                     self.set_searching(true);
                     Outcome::Write
                 }
             }
-            Some(Spot::Chip(i)) => {
-                if let Some(chip) = self.chips.get(i).cloned() {
-                    self.set_searching(false);
-                    self.side.pick_alone(chip.row);
-                    self.front = self.root_pane();
-                    self.focus = self.front;
-                    return Outcome::Picked(Pane::Side);
-                }
-                Outcome::Changed
-            }
+            Some(Spot::Chip(i)) => self.lift_chip(i),
             Some(Spot::Back) => {
                 self.back();
                 Outcome::Changed
@@ -1459,7 +1577,7 @@ impl Browser {
                 if had_text {
                     Outcome::Typed
                 } else {
-                    self.search_open = false;
+                    self.set_search_open(false, true);
                     Outcome::Changed
                 }
             }
@@ -1522,7 +1640,7 @@ impl Browser {
         // a phone's Back closes an open overflow menu, goes one list back, or closes the window
         if key == "back" {
             if self.menu.is_some() {
-                self.menu = None;
+                self.close_menu();
                 return Outcome::Changed;
             }
             return if self.back() {
@@ -1612,7 +1730,7 @@ impl Browser {
         if self.compact {
             let active = !self.field.text().is_empty();
             if active {
-                self.search_open = true;
+                self.set_search_open(true, false);
             }
             self.set_searching(active);
             if self.front == Pane::Side && active {

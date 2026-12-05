@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -67,8 +68,13 @@ fun CoreLibrary(
         val left = insets.getLeft(density, direction)
         val top = insets.getTop(density)
         val right = insets.getRight(density, direction)
-        val bottom = insets.getBottom(density)
-        val imeOpen = WindowInsets.ime.getBottom(density) > 0
+        val imeBottom = WindowInsets.ime.getBottom(density)
+        val navBottom = WindowInsets.navigationBars.getBottom(density)
+        val imeOpen = imeBottom > 0
+        // When the keyboard is closed, let the list extend behind the bottom gesture bar
+        // and pass navBottom as scroll padding so the last item clears the gesture pill.
+        val bottom = if (imeOpen) imeBottom else 0
+        val bottomPad = if (imeOpen) 0 else navBottom
         val playingUri = vm.state.currentTrack?.uri
         val playingActive = vm.state.transport == Transport.Playing
         AndroidView(
@@ -87,7 +93,7 @@ fun CoreLibrary(
                 }.also { view = it }
             },
             update = {
-                it.inset(left, top, right, bottom)
+                it.inset(left, top, right, bottom, bottomPad)
                 it.keyboardOpen(imeOpen)
                 it.playing(playingUri, playingActive)
             },

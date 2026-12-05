@@ -981,11 +981,19 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
-- 2026-12-05, deduplicated the mobile Media Library source switcher (`core/browse/src/laid.rs`,
-  `core/ui/src/browser/draw.rs`, `core/android/src/screen.rs`). With only local music present,
-  the top-left nav bar shows the plain `Library` title instead of a redundant source dropdown;
-  when external sources are connected, the switcher lists `All Sources`, `This Phone` (normalizing
-  the raw `phone` catalog key), and each connected source.
+- 2026-12-05, polished the mobile Media Library (`core/browse/src/laid.rs`,
+  `core/browse/src/art.rs`, `core/ui/src/paint.rs`, `core/ui/src/list.rs`,
+  `core/ui/src/browser.rs`, `core/ui/src/browser/draw.rs`, `core/ui/src/browser/finger.rs`,
+  `core/android/src/screen.rs`, `WinampScreen.kt`, `CoreLibrary.kt`, `CoreLibraryView.kt`,
+  `LibraryScreen.kt`, `ScreenNative.kt`). Deduplicated the source switcher (plain `Library`
+  title for a single local source; `All Sources`, `This Phone`, and external sources when
+  multiple sources exist); removed the compact bottom status bar so lists scroll edge-to-edge
+  behind the gesture pill with bottom scroll padding; added interior scanline fast paths to
+  `gradient()` and `image()` for smooth 2-column album grid scrolling; kept a consistent cover
+  cache size in compact mode so switching between Albums and Tracks reuses cached covers
+  without reloading; added horizontal fling inertia to the filter chip strip; and added smooth
+  transitions for screen enter/exit, gliding active chip pill, directional tab slides,
+  crossfading search bar, and popover dropdown menus.
 
 - 2026-12-05, redesigned mobile Media Library navigation with filter chips, source switcher,
   collapsible search, full-bleed lists, bold 2-column album art grid, and editorial split
