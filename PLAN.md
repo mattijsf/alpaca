@@ -981,6 +981,13 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-05, moved built-in music source settings UI into `mobile/shared-ui`
+  (`SourceSettingsScreen.kt`, `Models.kt`, `MobileCoreBridge.kt`, `AndroidMobileBridge.kt`,
+  `BuiltinSourcePage.kt`) and removed the superseded CPU-drawn `CoreLibraryView.kt` and
+  `PhoneCovers.kt`. Built-in source account status, form/browser sign-in, source settings
+  toggles/choices, and source removal now render from shared Compose Multiplatform
+  `commonMain` code for both Android and iOS.
+
 - 2026-12-05, built the shared 120 Hz Compose Multiplatform mobile UI (`mobile/shared-ui`,
   `apps/android/core/shared/build.gradle.kts`, `AndroidMobileBridge.kt`, `CoreLibrary.kt`,
   `WinampScreen.kt`). `mobile/shared-ui` compiles for `android`, `iosArm64`, and

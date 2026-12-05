@@ -111,6 +111,71 @@ data class PlayTrackVm(
     @SerialName("length_ms") val lengthMs: Int,
 )
 
+/** Party-agnostic view model for Preferences -> Music Sources. */
+@Serializable
+data class SourcesVm(
+    val addable: List<SourceDescriptorVm> = emptyList(),
+    val added: List<AddedSourceVm> = emptyList(),
+)
+
+@Serializable
+data class SourceDescriptorVm(
+    val id: String,
+    val name: String,
+)
+
+@Serializable
+data class AddedSourceVm(
+    val id: String,
+    val name: String,
+    @SerialName("signed_in") val signedIn: Boolean = false,
+    @SerialName("account_name") val accountName: String? = null,
+    @SerialName("sign_in_fields") val signInFields: List<SignInFieldVm> = emptyList(),
+    val settings: List<SourceSettingVm> = emptyList(),
+)
+
+@Serializable
+data class SignInFieldVm(
+    val id: String,
+    val label: String,
+    val placeholder: String = "",
+    val secret: Boolean = false,
+    val value: String = "",
+)
+
+@Serializable
+data class SourceSettingVm(
+    val id: String,
+    val label: String,
+    val value: SettingValueVm,
+)
+
+@Serializable
+sealed interface SettingValueVm {
+    @Serializable
+    @SerialName("toggle")
+    data class Toggle(val on: Boolean) : SettingValueVm
+
+    @Serializable
+    @SerialName("choice")
+    data class Choice(
+        val picked: String,
+        val options: List<List<String>>,
+    ) : SettingValueVm
+
+    @Serializable
+    @SerialName("text")
+    data class Text(val text: String) : SettingValueVm
+}
+
+@Serializable
+data class SettingsVm(
+    @SerialName("core_library") val coreLibrary: Boolean = true,
+    @SerialName("album_order") val albumOrder: String = "title",
+    val shuffle: Boolean = false,
+    val repeat: String = "off",
+)
+
 /** Actions sent from shared UI into `core/mobile`. */
 @Serializable
 sealed interface MobileAction {
@@ -169,6 +234,40 @@ sealed interface MobileAction {
     @Serializable
     @SerialName("enqueue_all")
     data object EnqueueAll : MobileAction
+
+    @Serializable
+    @SerialName("add_source")
+    data class AddSource(val id: String) : MobileAction
+
+    @Serializable
+    @SerialName("remove_source")
+    data class RemoveSource(val id: String) : MobileAction
+
+    @Serializable
+    @SerialName("sign_in_form")
+    data class SignInForm(
+        val id: String,
+        val fields: List<List<String>>,
+    ) : MobileAction
+
+    @Serializable
+    @SerialName("sign_out")
+    data class SignOut(val id: String) : MobileAction
+
+    @Serializable
+    @SerialName("set_source_setting")
+    data class SetSourceSetting(
+        val id: String,
+        @SerialName("setting_id") val settingId: String,
+        val value: String,
+    ) : MobileAction
+
+    @Serializable
+    @SerialName("set_setting")
+    data class SetSetting(
+        val key: String,
+        val value: String,
+    ) : MobileAction
 }
 
 /** Side effects emitted by `core/mobile` for the thin OS shell (Android / iOS) to execute. */
