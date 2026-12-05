@@ -21,6 +21,8 @@ import nl.mattix.alpaca.mobile.MobileAction
 import nl.mattix.alpaca.mobile.MobileCoreBridge
 import nl.mattix.alpaca.mobile.MobileEffect
 import nl.mattix.alpaca.mobile.MobileJson
+import nl.mattix.alpaca.mobile.SettingsVm
+import nl.mattix.alpaca.mobile.SourcesVm
 import nl.mattix.alpaca.mobile.TrackRowVm
 import nl.mattix.alpaca.state.BuiltinSourceRegistry
 import uniffi.alpaca_mobile_ffi.AlpacaMobileSession
@@ -50,6 +52,10 @@ class AndroidMobileBridge(
     }
 
     override fun libraryVm(): LibraryVm = MobileJson.decodeFromString(session.libraryVmJson())
+
+    override fun sourcesVm(): SourcesVm = MobileJson.decodeFromString(session.sourcesVmJson())
+
+    override fun settingsVm(): SettingsVm = MobileJson.decodeFromString(session.settingsVmJson())
 
     override fun albumsPage(
         offset: Int,

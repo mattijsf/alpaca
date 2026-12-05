@@ -36,9 +36,14 @@ class CoverCache(
     private val loader: CoverLoader,
     private val maxEntries: Int = 180,
 ) {
-    private val cache = LinkedHashMap<String, ImageBitmap?>(maxEntries, 0.75f, true)
+    private val cache = LinkedHashMap<String, ImageBitmap?>()
 
-    fun peek(location: String): ImageBitmap? = cache[location]
+    fun peek(location: String): ImageBitmap? {
+        if (!cache.containsKey(location)) return null
+        val value = cache.remove(location)
+        cache[location] = value
+        return value
+    }
 
     fun hasEntry(location: String): Boolean = cache.containsKey(location)
 
@@ -46,7 +51,7 @@ class CoverCache(
         location: String,
         sizePx: Int = 320,
     ): ImageBitmap? {
-        if (cache.containsKey(location)) return cache[location]
+        if (cache.containsKey(location)) return peek(location)
         val loaded =
             withContext(Dispatchers.Default) {
                 runCatching { loader.load(location, sizePx) }.getOrNull()

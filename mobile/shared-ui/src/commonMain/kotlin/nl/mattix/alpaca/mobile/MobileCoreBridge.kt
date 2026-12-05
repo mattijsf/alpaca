@@ -28,6 +28,10 @@ interface MobileCoreBridge {
 
     fun libraryVm(): LibraryVm
 
+    fun sourcesVm(): SourcesVm
+
+    fun settingsVm(): SettingsVm
+
     fun albumsPage(
         offset: Int,
         limit: Int,
