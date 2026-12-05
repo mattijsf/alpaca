@@ -38,8 +38,9 @@ impl List {
         let high = self.row_height();
         let (x, y) = (at.left as f32, at.top as f32);
         let (w, h) = (at.width as f32, at.height as f32);
-        let card_radius = if self.touch { 12.0 } else { 6.0 };
-        out.fill(x, y, w, h, card_radius, p.card);
+        // On touch screens, lists are full-bleed on the window surface (no outer card box).
+        let card_bg = if self.touch { Color(0) } else { p.card };
+        out.fill(x, y, w, h, 6.0, card_bg);
         let spans = self.spans(at.width);
         if self.titled() {
             self.draw_head(out, at, p, over, &spans);
@@ -78,7 +79,7 @@ impl List {
                 (false, _, false) => Color(0),
             };
             self.draw_row_back(out, (x, top, w, high as f32), back);
-            let bright = chosen && lit;
+            let bright = !self.touch && chosen && lit;
             // the picture, or the place of one
             let has = self.pictured() && there;
             let like = self.pictured_as(index);
@@ -168,7 +169,7 @@ impl List {
     /// Background pill behind a row.
     fn draw_row_back(&self, out: &mut Pen, (x, top, w, high): (f32, f32, f32, f32), back: Color) {
         if self.touch {
-            out.fill(x + 6.0, top + 2.0, w - 12.0, high - 4.0, 8.0, back);
+            out.fill(x + 8.0, top + 2.0, w - 16.0, high - 4.0, 10.0, back);
         } else {
             out.fill(
                 x + 3.0,
@@ -194,7 +195,7 @@ impl List {
         let side = self.side() as f32;
         let edge = (self.row_height() as f32 - side) / 2.0;
         let round = if self.side() > THUMB { 4.0 } else { 3.0 };
-        let inset = if self.touch { 14 } else { INSET };
+        let inset = if self.touch { 16 } else { INSET };
         let at = (x + inset as f32, top + edge);
         Self::draw_cover(out, p, (at.0, at.1, side, round), (has, shown), name);
     }
@@ -241,7 +242,7 @@ impl List {
         (there, bright, marked, main): (bool, bool, bool, usize),
     ) {
         let said = |at: usize| cells.get(at).map_or("", String::as_str);
-        let inset = if self.touch { 14 } else { INSET };
+        let inset = if self.touch { 16 } else { INSET };
         let from = x + (inset + self.lead()) as f32;
         let end = if self.touch && self.more {
             x + w - MORE_W as f32 - 2.0
@@ -390,18 +391,23 @@ impl List {
         let (_, nudge) = self.top(at.height);
         let (across, wide, high) = (self.across(), self.tile_width(), self.row_height());
         let side = self.tile_picture() as f32;
+        let tile_edge = if self.touch { 8 } else { 0 };
         for n in 0..self.drawn(at.height) {
             let (index, there) = (first + n, n < showing);
             let cells = if there { row(index) } else { Vec::new() };
-            let left = (rows.left + (n % across) as i32 * wide) as f32;
+            let left = (rows.left + tile_edge + (n % across) as i32 * wide) as f32;
             let top = (rows.top + (n / across) as i32 * high) as f32 - nudge;
             let chosen = there && self.is_picked(index);
             let under = there && over.and_then(Hit::row) == Some(index);
-            let back = match (chosen, lit, under) {
-                (true, true, _) => p.accent,
-                (true, false, _) => p.select,
-                (false, _, true) => p.hover,
-                (false, _, false) => Color(0),
+            let back = if self.touch {
+                Color(0)
+            } else {
+                match (chosen, lit, under) {
+                    (true, true, _) => p.accent,
+                    (true, false, _) => p.select,
+                    (false, _, true) => p.hover,
+                    (false, _, false) => Color(0),
+                }
             };
             let (w, h) = (wide as f32 - 4.0, high as f32 - 4.0);
             out.fill(left + 2.0, top + 2.0, w, h, 6.0, back);
@@ -411,7 +417,8 @@ impl List {
             let pad = TILE_PAD as f32;
             // a tile with no picture, or none yet, has a record in its place
             let bare = shown.as_ref().is_some_and(Option::is_none);
-            let square = (left + pad, top + pad, side, 5.0);
+            let round = if self.touch { 12.0 } else { 5.0 };
+            let square = (left + pad, top + pad, side, round);
             Self::draw_cover(
                 out,
                 p,
@@ -432,7 +439,7 @@ impl List {
             } else {
                 Icon::blank(out);
             }
-            let bright = chosen && lit;
+            let bright = !self.touch && chosen && lit;
             let said = |cell: usize| cells.get(cell).map_or("", String::as_str);
             let (ink, dim) = if bright {
                 (p.knob, p.knob)

@@ -133,6 +133,9 @@ impl Browser {
         if self.compact && self.pressed == Some(super::Spot::Back) {
             self.back_held = Some(at);
         }
+        if self.chips_visible() && super::inside(self.chips_rect(), x as i32, y as i32) {
+            self.chip_touch = Some((x, self.chip_scroll, false));
+        }
         if let Some(pane) = self.touch.as_ref().map(|touch| touch.pane) {
             let mut touch = Touch::new(pane, y, self.list(pane).offset(), at);
             touch.scrolled = thrown;
@@ -154,6 +157,19 @@ impl Browser {
         scale: f32,
         at: Instant,
     ) -> Outcome {
+        if let Some((start_x, start_scroll, dragged)) = self.chip_touch.as_mut() {
+            let dx = *start_x - x;
+            if !*dragged && dx.abs() >= SLOP {
+                *dragged = true;
+            }
+            if *dragged {
+                let next = (*start_scroll + dx).clamp(0.0, self.chip_reach());
+                let moved = (next - self.chip_scroll).abs() > 0.1;
+                self.chip_scroll = next;
+                return changed(moved);
+            }
+            return Outcome::Nothing;
+        }
         let Some(touch) = self.touch.as_mut() else {
             return self.drag(fonts, x as i32, y as i32, scale);
         };

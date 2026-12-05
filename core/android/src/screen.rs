@@ -600,12 +600,27 @@ mod tests {
         assert_eq!(off.count(), 0, "nothing of it is on the canvas");
     }
 
+    fn tap_chip(screen: &mut Screen, index: usize) {
+        let y = 56 + 18;
+        let x = (16..384)
+            .find(|&x| {
+                screen.window.browser.spot(x, y) == Some(alpaca_ui::browser::Spot::Chip(index))
+            })
+            .expect("chip hit rect");
+        let scale = screen.scale;
+        let pressed = screen.window.browser.press(&mut screen.fonts, x, y, scale);
+        screen.did(pressed);
+        let released = screen.window.browser.release(x, y, false);
+        screen.did(released);
+    }
+
     #[test]
     fn with_one_album_the_row_of_all_of_them_shows_its_cover() {
         let mut screen = screen("screen-lone-album");
         screen.step();
-        // Music, then Björk, the second artist after the row of all of them
-        tap(&mut screen, 1);
+        // Opens directly on Albums; tap the Music chip (index 1), then Björk
+        assert_eq!(screen.window.browser.front(), Pane::Albums);
+        tap_chip(&mut screen, 1);
         screen.step();
         let albums = |screen: &Screen| screen.window.browser.list(Pane::Albums).stand_in();
         assert_eq!(albums(&screen), None, "every artist: two albums");
@@ -619,8 +634,9 @@ mod tests {
     fn a_tap_on_a_place_an_artist_an_album_and_a_track_plays_it() {
         let mut screen = screen("screen-plays");
         screen.step();
-        // Music, the first place under its heading
-        tap(&mut screen, 1);
+        // Opens directly on Albums; tap the Music chip (index 1) to browse Artists
+        assert_eq!(screen.window.browser.front(), Pane::Albums);
+        tap_chip(&mut screen, 1);
         screen.step();
         assert_eq!(screen.window.browser.front(), Pane::Artists);
         // Apple, after the row of all of them
@@ -656,15 +672,15 @@ mod tests {
         assert_eq!(screen.step() & DREW, 0, "steady state does not redraw");
         screen.playing = None;
         assert_ne!(screen.step() & DREW, 0, "clearing playing track redraws");
-        // Back three times to the places, and once more closes
+        // Back twice to the root Artists view, and once more closes
         let back = |screen: &mut Screen| {
             let outcome = screen.window.browser.key("back");
             screen.did(outcome);
         };
-        for _ in 0..3 {
+        for _ in 0..2 {
             back(&mut screen);
         }
-        assert_eq!(screen.window.browser.front(), Pane::Side);
+        assert_eq!(screen.window.browser.front(), Pane::Artists);
         back(&mut screen);
         assert_eq!(screen.asked, [Asked::Close]);
         screen.asked.clear();

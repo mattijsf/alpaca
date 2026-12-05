@@ -981,6 +981,19 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-05, redesigned mobile Media Library navigation with filter chips, source switcher,
+  collapsible search, full-bleed lists, bold 2-column album art grid, and editorial split
+  album header (`core/ui/src/browser.rs`, `core/ui/src/browser/draw.rs`,
+  `core/ui/src/browser/finger.rs`, `core/ui/src/list.rs`, `core/ui/src/list/draw.rs`,
+  `core/browse/src/laid.rs`, `core/ui/tests/browser.rs`, `core/ui/tests/golden.rs`,
+  `core/android/src/screen.rs`). Compact mode now opens directly on Albums (2-column cover
+  art grid with 12dp rounded corners) with a horizontally scrollable filter chip strip
+  (`Albums`, `Music`, `Folders`, `Genres`, `Playlists`, `Recent`, `Most Played`, `History`,
+  `Unplayed`), a top-left source switcher pill (`This Phone ▾` + external sources), a
+  top-right `⌕` toggle for the inline search bar, edge-to-edge full-bleed lists without outer
+  card boxes, and an editorial split album header (`84dp` art + title/subtitle + `▶ Play`
+  and `+ Queue` pills over a hairline divider).
+
 - 2026-12-04, added animated 3-bar playing equalizer indicator, richer 46dp cover / 60dp
   mobile track row layout, and long-press Back to root (`core/ui/src/list.rs`,
   `core/ui/src/list/draw.rs`, `core/ui/src/browser.rs`, `core/ui/src/browser/finger.rs`,
