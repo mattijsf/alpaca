@@ -444,6 +444,7 @@ class ModernPlayerSurfaceTest {
 
     @Test
     fun `the Library's search caret blinks over a modern skin`() {
+        vm.listStyleStore.coreLibrary = false
         show()
         vm.state.setWindowOpen(WindowStore.LIBRARY, true) { vm.state.libraryOpen = it }
         frames()

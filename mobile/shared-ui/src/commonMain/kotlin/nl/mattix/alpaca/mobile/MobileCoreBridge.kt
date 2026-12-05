@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package nl.mattix.alpaca.mobile
+
+import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.serialization.json.Json
+
+/** Shared JSON codec matching `core/mobile`'s serde configuration. */
+val MobileJson: Json =
+    Json {
+        ignoreUnknownKeys = true
+        classDiscriminator = "type"
+        encodeDefaults = true
+    }
+
+/**
+ * Platform-neutral bridge to `core/mobile` (`AlpacaMobileSession` via UniFFI on Android/iOS).
+ *
+ * Every method is fast (< 0.2 ms for SQLite paging) and safe to call from a background dispatcher.
+ */
+interface MobileCoreBridge {
+    fun dispatch(action: MobileAction): DispatchSnapshot
+
+    fun setPlaying(
+        location: String?,
+        active: Boolean,
+    )
+
+    fun libraryVm(): LibraryVm
+
+    fun albumsPage(
+        offset: Int,
+        limit: Int,
+    ): List<AlbumRowVm>
+
+    fun artistsPage(
+        offset: Int,
+        limit: Int,
+    ): List<ArtistRowVm>
+
+    fun groupsPage(
+        offset: Int,
+        limit: Int,
+    ): List<GroupRowVm>
+
+    fun tracksPage(
+        offset: Int,
+        limit: Int,
+    ): List<TrackRowVm>
+
+    fun coverBytes(location: String): ByteArray?
+}
+
+/**
+ * Platform cover loader (local `MediaStore` / `MPMediaLibrary` + remote source cover fallback).
+ */
+fun interface CoverLoader {
+    suspend fun load(
+        location: String,
+        sizePx: Int,
+    ): ImageBitmap?
+}
+
+/** Decodes encoded PNG/JPEG/WebP bytes into a GPU-ready [ImageBitmap]. */
+expect fun decodeImageBitmap(bytes: ByteArray): ImageBitmap?

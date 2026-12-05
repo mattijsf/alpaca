@@ -376,6 +376,35 @@ internal fun PlayerSurface(
                 Welcome(vm, skin)
             }
 
+            // Full-screen Media Library: outside the status bar inset so its surface extends
+            // edge-to-edge behind the status bar and gesture bar.
+            AnimatedVisibility(
+                visible = vm.state.libraryOpen && vm.listStyleStore.coreLibrary,
+                enter =
+                    slideInVertically(
+                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                        initialOffsetY = { it / 12 },
+                    ) +
+                        fadeIn(animationSpec = tween(durationMillis = 200)) +
+                        scaleIn(
+                            initialScale = 0.97f,
+                            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                        ),
+                exit =
+                    slideOutVertically(
+                        animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing),
+                        targetOffsetY = { it / 12 },
+                    ) +
+                        fadeOut(animationSpec = tween(durationMillis = 160)) +
+                        scaleOut(
+                            targetScale = 0.97f,
+                            animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing),
+                        ),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                CoreLibrary(vm, libraryAccess, Modifier.fillMaxSize())
+            }
+
             // last in the box, so on top: over the windows and outside the inset they sit in
             if (fullscreen) MilkdropSurface(vm, Modifier.fillMaxSize())
         }
@@ -539,32 +568,6 @@ private fun FloatingWindows(
                 }
 
                 WindowStore.LIBRARY -> {
-                    AnimatedVisibility(
-                        visible = s.libraryOpen && vm.listStyleStore.coreLibrary,
-                        enter =
-                            slideInVertically(
-                                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-                                initialOffsetY = { it / 12 },
-                            ) +
-                                fadeIn(animationSpec = tween(durationMillis = 200)) +
-                                scaleIn(
-                                    initialScale = 0.97f,
-                                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-                                ),
-                        exit =
-                            slideOutVertically(
-                                animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing),
-                                targetOffsetY = { it / 12 },
-                            ) +
-                                fadeOut(animationSpec = tween(durationMillis = 160)) +
-                                scaleOut(
-                                    targetScale = 0.97f,
-                                    animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing),
-                                ),
-                        modifier = Modifier.fillMaxSize().zIndex(z),
-                    ) {
-                        CoreLibrary(vm, libraryAccess, Modifier.fillMaxSize())
-                    }
                     if (s.libraryOpen && !vm.listStyleStore.coreLibrary) {
                         LibraryWindow(vm, skin, scale, libraryAccess, Modifier.fillMaxSize().zIndex(z))
                     }
