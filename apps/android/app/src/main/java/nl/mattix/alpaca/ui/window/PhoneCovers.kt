@@ -12,6 +12,7 @@ import android.os.Build
 import android.util.Log
 import android.util.Size
 import nl.mattix.alpaca.core.shared.CoverWanted
+import nl.mattix.alpaca.state.BuiltinSourceRegistry
 import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.ExecutorService
@@ -47,7 +48,15 @@ class PhoneCovers(
 
     private fun readOne() {
         val next = synchronized(waiting) { waiting.removeLastOrNull() } ?: return
-        done(next, read(Uri.parse(next.location), next.side))
+        val extra = BuiltinSourceRegistry.added.firstOrNull { next.location.startsWith("${it.scheme}:") }
+        val bitmap =
+            if (extra != null) {
+                val id = next.location.removePrefix("${extra.scheme}:")
+                extra.cover(id)?.let { decodeSampled(it, next.side) }
+            } else {
+                read(Uri.parse(next.location), next.side)
+            }
+        done(next, bitmap)
     }
 
     /** The picture of the track at [track], at least [side] pixels a side where it is that large; null for none. */
@@ -89,11 +98,19 @@ class PhoneCovers(
                 retriever.release()
             }
         if (bytes == null) return null
+        return decodeSampled(bytes, side)
+    }
+
+    private fun decodeSampled(
+        bytes: ByteArray,
+        side: Int,
+    ): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= side && bounds.outHeight / (sample * 2) >= side) sample *= 2
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        return decoded?.takeIf { it.config == Bitmap.Config.ARGB_8888 } ?: decoded?.copy(Bitmap.Config.ARGB_8888, false)
     }
 
     override fun close() {

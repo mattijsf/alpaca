@@ -54,7 +54,7 @@ class ListStyleStore(
     private var currentMarks by mutableStateOf(named(prefs.getString(MARKS, null), MarkPlace.OFF))
     private var currentOrder by mutableStateOf(named(prefs.getString(ALBUM_ORDER, null), AlbumOrder.TITLE))
     private var currentRowFormat by mutableStateOf(prefs.getString(ROW_FORMAT, null)?.let(RowFormat::parse) ?: RowFormat.DEFAULT)
-    private var currentCoreLibrary by mutableStateOf(prefs.getBoolean(CORE_LIBRARY, false))
+    private var currentCoreLibrary by mutableStateOf(prefs.getBoolean(CORE_LIBRARY, true))
 
     var font: ListFont
         get() = currentFont
@@ -94,7 +94,7 @@ class ListStyleStore(
             prefs.edit().putString(ROW_FORMAT, value.encode()).apply()
         }
 
-    /** Whether the library opens as the shared core draws it, in place of the skinned window; off until the listener asks. */
+    /** Whether the library opens as the shared core draws it, in place of the skinned window; on by default. */
     var coreLibrary: Boolean
         get() = currentCoreLibrary
         set(value) {

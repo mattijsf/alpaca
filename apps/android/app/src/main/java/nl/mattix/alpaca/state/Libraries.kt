@@ -10,6 +10,8 @@ import kotlinx.coroutines.launch
 import nl.mattix.alpaca.backend.pack.PackBrowse
 import nl.mattix.alpaca.core.playback.BrowseGroups
 import nl.mattix.alpaca.core.playback.BrowseSource
+import nl.mattix.alpaca.core.shared.IndexCatalog
+import nl.mattix.alpaca.core.shared.ListedPage
 import nl.mattix.alpaca.core.shared.MusicIndex
 import java.io.File
 
@@ -55,13 +57,28 @@ object Libraries {
     /** The phone's library, over the index shared with the desktop apps. */
     fun phone(context: Context): IndexedPhoneLibrary =
         synchronized(this) {
+            val app = context.applicationContext
             phone ?: IndexedPhoneLibrary
-                .of(context, lazy { MusicIndex.openOrStartOver(musicFile(context)) })
+                .of(app, lazy { MusicIndex.openOrStartOver(musicFile(app)) }, extraCatalogs = { builtinCatalogs(app) })
                 .also {
-                    it.follow(context.applicationContext)
+                    it.follow(app)
                     phone = it
                 }
         }
+
+    private fun builtinCatalogs(context: Context): List<Pair<IndexCatalog, (Int) -> ListedPage>> =
+        BuiltinSourceRegistry.added
+            .filter { it.looksSignedIn(context) }
+            .map { extra ->
+                val catalog =
+                    IndexCatalog(
+                        key = extra.scheme,
+                        name = extra.descriptor.name,
+                        place = "${extra.scheme}:",
+                        stamp = extra.catalogStamp(),
+                    )
+                catalog to { page -> extra.catalogPage(page) }
+            }
 
     /** The file of the index the phone's music is in; the library the core draws reads it too. */
     fun musicFile(context: Context): File = File(context.applicationContext.noBackupFilesDir, MUSIC_FILE)
@@ -72,7 +89,8 @@ object Libraries {
      */
     fun forget(source: MusicSource) {
         synchronized(this) {
-            if (source == MusicSource.LOCAL) phone?.markDirty() else held.remove(source)
+            phone?.markDirty()
+            if (source != MusicSource.LOCAL) held.remove(source)
         }
     }
 

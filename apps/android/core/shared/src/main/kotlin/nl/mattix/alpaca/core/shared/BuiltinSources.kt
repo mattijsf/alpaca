@@ -191,6 +191,9 @@ class BuiltinSource internal constructor(
 ) : Closeable {
     private val handle = AtomicLong(initialHandle)
 
+    /** Native handle for attaching this live source to a [LibraryScreen]; 0 if closed. */
+    fun nativeHandle(): Long = handle.get()
+
     private fun raw(): Long {
         val h = handle.get()
         check(h != 0L) { "BuiltinSource($id) is closed" }

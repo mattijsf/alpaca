@@ -70,6 +70,18 @@ fn source_ref<'a>(env: &mut Env<'_>, held: jlong) -> Result<&'a Arc<dyn MusicSou
     Ok(unsafe { &*(held as *const Arc<dyn MusicSource>) })
 }
 
+/// Clones the [`MusicSource`] behind a live native source handle, or `None` for 0.
+pub(crate) fn clone_source(held: jlong) -> Option<Arc<dyn MusicSource>> {
+    if held == 0 {
+        return None;
+    }
+    // SAFETY: `held` was created by `Box::into_raw(Box::new(source))` in `open` and is
+    // kept alive by Kotlin while attached to the screen.
+    Some(Arc::clone(unsafe {
+        &*(held as *const Arc<dyn MusicSource>)
+    }))
+}
+
 fn stop_ref<'a>(env: &mut Env<'_>, held: jlong) -> Result<&'a AtomicBool> {
     if held == 0 {
         return throw_message(env, "stop handle is closed");

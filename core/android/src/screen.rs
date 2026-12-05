@@ -12,23 +12,25 @@
 //! and the covers it wants read ([`crate::covers`]).
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use alpaca_browse::{Art, Asked, Covers, Window, REFRESH};
 use alpaca_library::Index;
 use alpaca_shelves::Asks;
+use alpaca_sources::MusicSource;
 use alpaca_ui::browser::{Browser, Outcome, Pane};
 use alpaca_ui::panel::Palette;
 use alpaca_ui::text::UiFonts;
 use alpaca_ui::{Canvas, Rect};
 use jni::errors::{Error, Result, ThrowRuntimeExAndDefault};
-use jni::objects::{JByteArray, JClass, JIntArray, JString};
+use jni::objects::{JByteArray, JClass, JIntArray, JLongArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::{jni_mangle, EnvUnowned};
 
 use crate::covers::Phone;
-use crate::packed::Out;
+use crate::packed::{In, Out};
+use crate::sources::clone_source;
 
 /// How long a question of the screen waits for a scan of the index that is writing.
 const PATIENCE: Duration = Duration::from_millis(100);
@@ -79,6 +81,10 @@ pub(crate) struct Screen {
     asked: Vec<Asked>,
     /// Location (URI or path) of the track currently playing, if any.
     playing: Option<PathBuf>,
+    /// Live built-in music sources attached to the screen.
+    sources: Vec<Arc<dyn MusicSource>>,
+    /// Source ids that are currently signed out.
+    signed_out: Vec<String>,
 }
 
 /// A screen the view holds.
@@ -134,14 +140,18 @@ impl Screen {
             scale: 1.0,
             asked: Vec::new(),
             playing: None,
+            sources: Vec::new(),
+            signed_out: Vec::new(),
         }
     }
 
     /// Does what a touch or a key came to.
     fn did(&mut self, outcome: Outcome) {
-        let asked = self
-            .window
-            .act(outcome, self.index.as_ref(), (&mut self.asks, &[]));
+        let asked = self.window.act(
+            outcome,
+            self.index.as_ref(),
+            (&mut self.asks, &self.sources),
+        );
         if asked != Asked::Nothing {
             self.asked.push(asked);
         }
@@ -151,7 +161,9 @@ impl Screen {
     fn step(&mut self) -> jint {
         let mut flags = 0;
         if let Some(index) = self.index.as_ref() {
-            let asked = self.window.ready(index, &mut self.asks, (&[], &[]));
+            let asked = self
+                .window
+                .ready(index, &mut self.asks, (&self.sources, &self.signed_out));
             if asked != Asked::Nothing {
                 self.asked.push(asked);
             }
@@ -324,6 +336,39 @@ pub fn screen_keyboard<'l>(
     env.with_env(|_env| {
         with(held, |screen| {
             screen.window.browser.set_searching(open);
+        })
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Attaches the live built-in music source handles and packed list of signed-out source ids.
+#[jni_mangle("nl.mattix.alpaca.core.shared.ScreenNative")]
+pub fn screen_sources<'l>(
+    mut env: EnvUnowned<'l>,
+    _class: JClass<'l>,
+    held: jlong,
+    handles: JLongArray<'l>,
+    signed_out: JByteArray<'l>,
+) {
+    env.with_env(|env| -> Result<()> {
+        let count = handles.len(env)?;
+        let mut raw = vec![0i64; count];
+        if count > 0 {
+            handles.get_region(env, 0, &mut raw)?;
+        }
+        let sources: Vec<Arc<dyn MusicSource>> = raw.into_iter().filter_map(clone_source).collect();
+        let bytes = env.convert_byte_array(&signed_out)?;
+        let mut reader = In::new(&bytes);
+        let out_count = reader.count().unwrap_or(0);
+        let mut out = Vec::with_capacity(out_count);
+        for _ in 0..out_count {
+            if let Some(id) = reader.text() {
+                out.push(id);
+            }
+        }
+        with(held, |screen| {
+            screen.sources = sources;
+            screen.signed_out = out;
         })
     })
     .resolve::<ThrowRuntimeExAndDefault>();
