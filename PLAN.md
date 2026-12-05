@@ -981,6 +981,16 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-05, added the shared cross-platform mobile core, `UniFFI` bindings, and design
+  tokens (`design/tokens.json`, `core/mobile`, `core/mobile-ffi`, `tools/uniffi-bindgen`,
+  `Cargo.toml`). `core/mobile` (`alpaca-mobile`) implements a pure unidirectional
+  `Action -> (ViewModel, Vec<Effect>)` state machine owning Media Library navigation, filter
+  chips, search, virtualized SQLite paging, party-agnostic built-in music source lifecycle,
+  and persisted app settings; `core/mobile-ffi` (`alpaca-mobile-ffi`) exposes
+  `AlpacaMobileSession` via `UniFFI` 0.28 for Kotlin (Android) and Swift (iOS) shells; and
+  `design/tokens.json` defines the shared dark/light palette, spacing, radii, typography, and
+  120 Hz spring motion tokens.
+
 - 2026-12-05, wired built-in music sources into Android's core-drawn Media Library, made it
   the default, and fixed dynamic source navigation in Preferences (`core/android/src/screen.rs`,
   `core/android/src/sources.rs`, `core/android/src/covers.rs`, `ScreenNative.kt`,

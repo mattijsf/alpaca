@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! `UniFFI` foreign-function interface for Alpaca's cross-platform mobile core.
+//!
+//! Generates typed Kotlin (Android) and Swift (iOS) bindings from one Rust API,
+//! mirroring Brioso's `brioso-ffi` pattern so thin 120 Hz GPU shells never write
+//! manual JNI or C-FFI boilerplate.
+
+#![warn(missing_docs)]
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use alpaca_mobile::{Action, AlpacaMobile, MobileError};
+use thiserror::Error;
+
+uniffi::setup_scaffolding!();
+
+/// Errors returned across the `UniFFI` boundary to Kotlin and Swift.
+#[derive(Debug, Clone, Error, uniffi::Error)]
+pub enum FfiError {
+    /// SQLite or filesystem storage failure.
+    #[error("storage error: {detail}")]
+    Storage {
+        /// Underlying error details.
+        detail: String,
+    },
+    /// Built-in music source failure.
+    #[error("source error: {detail}")]
+    Source {
+        /// Underlying error details.
+        detail: String,
+    },
+    /// Invalid JSON payload passed across FFI.
+    #[error("serialization error: {detail}")]
+    Serialization {
+        /// Underlying error details.
+        detail: String,
+    },
+    /// Internal session lock was poisoned.
+    #[error("internal lock poisoned")]
+    LockPoisoned,
+}
+
+impl From<MobileError> for FfiError {
+    fn from(err: MobileError) -> Self {
+        match err {
+            MobileError::Storage(detail) => Self::Storage { detail },
+            MobileError::Source(detail) => Self::Source { detail },
+        }
+    }
+}
+
+/// Snapshot returned after every [`AlpacaMobileSession::dispatch`] call.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DispatchResult {
+    /// Updated `LibraryVm` serialized as JSON.
+    pub library_json: String,
+    /// Updated `SourcesVm` serialized as JSON.
+    pub sources_json: String,
+    /// Updated `SettingsVm` serialized as JSON.
+    pub settings_json: String,
+    /// OS side effects (`Vec<Effect>`) serialized as JSON.
+    pub effects_json: String,
+}
+
+/// Thread-safe mobile core session held by Android (Kotlin) and iOS (Swift) shells.
+#[derive(uniffi::Object)]
+pub struct AlpacaMobileSession {
+    inner: Mutex<AlpacaMobile>,
+}
+
+#[uniffi::export]
+impl AlpacaMobileSession {
+    /// Opens a persistent session using `data_dir` (for settings/source data) and `music_db_path`.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Storage`] if SQLite initialization fails.
+    #[uniffi::constructor]
+    pub fn open(data_dir: &str, music_db_path: &str) -> Result<Self, FfiError> {
+        let mobile = AlpacaMobile::open(Path::new(data_dir), Path::new(music_db_path))?;
+        Ok(Self {
+            inner: Mutex::new(mobile),
+        })
+    }
+
+    /// Dispatches a JSON-encoded `Action` and returns the updated view models and OS `Effect`s.
+    ///
+    /// # Errors
+    /// Returns [`FfiError`] on malformed JSON, storage failure, or source error.
+    pub fn dispatch(&self, action_json: &str) -> Result<DispatchResult, FfiError> {
+        let action: Action =
+            serde_json::from_str(action_json).map_err(|e| FfiError::Serialization {
+                detail: e.to_string(),
+            })?;
+        let mut guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        let effects = guard.dispatch(action)?;
+        Ok(DispatchResult {
+            library_json: to_json(&guard.library_vm())?,
+            sources_json: to_json(&guard.sources_vm())?,
+            settings_json: to_json(&guard.settings_vm())?,
+            effects_json: to_json(&effects)?,
+        })
+    }
+
+    /// Updates the currently playing track location and active playback flag.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::LockPoisoned`] if the session mutex is poisoned.
+    pub fn set_playing(&self, location: Option<String>, active: bool) -> Result<(), FfiError> {
+        let mut guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        guard.set_playing(location, active);
+        Ok(())
+    }
+
+    /// Returns the current `LibraryVm` serialized as JSON.
+    ///
+    /// # Errors
+    /// Returns [`FfiError`] if the lock is poisoned or serialization fails.
+    pub fn library_vm_json(&self) -> Result<String, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        to_json(&guard.library_vm())
+    }
+
+    /// Returns the current `SourcesVm` serialized as JSON.
+    ///
+    /// # Errors
+    /// Returns [`FfiError`] if the lock is poisoned or serialization fails.
+    pub fn sources_vm_json(&self) -> Result<String, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        to_json(&guard.sources_vm())
+    }
+
+    /// Returns the current `SettingsVm` serialized as JSON.
+    ///
+    /// # Errors
+    /// Returns [`FfiError`] if the lock is poisoned or serialization fails.
+    pub fn settings_vm_json(&self) -> Result<String, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        to_json(&guard.settings_vm())
+    }
+
+    /// Returns a virtualized page of `AlbumRowVm` items as JSON.
+    ///
+    /// # Errors
+    /// Returns [`FfiError`] if the lock is poisoned or serialization fails.
+    pub fn albums_page_json(&self, offset: u32, limit: u32) -> Result<String, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        to_json(&guard.albums_page(offset as usize, limit as usize))
+    }
+
+    /// Returns a virtualized page of `ArtistRowVm` items as JSON.
+    ///
+    /// # Errors
+    /// Returns [`FfiError`] if the lock is poisoned or serialization fails.
+    pub fn artists_page_json(&self, offset: u32, limit: u32) -> Result<String, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        to_json(&guard.artists_page(offset as usize, limit as usize))
+    }
+
+    /// Returns a virtualized page of `GroupRowVm` items (genres/folders) as JSON.
+    ///
+    /// # Errors
+    /// Returns [`FfiError`] if the lock is poisoned or serialization fails.
+    pub fn groups_page_json(&self, offset: u32, limit: u32) -> Result<String, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        to_json(&guard.groups_page(offset as usize, limit as usize))
+    }
+
+    /// Returns a virtualized page of `TrackRowVm` items as JSON.
+    ///
+    /// # Errors
+    /// Returns [`FfiError`] if the lock is poisoned or serialization fails.
+    pub fn tracks_page_json(&self, offset: u32, limit: u32) -> Result<String, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        to_json(&guard.tracks_page(offset as usize, limit as usize))
+    }
+
+    /// Fetches raw cover image bytes for a remote `<scheme>:<id>` track or album address.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::LockPoisoned`] if the session mutex is poisoned.
+    pub fn cover_bytes(&self, location: &str) -> Result<Option<Vec<u8>>, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        Ok(guard.cover_bytes(location))
+    }
+
+    /// Resolves a remote `<scheme>:<id>` track address to a `SourceStreamVm` JSON payload.
+    ///
+    /// # Errors
+    /// Returns [`FfiError`] if the lock is poisoned or serialization fails.
+    pub fn resolve_stream_json(&self, location: &str) -> Result<Option<String>, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        guard
+            .resolve_stream(location)
+            .map(|s| to_json(&s))
+            .transpose()
+    }
+
+    /// Syncs signed-in built-in music sources into `music-index.db`.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Storage`] if writing to the index fails.
+    pub fn sync_sources(&self) -> Result<bool, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        Ok(guard.sync_sources()?)
+    }
+}
+
+fn to_json<T: serde::Serialize>(value: &T) -> Result<String, FfiError> {
+    serde_json::to_string(value).map_err(|e| FfiError::Serialization {
+        detail: e.to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alpaca_library::scan::{self, Job};
+    use alpaca_library::{Catalog, Index, Read};
+    use alpaca_mobile::vm::{AlbumRowVm, LibraryVm, TrackRowVm};
+    use alpaca_mobile::{Action, Effect};
+    use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn ffi_session_dispatches_and_pages() {
+        let dir = alpaca_scratch::folder("mobile-ffi-session");
+        let db = dir.join("music-index.db");
+        let index = Index::open(&db).expect("open index");
+        let stop = AtomicBool::new(false);
+        let catalogs = vec![Catalog {
+            key: "phone".into(),
+            name: "phone".into(),
+            place: "content://media/".into(),
+            stamp: "1".into(),
+        }];
+        let page = |catalog: &Catalog, page: u32| {
+            if page == 0 && catalog.key == "phone" {
+                Some((
+                    vec![(
+                        "1".into(),
+                        Read {
+                            title: "Opening".into(),
+                            artist: "Boards".into(),
+                            album: "Campfire".into(),
+                            genre: "Electronic".into(),
+                            year: 2005,
+                            track: 1,
+                            disc: 1,
+                            length_ms: 180_000,
+                            ..Read::default()
+                        },
+                    )],
+                    false,
+                ))
+            } else {
+                Some((Vec::new(), false))
+            }
+        };
+        let job = Job {
+            folders: &[],
+            list: &|_| None,
+            read: &|_| None,
+            stop: &stop,
+            catalogs: &catalogs,
+            page: &page,
+            artists: &scan::no_artists,
+        };
+        scan::scan(&index, &job, &mut |_| {}).expect("scan");
+        drop(index);
+
+        let session = AlpacaMobileSession::open(
+            dir.to_str().expect("dir utf8"),
+            db.to_str().expect("db utf8"),
+        )
+        .expect("open ffi session");
+
+        let albums: Vec<AlbumRowVm> =
+            serde_json::from_str(&session.albums_page_json(0, 20).expect("albums page"))
+                .expect("decode albums");
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0].title, "Campfire");
+
+        let open_action = serde_json::to_string(&Action::OpenAlbum {
+            id: albums[0].id,
+            title: albums[0].title.clone(),
+            subtitle: albums[0].subtitle.clone(),
+        })
+        .expect("encode action");
+        let res = session.dispatch(&open_action).expect("dispatch open album");
+        let vm: LibraryVm = serde_json::from_str(&res.library_json).expect("decode library vm");
+        assert!(!vm.at_root);
+        assert_eq!(vm.item_count, 1);
+
+        let tracks: Vec<TrackRowVm> =
+            serde_json::from_str(&session.tracks_page_json(0, 20).expect("tracks page"))
+                .expect("decode tracks");
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].title, "Opening");
+
+        let play_action = serde_json::to_string(&Action::PlayTrack { index: 0 }).expect("encode");
+        let play_res = session.dispatch(&play_action).expect("dispatch play");
+        let effects: Vec<Effect> =
+            serde_json::from_str(&play_res.effects_json).expect("decode effects");
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::PlayTracks { from: 0, .. }]
+        ));
+    }
+}

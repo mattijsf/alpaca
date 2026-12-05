@@ -1,0 +1,595 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Unidirectional cross-platform mobile core for Alpaca (Android and iOS).
+//!
+//! Follows the Brioso hexagonal pattern: all Media Library navigation, filter chips,
+//! source switcher deduplication, built-in music source lifecycle, and persisted settings
+//! live here in Rust as a pure `Action -> (ViewModel, Vec<Effect>)` state machine.
+//! Native Android (Kotlin/Compose) and iOS (Swift/Compose Multiplatform) shells stay
+//! ultra-thin GPU renderers and OS-effect executors.
+
+#![warn(missing_docs)]
+#![forbid(unsafe_code)]
+
+mod library;
+mod sources;
+mod store;
+pub mod vm;
+
+use std::path::Path;
+use std::time::Duration;
+
+use alpaca_library::Index;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::library::{Drill, LibraryState};
+use crate::sources::SourceManager;
+use crate::store::MobileStore;
+use crate::vm::{
+    AlbumRowVm, ArtistRowVm, GroupRowVm, LibraryVm, PlayTrackVm, SettingsVm, SourceStreamVm,
+    SourcesVm, TrackRowVm,
+};
+
+const PATIENCE: Duration = Duration::from_millis(100);
+
+/// Errors returned by [`AlpacaMobile`].
+#[derive(Debug, Error)]
+pub enum MobileError {
+    /// Failed to open, read, or write local SQLite storage.
+    #[error("storage error: {0}")]
+    Storage(String),
+    /// Built-in music source operation failed.
+    #[error("source error: {0}")]
+    Source(String),
+}
+
+/// Every user interaction dispatched from the thin Android or iOS shell into [`AlpacaMobile`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Action {
+    /// Switch to filter chip at `index`.
+    SelectChip {
+        /// Chip index in [`LibraryVm::chips`].
+        index: usize,
+    },
+    /// Filter library to a specific source key (`""` for All Sources).
+    SelectSource {
+        /// Source key (`""`, `"phone"`, or a source id).
+        key: String,
+    },
+    /// Drill into an artist's albums.
+    OpenArtist {
+        /// Artist row id.
+        id: i64,
+        /// Artist display name.
+        name: String,
+    },
+    /// Drill into an album's tracks.
+    OpenAlbum {
+        /// Album row id.
+        id: i64,
+        /// Album title.
+        title: String,
+        /// Album subtitle (artist · year).
+        subtitle: String,
+    },
+    /// Drill into a genre's tracks.
+    OpenGenre {
+        /// Genre row id.
+        id: i64,
+        /// Genre name.
+        name: String,
+    },
+    /// Drill into a folder's tracks.
+    OpenFolder {
+        /// Folder row id.
+        id: i64,
+        /// Folder name.
+        name: String,
+    },
+    /// Navigate one level back; emits [`Effect::CloseLibrary`] when already at root.
+    Back,
+    /// Jump straight back to the root view (long-press Back).
+    ToRoot,
+    /// Expand or collapse the inline search bar.
+    SetSearchOpen {
+        /// Whether the search bar should be open.
+        open: bool,
+    },
+    /// Update the search query string.
+    SetSearchQuery {
+        /// Query text.
+        query: String,
+    },
+    /// Play all tracks in the active view starting at `index`.
+    PlayTrack {
+        /// Track row index in the active view.
+        index: usize,
+    },
+    /// Play all tracks in the active view from the beginning.
+    PlayAll,
+    /// Enqueue the single track at `index` in the active view.
+    EnqueueTrack {
+        /// Track row index in the active view.
+        index: usize,
+    },
+    /// Enqueue all tracks in the active view.
+    EnqueueAll,
+    /// Add a built-in music source by id.
+    AddSource {
+        /// Built-in source id.
+        id: String,
+    },
+    /// Remove an added built-in music source by id.
+    RemoveSource {
+        /// Built-in source id.
+        id: String,
+    },
+    /// Sign into an added built-in source with form field `(id, value)` pairs.
+    SignInForm {
+        /// Built-in source id.
+        id: String,
+        /// Form field values.
+        fields: Vec<(String, String)>,
+    },
+    /// Sign out of an added built-in source.
+    SignOut {
+        /// Built-in source id.
+        id: String,
+    },
+    /// Update a configurable setting on an added built-in source.
+    SetSourceSetting {
+        /// Built-in source id.
+        id: String,
+        /// Setting id.
+        setting_id: String,
+        /// New setting value.
+        value: String,
+    },
+    /// Update a persisted app setting.
+    SetSetting {
+        /// Setting key (`"core_library"`, `"album_order"`, `"shuffle"`, `"repeat"`).
+        key: String,
+        /// Setting value.
+        value: String,
+    },
+}
+
+/// Side effects requested of the thin Android or iOS OS shell.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Effect {
+    /// Replace the playback queue with `tracks` and start from `from`.
+    PlayTracks {
+        /// Tracks to queue.
+        tracks: Vec<PlayTrackVm>,
+        /// Zero-based starting track index.
+        from: usize,
+    },
+    /// Append `tracks` to the playback queue.
+    EnqueueTracks {
+        /// Tracks to append.
+        tracks: Vec<PlayTrackVm>,
+    },
+    /// Ask the OS shell to sync local device media (`MediaStore` / `MPMediaLibrary`) into `music-index.db`.
+    SyncPhoneMedia,
+    /// Close the Media Library overlay.
+    CloseLibrary,
+}
+
+/// Unidirectional mobile core session owning library state, source lifecycle, and settings.
+pub struct AlpacaMobile {
+    index: Index,
+    store: MobileStore,
+    sources: SourceManager,
+    library: LibraryState,
+    settings: SettingsVm,
+}
+
+impl AlpacaMobile {
+    /// Opens a persistent mobile core backed by `data_dir` and `music_db_path`.
+    ///
+    /// # Errors
+    /// Returns [`MobileError::Storage`] if SQLite initialization fails.
+    pub fn open(data_dir: &Path, music_db_path: &Path) -> Result<Self, MobileError> {
+        let index = Index::open(music_db_path).map_err(MobileError::Storage)?;
+        let _ = index.set_patience(PATIENCE);
+        let store = MobileStore::open(Some(&data_dir.join("mobile-state.db")))?;
+        let sources = SourceManager::open(data_dir, &store)?;
+        let settings = store.load_settings()?;
+        Ok(Self {
+            index,
+            store,
+            sources,
+            library: LibraryState::default(),
+            settings,
+        })
+    }
+
+    /// Opens an in-memory mobile core for fast unit tests.
+    ///
+    /// # Errors
+    /// Returns [`MobileError::Storage`] if in-memory SQLite initialization fails.
+    pub fn in_memory(data_dir: &Path, index: Index) -> Result<Self, MobileError> {
+        let store = MobileStore::open(None)?;
+        let sources = SourceManager::open(data_dir, &store)?;
+        let settings = store.load_settings()?;
+        Ok(Self {
+            index,
+            store,
+            sources,
+            library: LibraryState::default(),
+            settings,
+        })
+    }
+
+    /// Dispatches `action`, updates state/persistence, and returns any OS [`Effect`]s to execute.
+    ///
+    /// # Errors
+    /// Returns [`MobileError`] if persistence or a built-in source call fails.
+    pub fn dispatch(&mut self, action: Action) -> Result<Vec<Effect>, MobileError> {
+        let mut effects = Vec::new();
+        match action {
+            Action::SelectChip { index } => {
+                self.library.active_chip = index;
+                self.library.stack.clear();
+            }
+            Action::SelectSource { key } => {
+                self.library.source_key = key;
+                self.library.stack.clear();
+            }
+            Action::OpenArtist { id, name } => {
+                self.library.stack.push(Drill::Artist { id, name });
+            }
+            Action::OpenAlbum {
+                id,
+                title,
+                subtitle,
+            } => {
+                self.library.open_album(&self.index, id, title, subtitle);
+            }
+            Action::OpenGenre { id, name } => {
+                self.library.stack.push(Drill::Genre { id, name });
+            }
+            Action::OpenFolder { id, name } => {
+                self.library.stack.push(Drill::Folder { id, name });
+            }
+            Action::Back => {
+                if self.library.stack.pop().is_none() {
+                    effects.push(Effect::CloseLibrary);
+                }
+            }
+            Action::ToRoot => {
+                self.library.stack.clear();
+            }
+            Action::SetSearchOpen { open } => {
+                self.library.search_open = open;
+                if !open {
+                    self.library.search_query.clear();
+                }
+            }
+            Action::SetSearchQuery { query } => {
+                if !query.is_empty() {
+                    self.library.search_open = true;
+                }
+                self.library.search_query = query;
+            }
+            Action::PlayTrack { index } => {
+                let tracks = self.library.play_tracks(&self.index);
+                if !tracks.is_empty() {
+                    let from = index.min(tracks.len() - 1);
+                    effects.push(Effect::PlayTracks { tracks, from });
+                }
+            }
+            Action::PlayAll => {
+                let tracks = self.library.play_tracks(&self.index);
+                if !tracks.is_empty() {
+                    effects.push(Effect::PlayTracks { tracks, from: 0 });
+                }
+            }
+            Action::EnqueueTrack { index } => {
+                if let Some(track) = self.library.single_track(&self.index, index) {
+                    effects.push(Effect::EnqueueTracks {
+                        tracks: vec![track],
+                    });
+                }
+            }
+            Action::EnqueueAll => {
+                let tracks = self.library.play_tracks(&self.index);
+                if !tracks.is_empty() {
+                    effects.push(Effect::EnqueueTracks { tracks });
+                }
+            }
+            Action::AddSource { id } => {
+                self.sources.add(&id, &self.store)?;
+            }
+            Action::RemoveSource { id } => {
+                self.sources.remove(&id, &self.store)?;
+                effects.push(Effect::SyncPhoneMedia);
+            }
+            Action::SignInForm { id, fields } => {
+                self.sources.sign_in_form(&id, &fields)?;
+                effects.push(Effect::SyncPhoneMedia);
+            }
+            Action::SignOut { id } => {
+                self.sources.sign_out(&id)?;
+                effects.push(Effect::SyncPhoneMedia);
+            }
+            Action::SetSourceSetting {
+                id,
+                setting_id,
+                value,
+            } => {
+                self.sources.set_setting(&id, &setting_id, &value)?;
+            }
+            Action::SetSetting { key, value } => {
+                self.store.set(&key, &value)?;
+                self.settings = self.store.load_settings()?;
+            }
+        }
+        Ok(effects)
+    }
+
+    /// Updates the currently playing track highlight and equalizer animation state.
+    pub fn set_playing(&mut self, location: Option<String>, active: bool) {
+        self.library.playing_location = location.filter(|s| !s.is_empty());
+        self.library.playing_active = active;
+    }
+
+    /// Returns the current [`LibraryVm`].
+    pub fn library_vm(&self) -> LibraryVm {
+        self.library.vm(&self.index)
+    }
+
+    /// Returns the current [`SourcesVm`].
+    pub fn sources_vm(&self) -> SourcesVm {
+        self.sources.vm()
+    }
+
+    /// Returns the current [`SettingsVm`].
+    pub fn settings_vm(&self) -> SettingsVm {
+        self.settings.clone()
+    }
+
+    /// Virtualized page of albums for the active library view.
+    pub fn albums_page(&self, offset: usize, limit: usize) -> Vec<AlbumRowVm> {
+        self.library.albums_page(&self.index, offset, limit)
+    }
+
+    /// Virtualized page of artists for the active library view.
+    pub fn artists_page(&self, offset: usize, limit: usize) -> Vec<ArtistRowVm> {
+        self.library.artists_page(&self.index, offset, limit)
+    }
+
+    /// Virtualized page of genres or folders for the active library view.
+    pub fn groups_page(&self, offset: usize, limit: usize) -> Vec<GroupRowVm> {
+        self.library.groups_page(&self.index, offset, limit)
+    }
+
+    /// Virtualized page of tracks for the active library view.
+    pub fn tracks_page(&self, offset: usize, limit: usize) -> Vec<TrackRowVm> {
+        self.library.tracks_page(&self.index, offset, limit)
+    }
+
+    /// Fetches raw cover image bytes for a remote `<scheme>:<id>` address.
+    pub fn cover_bytes(&self, location: &str) -> Option<Vec<u8>> {
+        self.sources.cover_bytes(location)
+    }
+
+    /// Resolves a remote `<scheme>:<id>` track address into an HTTP stream URL and headers.
+    pub fn resolve_stream(&self, location: &str) -> Option<SourceStreamVm> {
+        self.sources.resolve_stream(location)
+    }
+
+    /// Syncs signed-in built-in music sources into the shared `music-index.db`.
+    ///
+    /// # Errors
+    /// Returns [`MobileError::Storage`] if writing to the index fails.
+    pub fn sync_sources(&self) -> Result<bool, MobileError> {
+        self.sources.sync_into_index(&self.index)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicBool;
+
+    use alpaca_library::scan::{self, Job};
+    use alpaca_library::{Catalog, Index, Read};
+
+    use super::*;
+    use crate::vm::LibraryViewKind;
+
+    fn sample_index(multi_source: bool) -> Index {
+        let index = Index::in_memory().expect("in-memory index");
+        let mut catalogs = vec![Catalog {
+            key: "phone".into(),
+            name: "phone".into(),
+            place: "content://media/".into(),
+            stamp: "1".into(),
+        }];
+        if multi_source {
+            catalogs.push(Catalog {
+                key: "remote".into(),
+                name: "Home Server".into(),
+                place: "remote:".into(),
+                stamp: "1".into(),
+            });
+        }
+        let stop = AtomicBool::new(false);
+        let page = |catalog: &Catalog, page: u32| {
+            if page > 0 {
+                return Some((Vec::new(), false));
+            }
+            if catalog.key == "phone" {
+                Some((
+                    vec![
+                        (
+                            "1".into(),
+                            Read {
+                                title: "Seed".into(),
+                                artist: "Apple".into(),
+                                album: "Core".into(),
+                                year: 1992,
+                                track: 1,
+                                length_ms: 185_000,
+                                ..Read::default()
+                            },
+                        ),
+                        (
+                            "2".into(),
+                            Read {
+                                title: "Pip".into(),
+                                artist: "Apple".into(),
+                                album: "Core".into(),
+                                year: 1992,
+                                track: 2,
+                                length_ms: 210_000,
+                                ..Read::default()
+                            },
+                        ),
+                    ],
+                    false,
+                ))
+            } else {
+                Some((
+                    vec![(
+                        "99".into(),
+                        Read {
+                            title: "Cloud Song".into(),
+                            artist: "Sky".into(),
+                            album: "Drift".into(),
+                            year: 2024,
+                            track: 1,
+                            length_ms: 240_000,
+                            ..Read::default()
+                        },
+                    )],
+                    false,
+                ))
+            }
+        };
+        let job = Job {
+            folders: &[],
+            list: &|_| None,
+            read: &|_| None,
+            stop: &stop,
+            catalogs: &catalogs,
+            page: &page,
+            artists: &scan::no_artists,
+        };
+        scan::scan(&index, &job, &mut |_| {}).expect("scan");
+        index
+    }
+
+    #[test]
+    fn opens_on_albums_grid_and_hides_source_switcher_for_single_source() {
+        let dir = alpaca_scratch::folder("mobile-single-source");
+        let mobile = AlpacaMobile::in_memory(&dir, sample_index(false)).expect("open");
+        let vm = mobile.library_vm();
+        assert_eq!(vm.title, "Library");
+        assert!(vm.at_root);
+        assert_eq!(vm.view, LibraryViewKind::AlbumsGrid);
+        assert_eq!(vm.source_switcher, None);
+        assert_eq!(vm.item_count, 1);
+        let albums = mobile.albums_page(0, 10);
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0].title, "Core");
+        assert_eq!(albums[0].subtitle, "Apple · 1992");
+    }
+
+    #[test]
+    fn multi_source_switcher_deduplicates_phone_and_filters_library() {
+        let dir = alpaca_scratch::folder("mobile-multi-source");
+        let mut mobile = AlpacaMobile::in_memory(&dir, sample_index(true)).expect("open");
+        let vm = mobile.library_vm();
+        let switcher = vm.source_switcher.expect("switcher shown for 2+ sources");
+        let labels: Vec<&str> = switcher.options.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(labels, ["All Sources", "This Phone", "Home Server"]);
+        assert_eq!(vm.item_count, 2);
+
+        mobile
+            .dispatch(Action::SelectSource {
+                key: "remote".into(),
+            })
+            .expect("select remote");
+        let filtered = mobile.library_vm();
+        assert_eq!(filtered.item_count, 1);
+        assert_eq!(mobile.albums_page(0, 10)[0].title, "Drift");
+    }
+
+    #[test]
+    fn drill_in_play_back_and_settings_persistence_work() {
+        let dir = alpaca_scratch::folder("mobile-flow");
+        let mut mobile = AlpacaMobile::in_memory(&dir, sample_index(false)).expect("open");
+        let album = mobile.albums_page(0, 10).remove(0);
+        mobile
+            .dispatch(Action::OpenAlbum {
+                id: album.id,
+                title: album.title,
+                subtitle: album.subtitle,
+            })
+            .expect("open album");
+        let vm = mobile.library_vm();
+        assert!(!vm.at_root);
+        assert_eq!(vm.view, LibraryViewKind::TracksList);
+        assert!(vm.album_header.is_some());
+        assert_eq!(vm.item_count, 2);
+
+        let effects = mobile
+            .dispatch(Action::PlayTrack { index: 1 })
+            .expect("play track");
+        assert_eq!(effects.len(), 1);
+        match &effects[0] {
+            Effect::PlayTracks { tracks, from } => {
+                assert_eq!(*from, 1);
+                assert_eq!(tracks.len(), 2);
+                assert_eq!(tracks[1].title, "Pip");
+            }
+            other => panic!("unexpected effect: {other:?}"),
+        }
+
+        // Back returns to root; Back again closes library
+        assert!(mobile.dispatch(Action::Back).expect("back").is_empty());
+        assert!(mobile.library_vm().at_root);
+        assert_eq!(
+            mobile.dispatch(Action::Back).expect("back at root"),
+            vec![Effect::CloseLibrary]
+        );
+
+        // Settings persist in store
+        mobile
+            .dispatch(Action::SetSetting {
+                key: "album_order".into(),
+                value: "year".into(),
+            })
+            .expect("set setting");
+        assert_eq!(mobile.settings_vm().album_order, "year");
+    }
+
+    #[test]
+    fn source_add_and_remove_lifecycle_is_party_agnostic() {
+        let dir = alpaca_scratch::folder("mobile-sources");
+        let mut mobile = AlpacaMobile::in_memory(&dir, sample_index(false)).expect("open");
+        let initial = mobile.sources_vm();
+        assert!(!initial.addable.is_empty());
+        assert!(initial.added.is_empty());
+
+        let first_id = initial.addable[0].id.clone();
+        mobile
+            .dispatch(Action::AddSource {
+                id: first_id.clone(),
+            })
+            .expect("add source");
+        let after_add = mobile.sources_vm();
+        assert_eq!(after_add.added.len(), 1);
+        assert_eq!(after_add.added[0].id, first_id);
+
+        let effects = mobile
+            .dispatch(Action::RemoveSource { id: first_id })
+            .expect("remove source");
+        assert_eq!(effects, vec![Effect::SyncPhoneMedia]);
+        assert!(mobile.sources_vm().added.is_empty());
+    }
+}
