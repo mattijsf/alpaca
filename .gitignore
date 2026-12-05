@@ -1,2 +1,3 @@
 /target/
+mobile/**/build/
 .DS_Store

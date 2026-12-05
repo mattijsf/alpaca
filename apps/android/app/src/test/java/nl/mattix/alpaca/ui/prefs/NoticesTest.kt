@@ -76,13 +76,19 @@ class NoticesTest {
      */
     private fun moduleBuildFiles(): List<File> {
         val root = repoRoot()
-        return root
-            .resolve("settings.gradle.kts")
-            .readLines()
+        val lines = root.resolve("settings.gradle.kts").readLines()
+        val projectDirs =
+            lines
+                .mapNotNull { line ->
+                    val m = PROJECT_DIR.find(line.trim()) ?: return@mapNotNull null
+                    m.groupValues[1] to root.resolve(m.groupValues[2])
+                }.toMap()
+        return lines
             .filter { it.trim().startsWith("include(") }
             .flatMap { line -> MODULE_PATH.findAll(line).map { it.groupValues[1] } }
             .map { path ->
-                val buildFile = root.resolve(path.replace(':', '/')).resolve("build.gradle.kts")
+                val dir = projectDirs[path] ?: root.resolve(path.replace(':', '/'))
+                val buildFile = dir.resolve("build.gradle.kts")
                 // a module left out without a word would shrink the scan
                 check(buildFile.isFile) { "settings.gradle.kts includes :$path, which has no $buildFile" }
                 buildFile
@@ -117,6 +123,9 @@ class NoticesTest {
 
         /** A module path in an `include(...)` line, without its leading colon. */
         val MODULE_PATH = Regex("""":([A-Za-z0-9:_-]+)"""")
+
+        /** A `project(":name").projectDir = file("...")` override in `settings.gradle.kts`. */
+        val PROJECT_DIR = Regex("""project\(":([A-Za-z0-9:_-]+)"\)\.projectDir\s*=\s*file\("([^"]+)"\)""")
 
         val RUNTIME_DEPENDENCY = Regex("""^(implementation|api)\((libs\.[A-Za-z0-9.]+)\)""")
         val CATALOGUE_ENTRY = Regex("""^([A-Za-z0-9-]+)\s*=\s*\{[^}]*group\s*=\s*"([^"]+)"""")

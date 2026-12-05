@@ -981,6 +981,14 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-05, built the shared 120 Hz Compose Multiplatform mobile UI (`mobile/shared-ui`,
+  `apps/android/core/shared/build.gradle.kts`, `AndroidMobileBridge.kt`, `CoreLibrary.kt`,
+  `WinampScreen.kt`). `mobile/shared-ui` compiles for `android`, `iosArm64`, and
+  `iosSimulatorArm64` (`AlpacaSharedUI.framework`) from `commonMain`, rendering the Direction B
+  Media Library (filter chips, source switcher, 2-column album grid, editorial split album
+  header, 60dp track rows with 120 Hz equalizer bars, bounded LRU GPU cover cache, and
+  zero-flicker preloaded page snapshots) backed by `core/mobile-ffi` (`UniFFI` 0.28).
+
 - 2026-12-05, added the shared cross-platform mobile core, `UniFFI` bindings, and design
   tokens (`design/tokens.json`, `core/mobile`, `core/mobile-ffi`, `tools/uniffi-bindgen`,
   `Cargo.toml`). `core/mobile` (`alpaca-mobile`) implements a pure unidirectional

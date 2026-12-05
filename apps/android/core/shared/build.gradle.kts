@@ -13,6 +13,7 @@ val abis = listOf("arm64-v8a", "x86_64")
 // resource of the test fixtures
 val rustJniLibs = layout.buildDirectory.dir("rust/jniLibs")
 val hostResources = layout.buildDirectory.dir("rust/host")
+val uniffiKotlinDir = layout.buildDirectory.dir("generated/uniffi/kotlin")
 
 // The core Alpaca shares with its desktop apps (`core/` at the repository's root, in Rust),
 // built for Android, and the Kotlin classes that ask it. An Android library because it
@@ -34,6 +35,7 @@ android {
     // what cargo builds, below: under build/, so nothing made is among the sources
     sourceSets {
         getByName("main").jniLibs.directories.add(rustJniLibs.get().asFile.path)
+        getByName("main").kotlin.directories.add(uniffiKotlinDir.get().asFile.path)
         getByName("testFixtures").resources.directories.add(hostResources.get().asFile.path)
     }
 }
@@ -45,7 +47,17 @@ val repo: File = rootDir.parentFile.parentFile
 val cargoHome = File(System.getProperty("user.home"), ".cargo/bin")
 val cargo = cargoHome.resolve("cargo").takeIf { it.canExecute() }?.absolutePath ?: "cargo"
 // the crates the library is built from; a change in any of them builds it again
-val crates = listOf("core/android", "core/browse", "core/library", "core/shelves", "core/ui")
+val crates =
+    listOf(
+        "core/android",
+        "core/browse",
+        "core/library",
+        "core/mobile",
+        "core/mobile-ffi",
+        "core/shelves",
+        "core/ui",
+        "tools/uniffi-bindgen",
+    )
 
 fun Exec.fromTheWorkspace() {
     workingDir = repo
@@ -92,14 +104,19 @@ val cargoBuild =
         inputs.property("abis", abis)
         commandLine(
             listOf(cargo, "ndk") + abis.flatMap { listOf("-t", it) } +
-                listOf("-o", rustJniLibs.get().asFile.absolutePath, "build", "-p", "alpaca-android", "--release"),
+                listOf(
+                    "-o",
+                    rustJniLibs.get().asFile.absolutePath,
+                    "build",
+                    "-p",
+                    "alpaca-android",
+                    "-p",
+                    "alpaca-mobile-ffi",
+                    "--release",
+                ),
         )
     }
-tasks.named("preBuild") { dependsOn(cargoBuild) }
 
-// The same library for the machine this builds on, for the test fixtures: a JVM unit test
-// has no Android to load libalpaca_android.so from. Named by the JVM's system and
-// processor, as HostLibrary looks it up.
 val hostOs = System.getProperty("os.name").lowercase()
 val hostFolder =
     when {
@@ -114,6 +131,44 @@ val hostCpu =
         else -> error("no build of the core for $arch")
     }
 val hostExtension = if (hostFolder == "darwin") "dylib" else "so"
+
+val cargoBuildMobileFfiHost =
+    tasks.register<Exec>("cargoBuildMobileFfiHost") {
+        group = "build"
+        description = "Builds alpaca-mobile-ffi for the host so UniFFI can inspect its metadata."
+        fromTheWorkspace()
+        outputs.file(repo.resolve("target/debug/libalpaca_mobile_ffi.$hostExtension"))
+        commandLine(cargo, "build", "-p", "alpaca-mobile-ffi")
+    }
+
+val generateMobileUniFFI =
+    tasks.register<Exec>("generateMobileUniFFI") {
+        group = "build"
+        description = "Generates Kotlin UniFFI bindings for alpaca-mobile-ffi."
+        dependsOn(cargoBuildMobileFfiHost)
+        fromTheWorkspace()
+        outputs.dir(uniffiKotlinDir)
+        commandLine(
+            cargo,
+            "run",
+            "-p",
+            "alpaca-uniffi-bindgen",
+            "--",
+            "generate",
+            "--library",
+            repo.resolve("target/debug/libalpaca_mobile_ffi.$hostExtension").absolutePath,
+            "--language",
+            "kotlin",
+            "--out-dir",
+            uniffiKotlinDir.get().asFile.absolutePath,
+        )
+    }
+
+tasks.named("preBuild") { dependsOn(cargoBuild, generateMobileUniFFI) }
+
+// The same library for the machine this builds on, for the test fixtures: a JVM unit test
+// has no Android to load libalpaca_android.so from. Named by the JVM's system and
+// processor, as HostLibrary looks it up.
 val cargoBuildHost =
     tasks.register<Exec>("cargoBuildHost") {
         group = "build"
@@ -133,6 +188,7 @@ val hostLibrary =
 tasks.matching { it.name.startsWith("pre") && it.name.endsWith("TestFixturesBuild") }.configureEach { dependsOn(hostLibrary) }
 
 dependencies {
+    api("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
     testImplementation(libs.junit)
     // the JVM tests run the core through the fixtures' build for this machine
     testImplementation(testFixtures(project(":core:shared")))
