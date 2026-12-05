@@ -981,6 +981,18 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-05, wired built-in music sources into Android's core-drawn Media Library, made it
+  the default, and fixed dynamic source navigation in Preferences (`core/android/src/screen.rs`,
+  `core/android/src/sources.rs`, `core/android/src/covers.rs`, `ScreenNative.kt`,
+  `LibraryScreen.kt`, `BuiltinSources.kt`, `BuiltinExtraSource.kt`, `IndexedPhoneLibrary.kt`,
+  `Libraries.kt`, `PhoneCovers.kt`, `CoreLibrary.kt`, `CoreLibraryPlay.kt`,
+  `ListStyleStore.kt`, `PreferencesScreen.kt`). `Screen` now receives live built-in source
+  handles and signed-out state, `IndexedPhoneLibrary` scans signed-in built-in source catalogs
+  into `music-index.db` alongside local music, `PhoneCovers` decodes remote source covers,
+  `CoreLibraryPlay` routes remote `<scheme>:` tracks to Media3, `coreLibrary` defaults to
+  `true`, and `PreferencesScreen` uses a parameterized `source/{id}` route so adding a source
+  never crashes navigation.
+
 - 2026-12-05, polished the mobile Media Library (`core/browse/src/laid.rs`,
   `core/browse/src/art.rs`, `core/ui/src/paint.rs`, `core/ui/src/list.rs`,
   `core/ui/src/browser.rs`, `core/ui/src/browser/draw.rs`, `core/ui/src/browser/finger.rs`,

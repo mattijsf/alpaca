@@ -36,10 +36,6 @@ pub(crate) struct Phone {
 
 impl Reader for Phone {
     fn ask(&mut self, ask: Ask) -> bool {
-        // the phone's covers are of its tracks; a source's would be the source's to give
-        if !matches!(ask.from, Where::Track(_)) {
-            return false;
-        }
         self.wanted.push(ask);
         true
     }
@@ -63,14 +59,15 @@ pub(crate) fn wanted((lists, large): (&mut Phone, &mut Phone)) -> Vec<u8> {
     let all: Vec<(jint, Ask)> = lists.chain(large).collect();
     out.count(all.len());
     for (which, ask) in all {
-        let Where::Track(location) = &ask.from else {
-            continue;
+        let location = match &ask.from {
+            Where::Track(location) => location.clone(),
+            Where::Lent(key, id) => format!("{key}:{id}"),
         };
         out.int(which);
         out.long(ask.album);
         out.long(ask.generation);
         out.int(ask.side);
-        out.text(location);
+        out.text(&location);
     }
     out.bytes()
 }
@@ -169,11 +166,11 @@ mod tests {
     fn what_is_wanted_is_packed_once_and_a_sources_album_is_not_asked_of_the_phone() {
         let (mut lists, mut large) = (Phone::default(), Phone::default());
         assert!(lists.ask(ask(5, Where::Track("content://a/5".into()))));
-        assert!(!lists.ask(ask(6, Where::Lent("shop".into(), "x".into()))));
+        assert!(lists.ask(ask(6, Where::Lent("shop".into(), "x".into()))));
         assert!(large.ask(ask(7, Where::Track("content://a/7".into()))));
         let bytes = wanted((&mut lists, &mut large));
         let mut read = In::new(&bytes);
-        assert_eq!(read.count(), Some(2));
+        assert_eq!(read.count(), Some(3));
         let one = |read: &mut In| {
             (
                 read.int().unwrap(),
@@ -184,6 +181,7 @@ mod tests {
             )
         };
         assert_eq!(one(&mut read), (LISTS, 5, 3, 48, "content://a/5".into()));
+        assert_eq!(one(&mut read), (LISTS, 6, 3, 48, "shop:x".into()));
         assert_eq!(one(&mut read), (LARGE, 7, 3, 48, "content://a/7".into()));
         let again = wanted((&mut lists, &mut large));
         assert_eq!(In::new(&again).count(), Some(0), "each is asked for once");

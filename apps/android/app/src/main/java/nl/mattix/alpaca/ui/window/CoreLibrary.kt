@@ -24,6 +24,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import nl.mattix.alpaca.core.model.Transport
 import nl.mattix.alpaca.core.shared.LibraryScreen
 import nl.mattix.alpaca.core.shared.ScreenRequest
+import nl.mattix.alpaca.state.BuiltinSourceRegistry
 import nl.mattix.alpaca.state.Libraries
 import nl.mattix.alpaca.state.LibraryAccess
 import nl.mattix.alpaca.state.WinampViewModel
@@ -59,6 +60,17 @@ fun CoreLibrary(
         val screen = remember { LibraryScreen.open(Libraries.musicFile(app), dark) }
         DisposableEffect(screen) { onDispose { screen.close() } }
         var view by remember { mutableStateOf<CoreLibraryView?>(null) }
+        val addedSources = BuiltinSourceRegistry.added
+        val sourceKey = addedSources.map { Triple(it.descriptor.id, it.accountName, it.looksSignedIn(app)) }
+        LaunchedEffect(screen, sourceKey) {
+            val signedOut = addedSources.filterNot { it.looksSignedIn(app) }.map { it.scheme }
+            screen.sources(addedSources.map { it.builtinSource }, signedOut)
+            view?.invalidate()
+            if (addedSources.isNotEmpty()) {
+                phone.markDirty()
+                runCatching { phone.refresh() }
+            }
+        }
         // the screen follows the index when it is drawn: a new read of the phone draws it
         LaunchedEffect(view) { phone.revision.collect { view?.invalidate() } }
         BackHandler(enabled = !vm.state.skinManagerOpen) { view?.back() }

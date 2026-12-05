@@ -50,6 +50,12 @@ internal object ScreenNative {
         open: Boolean,
     )
 
+    @JvmStatic external fun screenSources(
+        screen: Long,
+        handles: LongArray,
+        signedOut: ByteArray,
+    )
+
     @JvmStatic external fun screenPlaying(
         screen: Long,
         location: String?,

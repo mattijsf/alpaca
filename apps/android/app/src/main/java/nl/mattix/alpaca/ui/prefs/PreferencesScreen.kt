@@ -235,7 +235,7 @@ private val TALL = 480.dp
 private val LIST_W = 360.dp
 
 /** The most a page's content grows in width; past this the page keeps its width. */
-private val PAGE_MAX = 720.dp
+internal val PAGE_MAX = 720.dp
 
 /**
  * The root row whose page is showing beside the list, for the list to mark; null when the list is a
@@ -366,12 +366,14 @@ fun PreferencesPage(
             // opened the page
             arrival.onArrived()
         }
-        val here =
-            pages
-                .currentBackStackEntryAsState()
-                .value
-                ?.destination
-                ?.route
+        val currentEntry = pages.currentBackStackEntryAsState().value
+        val here = currentEntry?.destination?.route
+        val currentRoute =
+            if (here == SOURCE_ROUTE_PATTERN) {
+                "source/${currentEntry.arguments?.getString("id")}"
+            } else {
+                here
+            }
         // beside the list there is always a page: the first row's, until another is chosen
         LaunchedEffect(beside, here, arrival.page) {
             if (beside && here == PrefsPage.ROOT && arrival.page == null) open(PrefsPage.PHONE.route)
@@ -390,7 +392,7 @@ fun PreferencesPage(
                         title =
                             PrefsPage.of(here)?.let { stringResource(it.title) }
                                 ?: sections.sources.extras
-                                    .firstOrNull { sourceRoute(it.source) == here }
+                                    .firstOrNull { sourceRoute(it.source) == currentRoute }
                                     ?.source
                                     ?.label
                                 ?: stringResource(R.string.prefs_title),
@@ -421,12 +423,8 @@ fun PreferencesPage(
                             if (!beside) Root(access, dsp, sections, open)
                         }
                         page(PrefsPage.PHONE.route) { PhonePage(access, onRequestAccess, sections.sources.phone) }
-                        // one page per pack the listener installed, each drawn by the source
-                        sections.sources.extras.forEach { extra ->
-                            page(sourceRoute(extra.source)) {
-                                ExtraSourcePage(extra, sections.sources)
-                            }
-                        }
+                        // one parameterized route for every installed pack or added built-in source
+                        sourceRoutePage(pages, sections.sources)
                         page(PrefsPage.DSP.route) {
                             DspRack(dsp, snackbars, scope, sections.peaks) { pages.navigate(PrefsPage.INSTALLED.route) }
                         }
@@ -442,7 +440,7 @@ fun PreferencesPage(
                 }
                 if (beside) {
                     Row(Modifier.padding(padding).fillMaxSize()) {
-                        CompositionLocalProvider(LocalShowingPage provides rootRowOf(here)) {
+                        CompositionLocalProvider(LocalShowingPage provides rootRowOf(currentRoute)) {
                             Column(
                                 Modifier
                                     .width(LIST_W)
@@ -616,6 +614,8 @@ private fun PageRow(
     leading = page.icon,
     route = page.route,
 )
+
+internal const val SOURCE_ROUTE_PATTERN = "source/{id}"
 
 internal fun android.content.Context.openAppSettings() {
     startActivity(

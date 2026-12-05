@@ -93,6 +93,17 @@ class LibraryScreen private constructor(
     /** Tells the screen whether the keyboard is currently accepting input for the search field. */
     fun keyboard(open: Boolean) = ScreenNative.screenKeyboard(open(), open)
 
+    /** Attaches live built-in [sources] and the ids of those currently [signedOut]. */
+    fun sources(
+        sources: List<BuiltinSource>,
+        signedOut: List<String>,
+    ) {
+        val handles = LongArray(sources.size) { sources[it].nativeHandle() }
+        val writer = PackedWriter().int(signedOut.size)
+        for (id in signedOut) writer.text(id)
+        ScreenNative.screenSources(open(), handles, writer.bytes())
+    }
+
     /** Tells the screen the location (URI) of the currently playing track and whether playback is active. */
     fun playing(
         location: String?,

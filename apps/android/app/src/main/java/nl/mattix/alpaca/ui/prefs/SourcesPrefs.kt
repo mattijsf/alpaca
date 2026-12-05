@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.outlined.Add
@@ -32,6 +35,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +52,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.composable
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.core.shared.BuiltinDescriptor
 import nl.mattix.alpaca.state.ExtraSource
@@ -458,6 +465,29 @@ internal fun UpdatesSection(
             )
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = { attempt++ }) { Text(stringResource(R.string.prefs_updates_retry)) }
+        }
+    }
+}
+
+/** One parameterized route covering every installed pack or dynamically added built-in source. */
+internal fun NavGraphBuilder.sourceRoutePage(
+    pages: NavHostController,
+    sources: SourcesPrefs,
+) = composable(SOURCE_ROUTE_PATTERN) { entry ->
+    val id = entry.arguments?.getString("id")
+    val extra = sources.extras.firstOrNull { sourceRoute(it.source) == "source/$id" }
+    LaunchedEffect(extra == null) {
+        if (extra == null) pages.popBackStack()
+    }
+    if (extra != null) {
+        Column(
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .widthIn(max = PAGE_MAX)
+                .padding(horizontal = 16.dp),
+        ) {
+            ExtraSourcePage(extra, sources)
+            Spacer(Modifier.height(32.dp))
         }
     }
 }

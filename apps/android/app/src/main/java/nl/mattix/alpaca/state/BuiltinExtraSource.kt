@@ -18,9 +18,12 @@ import nl.mattix.alpaca.core.playback.BrowseSource
 import nl.mattix.alpaca.core.playback.PlaybackBackend
 import nl.mattix.alpaca.core.shared.BuiltinDescriptor
 import nl.mattix.alpaca.core.shared.BuiltinSource
+import nl.mattix.alpaca.core.shared.ListedPage
+import nl.mattix.alpaca.core.shared.ListedTrack
 import nl.mattix.alpaca.core.shared.SignInCancellation
 import nl.mattix.alpaca.core.shared.SourceAccount
 import nl.mattix.alpaca.core.shared.SourceField
+import nl.mattix.alpaca.core.shared.SourceQuestion
 import nl.mattix.alpaca.core.shared.SourceSetting
 import nl.mattix.alpaca.core.shared.SourceSignInStep
 import nl.mattix.alpaca.ui.prefs.BuiltinSourcePage
@@ -43,6 +46,9 @@ class BuiltinExtraSource(
 
     /** Lowercase URI scheme prefix for tracks owned by this source. */
     val scheme: String = descriptor.id.lowercase()
+
+    /** Underlying native source handle for attaching to [nl.mattix.alpaca.core.shared.LibraryScreen]. */
+    internal val builtinSource: BuiltinSource get() = builtin
 
     private val standing = MutableStateFlow(SourceStanding.SIGNED_OUT)
 
@@ -124,6 +130,36 @@ class BuiltinExtraSource(
     ): List<SourceSetting> {
         builtin.set(id, value)
         return builtin.settings()
+    }
+
+    /** Fetches cover bytes for [id] from this source, or null if unavailable. */
+    internal fun cover(id: String): ByteArray? = runCatching { builtin.picture(id) }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+    /** Current catalog stamp reported by this source, or empty if unknown. */
+    internal fun catalogStamp(): String = runCatching { builtin.ask(SourceQuestion.Stamp).stamp }.getOrDefault("")
+
+    /** Lists one page of tracks from this source for indexing into the shared library index. */
+    internal fun catalogPage(page: Int): ListedPage {
+        val answer =
+            runCatching { builtin.ask(SourceQuestion.Tracks(""), page) }.getOrNull()
+                ?: return ListedPage(emptyList(), more = false)
+        val tracks =
+            answer.tracks.map { t ->
+                ListedTrack(
+                    id = t.id,
+                    title = t.title,
+                    artist = t.artist,
+                    album = t.album,
+                    albumArtist = t.albumArtist,
+                    genre = t.genre,
+                    year = t.year,
+                    number = t.number,
+                    disc = t.disc,
+                    lengthMs = t.lengthMs,
+                    added = 0L,
+                )
+            }
+        return ListedPage(tracks, more = answer.more)
     }
 
     /** Releases the underlying native source handle. */

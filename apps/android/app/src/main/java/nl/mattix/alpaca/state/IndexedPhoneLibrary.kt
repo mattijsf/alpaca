@@ -76,6 +76,7 @@ class IndexedPhoneLibrary(
     private val words: Words,
     private val io: CoroutineContext = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val extraCatalogs: () -> List<Pair<IndexCatalog, (Int) -> ListedPage>> = { emptyList() },
 ) : BrowseSource,
     SectionedSearch,
     ShelfUpdates,
@@ -139,12 +140,18 @@ class IndexedPhoneLibrary(
     private fun list(stamp: String): Boolean {
         var files: List<ListedTrack>? = null
         val phone = IndexCatalog(key = SOURCE, name = SOURCE, place = PhoneRows.PLACE, stamp = stamp)
+        val extras = extraCatalogs()
+        val extraByKey = extras.associate { it.first.key to it.second }
         val done =
-            index.scan(listOf(phone)) { _, page ->
-                val all = files ?: PhoneListing.of(reader.read()).also { files = it }
-                val from = (page * PAGE).coerceAtMost(all.size)
-                val until = (from + PAGE).coerceAtMost(all.size)
-                ListedPage(all.subList(from, until), more = until < all.size)
+            index.scan(listOf(phone) + extras.map { it.first }) { catalog, page ->
+                if (catalog.key == SOURCE) {
+                    val all = files ?: PhoneListing.of(reader.read()).also { files = it }
+                    val from = (page * PAGE).coerceAtMost(all.size)
+                    val until = (from + PAGE).coerceAtMost(all.size)
+                    ListedPage(all.subList(from, until), more = until < all.size)
+                } else {
+                    extraByKey[catalog.key]?.invoke(page) ?: ListedPage(emptyList(), more = false)
+                }
             }
         return done.changed
     }
@@ -348,14 +355,21 @@ class IndexedPhoneLibrary(
 
         private val NOTHING_FOUND = SectionedSearch.Sections(emptyList(), emptyList(), emptyList())
 
-        /** The phone's library over the index in [index], reading the phone's media index. */
+        /** The phone's library over the index in [index], reading the phone's media index and any [extraCatalogs]. */
         fun of(
             context: Context,
             index: Lazy<MusicIndex>,
+            extraCatalogs: () -> List<Pair<IndexCatalog, (Int) -> ListedPage>> = { emptyList() },
         ): IndexedPhoneLibrary {
             val app = context.applicationContext
             val access = MediaStoreAudio(app)
-            return IndexedPhoneLibrary(access::hasPermission, PhoneShelfReader(app.contentResolver), index, Words.of(app))
+            return IndexedPhoneLibrary(
+                access::hasPermission,
+                PhoneShelfReader(app.contentResolver),
+                index,
+                Words.of(app),
+                extraCatalogs = extraCatalogs,
+            )
         }
     }
 }
