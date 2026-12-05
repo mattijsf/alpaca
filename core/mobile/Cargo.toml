@@ -1,0 +1,22 @@
+[package]
+name = "alpaca-mobile"
+description = "Unidirectional cross-platform mobile core for Alpaca (Android and iOS)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+alpaca-library = { workspace = true }
+alpaca-sources = { workspace = true }
+alpaca-sources-builtin = { workspace = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+alpaca-scratch = { workspace = true }
+
+[lints]
+workspace = true

@@ -10,6 +10,8 @@ members = [
     "core/browse",
     "core/dsp",
     "core/library",
+    "core/mobile",
+    "core/mobile-ffi",
     "core/player",
     "core/scratch",
     "core/shelves",
@@ -17,6 +19,7 @@ members = [
     "core/tags",
     "core/ui",
     "apps/desktop",
+    "tools/uniffi-bindgen",
 ]
 
 [workspace.package]
@@ -36,6 +39,7 @@ alpaca-audio = { path = "core/audio" }
 alpaca-browse = { path = "core/browse" }
 alpaca-dsp = { path = "core/dsp" }
 alpaca-library = { path = "core/library" }
+alpaca-mobile = { path = "core/mobile" }
 alpaca-player = { path = "core/player" }
 alpaca-scratch = { path = "core/scratch" }
 alpaca-shelves = { path = "core/shelves" }
@@ -49,6 +53,11 @@ alpaca-tags = { path = "core/tags" }
 alpaca-ui = { path = "core/ui" }
 # the containers and codecs the player plays and the tags are read from
 symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "aac", "isomp4", "alac", "flac", "ogg", "vorbis", "wav", "pcm", "aiff"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+uniffi = "0.28"
 
 # rustc's lints beyond its defaults
 [workspace.lints.rust]

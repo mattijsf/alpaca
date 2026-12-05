@@ -1,0 +1,25 @@
+[package]
+name = "alpaca-mobile-ffi"
+description = "UniFFI bindings for Alpaca's shared mobile core (Kotlin for Android, Swift for iOS)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+alpaca-mobile = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uniffi = { workspace = true }
+
+[dev-dependencies]
+alpaca-library = { workspace = true }
+alpaca-scratch = { workspace = true }
+
+[lints]
+workspace = true

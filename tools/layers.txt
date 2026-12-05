@@ -22,6 +22,9 @@ alpaca-skin:
 alpaca-app: alpaca-dsp alpaca-library alpaca-shelves alpaca-browse alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
 alpaca-desktop: alpaca-app alpaca-player
 alpaca-android: alpaca-browse alpaca-library alpaca-shelves alpaca-ui
+alpaca-mobile: alpaca-library
+alpaca-mobile-ffi: alpaca-mobile
+alpaca-uniffi-bindgen:
 # for tests only: every crate may name it under its dev-dependencies
 alpaca-scratch:
 
@@ -29,7 +32,7 @@ alpaca-scratch:
 mlua: alpaca-dsp
 walkit: alpaca-app alpaca-skin alpaca-ui
 symphonia: alpaca-player alpaca-tags
-rusqlite: alpaca-library
+rusqlite: alpaca-library alpaca-mobile
 rustfft: alpaca-player
 ureq: alpaca-player alpaca-app
 cpal: alpaca-audio
