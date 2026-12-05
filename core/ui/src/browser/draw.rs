@@ -278,15 +278,15 @@ impl Browser {
 
         // Screen title (shown when drilled in, or on root when no source switcher is present)
         let show_title = has_back || !has_source;
-        let title = if show_title {
-            match self.front {
+        let title = match (show_title, has_back) {
+            (false, _) => "",
+            (true, false) => self.title.as_str(),
+            (true, true) => match self.front {
                 Pane::Side => self.title.as_str(),
                 Pane::Artists => "Browse",
                 Pane::Albums => "Albums",
                 Pane::Tracks => self.head.as_ref().map_or("Tracks", |h| h.title.as_str()),
-            }
-        } else {
-            ""
+            },
         };
         let title_size = if has_back {
             COMPACT_SUB_TITLE - 1.0

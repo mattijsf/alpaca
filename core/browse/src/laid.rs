@@ -294,18 +294,40 @@ impl Window {
             chips.insert(0, albums);
         }
         let local_row = chips.first().map_or(1, |c| c.row);
-        let mut sources = vec![Chip {
-            row: local_row,
-            label: "This Phone".to_string(),
-        }];
-        for (idx, row) in self.side.iter().enumerate() {
-            if let SideRow::At(Place::Source(_), name) = row {
-                sources.push(Chip {
-                    row: idx,
-                    label: name.clone(),
-                });
-            }
-        }
+        let named_sources: Vec<Chip> = self
+            .side
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, row)| {
+                let SideRow::At(Place::Source(id), name) = row else {
+                    return None;
+                };
+                let is_phone = name.eq_ignore_ascii_case("phone")
+                    || self
+                        .sources
+                        .iter()
+                        .any(|s| s.row == *id && s.key.eq_ignore_ascii_case("phone"));
+                let label = if is_phone {
+                    "This Phone".to_string()
+                } else {
+                    name.clone()
+                };
+                Some(Chip { row: idx, label })
+            })
+            .collect();
+        // Only show the source switcher when more than one source is present;
+        // with just local music, the nav bar shows the plain Library title instead.
+        let sources = if named_sources.len() > 1 {
+            let mut all = Vec::with_capacity(named_sources.len() + 1);
+            all.push(Chip {
+                row: local_row,
+                label: "All Sources".to_string(),
+            });
+            all.extend(named_sources);
+            all
+        } else {
+            Vec::new()
+        };
         self.browser.set_chips(chips, sources);
         let at = |place| {
             let is = |row: &SideRow| matches!(row, SideRow::At(at, ..) if *at == place);

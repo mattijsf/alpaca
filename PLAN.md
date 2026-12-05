@@ -981,6 +981,12 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-05, deduplicated the mobile Media Library source switcher (`core/browse/src/laid.rs`,
+  `core/ui/src/browser/draw.rs`, `core/android/src/screen.rs`). With only local music present,
+  the top-left nav bar shows the plain `Library` title instead of a redundant source dropdown;
+  when external sources are connected, the switcher lists `All Sources`, `This Phone` (normalizing
+  the raw `phone` catalog key), and each connected source.
+
 - 2026-12-05, redesigned mobile Media Library navigation with filter chips, source switcher,
   collapsible search, full-bleed lists, bold 2-column album art grid, and editorial split
   album header (`core/ui/src/browser.rs`, `core/ui/src/browser/draw.rs`,

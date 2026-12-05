@@ -568,6 +568,12 @@ mod tests {
             .map(|s| s.name.as_str())
             .collect();
         assert_eq!(names, ["This Phone"]);
+        // With only a single local source, the top-left shows the plain Library title (no source dropdown)
+        assert_eq!(
+            screen.window.browser.spot(50, 27),
+            None,
+            "single source hides redundant source switcher"
+        );
         assert_eq!(screen.window.browser.status, "3 tracks");
         assert_eq!(
             screen.window.browser.extra, None,
