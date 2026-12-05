@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use alpaca_library::{Index, Scope, View, FILES};
 use alpaca_shelves::{side_rows, Asked};
-use alpaca_ui::browser::{Head, Pane};
+use alpaca_ui::browser::{Chip, Head, Pane};
 use alpaca_ui::icon::Icon;
 use alpaca_ui::list::Column;
 
@@ -261,16 +261,70 @@ impl Window {
         });
         let folds = folds.collect();
         self.browser.set_folds(folds);
+        // Populate compact filter chips (direct browsing) and source switcher
+        let chip_label = |place: Place| match place {
+            Place::Albums => Some("Albums"),
+            Place::Audio => Some("Music"),
+            Place::Folders => Some("Folders"),
+            Place::Genres => Some("Genres"),
+            Place::Playlists => Some("Playlists"),
+            Place::Added => Some("Recent"),
+            Place::MostPlayed => Some("Most Played"),
+            Place::LastPlayed => Some("History"),
+            Place::Unplayed => Some("Unplayed"),
+            _ => None,
+        };
+        let mut chips: Vec<Chip> = self
+            .side
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, row)| {
+                let SideRow::At(place, _) = row else {
+                    return None;
+                };
+                Some(Chip {
+                    row: idx,
+                    label: chip_label(*place)?.to_string(),
+                })
+            })
+            .collect();
+        // Put Albums first so opening the mobile library lands directly on album artwork
+        if let Some(pos) = chips.iter().position(|c| c.label == "Albums") {
+            let albums = chips.remove(pos);
+            chips.insert(0, albums);
+        }
+        let local_row = chips.first().map_or(1, |c| c.row);
+        let mut sources = vec![Chip {
+            row: local_row,
+            label: "This Phone".to_string(),
+        }];
+        for (idx, row) in self.side.iter().enumerate() {
+            if let SideRow::At(Place::Source(_), name) = row {
+                sources.push(Chip {
+                    row: idx,
+                    label: name.clone(),
+                });
+            }
+        }
+        self.browser.set_chips(chips, sources);
         let at = |place| {
             let is = |row: &SideRow| matches!(row, SideRow::At(at, ..) if *at == place);
             self.side.iter().position(is)
         };
-        let (row, kept) = match at(picked) {
+        let initial = if first && self.browser.compact() && picked == Place::Audio {
+            Place::Albums
+        } else {
+            picked
+        };
+        let (row, kept) = match at(initial) {
             Some(row) => (row, !first),
             None => (at(Place::Audio).unwrap_or(1), false),
         };
         if self.browser.list(Pane::Side).chosen() != Some(row) {
             self.browser.choose(Pane::Side, Some(row));
+        }
+        if first && initial == Place::Albums {
+            self.browser.set_panes(alpaca_ui::browser::Narrow::Tiles);
         }
         kept
     }

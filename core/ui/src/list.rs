@@ -27,8 +27,11 @@ pub const THUMB: i32 = 16;
 pub const ICON_H: i32 = 26;
 /// The least a tile is wide, in a list whose rows are tiles ([`List::set_tiles`]).
 pub const TILE: i32 = 112;
+/// On touch screens, tiles use a bold 2-column phone grid (3+ on tablets).
+const TOUCH_TILE: i32 = 160;
 /// The side of the picture a tile is given: no tile's picture shows larger than that.
 pub const TILE_PICTURE: i32 = 136;
+const TOUCH_TILE_PICTURE: i32 = 180;
 /// The room around a tile's picture, and under it for the tile's two lines.
 const TILE_PAD: i32 = 8;
 const TILE_LINES: i32 = 40;
@@ -451,20 +454,35 @@ impl List {
     /// How many rows stand side by side: one, or as many tiles as the width holds.
     pub fn across(&self) -> usize {
         if self.tiles {
-            ((self.wide - BAR_W) / TILE).max(1) as usize
+            let (room, min_w) = if self.touch {
+                (self.wide - 16, TOUCH_TILE)
+            } else {
+                (self.wide - BAR_W, TILE)
+            };
+            (room / min_w).max(1) as usize
         } else {
             1
         }
     }
 
-    /// The side of a tile's picture as it shows, in units: [`TILE_PICTURE`] at most.
+    /// The side of a tile's picture as it shows, in units.
     pub fn tile_picture(&self) -> i32 {
-        (self.tile_width() - 2 * TILE_PAD).clamp(1, TILE_PICTURE)
+        let cap = if self.touch {
+            TOUCH_TILE_PICTURE
+        } else {
+            TILE_PICTURE
+        };
+        (self.tile_width() - 2 * TILE_PAD).clamp(1, cap)
     }
 
     /// How wide a tile is: the width shared among those side by side.
     fn tile_width(&self) -> i32 {
-        ((self.wide - BAR_W) / self.across() as i32).max(1)
+        let room = if self.touch {
+            self.wide - 16
+        } else {
+            self.wide - BAR_W
+        };
+        (room / self.across() as i32).max(1)
     }
 
     /// How high a row is, or a line of tiles.
@@ -865,8 +883,9 @@ impl List {
         let (first, nudge) = self.top(at.height);
         let across = self.across();
         // of tiles, the one of its line that `x` is on
+        let tile_edge = if self.touch { 8 } else { 0 };
         let beside = if self.tiles {
-            (((x - at.left) / self.tile_width()).max(0) as usize).min(across - 1)
+            (((x - at.left - tile_edge) / self.tile_width()).max(0) as usize).min(across - 1)
         } else {
             0
         };

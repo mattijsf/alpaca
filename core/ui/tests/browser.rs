@@ -1171,6 +1171,11 @@ fn on_a_phone_a_finger_drags_a_list_along_and_a_tap_is_no_drag() {
 fn on_a_phone_the_field_asks_for_the_keyboard_and_the_buttons_share_the_bottom() {
     let mut browser = phone();
     let mut fonts = UiFonts::new(None, None);
+    // Search bar is collapsed until the top-right search button is tapped
+    let search = (400 - 16 - 36 - 8 - 36 - 8 - 18, 56 / 2);
+    assert_eq!(browser.spot(search.0, search.1), Some(Spot::SearchToggle));
+    browser.press(&mut fonts, search.0, search.1, 1.0);
+    assert_eq!(browser.release(search.0, search.1, false), Outcome::Write);
     let field = (200, 56 + 2 + 20);
     assert_eq!(browser.spot(field.0, field.1), Some(Spot::Field));
     browser.press(&mut fonts, field.0, field.1, 1.0);
@@ -1214,6 +1219,78 @@ fn on_a_phone_the_field_asks_for_the_keyboard_and_the_buttons_share_the_bottom()
     browser.set_compact(false);
     assert!(!browser.compact());
     assert_eq!(browser.list(Pane::Tracks).row_height(), ROW_H);
+}
+
+#[test]
+fn on_a_phone_filter_chips_and_source_switcher_drive_navigation() {
+    use alpaca_ui::browser::{Chip, Head};
+    let mut browser = phone();
+    let mut fonts = UiFonts::new(None, None);
+    browser.set_chips(
+        vec![
+            Chip {
+                row: 0,
+                label: "Albums".into(),
+            },
+            Chip {
+                row: 1,
+                label: "Music".into(),
+            },
+        ],
+        vec![
+            Chip {
+                row: 0,
+                label: "This Phone".into(),
+            },
+            Chip {
+                row: 2,
+                label: "Cloud".into(),
+            },
+        ],
+    );
+    browser.list_mut(Pane::Side).choose(Some(0), 600);
+    browser.set_panes(Narrow::Tiles);
+    // Top-left source switcher opens the sources dropdown
+    let source = (50, 54 / 2);
+    assert_eq!(browser.spot(source.0, source.1), Some(Spot::Source));
+    browser.press(&mut fonts, source.0, source.1, 1.0);
+    assert_eq!(browser.release(source.0, source.1, false), Outcome::Changed);
+    let item1 = (80, 54 + 6 + 46 + 23);
+    assert_eq!(browser.spot(item1.0, item1.1), Some(Spot::MenuItem(1)));
+    browser.press(&mut fonts, item1.0, item1.1, 1.0);
+    assert_eq!(
+        browser.release(item1.0, item1.1, false),
+        Outcome::Picked(Pane::Side)
+    );
+    assert_eq!(browser.list(Pane::Side).chosen(), Some(2));
+    // Tapping a filter chip selects its side row
+    let chip1_x = (16..380)
+        .find(|&x| browser.spot(x, 54 + 18) == Some(Spot::Chip(1)))
+        .expect("chip 1 hit rect");
+    browser.press(&mut fonts, chip1_x, 54 + 18, 1.0);
+    assert_eq!(
+        browser.release(chip1_x, 54 + 18, false),
+        Outcome::Picked(Pane::Side)
+    );
+    assert_eq!(browser.list(Pane::Side).chosen(), Some(1));
+    // Editorial album header exposes Play and + Queue pills
+    browser.show(Pane::Tracks);
+    browser.head = Some(Head {
+        title: "Album".into(),
+        detail: "Artist · 1991".into(),
+        pictured: true,
+    });
+    let pill_y = 54 + 12 + 54 + 15;
+    let play_x = (100..300)
+        .find(|&x| browser.spot(x, pill_y) == Some(Spot::Play))
+        .expect("Play pill");
+    let queue_x = (100..380)
+        .find(|&x| browser.spot(x, pill_y) == Some(Spot::Enqueue))
+        .expect("Queue pill");
+    browser.press(&mut fonts, play_x, pill_y, 1.0);
+    assert_eq!(browser.release(play_x, pill_y, false), Outcome::Play);
+    browser.press(&mut fonts, queue_x, pill_y, 1.0);
+    assert_eq!(browser.release(queue_x, pill_y, false), Outcome::Enqueue);
 }
 
 #[test]
