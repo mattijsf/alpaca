@@ -192,6 +192,9 @@ pub struct List {
     row_h: i32,
     /// Whether the rows are for a finger: higher, with larger pictures and text.
     touch: bool,
+    /// Extra bottom scroll padding (in units) so content scrolls behind a system gesture bar
+    /// while still clearing it when scrolled to the bottom.
+    bottom_inset: i32,
     /// The rows that are headings over the rows after them: they cannot be chosen.
     heads: Vec<usize>,
     /// What each row starts with, for a list whose rows start with an icon; empty for a
@@ -248,6 +251,7 @@ impl List {
             stand_in: None,
             row_h: ROW_H,
             touch: false,
+            bottom_inset: 0,
             heads: Vec::new(),
             icons: Vec::new(),
             nested: Vec::new(),
@@ -586,11 +590,17 @@ impl List {
         lines as f32 * self.row_height() as f32 + self.nudge
     }
 
+    /// Sets extra bottom scroll padding (in units) so content scrolls behind a system
+    /// navigation/gesture bar while still allowing the last row to clear it.
+    pub fn set_bottom_inset(&mut self, inset: i32) {
+        self.bottom_inset = inset.max(0);
+    }
+
     /// The furthest the rows of a list `height` high go up: as far as puts the last line
     /// at the bottom.
     pub fn reach(&self, height: i32) -> f32 {
         let lines = self.count.div_ceil(self.across());
-        let all = lines as f32 * self.row_height() as f32;
+        let all = lines as f32 * self.row_height() as f32 + self.bottom_pad() as f32;
         (all - self.rows_rect(Rect::new(0, 0, 0, height)).height as f32).max(0.0)
     }
 
@@ -743,10 +753,18 @@ impl List {
         }
     }
 
+    fn bottom_pad(&self) -> i32 {
+        if self.touch {
+            TOUCH_PAD + self.bottom_inset
+        } else {
+            0
+        }
+    }
+
     /// How many whole rows show in a list `height` high: one at least, and of tiles
     /// one line of them.
     pub fn fit(&self, height: i32) -> usize {
-        let rows = height - if self.titled() { HEAD_H } else { 0 } - 2 * self.pad();
+        let rows = height - if self.titled() { HEAD_H } else { 0 } - self.pad();
         (rows / self.row_height()).max(1) as usize * self.across()
     }
 
@@ -790,7 +808,7 @@ impl List {
             at.left,
             at.top + head + pad,
             at.width,
-            (at.height - head - 2 * pad).max(0),
+            (at.height - head - pad).max(0),
         )
     }
 

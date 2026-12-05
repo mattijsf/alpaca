@@ -235,12 +235,17 @@ pub fn screen_size<'l>(
     w: jint,
     h: jint,
     density: jfloat,
+    bottom_inset: jint,
 ) {
     env.with_env(|_env| {
         with(held, |screen| {
             screen.scale = density.max(0.5);
             let units = |pixels: jint| (pixels as f32 / screen.scale).floor() as i32;
             screen.window.browser.set_size(units(w), units(h));
+            screen
+                .window
+                .browser
+                .set_bottom_inset(units(bottom_inset).max(0));
         })
     })
     .resolve::<ThrowRuntimeExAndDefault>();
@@ -568,6 +573,12 @@ mod tests {
             .map(|s| s.name.as_str())
             .collect();
         assert_eq!(names, ["This Phone"]);
+        // With only a single local source, the top-left shows the plain Library title (no source dropdown)
+        assert_eq!(
+            screen.window.browser.spot(50, 27),
+            None,
+            "single source hides redundant source switcher"
+        );
         assert_eq!(screen.window.browser.status, "3 tracks");
         assert_eq!(
             screen.window.browser.extra, None,

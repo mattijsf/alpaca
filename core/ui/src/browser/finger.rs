@@ -26,10 +26,17 @@ const LEAST: f32 = 60.0;
 const STOP: f32 = 12.0;
 /// The most speed a list is thrown at.
 const MOST: f32 = 6000.0;
-/// How long a pane slide transition lasts in the compact layout.
-const TRANSITION: Duration = Duration::from_millis(180);
+/// How long a pane or tab slide transition lasts in the compact layout.
+const TRANSITION: Duration = Duration::from_millis(220);
 /// Fraction of the screen width a pane slides in across.
-const SLIDE_PART: f32 = 0.28;
+const SLIDE_PART: f32 = 0.22;
+/// How long the active chip pill glide and chip auto-scroll last.
+const CHIP_ANIM: Duration = Duration::from_millis(210);
+/// How long the compact search bar expand/collapse animation lasts.
+const SEARCH_ANIM: Duration = Duration::from_millis(190);
+/// How long the compact menu pop-in and fade-out animations last.
+const MENU_IN_ANIM: Duration = Duration::from_millis(170);
+const MENU_OUT_ANIM: Duration = Duration::from_millis(130);
 /// Half-period of the compact search caret blink, in milliseconds.
 const BLINK_HALF_MS: u128 = 530;
 /// How long the compact Back button must be held to jump straight to root.
@@ -62,8 +69,47 @@ impl Transition {
             self.offset_x = 0.0;
             return false;
         }
-        let eased = 1.0 - (1.0 - t).powi(3);
+        let eased = 1.0 - (1.0 - t).powi(4);
         self.offset_x = self.direction * self.width * SLIDE_PART * (1.0 - eased);
+        true
+    }
+}
+
+/// Smoothly glides the active filter chip pill from `(from_x, from_w)` to `(to_x, to_w)`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ChipPillAnim {
+    from_x: f32,
+    from_w: f32,
+    to_x: f32,
+    to_w: f32,
+    started: Instant,
+    pub(crate) x: f32,
+    pub(crate) w: f32,
+}
+
+impl ChipPillAnim {
+    fn new((from_x, from_w): (f32, f32), (to_x, to_w): (f32, f32), at: Instant) -> Self {
+        Self {
+            from_x,
+            from_w,
+            to_x,
+            to_w,
+            started: at,
+            x: from_x,
+            w: from_w,
+        }
+    }
+
+    fn advance(&mut self, now: Instant) -> bool {
+        let t = now.saturating_duration_since(self.started).as_secs_f32() / CHIP_ANIM.as_secs_f32();
+        if t >= 1.0 {
+            self.x = self.to_x;
+            self.w = self.to_w;
+            return false;
+        }
+        let eased = 1.0 - (1.0 - t).powi(4);
+        self.x = self.from_x + (self.to_x - self.from_x) * eased;
+        self.w = self.from_w + (self.to_w - self.from_w) * eased;
         true
     }
 }
@@ -108,6 +154,38 @@ impl Touch {
     }
 }
 
+/// A horizontal finger drag on the compact filter chip strip, with velocity trail for fling inertia.
+#[derive(Debug, Clone)]
+pub(crate) struct ChipTouch {
+    x: f32,
+    offset: f32,
+    pub(crate) dragged: bool,
+    trail: Vec<(Instant, f32)>,
+}
+
+impl ChipTouch {
+    fn new(x: f32, offset: f32, at: Instant, dragged: bool) -> Self {
+        Self {
+            x,
+            offset,
+            dragged,
+            trail: vec![(at, x)],
+        }
+    }
+
+    fn speed(&self, (at, x): (Instant, f32)) -> f32 {
+        let since = at.checked_sub(TRAIL).unwrap_or(at);
+        let Some((then, from)) = self.trail.iter().find(|(when, _)| *when >= since) else {
+            return 0.0;
+        };
+        let took = at.saturating_duration_since(*then).as_secs_f32();
+        if took < 0.001 {
+            return 0.0;
+        }
+        (from - x) / took
+    }
+}
+
 /// A list thrown by a finger: which, how fast it goes up, in units a second, and when it
 /// was last taken on.
 #[derive(Debug, Clone, Copy)]
@@ -129,19 +207,21 @@ impl Browser {
         at: Instant,
     ) -> Outcome {
         let thrown = self.fling.take().is_some();
+        let chip_thrown = self.chip_fling.take().is_some();
+        self.chip_scroll_anim = None;
         let outcome = self.press(fonts, x as i32, y as i32, scale);
         if self.compact && self.pressed == Some(super::Spot::Back) {
             self.back_held = Some(at);
         }
         if self.chips_visible() && super::inside(self.chips_rect(), x as i32, y as i32) {
-            self.chip_touch = Some((x, self.chip_scroll, false));
+            self.chip_touch = Some(ChipTouch::new(x, self.chip_scroll, at, chip_thrown));
         }
         if let Some(pane) = self.touch.as_ref().map(|touch| touch.pane) {
             let mut touch = Touch::new(pane, y, self.list(pane).offset(), at);
             touch.scrolled = thrown;
             self.touch = Some(touch);
         }
-        if thrown {
+        if thrown || chip_thrown {
             Outcome::Changed
         } else {
             outcome
@@ -157,18 +237,22 @@ impl Browser {
         scale: f32,
         at: Instant,
     ) -> Outcome {
-        if let Some((start_x, start_scroll, dragged)) = self.chip_touch.as_mut() {
-            let dx = *start_x - x;
-            if !*dragged && dx.abs() >= SLOP {
-                *dragged = true;
+        if let Some(ct) = self.chip_touch.as_mut() {
+            if ct.trail.len() == KEPT {
+                ct.trail.remove(0);
             }
-            if *dragged {
-                let next = (*start_scroll + dx).clamp(0.0, self.chip_reach());
-                let moved = (next - self.chip_scroll).abs() > 0.1;
-                self.chip_scroll = next;
-                return changed(moved);
+            ct.trail.push((at, x));
+            if !ct.dragged {
+                if (ct.x - x).abs() < SLOP {
+                    return Outcome::Nothing;
+                }
+                ct.dragged = true;
+                ct.x += SLOP.copysign(x - ct.x);
             }
-            return Outcome::Nothing;
+            let next = (ct.offset + ct.x - x).clamp(0.0, self.chip_reach());
+            let moved = (next - self.chip_scroll).abs() > 0.1;
+            self.chip_scroll = next;
+            return changed(moved);
         }
         let Some(touch) = self.touch.as_mut() else {
             return self.drag(fonts, x as i32, y as i32, scale);
@@ -193,6 +277,12 @@ impl Browser {
     /// The finger came up at `x`, `y`, at `at`: see [`Browser::release`]. A finger that
     /// scrolled and still moved throws the list on.
     pub fn touch_up(&mut self, (x, y): (f32, f32), at: Instant) -> Outcome {
+        if let Some(ct) = self.chip_touch.as_ref().filter(|ct| ct.dragged) {
+            let speed = ct.speed((at, x));
+            if speed.abs() >= LEAST {
+                self.chip_fling = Some((speed.clamp(-MOST, MOST), at));
+            }
+        }
         if let Some(touch) = self.touch.as_ref().filter(|touch| touch.scrolled) {
             let speed = touch.speed((at, y));
             if speed.abs() >= LEAST {
@@ -202,6 +292,37 @@ impl Browser {
             }
         }
         self.release(x as i32, y as i32, false)
+    }
+
+    /// Starts gliding the active chip pill from `from` to `to`.
+    pub(super) fn start_chip_pill_anim(&mut self, from: usize, to: usize) {
+        if !self.compact {
+            return;
+        }
+        let start = self
+            .chip_pill_anim
+            .map_or_else(|| self.chip_content_span(from), |a| (a.x, a.w));
+        let end = self.chip_content_span(to);
+        self.chip_pill_anim = Some(ChipPillAnim::new(start, end, Instant::now()));
+    }
+
+    /// Smoothly scrolls the chip strip if chip `index` is clipped or near either edge.
+    pub(super) fn scroll_chip_into_view(&mut self, index: usize) {
+        let (cx, cw) = self.chip_content_span(index);
+        let view_w = self.size.0 as f32;
+        let pad = 24.0;
+        let reach = self.chip_reach();
+        let target = if cx - self.chip_scroll < pad {
+            (cx - pad).clamp(0.0, reach)
+        } else if cx + cw - self.chip_scroll > view_w - pad {
+            (cx + cw + pad - view_w).clamp(0.0, reach)
+        } else {
+            return;
+        };
+        if (target - self.chip_scroll).abs() > 1.0 {
+            self.chip_fling = None;
+            self.chip_scroll_anim = Some((self.chip_scroll, target, Instant::now()));
+        }
     }
 
     /// Starts a horizontal slide transition (`direction`: +1 forward, -1 back) in compact mode.
@@ -221,10 +342,85 @@ impl Browser {
         self.transition.map_or(0, |t| t.offset_x.round() as i32)
     }
 
+    /// Advances compact search, menu, chip pill, chip auto-scroll, and chip fling animations.
+    fn animate_compact_chrome(&mut self, now: Instant) -> bool {
+        let mut moved = false;
+        if let Some((from, to, started)) = self.search_anim {
+            let t =
+                now.saturating_duration_since(started).as_secs_f32() / SEARCH_ANIM.as_secs_f32();
+            if t >= 1.0 {
+                self.search_progress = to;
+                self.search_anim = None;
+            } else {
+                let eased = 1.0 - (1.0 - t).powi(3);
+                self.search_progress = from + (to - from) * eased;
+            }
+            moved = true;
+        }
+        if let Some((from, to, started)) = self.menu_anim {
+            let dur = if to > from {
+                MENU_IN_ANIM
+            } else {
+                MENU_OUT_ANIM
+            };
+            let t = now.saturating_duration_since(started).as_secs_f32() / dur.as_secs_f32();
+            if t >= 1.0 {
+                self.menu_progress = to;
+                self.menu_anim = None;
+                if to <= 0.0 {
+                    self.menu_shown = None;
+                }
+            } else {
+                let eased = if to > from {
+                    1.0 - (1.0 - t).powi(4)
+                } else {
+                    1.0 - (1.0 - t).powi(2)
+                };
+                self.menu_progress = from + (to - from) * eased;
+            }
+            moved = true;
+        }
+        if let Some(pill) = self.chip_pill_anim.as_mut() {
+            if !pill.advance(now) {
+                self.chip_pill_anim = None;
+            }
+            moved = true;
+        }
+        if let Some((from, to, started)) = self.chip_scroll_anim {
+            let t = now.saturating_duration_since(started).as_secs_f32() / CHIP_ANIM.as_secs_f32();
+            if t >= 1.0 {
+                self.chip_scroll = to;
+                self.chip_scroll_anim = None;
+            } else {
+                let eased = 1.0 - (1.0 - t).powi(3);
+                self.chip_scroll = from + (to - from) * eased;
+            }
+            moved = true;
+        }
+        if let Some((speed, prev)) = self.chip_fling.as_mut() {
+            let took = now.saturating_duration_since(*prev).as_secs_f32();
+            let left = (-FRICTION * took).exp();
+            let gone = *speed * (1.0 - left) / FRICTION;
+            (*speed, *prev) = (*speed * left, now);
+            let slow = speed.abs() < STOP;
+            let reach = self.chip_reach();
+            let to = self.chip_scroll + gone;
+            let next = to.clamp(0.0, reach);
+            if (next - self.chip_scroll).abs() > 0.05 {
+                self.chip_scroll = next;
+                moved = true;
+            }
+            if slow || to <= 0.0 || to >= reach {
+                self.chip_fling = None;
+            }
+        }
+        moved
+    }
+
     /// Takes a thrown list or a pane slide transition on to where it is at `now`. True when
     /// something moved.
     pub fn animate(&mut self, now: Instant) -> bool {
-        let mut moved = false;
+        let mut moved = self.animate_compact_chrome(now);
         if self.compact && self.searching {
             let since = *self.caret_since.get_or_insert(now);
             let shown = (now.saturating_duration_since(since).as_millis() / BLINK_HALF_MS)
@@ -292,6 +488,14 @@ impl Browser {
             && self.playing_active
             && self.front == Pane::Tracks
             && self.tracks.has_marked();
-        self.fling.is_some() || self.transition.is_some() || self.back_held.is_some() || viz
+        self.fling.is_some()
+            || self.chip_fling.is_some()
+            || self.chip_pill_anim.is_some()
+            || self.chip_scroll_anim.is_some()
+            || self.search_anim.is_some()
+            || self.menu_anim.is_some()
+            || self.transition.is_some()
+            || self.back_held.is_some()
+            || viz
     }
 }

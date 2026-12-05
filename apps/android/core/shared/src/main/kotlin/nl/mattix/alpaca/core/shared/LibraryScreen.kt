@@ -55,12 +55,13 @@ sealed interface ScreenRequest {
 class LibraryScreen private constructor(
     private var handle: Long,
 ) : Closeable {
-    /** The view is [width] by [height] pixels, [density] pixels a unit. */
+    /** The view is [width] by [height] pixels, [density] pixels a unit, with [bottomInset] scroll padding. */
     fun size(
         width: Int,
         height: Int,
         density: Float,
-    ) = ScreenNative.screenSize(open(), width, height, density)
+        bottomInset: Int = 0,
+    ) = ScreenNative.screenSize(open(), width, height, density, bottomInset)
 
     /** A finger went down at [x], [y] in pixels. */
     fun down(

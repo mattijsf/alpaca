@@ -4,8 +4,8 @@
 //! bottom with the buttons, and the corner it is sized by.
 
 use super::{
-    Browser, Menu, Pane, Rows, Spot, BACK, BOTTOM, COMPACT_HEAD_COVER, FOOT_BOTTOM, GAP, GRIP,
-    HEAD_PAD, HEAD_PICTURE, MAX_CHIPS, MAX_MENU_ITEMS, NAV, PAD, SIDES, SIDE_W, STATUS, TOP,
+    Browser, Menu, Pane, Rows, Spot, BACK, BOTTOM, COMPACT_HEAD_COVER, GAP, GRIP, HEAD_PAD,
+    HEAD_PICTURE, MAX_CHIPS, MAX_MENU_ITEMS, NAV, PAD, SIDES, SIDE_W, TOP,
 };
 use crate::paint::{Color, Shape};
 use crate::parts;
@@ -33,6 +33,12 @@ type Cover<'a> = &'a dyn Fn(usize) -> Option<std::sync::Arc<crate::paint::Pictur
 
 /// What gives a list's row.
 type Row<'a> = &'a dyn Fn(usize) -> Vec<String>;
+
+/// Scales `color`'s alpha channel by `alpha` (`0.0..=1.0`).
+fn fade(color: Color, alpha: f32) -> Color {
+    let a = ((color.a() as f32) * alpha.clamp(0.0, 1.0) + 0.5) as u32;
+    Color((a << 24) | (color.0 & 0x00ff_ffff))
+}
 
 impl Browser {
     /// What the window shows now, as shapes for a canvas of [`Browser::pixels`] at `scale`
@@ -170,22 +176,6 @@ impl Browser {
         if self.front == Pane::Tracks {
             self.draw_head(&mut out, rows.cover.clone());
         }
-        // Subtle hairline + slim status footer along the bottom
-        let sep_y = h - (FOOT_BOTTOM + STATUS) as f32;
-        out.line(&[(0.0, sep_y), (w, sep_y)], 1.0, p.edge);
-        let line = sep_y + STATUS as f32 / 2.0 + 1.0;
-        let room = w - 2.0 * SIDES as f32;
-        let from = SIDES as f32;
-        out.text(
-            &self.status,
-            from,
-            line,
-            TEXT - 1.0,
-            false,
-            p.dim,
-            room,
-            Cut::End,
-        );
         self.draw_compact_menu(&mut out);
         out.shapes
     }
@@ -278,15 +268,15 @@ impl Browser {
 
         // Screen title (shown when drilled in, or on root when no source switcher is present)
         let show_title = has_back || !has_source;
-        let title = if show_title {
-            match self.front {
+        let title = match (show_title, has_back) {
+            (false, _) => "",
+            (true, false) => self.title.as_str(),
+            (true, true) => match self.front {
                 Pane::Side => self.title.as_str(),
                 Pane::Artists => "Browse",
                 Pane::Albums => "Albums",
                 Pane::Tracks => self.head.as_ref().map_or("Tracks", |h| h.title.as_str()),
-            }
-        } else {
-            ""
+            },
         };
         let title_size = if has_back {
             COMPACT_SUB_TITLE - 1.0
@@ -388,16 +378,27 @@ impl Browser {
         }
     }
 
-    /// Collapsible pill search bar underneath the nav bar (shown when `search_open`).
+    /// Collapsible pill search bar underneath the nav bar (animated via `search_progress`).
     fn draw_compact_search(&mut self, out: &mut Pen, active: bool) {
         let p = self.palette;
-        let open = self.search_open;
-        let r = self.field_rect();
-        let (x, y) = (r.left as f32, r.top as f32);
-        let (w, h) = (r.width as f32, r.height as f32);
+        let t = self.search_progress;
+        let open = t > 0.01;
+        let wide = (self.size.0 - 2 * SIDES).max(0);
+        let x = SIDES as f32;
+        let slide = (1.0 - t) * 14.0;
+        let y = (NAV + (super::SEARCH - super::BAR_FIELD) / 2) as f32 - slide;
+        let w = if open { wide as f32 } else { 0.0 };
+        let h = if open { super::BAR_FIELD as f32 } else { 0.0 };
         let radius = h / 2.0;
-        let focused = open && active && self.searching;
-        out.fill(x, y, w, h, radius, if open { p.card } else { Color(0) });
+        let focused = self.search_open && open && active && self.searching;
+        out.fill(
+            x,
+            y,
+            w,
+            h,
+            radius,
+            if open { fade(p.card, t) } else { Color(0) },
+        );
         out.ring(
             x,
             y,
@@ -407,15 +408,15 @@ impl Browser {
             if !open {
                 Color(0)
             } else if focused {
-                p.accent
+                fade(p.accent, t)
             } else {
-                p.edge
+                fade(p.edge, t)
             },
         );
         let cy = y + h / 2.0;
         let gx = x + 17.5;
         let gy = cy - 1.0;
-        let icon_ink = if open { p.dim } else { Color(0) };
+        let icon_ink = if open { fade(p.dim, t) } else { Color(0) };
         out.ring(gx - 5.0, gy - 5.0, 10.0, 10.0, 5.0, icon_ink);
         out.line(&[(gx + 3.5, gy + 3.5), (gx + 7.2, gy + 7.2)], 1.6, icon_ink);
 
@@ -431,9 +432,9 @@ impl Browser {
         let (said, color) = if !open {
             ("", Color(0))
         } else if raw.is_empty() {
-            (self.placeholder.as_str(), p.dim)
+            (self.placeholder.as_str(), fade(p.dim, t))
         } else {
-            (raw, p.text)
+            (raw, fade(p.text, t))
         };
         let drawn = out.text(
             said,
@@ -452,19 +453,19 @@ impl Browser {
             (text_left + drawn + 1.0).min(text_left + room)
         };
         let caret_color = if focused && self.caret_shown {
-            p.text
+            fade(p.text, t)
         } else {
             Color(0)
         };
         out.fill(caret_x, y + 9.0, 1.5, (h - 18.0).max(0.0), 0.5, caret_color);
 
         let clear_ink = if open && clear_r.width > 0 {
-            p.dim
+            fade(p.dim, t)
         } else {
             Color(0)
         };
         let cx = clear_r.left as f32 + clear_r.width as f32 / 2.0;
-        let ccy = clear_r.top as f32 + clear_r.height as f32 / 2.0;
+        let ccy = clear_r.top as f32 + clear_r.height as f32 / 2.0 - slide;
         for side in [1.0, -1.0] {
             out.line(
                 &[(cx - 4.2, ccy - 4.2 * side), (cx + 4.2, ccy + 4.2 * side)],
@@ -477,8 +478,9 @@ impl Browser {
     /// Horizontally scrollable filter chip strip on compact root views.
     fn draw_compact_chips(&self, out: &mut Pen) {
         let p = self.palette;
+        let alpha = (1.0 - self.search_progress).clamp(0.0, 1.0);
         let strip = self.chips_rect();
-        let visible = self.chips_visible() && strip.width > 0;
+        let visible = self.has_root_chips() && strip.width > 0 && alpha > 0.01;
         out.clip(Some((
             strip.left as f32,
             strip.top as f32,
@@ -486,6 +488,7 @@ impl Browser {
             strip.height as f32,
         )));
         let chosen = self.side.chosen();
+        // 1. Draw all inactive chip pill backgrounds
         for i in 0..MAX_CHIPS {
             let chip = visible.then(|| self.chips.get(i)).flatten();
             let r = if chip.is_some() {
@@ -493,17 +496,10 @@ impl Browser {
             } else {
                 crate::Rect::default()
             };
-            let active = chip.is_some_and(|c| Some(c.row) == chosen);
-            let bg = match (chip.is_some(), active, self.pressed == Some(Spot::Chip(i))) {
-                (false, ..) => Color(0),
-                (true, true, _) => p.accent,
-                (true, false, true) => p.control_lit,
-                (true, false, false) => p.control,
-            };
-            let ink = match (chip.is_some(), active) {
+            let bg = match (chip.is_some(), self.pressed == Some(Spot::Chip(i))) {
                 (false, _) => Color(0),
-                (true, true) => p.knob,
-                (true, false) => p.text,
+                (true, true) => fade(p.control_lit, alpha),
+                (true, false) => fade(p.control, alpha),
             };
             out.fill(
                 r.left as f32,
@@ -513,6 +509,37 @@ impl Browser {
                 r.height as f32 / 2.0,
                 bg,
             );
+        }
+        // 2. Draw the gliding active accent pill on top of the chip backgrounds
+        let active_idx = visible
+            .then(|| self.chips.iter().position(|c| Some(c.row) == chosen))
+            .flatten();
+        let (pill_x, pill_w, pill_bg) = if let Some(anim) = self.chip_pill_anim.filter(|_| visible)
+        {
+            (anim.x - self.chip_scroll, anim.w, fade(p.accent, alpha))
+        } else if let Some(idx) = active_idx {
+            let r = self.chip_rect(idx);
+            (r.left as f32, r.width as f32, fade(p.accent, alpha))
+        } else {
+            (0.0, 0.0, Color(0))
+        };
+        let pill_top = (NAV + (super::CHIPS_H - super::CHIP_H) / 2) as f32;
+        let pill_h = super::CHIP_H as f32;
+        out.fill(pill_x, pill_top, pill_w, pill_h, pill_h / 2.0, pill_bg);
+        // 3. Draw chip labels above the gliding accent pill
+        for i in 0..MAX_CHIPS {
+            let chip = visible.then(|| self.chips.get(i)).flatten();
+            let r = if chip.is_some() {
+                self.chip_rect(i)
+            } else {
+                crate::Rect::default()
+            };
+            let active = active_idx == Some(i);
+            let ink = match (chip.is_some(), active) {
+                (false, _) => Color(0),
+                (true, true) => fade(p.knob, alpha),
+                (true, false) => fade(p.text, alpha),
+            };
             let label = chip.map_or("", |c| c.label.as_str());
             let wide = out.width(label, TEXT, active).min(r.width as f32);
             let tx = r.left as f32 + (r.width as f32 - wide) / 2.0;
@@ -526,30 +553,29 @@ impl Browser {
     /// Always emits a constant number of shapes (`MAX_MENU_ITEMS`) for damage-diffing.
     fn draw_compact_menu(&self, out: &mut Pen) {
         let p = self.palette;
-        let menu = self.menu_rect();
-        let open = self.menu.is_some() && menu.width > 0;
-        let bg = if open { p.card } else { Color(0) };
-        let ring = if open { p.edge } else { Color(0) };
-        out.fill(
-            menu.left as f32,
-            menu.top as f32,
-            menu.width as f32,
-            menu.height as f32,
-            COMPACT_RADIUS,
-            bg,
-        );
-        out.ring(
-            menu.left as f32,
-            menu.top as f32,
-            menu.width as f32,
-            menu.height as f32,
-            COMPACT_RADIUS,
-            ring,
-        );
+        let kind = self.menu.or(self.menu_shown);
+        let t = self.menu_progress;
+        let menu = self.menu_rect_for(kind);
+        let open = kind.is_some() && menu.width > 0 && t > 0.01;
+        let scale = 0.93 + 0.07 * t;
+        let mw = menu.width as f32 * scale;
+        let mh = menu.height as f32 * scale;
+        let left_anchor = matches!(kind, Some(Menu::Sources));
+        let mx = if left_anchor {
+            menu.left as f32
+        } else {
+            menu.right() as f32 - mw
+        };
+        let slide = (1.0 - t) * 8.0;
+        let my = menu.top as f32 - slide;
+        let bg = if open { fade(p.card, t) } else { Color(0) };
+        let ring = if open { fade(p.edge, t) } else { Color(0) };
+        out.fill(mx, my, mw, mh, COMPACT_RADIUS, bg);
+        out.ring(mx, my, mw, mh, COMPACT_RADIUS, ring);
         for i in 0..MAX_MENU_ITEMS {
-            let item = self.menu_item_rect(i);
+            let item = self.menu_item_rect_for(kind, i);
             let visible = open && item.width > 0;
-            let label = match (self.menu, i) {
+            let label = match (kind, i) {
                 (Some(Menu::Track { .. }), 0) => "Play",
                 (Some(Menu::Track { .. }), 1) => "Enqueue",
                 (Some(Menu::Bar), 0) => "Play All",
@@ -561,25 +587,26 @@ impl Browser {
                 _ => "",
             };
             let row_bg = if visible && self.pressed == Some(Spot::MenuItem(i)) {
-                p.control_lit
+                fade(p.control_lit, t)
             } else {
                 Color(0)
             };
+            let item_y = item.top as f32 - slide;
             out.fill(
-                item.left as f32 + 6.0,
-                item.top as f32 + 2.0,
-                (item.width as f32 - 12.0).max(0.0),
+                mx + 6.0,
+                item_y + 2.0,
+                (mw - 12.0).max(0.0),
                 (item.height as f32 - 4.0).max(0.0),
                 8.0,
                 row_bg,
             );
-            let ink = if visible { p.text } else { Color(0) };
+            let ink = if visible { fade(p.text, t) } else { Color(0) };
             let text = if visible { label } else { "" };
-            let room = (item.width as f32 - 32.0).max(0.0);
+            let room = (mw - 32.0).max(0.0);
             out.text(
                 text,
-                item.left as f32 + 16.0,
-                item.top as f32 + item.height as f32 / 2.0,
+                mx + 16.0,
+                item_y + item.height as f32 / 2.0,
                 COMPACT_TEXT,
                 false,
                 ink,

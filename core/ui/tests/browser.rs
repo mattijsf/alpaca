@@ -1213,7 +1213,7 @@ fn on_a_phone_the_field_asks_for_the_keyboard_and_the_buttons_share_the_bottom()
     browser.press(&mut fonts, item2.0, item2.1, 1.0);
     assert_eq!(browser.release(item2.0, item2.1, false), Outcome::Extra);
     // no title to drag it by, no corner to size it by
-    assert_eq!(browser.spot(396, 750), None);
+    assert_eq!(browser.edge(396, 750), None);
     assert_eq!(browser.spot(396, 4), None);
     // a desktop again: its least size, and the mouse picks as it presses
     browser.set_compact(false);

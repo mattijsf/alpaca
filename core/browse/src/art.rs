@@ -65,8 +65,10 @@ impl Window {
         let generation = index.generation().unwrap_or(0);
         // albums as tiles show their covers larger
         let tiles = self.browser.list(Pane::Albums).tiles();
-        // no larger than a sharp screen shows them: on a sharper one they are drawn up
-        let side = if tiles {
+        // Keep one consistent cover size in compact mode so switching between Albums
+        // (tiles) and track/artist views reuses cached covers via `covers.small` instead
+        // of evicting and reloading every cover.
+        let side = if tiles || self.browser.compact() {
             px(TILE_PICTURE).min(2 * TILE_PICTURE)
         } else {
             px(PICTURE)
