@@ -16,6 +16,7 @@ import base64
 import hashlib
 import http.server
 import json
+import queue
 import shlex
 import socket
 import socketserver
@@ -75,7 +76,7 @@ class AxeSession:
         assert self._proc.stdout is not None
         self._proc.stdout.readline()
 
-    def send(self, command: str) -> None:
+    def send(self, command: str) -> dict:
         with self._lock:
             if self._proc is None or self._proc.poll() is not None:
                 self._start()
@@ -83,9 +84,11 @@ class AxeSession:
             try:
                 self._proc.stdin.write(command + "\n")
                 self._proc.stdin.flush()
-                self._proc.stdout.readline()
-            except BrokenPipeError:
+                line = self._proc.stdout.readline()
+                return json.loads(line) if line.strip() else {}
+            except (BrokenPipeError, json.JSONDecodeError):
                 self._start()
+                return {}
 
 
 class FrameHub:
@@ -405,29 +408,44 @@ function showRipple(x, y) {
   setTimeout(() => el.remove(), 240);
 }
 
-let down = null;
+let activePointer = null;
+let lastMoveAt = 0;
+let lastDev = null;
+
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   canvas.setPointerCapture(e.pointerId);
-  down = { clientX: e.clientX, clientY: e.clientY, t: performance.now(), dev: toDeviceCoords(e.clientX, e.clientY) };
-});
-
-canvas.addEventListener('pointerup', (e) => {
-  if (!down) return;
-  e.preventDefault();
-  const upDev = toDeviceCoords(e.clientX, e.clientY);
-  const dist = Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY);
-  const dt = Math.max(0.05, Math.min(1.0, (performance.now() - down.t) / 1000));
+  activePointer = e.pointerId;
+  const dev = toDeviceCoords(e.clientX, e.clientY);
+  lastDev = dev;
+  lastMoveAt = performance.now();
   showRipple(e.clientX, e.clientY);
-  if (dist < 10) {
-    wsSend({ type: 'tap', x: upDev.x, y: upDev.y });
-  } else {
-    wsSend({ type: 'swipe', x1: down.dev.x, y1: down.dev.y, x2: upDev.x, y2: upDev.y, duration: Number(dt.toFixed(2)) });
-  }
-  down = null;
+  wsSend({ type: 'touch_down', x: dev.x, y: dev.y });
 });
 
-canvas.addEventListener('pointercancel', () => { down = null; });
+canvas.addEventListener('pointermove', (e) => {
+  if (activePointer !== e.pointerId) return;
+  e.preventDefault();
+  const now = performance.now();
+  if (now - lastMoveAt < 33) return;
+  const dev = toDeviceCoords(e.clientX, e.clientY);
+  if (lastDev && dev.x === lastDev.x && dev.y === lastDev.y) return;
+  lastMoveAt = now;
+  lastDev = dev;
+  wsSend({ type: 'touch_move', x: dev.x, y: dev.y });
+});
+
+function finishPointer(e) {
+  if (activePointer !== e.pointerId) return;
+  e.preventDefault();
+  const dev = toDeviceCoords(e.clientX, e.clientY);
+  activePointer = null;
+  lastDev = null;
+  wsSend({ type: 'touch_up', x: dev.x, y: dev.y });
+}
+
+canvas.addEventListener('pointerup', finishPointer);
+canvas.addEventListener('pointercancel', finishPointer);
 
 document.getElementById('typeForm').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -459,10 +477,24 @@ def make_handler(
         .encode("utf-8")
     )
     appearance_state = {"dark": True}
+    contact_state = {"token": None}
+    cmd_q: queue.Queue[dict] = queue.Queue()
 
     def handle_msg(msg: dict) -> None:
         t = msg.get("type")
-        if t == "tap":
+        if t == "touch_down":
+            res = axe.send(f"touch -x {int(msg['x'])} -y {int(msg['y'])} --down --input-mode selected")
+            contact_state["token"] = res.get("data", {}).get("result", {}).get("token")
+        elif t == "touch_move":
+            tok = contact_state["token"]
+            if tok:
+                axe.send(f"touch -x {int(msg['x'])} -y {int(msg['y'])} --down --input-mode selected --contact-token {tok}")
+        elif t == "touch_up":
+            tok = contact_state["token"]
+            contact_state["token"] = None
+            if tok:
+                axe.send(f"touch -x {int(msg['x'])} -y {int(msg['y'])} --up --input-mode selected --contact-token {tok}")
+        elif t == "tap":
             axe.send(f"tap -x {int(msg['x'])} -y {int(msg['y'])}")
         elif t == "swipe":
             axe.send(
@@ -485,6 +517,26 @@ def make_handler(
         elif t == "relaunch":
             subprocess.run(["xcrun", "simctl", "terminate", udid, bundle_id], check=False)
             subprocess.run(["xcrun", "simctl", "launch", udid, bundle_id], check=False)
+
+    def input_worker() -> None:
+        while True:
+            msg = cmd_q.get()
+            # Coalesce queued touch_move events so live dragging never lags behind
+            if msg.get("type") == "touch_move":
+                while True:
+                    try:
+                        nxt = cmd_q.get_nowait()
+                        if nxt.get("type") == "touch_move":
+                            msg = nxt
+                        else:
+                            handle_msg(msg)
+                            msg = nxt
+                            break
+                    except queue.Empty:
+                        break
+            handle_msg(msg)
+
+    threading.Thread(target=input_worker, daemon=True).start()
 
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -557,7 +609,7 @@ def make_handler(
                     elif opcode == 0x1:  # Text JSON command
                         try:
                             msg = json.loads(payload.decode("utf-8"))
-                            threading.Thread(target=handle_msg, args=(msg,), daemon=True).start()
+                            cmd_q.put(msg)
                         except Exception:
                             pass
             except OSError:
