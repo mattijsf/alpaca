@@ -105,6 +105,7 @@ interface IosMobileCoreCallbacks {
         query: String?,
         offset: Int,
         count: Int,
+        shuffleSeed: Int,
     ): String
 
     fun skinMuseumThumbnail(
@@ -373,8 +374,12 @@ private class IosMobileBridge(
         query: String?,
         offset: Int,
         count: Int,
+        shuffleSeed: Int?,
     ): MuseumPageVm =
-        MobileJson.decodeFromString(MuseumPageVm.serializer(), callbacks.skinMuseumPageJson(query, offset, count))
+        MobileJson.decodeFromString(
+            MuseumPageVm.serializer(),
+            callbacks.skinMuseumPageJson(query, offset, count, shuffleSeed ?: -1),
+        )
 
     override fun museumThumbnail(
         md5: String,

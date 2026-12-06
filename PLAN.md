@@ -981,6 +981,13 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, brought Online Skins Museum polish (`Museum` / `Shuffled` golden-ratio coprime
+  stepping / `Installed` filter chips, Uninstall action, and monospaced `readme_text` card)
+  into `core/mobile/src/skin_museum.rs`, `core/mobile-ffi`, and shared
+  `AlpacaOnlineSkinsScreen.kt`, and consolidated Android's `AmpContextMenu` in
+  `apps/android/app/src/main/java/nl/mattix/alpaca/ui/menu/AmpModals.kt` onto the shared
+  `AlpacaContextMenuPopup` in `mobile/shared-ui/src/commonMain/`.
+
 - 2026-12-06, brought iOS full-screen Winamp player layout and hierarchical menus to visual
   and behavioral parity with Android: enabled `walkit`'s `stretch_last`, `view_size`, `touch`,
   and `list_row_extra` presentation in `core/mobile/src/skin_host.rs` so Main + EQ + Playlist

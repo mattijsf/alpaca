@@ -8,13 +8,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -28,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,10 +41,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -58,6 +62,7 @@ data class MuseumSkinVm(
     @SerialName("screenshot_url") val screenshotUrl: String = "",
     @SerialName("download_url") val downloadUrl: String = "",
     @SerialName("museum_url") val museumUrl: String? = null,
+    @SerialName("readme_text") val readmeText: String? = null,
     val nsfw: Boolean = false,
 )
 
@@ -89,6 +94,7 @@ interface SkinMuseumBridge {
         query: String?,
         offset: Int,
         count: Int,
+        shuffleSeed: Int? = null,
     ): MuseumPageVm
 
     fun museumThumbnail(
@@ -103,25 +109,40 @@ interface SkinMuseumBridge {
     ): InstalledSkinVm
 }
 
+private enum class MuseumOrder {
+    MUSEUM,
+    SHUFFLED,
+}
+
 private const val PAGE_SIZE = 30
 
 /**
  * Shared 120 Hz Winamp Skin Museum browser in `commonMain`, backed by Rust (`core/mobile`).
- * Runs identically on iOS (Metal) and Android (Vulkan).
+ * Matches Android's `OnlineSkinsScreen` + `SkinFilters` + `SkinViewer` (Museum / Shuffled /
+ * Installed filter chips, search, infinite paging, crisp screenshot + author readme viewer,
+ * Install / Use / Uninstall). Runs identically on iOS (Metal) and Android (Vulkan).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AlpacaOnlineSkinsScreen(
     museumBridge: SkinMuseumBridge,
-    installedIds: Set<String>,
+    installedSkins: List<InstalledSkinVm>,
     bottomPadding: Dp,
     onSkinInstalled: (InstalledSkinVm) -> Unit,
     onSelectInstalled: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onUninstallSkin: ((md5: String) -> Unit)? = null,
 ) {
     val palette = LocalAlpacaPalette.current
     val scope = rememberCoroutineScope()
+    val installedIds = remember(installedSkins) { installedSkins.mapTo(HashSet()) { it.id } }
+
     var queryText by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf<String?>(null) }
+    var order by remember { mutableStateOf(MuseumOrder.MUSEUM) }
+    var shuffleSeed by remember { mutableIntStateOf(1) }
+    var onlyInstalled by remember { mutableStateOf(false) }
+
     var items by remember { mutableStateOf<List<MuseumSkinVm>>(emptyList()) }
     var total by remember { mutableStateOf(0) }
     var hasMore by remember { mutableStateOf(false) }
@@ -138,16 +159,38 @@ fun AlpacaOnlineSkinsScreen(
         activeQuery = queryText.trim().takeIf { it.isNotEmpty() }
     }
 
-    LaunchedEffect(activeQuery) {
+    LaunchedEffect(activeQuery, order, shuffleSeed, onlyInstalled, installedSkins) {
+        if (onlyInstalled) {
+            loading = false
+            error = null
+            hasMore = false
+            val q = activeQuery?.lowercase()
+            val local =
+                installedSkins
+                    .filter { q == null || it.name.lowercase().contains(q) || it.filename.lowercase().contains(q) }
+                    .map {
+                        MuseumSkinVm(
+                            md5 = it.md5,
+                            filename = it.filename,
+                            screenshotUrl = "https://r2.webampskins.org/screenshots/${it.md5}.png",
+                            downloadUrl = "https://r2.webampskins.org/skins/${it.md5}.wsz",
+                        )
+                    }
+            items = local
+            total = local.size
+            return@LaunchedEffect
+        }
+
         loading = true
         error = null
         items = emptyList()
         hasMore = false
         val q = activeQuery
+        val seed = if (q == null && order == MuseumOrder.SHUFFLED) shuffleSeed else null
         val res =
             runCatching {
                 withContext(Dispatchers.Default) {
-                    museumBridge.museumPage(q, 0, PAGE_SIZE)
+                    museumBridge.museumPage(q, 0, PAGE_SIZE, seed)
                 }
             }
         res.onSuccess { page ->
@@ -161,15 +204,16 @@ fun AlpacaOnlineSkinsScreen(
     }
 
     fun loadNextPage() {
-        if (loading || loadingMore || !hasMore) return
+        if (onlyInstalled || loading || loadingMore || !hasMore) return
         loadingMore = true
         val offset = items.size
         val q = activeQuery
+        val seed = if (q == null && order == MuseumOrder.SHUFFLED) shuffleSeed else null
         scope.launch {
             val res =
                 runCatching {
                     withContext(Dispatchers.Default) {
-                        museumBridge.museumPage(q, offset, PAGE_SIZE)
+                        museumBridge.museumPage(q, offset, PAGE_SIZE, seed)
                     }
                 }
             res.onSuccess { page ->
@@ -280,44 +324,83 @@ fun AlpacaOnlineSkinsScreen(
                 )
             }
 
-            AlpacaPrimaryButton(
-                text =
-                    when {
-                        installing -> "Downloading..."
-                        isInstalled -> "Use Skin"
-                        else -> "Install & Use"
-                    },
-                enabled = !installing,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    if (isInstalled) {
-                        onSelectInstalled(installedId)
-                        selected = null
-                    } else {
-                        installing = true
-                        installError = null
-                        scope.launch {
-                            val res =
-                                runCatching {
-                                    withContext(Dispatchers.Default) {
-                                        museumBridge.installMuseumSkin(
-                                            md5 = activeDetail.md5,
-                                            filename = activeDetail.filename,
-                                            downloadUrl = activeDetail.downloadUrl,
-                                        )
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                AlpacaPrimaryButton(
+                    text =
+                        when {
+                            installing -> "Downloading..."
+                            isInstalled -> "Use Skin"
+                            else -> "Install & Use"
+                        },
+                    enabled = !installing,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (isInstalled) {
+                            onSelectInstalled(installedId)
+                            selected = null
+                        } else {
+                            installing = true
+                            installError = null
+                            scope.launch {
+                                val res =
+                                    runCatching {
+                                        withContext(Dispatchers.Default) {
+                                            museumBridge.installMuseumSkin(
+                                                md5 = activeDetail.md5,
+                                                filename = activeDetail.filename,
+                                                downloadUrl = activeDetail.downloadUrl,
+                                            )
+                                        }
                                     }
+                                installing = false
+                                res.onSuccess { installed ->
+                                    selected = null
+                                    onSkinInstalled(installed)
+                                }.onFailure { err ->
+                                    installError = err.message ?: "Failed to install skin"
                                 }
-                            installing = false
-                            res.onSuccess { installed ->
-                                selected = null
-                                onSkinInstalled(installed)
-                            }.onFailure { err ->
-                                installError = err.message ?: "Failed to install skin"
                             }
                         }
+                    },
+                )
+                if (isInstalled && onUninstallSkin != null) {
+                    AlpacaSecondaryButton(
+                        text = "Uninstall",
+                        enabled = !installing,
+                        onClick = {
+                            onUninstallSkin(activeDetail.md5)
+                            selected = null
+                        },
+                    )
+                }
+            }
+
+            val readme = activeDetail.readmeText?.trim()
+            if (!readme.isNullOrEmpty()) {
+                AlpacaCard {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "Readme",
+                            color = palette.dim,
+                            fontSize = AlpacaTokens.Type.caption,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = readme,
+                            color = palette.text,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            lineHeight = 16.sp,
+                        )
                     }
-                },
-            )
+                }
+            }
         }
         return
     }
@@ -334,11 +417,43 @@ fun AlpacaOnlineSkinsScreen(
                 placeholder = "Search Winamp Skin Museum...",
                 modifier = Modifier.fillMaxWidth(),
             )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                AlpacaChip(
+                    label = "Museum",
+                    selected = !onlyInstalled && order == MuseumOrder.MUSEUM,
+                    enabled = activeQuery == null,
+                    onClick = {
+                        onlyInstalled = false
+                        order = MuseumOrder.MUSEUM
+                    },
+                )
+                AlpacaChip(
+                    label = "Shuffled",
+                    selected = !onlyInstalled && order == MuseumOrder.SHUFFLED,
+                    enabled = activeQuery == null,
+                    onClick = {
+                        onlyInstalled = false
+                        order = MuseumOrder.SHUFFLED
+                        shuffleSeed = (shuffleSeed * 1103515245 + 12345) and 0x7fffffff
+                    },
+                )
+                AlpacaChip(
+                    label = "Installed (${installedSkins.size})",
+                    selected = onlyInstalled,
+                    onClick = { onlyInstalled = !onlyInstalled },
+                )
+            }
             val status =
                 when {
+                    onlyInstalled -> "${items.size} installed skins"
                     loading -> "Loading Winamp Skin Museum..."
                     error != null -> error.orEmpty()
                     activeQuery != null -> "${items.size} matching skins"
+                    total > 0 && order == MuseumOrder.SHUFFLED -> "Shuffled · $total classic skins"
                     total > 0 -> "$total classic skins"
                     else -> "No skins found"
                 }

@@ -3,49 +3,39 @@
 package nl.mattix.alpaca.ui.menu
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import nl.mattix.alpaca.R
-import nl.mattix.alpaca.mobile.AlpacaMenu
+import nl.mattix.alpaca.mobile.AlpacaContextMenuPopup
+import nl.mattix.alpaca.mobile.AlpacaMenuNode
 import nl.mattix.alpaca.mobile.AlpacaMobileTheme
+import nl.mattix.alpaca.mobile.AlpacaPopupMenu
 import nl.mattix.alpaca.mobile.AlpacaTokens
 import nl.mattix.alpaca.mobile.AlpacaValueTextField
-import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.AmpMenu
 import nl.mattix.alpaca.state.AmpMenuItem
 import nl.mattix.alpaca.state.AmpPrompt
@@ -126,8 +116,8 @@ private fun AmpInfoDialogs(s: WinampState) {
 }
 
 /**
- * [menu] as a popup from [anchor]. [onDismiss] closes it after a pick, and after Back or a tap
- * outside, which first call [AmpMenu.onDismiss].
+ * [menu] as a popup from [anchor], delegating to the shared cross-platform
+ * [AlpacaContextMenuPopup] in `mobile/shared-ui`.
  */
 @Composable
 internal fun AmpContextMenu(
@@ -136,111 +126,54 @@ internal fun AmpContextMenu(
     modifier: Modifier = Modifier,
     onDismiss: () -> Unit,
 ) {
-    // submenu navigation happens in place, like Winamp's cascades collapsed into one panel
-    var path by remember(menu) { mutableStateOf(listOf<AmpMenuItem.Submenu>()) }
-    val density = LocalDensity.current
-    // an empty box standing in for the opening widget; DropdownMenu anchors to
-    // it and handles screen-edge flipping
-    Box(
-        modifier
-            .offset { IntOffset(anchor.left, anchor.top) }
-            .size(with(density) { anchor.width.toDp() }, with(density) { anchor.height.toDp() })
-            .testTag("menu.anchor"),
-    ) {
-        AlpacaMenu(
-            expanded = true,
-            onDismissRequest = {
-                menu.onDismiss?.invoke()
-                onDismiss()
-            },
-        ) {
-            val palette = LocalAlpacaPalette.current
-            val open = path.lastOrNull()
-            if (open != null) {
-                MenuRow(open.label, leading = "‹", emphasized = true) { path = path.dropLast(1) }
-                HorizontalDivider(color = palette.edge.copy(alpha = 0.6f))
-            }
-            val items = open?.items ?: menu.items
-            // the sources' marks in this list, so each takes the room of the widest
-            val marks = items.mapNotNull { (it as? AmpMenuItem.Action)?.mark }
-            items.forEach { item ->
-                when (item) {
-                    is AmpMenuItem.Action -> {
-                        MenuRow(
-                            item.label,
-                            enabled = item.enabled,
-                            leading = if (item.checked) "\u2713" else null,
-                            checked = item.checked,
-                            mark = item.mark,
-                            marks = marks,
-                        ) {
-                            item.onClick()
-                            onDismiss()
-                        }
-                    }
-
-                    is AmpMenuItem.Submenu -> {
-                        MenuRow(item.label, enabled = item.enabled, trailing = "›") { path = path + item }
-                    }
-
-                    AmpMenuItem.Divider -> {
-                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = palette.edge.copy(alpha = 0.6f))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MenuRow(
-    label: String,
-    enabled: Boolean = true,
-    leading: String? = null,
-    trailing: String? = null,
-    emphasized: Boolean = false,
-    checked: Boolean = false,
-    /** A source's mark before the label, in a cell as wide as the widest of [marks]. */
-    mark: SourceMark? = null,
-    marks: List<SourceMark> = emptyList(),
-    onClick: () -> Unit,
-) {
-    val palette = LocalAlpacaPalette.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .widthIn(min = MIN_WIDTH.dp)
-            .heightIn(min = ROW_HEIGHT.dp)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val color =
-            when {
-                !enabled -> palette.dim.copy(alpha = 0.45f)
-                checked -> palette.accent
-                else -> palette.text
-            }
-        val weight = if (emphasized || checked) FontWeight.SemiBold else FontWeight.Normal
-        if (leading != null) {
-            Text(
-                leading,
-                color = color,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(end = 10.dp),
+    val popup =
+        remember(menu, anchor) {
+            AlpacaPopupMenu(
+                title = menu.title,
+                items = menu.items.toSharedNodes(),
+                anchorPx = IntOffset(anchor.left, anchor.top),
+                anchorSize = IntSize(anchor.width, anchor.height),
             )
         }
-        if (mark != null) MenuMark(mark, marks, color, AlpacaTokens.Type.rowTitle)
-        Text(
-            label,
-            color = color,
-            fontSize = AlpacaTokens.Type.rowTitle,
-            fontWeight = weight,
-            modifier = Modifier.weight(1f),
-        )
-        if (trailing != null) {
-            Text(trailing, color = palette.dim, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+    AlpacaContextMenuPopup(
+        menu = popup,
+        modifier = modifier,
+        onDismiss = onDismiss,
+        onCancel = { menu.onDismiss?.invoke() },
+    )
+}
+
+private fun List<AmpMenuItem>.toSharedNodes(): List<AlpacaMenuNode> {
+    val marks = mapNotNull { (it as? AmpMenuItem.Action)?.mark }
+    return map { item ->
+        when (item) {
+            is AmpMenuItem.Action -> {
+                val mark = item.mark
+                AlpacaMenuNode.Action(
+                    label = item.label,
+                    enabled = item.enabled,
+                    checked = item.checked,
+                    leadingContent =
+                        if (mark != null) {
+                            { color -> MenuMark(mark, marks, color, AlpacaTokens.Type.rowTitle) }
+                        } else {
+                            null
+                        },
+                    onClick = item.onClick,
+                )
+            }
+
+            is AmpMenuItem.Submenu -> {
+                AlpacaMenuNode.Submenu(
+                    label = item.label,
+                    items = item.items.toSharedNodes(),
+                    enabled = item.enabled,
+                )
+            }
+
+            AmpMenuItem.Divider -> {
+                AlpacaMenuNode.Divider
+            }
         }
     }
 }
@@ -317,9 +250,6 @@ private fun NamePromptDialog(
         )
     }
 }
-
-private const val ROW_HEIGHT = 42
-private const val MIN_WIDTH = 190
 
 /** A source's mark drawn as its rows draw it in the outline font, as tall as the menu's letters. */
 @Composable

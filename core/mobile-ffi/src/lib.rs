@@ -342,8 +342,9 @@ impl AlpacaSkinSession {
         query: Option<String>,
         offset: u32,
         count: u32,
+        shuffle_seed: Option<u32>,
     ) -> Result<String, FfiError> {
-        let page = skin_museum::fetch_museum_page(query.as_deref(), offset, count)
+        let page = skin_museum::fetch_museum_page(query.as_deref(), offset, count, shuffle_seed)
             .map_err(|detail| FfiError::Source { detail })?;
         serde_json::to_string(&page).map_err(|e| FfiError::Serialization {
             detail: e.to_string(),
