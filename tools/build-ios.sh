@@ -76,9 +76,18 @@ else
         -output "$FW_DIR/AlpacaSharedUI.xcframework"
 fi
 
-# 5. Generate Xcode project via xcodegen
+# 5. Build native Metal Milkdrop XCFramework (unmodified projectM + Metal GL-67 backend)
+if [[ -f "$ROOT_DIR/third_party/projectm/CMakeLists.txt" ]]; then
+    if [[ "$SIM_ONLY" -eq 1 ]]; then
+        "$ROOT_DIR/vis/build-projectm-ios.sh" --sim-only
+    else
+        "$ROOT_DIR/vis/build-projectm-ios.sh"
+    fi
+fi
+
+# 6. Generate Xcode project via xcodegen
 if command -v xcodegen >/dev/null 2>&1; then
     (cd "$IOS_DIR" && xcodegen generate)
 fi
 
-echo "Built $FW_DIR/AlpacaMobileFFI.xcframework and $FW_DIR/AlpacaSharedUI.xcframework"
+echo "Built $FW_DIR/AlpacaMobileFFI.xcframework, $FW_DIR/AlpacaSharedUI.xcframework, and $FW_DIR/AlpacaMilkdropMetal.xcframework"

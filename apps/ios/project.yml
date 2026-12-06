@@ -91,3 +91,8 @@ targets:
         embed: false
       - framework: Frameworks/AlpacaSharedUI.xcframework
         embed: false
+      - framework: Frameworks/AlpacaMilkdropMetal.xcframework
+        embed: false
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: libc++.tbd

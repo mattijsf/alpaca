@@ -268,6 +268,59 @@ pub unsafe extern "C" fn alpaca_mobile_audio_fill(out: *mut f32, sample_count: u
     audio_out::fill_pcm(slice) as u32
 }
 
+/// Drains recently rendered interleaved stereo `f32` samples into `out` for Milkdrop visualization.
+///
+/// # Safety
+/// `out` must point to a writable buffer of at least `max_samples` `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn alpaca_mobile_audio_drain_vis(out: *mut f32, max_samples: u32) -> u32 {
+    if out.is_null() || max_samples == 0 {
+        return 0;
+    }
+    let slice = unsafe { std::slice::from_raw_parts_mut(out, max_samples as usize) };
+    audio_out::drain_vis_pcm(slice) as u32
+}
+
+/// C entry point invoked by `vis/metal/gl_metal.mm` (`glLinkProgram`) to translate a linked
+/// `libprojectM` `(vertex_glsl, fragment_glsl)` pair into MSL + uniform reflection JSON.
+///
+/// Returns a heap-allocated NUL-terminated JSON string (`{"ok": CompiledProgram}` or
+/// `{"err": "..."}`) that the caller must free with [`alpaca_milkdrop_free_string`].
+///
+/// # Safety
+/// `vert_glsl` and `frag_glsl` must be valid NUL-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn alpaca_milkdrop_compile_glsl(
+    vert_glsl: *const std::ffi::c_char,
+    frag_glsl: *const std::ffi::c_char,
+) -> *mut std::ffi::c_char {
+    let result = if vert_glsl.is_null() || frag_glsl.is_null() {
+        Err("null GLSL shader source".to_string())
+    } else {
+        let v = unsafe { std::ffi::CStr::from_ptr(vert_glsl) }.to_string_lossy();
+        let f = unsafe { std::ffi::CStr::from_ptr(frag_glsl) }.to_string_lossy();
+        alpaca_milkdrop_shader::compile_program(&v, &f)
+    };
+    let json = match result {
+        Ok(program) => serde_json::json!({ "ok": program }).to_string(),
+        Err(msg) => serde_json::json!({ "err": msg }).to_string(),
+    };
+    std::ffi::CString::new(json)
+        .map(std::ffi::CString::into_raw)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+/// Frees a C string previously returned by [`alpaca_milkdrop_compile_glsl`].
+///
+/// # Safety
+/// `ptr` must be null or a pointer returned by [`alpaca_milkdrop_compile_glsl`], freed at most once.
+#[no_mangle]
+pub unsafe extern "C" fn alpaca_milkdrop_free_string(ptr: *mut std::ffi::c_char) {
+    if !ptr.is_null() {
+        let _ = unsafe { std::ffi::CString::from_raw(ptr) };
+    }
+}
+
 /// Live playback & audio-device snapshot returned with each [`AlpacaSkinSession::step`].
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiNowPlaying {

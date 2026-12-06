@@ -30,6 +30,51 @@ static LIMITER_ON: AtomicBool = AtomicBool::new(false);
 static HOLDING_DB_BITS: AtomicU32 = AtomicU32::new(0);
 static CLIPPED_AT_MS: AtomicU64 = AtomicU64::new(0);
 
+const VIS_RING_CAP: usize = 8192;
+
+struct VisRing {
+    buf: Vec<f32>,
+    write: usize,
+    read: usize,
+}
+
+impl VisRing {
+    fn new() -> Self {
+        Self {
+            buf: vec![0.0; VIS_RING_CAP],
+            write: 0,
+            read: 0,
+        }
+    }
+
+    fn push(&mut self, samples: &[f32]) {
+        for &s in samples {
+            let next = (self.write + 1) % VIS_RING_CAP;
+            if next == self.read {
+                self.read = (self.read + 1) % VIS_RING_CAP;
+            }
+            self.buf[self.write] = s;
+            self.write = next;
+        }
+    }
+
+    fn drain(&mut self, out: &mut [f32]) -> usize {
+        let mut n = 0usize;
+        while n < out.len() && self.read != self.write {
+            out[n] = self.buf[self.read];
+            self.read = (self.read + 1) % VIS_RING_CAP;
+            n += 1;
+        }
+        n
+    }
+}
+
+static VIS_RING: OnceLock<Mutex<VisRing>> = OnceLock::new();
+
+fn vis_ring() -> &'static Mutex<VisRing> {
+    VIS_RING.get_or_init(|| Mutex::new(VisRing::new()))
+}
+
 fn slot() -> &'static Mutex<Option<ActiveFill>> {
     ACTIVE_FILL.get_or_init(|| Mutex::new(None))
 }
@@ -124,6 +169,15 @@ pub fn peak_reading() -> (bool, f32, bool) {
     (on, if on { holding_db } else { 0.0 }, clipped_recently)
 }
 
+/// Drains recently rendered interleaved stereo `f32` samples for the Milkdrop visualizer.
+pub fn drain_vis_pcm(out: &mut [f32]) -> usize {
+    if let Ok(mut guard) = vis_ring().try_lock() {
+        guard.drain(out)
+    } else {
+        0
+    }
+}
+
 /// Realtime-safe pull callback invoked by the OS audio render thread to fill interleaved stereo
 /// `f32` samples. Writes silence if stopped or momentarily contended.
 pub fn fill_pcm(out: &mut [f32]) -> usize {
@@ -135,6 +189,9 @@ pub fn fill_pcm(out: &mut [f32]) -> usize {
         if let Some(active) = guard.as_mut() {
             (active.fill)(out);
             apply_output_stage(out, &mut active.gain);
+            if let Ok(mut vr) = vis_ring().try_lock() {
+                vr.push(out);
+            }
             return out.len();
         }
     }

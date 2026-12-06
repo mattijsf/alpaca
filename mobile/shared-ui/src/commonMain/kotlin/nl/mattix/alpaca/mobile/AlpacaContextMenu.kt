@@ -258,6 +258,8 @@ interface MainMenuActions {
 
     fun setVisMode(mode: String)
 
+    fun openMilkdrop() {}
+
     fun setRepeat(on: Boolean)
 
     fun setShuffle(on: Boolean)
@@ -395,6 +397,11 @@ fun buildVisSubmenuItems(
             enabled = state.classic,
             checked = state.classic && state.visMode == "off",
             onClick = { actions.setVisMode("off") },
+        ),
+        AlpacaMenuNode.Divider,
+        AlpacaMenuNode.Action(
+            label = "Milkdrop",
+            onClick = actions::openMilkdrop,
         ),
     )
 
