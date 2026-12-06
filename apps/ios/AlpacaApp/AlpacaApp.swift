@@ -11,6 +11,7 @@ struct AlpacaApp: App {
     private let core: IosCoreBridge
     private let audio: IosAudioPlayer
     private let playbackController: IosPlaybackController
+    @State private var milkdropOpen = false
 
     init() {
         let bridge = IosCoreBridge()
@@ -72,14 +73,27 @@ struct AlpacaApp: App {
 
     var body: some Scene {
         WindowGroup {
-            AlpacaComposeRootView(
-                core: core,
-                playback: playbackController,
-                onEffectJson: { [audio] json in
-                    audio.handleEffectJson(json)
+            ZStack {
+                AlpacaComposeRootView(
+                    core: core,
+                    playback: playbackController,
+                    onEffectJson: { [audio] json in
+                        audio.handleEffectJson(json)
+                    },
+                    onOpenMilkdrop: {
+                        milkdropOpen = true
+                    }
+                )
+                .ignoresSafeArea()
+
+                if milkdropOpen {
+                    AlpacaMilkdropOverlay(onClose: {
+                        milkdropOpen = false
+                    })
+                    .transition(.opacity)
+                    .zIndex(10)
                 }
-            )
-            .ignoresSafeArea()
+            }
             .preferredColorScheme(.dark)
             .onOpenURL { url in
                 core.handleOpenUrl(url)
@@ -92,12 +106,14 @@ private struct AlpacaComposeRootView: UIViewControllerRepresentable {
     let core: IosCoreBridge
     let playback: IosPlaybackController
     let onEffectJson: (String) -> Void
+    let onOpenMilkdrop: () -> Void
 
     func makeUIViewController(context: Context) -> UIViewController {
         AlpacaIosHostKt.makeAlpacaRootViewController(
             callbacks: core,
             playback: playback,
-            onEffectJson: onEffectJson
+            onEffectJson: onEffectJson,
+            onOpenMilkdrop: onOpenMilkdrop
         )
     }
 

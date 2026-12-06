@@ -981,6 +981,17 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, built native Apple Metal Milkdrop rendering (Milestone 1) on top of unmodified
+  `third_party/projectm` 4.1.8: added leaf crate `core/milkdrop-shader` (`naga 29`) compiling
+  GLSL 330/ES 3.00 shaders (including HLSL-transpiled warp/comp shaders, blur passes, motion
+  vectors, and transition shaders) to MSL 2.4 with std140 uniform reflection; implemented a
+  67-function OpenGL-to-Metal shim (`vis/metal/gl_metal.mm`, `vis/metal/alpaca_milkdrop_bridge.mm`,
+  `vis/metal/include/OpenGL/gl3.h`) and iOS XCFramework build (`vis/build-projectm-ios.sh`);
+  added live stereo PCM tapping in `core/mobile/src/audio_out.rs`; wired **Visualization ->
+  Milkdrop** in `mobile/shared-ui` and `apps/ios/AlpacaApp/AlpacaMilkdropView.swift` (`MTKView`);
+  and visually verified live animated Milkdrop rendering across HLSL warp+comp, classic spiral
+  wave + motion vectors, smooth transitions, and projectM's built-in idle preset on iOS Simulator.
+
 - 2026-12-06, consolidated Android's `AboutDialog`, `AboutAnimation`, `TrackInfoDialog`,
   `LimiterCard`, and `RackSection` node badges onto shared `mobile/shared-ui` components
   (`AlpacaAbout.kt`, `AlpacaAboutAnimation.kt`, `AlpacaTrackInfoBody`, `AlpacaPeakLimiterCard`,

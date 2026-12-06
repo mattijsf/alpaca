@@ -22,3 +22,5 @@ tpe = "tpe"
 tpos = "tpos"
 # Apple's iOS device identifier (simctl / axe --udid)
 udid = "udid"
+# GLSL level-of-detail (textureLod)
+lod = "lod"

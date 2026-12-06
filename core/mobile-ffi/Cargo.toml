@@ -11,6 +11,7 @@ rust-version.workspace = true
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
+alpaca-milkdrop-shader = { workspace = true }
 alpaca-mobile = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

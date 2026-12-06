@@ -534,6 +534,7 @@ fun makeAlpacaRootViewController(
     callbacks: IosMobileCoreCallbacks,
     playback: IosPlaybackController,
     onEffectJson: (String) -> Unit,
+    onOpenMilkdrop: () -> Unit,
 ): UIViewController =
     ComposeUIViewController {
         val bridge = remember(callbacks) { IosMobileBridge(callbacks) }
@@ -554,6 +555,7 @@ fun makeAlpacaRootViewController(
                 val json = MobileJson.encodeToString(MobileEffect.serializer(), effect)
                 onEffectJson(json)
             },
+            onOpenMilkdrop = onOpenMilkdrop,
         )
     }
 
@@ -564,6 +566,7 @@ private fun AlpacaIosRootScreen(
     coverLoader: CoverLoader,
     playback: IosPlaybackController,
     onEffect: (MobileEffect) -> Unit,
+    onOpenMilkdrop: () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
     val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -638,6 +641,8 @@ private fun AlpacaIosRootScreen(
                 override fun setTimeRemaining(on: Boolean) = callbacks.setTimeRemaining(on)
 
                 override fun setVisMode(mode: String) = callbacks.setVisMode(mode)
+
+                override fun openMilkdrop() = onOpenMilkdrop()
 
                 override fun setRepeat(on: Boolean) = callbacks.setRepeat(on)
 
