@@ -20,3 +20,5 @@ seeked = "seeked"
 # ID3's names for the artist (TPE1, TPE2) and the disc (TPOS)
 tpe = "tpe"
 tpos = "tpos"
+# Apple's iOS device identifier (simctl / axe --udid)
+udid = "udid"
