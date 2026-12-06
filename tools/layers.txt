@@ -22,7 +22,7 @@ alpaca-skin:
 alpaca-app: alpaca-dsp alpaca-library alpaca-shelves alpaca-browse alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
 alpaca-desktop: alpaca-app alpaca-player
 alpaca-android: alpaca-browse alpaca-library alpaca-shelves alpaca-ui
-alpaca-mobile: alpaca-library alpaca-skin
+alpaca-mobile: alpaca-library alpaca-skin alpaca-tags
 alpaca-mobile-ffi: alpaca-mobile
 alpaca-uniffi-bindgen:
 # for tests only: every crate may name it under its dev-dependencies

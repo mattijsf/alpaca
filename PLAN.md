@@ -981,6 +981,12 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, reused desktop's `alpaca-tags` and `alpaca-library` scanner in `core/mobile`
+  (`sync_library` + embedded/folder `cover_bytes`) and `core/mobile-ffi` so local audio
+  files and signed-in music sources index together with zero duplicated tag parsing, enabled
+  iOS Files app sharing (`UIFileSharingEnabled` / `LSSupportsOpeningDocumentsInPlace`), and
+  added a "Local Music" Files importer to `AlpacaPreferencesScreen.kt` and `apps/ios`.
+
 - 2026-12-06, added the cross-platform Winamp Skin Museum client, screenshot disk cache,
   installed `.wsz`/`.wal` skin loader, and persisted active skin selection to `core/mobile`
   (`skin_museum.rs`, `skin_host.rs`) and `core/mobile-ffi`, built shared

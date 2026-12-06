@@ -29,6 +29,8 @@ targets:
       properties:
         CFBundleDisplayName: Alpaca
         CADisableMinimumFrameDurationOnPhone: true
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         UIBackgroundModes:
           - audio
         UIApplicationSceneManifest:
