@@ -163,6 +163,29 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         return IosSkinStepPayload(windows: windows, nextDueMs: step.nextDueMs, actions: actions)
     }
 
+    func skinActiveId() -> String {
+        skinSession.activeSkinId()
+    }
+
+    func skinInstalledJson() -> String {
+        skinSession.installedSkinsJson()
+    }
+
+    func skinMuseumPageJson(query: String?, offset: Int32, count: Int32) -> String {
+        (try? skinSession.museumPageJson(query: query, offset: UInt32(max(0, offset)), count: UInt32(max(1, count)))) ?? "{\"total\":0,\"offset\":0,\"more\":false,\"items\":[]}"
+    }
+
+    func skinMuseumThumbnail(md5: String, url: String) -> KotlinByteArray? {
+        guard let data = try? skinSession.museumThumbnail(md5: md5, url: url), !data.isEmpty else {
+            return nil
+        }
+        return Self.toKotlinByteArray(data)
+    }
+
+    func skinInstallMuseum(md5: String, filename: String, downloadUrl: String) -> String {
+        (try? skinSession.installMuseumSkin(md5: md5, filename: filename, downloadUrl: downloadUrl)) ?? "{}"
+    }
+
     private static func toKotlinByteArray(_ data: Data) -> KotlinByteArray {
         let array = KotlinByteArray(size: Int32(data.count))
         data.withUnsafeBytes { raw in

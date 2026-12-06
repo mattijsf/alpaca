@@ -9,10 +9,11 @@
 #![warn(missing_docs)]
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use alpaca_mobile::skin_host::{SkinHost, SkinPlaybackSnapshot, SkinPlaylistTrack};
+use alpaca_mobile::skin_museum;
 use alpaca_mobile::{Action, AlpacaMobile, MobileError};
 use thiserror::Error;
 
@@ -260,17 +261,78 @@ pub struct FfiSkinStep {
 /// Dedicated `walkit` skin engine session shared by iOS and Android shells.
 #[derive(uniffi::Object)]
 pub struct AlpacaSkinSession {
+    data_dir: PathBuf,
     host: SkinHost,
 }
 
 #[uniffi::export]
 impl AlpacaSkinSession {
-    /// Starts a skin session using `data_dir` for bundled fallback fonts.
+    /// Starts a skin session using `data_dir` for bundled fallback fonts and installed skins.
     #[uniffi::constructor]
     pub fn open(data_dir: &str) -> Self {
+        let dir = PathBuf::from(data_dir);
         Self {
-            host: SkinHost::start(Path::new(data_dir)),
+            host: SkinHost::start(&dir),
+            data_dir: dir,
         }
+    }
+
+    /// Returns the persisted active skin selector ID (`"classic"`, `"modern"`, or `"installed:<md5>"`).
+    pub fn active_skin_id(&self) -> String {
+        skin_museum::load_active_skin_id(&self.data_dir)
+    }
+
+    /// Returns locally installed museum skins as a JSON array of `InstalledSkinVm`.
+    pub fn installed_skins_json(&self) -> String {
+        serde_json::to_string(&skin_museum::list_installed_skins(&self.data_dir))
+            .unwrap_or_else(|_| "[]".to_string())
+    }
+
+    /// Queries the Winamp Skin Museum (browse when `query` is empty/None, search otherwise) as JSON.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Source`] if the museum request fails.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn museum_page_json(
+        &self,
+        query: Option<String>,
+        offset: u32,
+        count: u32,
+    ) -> Result<String, FfiError> {
+        let page = skin_museum::fetch_museum_page(query.as_deref(), offset, count)
+            .map_err(|detail| FfiError::Source { detail })?;
+        serde_json::to_string(&page).map_err(|e| FfiError::Serialization {
+            detail: e.to_string(),
+        })
+    }
+
+    /// Fetches (or returns cached) PNG screenshot bytes for a museum skin.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Source`] if the thumbnail download fails.
+    pub fn museum_thumbnail(&self, md5: &str, url: &str) -> Result<Vec<u8>, FfiError> {
+        skin_museum::fetch_thumbnail(&self.data_dir, md5, url)
+            .map_err(|detail| FfiError::Source { detail })
+    }
+
+    /// Downloads a museum skin archive, saves it locally, activates it, and returns its JSON record.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Source`] if download fails or [`FfiError::Storage`] if loading fails.
+    pub fn install_museum_skin(
+        &self,
+        md5: &str,
+        filename: &str,
+        download_url: &str,
+    ) -> Result<String, FfiError> {
+        let installed = skin_museum::install_skin(&self.data_dir, md5, filename, download_url)
+            .map_err(|detail| FfiError::Source { detail })?;
+        self.host
+            .select_skin(&installed.id)
+            .map_err(|detail| FfiError::Storage { detail })?;
+        serde_json::to_string(&installed).map_err(|e| FfiError::Serialization {
+            detail: e.to_string(),
+        })
     }
 
     /// Updates the skin viewport in layout pixels.

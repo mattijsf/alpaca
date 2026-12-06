@@ -34,7 +34,7 @@ walkit: alpaca-app alpaca-skin alpaca-ui alpaca-mobile
 symphonia: alpaca-player alpaca-tags
 rusqlite: alpaca-library alpaca-mobile
 rustfft: alpaca-player
-ureq: alpaca-player alpaca-app
+ureq: alpaca-player alpaca-app alpaca-mobile
 cpal: alpaca-audio
 coreaudio-rs: alpaca-audio
 image: alpaca-skin

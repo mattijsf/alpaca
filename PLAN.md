@@ -981,6 +981,12 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, added the cross-platform Winamp Skin Museum client, screenshot disk cache,
+  installed `.wsz`/`.wal` skin loader, and persisted active skin selection to `core/mobile`
+  (`skin_museum.rs`, `skin_host.rs`) and `core/mobile-ffi`, built shared
+  `AlpacaOnlineSkinsScreen.kt` in `mobile/shared-ui` (`commonMain`), and wired it into
+  `AlpacaPreferencesScreen.kt` and `apps/ios`.
+
 - 2026-12-06, added live playlist queue syncing (`sync_playlist` in `core/mobile/src/skin_host.rs`
   and `core/mobile-ffi`), immediate slider drag redraws on `PointerMove`, and full Winamp skin
   transport/volume/seek/shuffle/repeat/playlist-track wiring in `AlpacaIosHost.kt`,

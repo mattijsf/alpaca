@@ -355,16 +355,17 @@ pub struct SkinHost {
 }
 
 impl SkinHost {
-    /// Starts the skin worker with the default bundled skin (`walkit-classic.wsz`).
+    /// Starts the skin worker, restoring the last selected skin (defaulting to `walkit-classic.wsz`).
     ///
     /// # Panics
     /// Panics if the OS refuses to spawn the skin worker thread.
     pub fn start(data_dir: &Path) -> Self {
+        let data_dir_owned = data_dir.to_path_buf();
         let fonts_dir = ensure_fonts_dir(data_dir);
         let (tx, rx) = mpsc::channel::<Cmd>();
         thread::Builder::new()
             .name("alpaca-mobile-skin".to_string())
-            .spawn(move || worker_loop(&fonts_dir, &rx))
+            .spawn(move || worker_loop(&data_dir_owned, &fonts_dir, &rx))
             .expect("spawn mobile skin worker");
         Self { tx }
     }
@@ -450,23 +451,32 @@ fn wasabi_files() -> MemoryFiles {
     mem
 }
 
-fn open_bundled_skin(
+fn open_skin(
     name: &str,
+    data_dir: &Path,
     fonts: &Rc<Fonts>,
     viewport: (i32, i32),
     shared: &Rc<RefCell<PlayerShared>>,
 ) -> Result<Skin, String> {
-    let (bytes, file_name) = if name.eq_ignore_ascii_case("modern") {
-        (MODERN_SKIN_BYTES.to_vec(), "walkit-modern.wal")
+    let (bytes, file_name): (Vec<u8>, String) = if let Some(md5) = name.strip_prefix("installed:") {
+        let (path, fname) = crate::skin_museum::resolve_installed_archive(data_dir, md5)
+            .ok_or_else(|| format!("installed skin not found: {md5}"))?;
+        let raw = std::fs::read(&path).map_err(|e| format!("read skin failed: {e}"))?;
+        (raw, fname)
+    } else if name.eq_ignore_ascii_case("modern") {
+        (MODERN_SKIN_BYTES.to_vec(), "walkit-modern.wal".to_string())
     } else {
-        (CLASSIC_SKIN_BYTES.to_vec(), "walkit-classic.wsz")
+        (
+            CLASSIC_SKIN_BYTES.to_vec(),
+            "walkit-classic.wsz".to_string(),
+        )
     };
     let base = alpaca_skin::unzip(CLASSIC_SKIN_BYTES.to_vec()).ok();
     let wasabi = Some(wasabi_files());
     let shared_clone = Rc::clone(shared);
     let mut skin = Skin::open(
         bytes,
-        file_name,
+        &file_name,
         base,
         wasabi,
         fonts,
@@ -485,14 +495,17 @@ fn open_bundled_skin(
     Ok(skin)
 }
 
-fn worker_loop(fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
+fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
     let fonts = Rc::new(Fonts::stand_ins(fonts_dir));
     let shared = Rc::new(RefCell::new(PlayerShared {
         volume: 200,
         ..PlayerShared::default()
     }));
     let mut viewport = (275, 500);
-    let mut skin = open_bundled_skin("classic", &fonts, viewport, &shared).ok();
+    let initial = crate::skin_museum::load_active_skin_id(data_dir);
+    let mut skin = open_skin(&initial, data_dir, &fonts, viewport, &shared)
+        .or_else(|_| open_skin("classic", data_dir, &fonts, viewport, &shared))
+        .ok();
 
     while let Ok(cmd) = rx.recv() {
         match cmd {
@@ -503,8 +516,9 @@ fn worker_loop(fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
                 }
             }
             Cmd::SelectSkin(name, reply) => {
-                let res = open_bundled_skin(&name, &fonts, viewport, &shared).map(|next| {
+                let res = open_skin(&name, data_dir, &fonts, viewport, &shared).map(|next| {
                     skin = Some(next);
+                    crate::skin_museum::save_active_skin_id(data_dir, &name);
                 });
                 let _ = reply.send(res);
             }
