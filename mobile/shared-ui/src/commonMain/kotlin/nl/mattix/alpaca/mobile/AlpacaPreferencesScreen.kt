@@ -35,6 +35,8 @@ private sealed interface PrefsRoute {
 
     data object Skins : PrefsRoute
 
+    data object OnlineSkins : PrefsRoute
+
     data object Sources : PrefsRoute
 
     data class SourceDetail(val id: String) : PrefsRoute
@@ -47,6 +49,7 @@ private sealed interface PrefsRoute {
 @Composable
 fun AlpacaPreferencesScreen(
     bridge: MobileCoreBridge,
+    museumBridge: SkinMuseumBridge,
     currentSkin: String,
     topPadding: Dp,
     bottomPadding: Dp,
@@ -60,6 +63,7 @@ fun AlpacaPreferencesScreen(
     var route by remember { mutableStateOf<PrefsRoute>(PrefsRoute.Root) }
     var sources by remember(bridge) { mutableStateOf(bridge.sourcesVm()) }
     var settings by remember(bridge) { mutableStateOf(bridge.settingsVm()) }
+    var installedSkins by remember(museumBridge) { mutableStateOf(museumBridge.installedSkins()) }
 
     fun send(action: MobileAction) {
         scope.launch {
@@ -78,6 +82,7 @@ fun AlpacaPreferencesScreen(
         when (val r = route) {
             PrefsRoute.Root -> "Preferences"
             PrefsRoute.Skins -> "Skins"
+            PrefsRoute.OnlineSkins -> "Online Skins Museum"
             PrefsRoute.Sources -> "Music Sources"
             is PrefsRoute.SourceDetail -> sources.added.firstOrNull { it.id == r.id }?.name ?: "Music Source"
         }
@@ -91,9 +96,17 @@ fun AlpacaPreferencesScreen(
                 }
 
                 PrefsRoute.Skins, PrefsRoute.Sources -> PrefsRoute.Root
+                PrefsRoute.OnlineSkins -> PrefsRoute.Skins
                 is PrefsRoute.SourceDetail -> PrefsRoute.Sources
             }
     }
+
+    val activeSkinLabel =
+        when (currentSkin) {
+            "modern" -> "Walkit Modern"
+            "classic" -> "Walkit Classic"
+            else -> installedSkins.firstOrNull { it.id == currentSkin }?.name ?: "Custom Skin"
+        }
 
     Column(modifier = modifier.fillMaxSize().background(palette.window)) {
         AlpacaPrefsTopBar(
@@ -118,25 +131,41 @@ fun AlpacaPreferencesScreen(
             modifier = Modifier.weight(1f),
             label = "prefsRoute",
         ) { active ->
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = bottomPadding + 28.dp),
-            ) {
-                when (active) {
-                    PrefsRoute.Root -> {
-                        AlpacaPrefsSection("Player")
-                        AlpacaPrefsGroup {
-                            AlpacaPrefsNavRow(
-                                title = "Skins",
-                                summary = if (currentSkin == "modern") "Walkit Modern" else "Walkit Classic",
-                                tag = "prefs.open.skins",
-                                selected = false,
-                                onClick = { route = PrefsRoute.Skins },
-                            )
+            if (active == PrefsRoute.OnlineSkins) {
+                AlpacaOnlineSkinsScreen(
+                    museumBridge = museumBridge,
+                    installedIds = installedSkins.mapTo(HashSet()) { it.id },
+                    bottomPadding = bottomPadding,
+                    onSkinInstalled = { installed ->
+                        installedSkins = museumBridge.installedSkins()
+                        onSelectSkin(installed.id)
+                        onClose()
+                    },
+                    onSelectInstalled = { id ->
+                        onSelectSkin(id)
+                        onClose()
+                    },
+                )
+            } else {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = bottomPadding + 28.dp),
+                ) {
+                    when (active) {
+                        PrefsRoute.Root -> {
+                            AlpacaPrefsSection("Player")
+                            AlpacaPrefsGroup {
+                                AlpacaPrefsNavRow(
+                                    title = "Skins",
+                                    summary = activeSkinLabel,
+                                    tag = "prefs.open.skins",
+                                    selected = false,
+                                    onClick = { route = PrefsRoute.Skins },
+                                )
                             AlpacaPrefsNavRow(
                                 title = "Music Sources",
                                 summary =
@@ -165,12 +194,40 @@ fun AlpacaPreferencesScreen(
                     }
 
                     PrefsRoute.Skins -> {
+                        AlpacaPrefsSection("Online Museum")
+                        AlpacaPrefsGroup {
+                            AlpacaPrefsNavRow(
+                                title = "Browse Online Skins Museum",
+                                summary = "Search & install 100,000+ classic Winamp skins",
+                                tag = "prefs.open.online_skins",
+                                selected = false,
+                                onClick = { route = PrefsRoute.OnlineSkins },
+                            )
+                        }
+
+                        if (installedSkins.isNotEmpty()) {
+                            Spacer(Modifier.height(12.dp))
+                            AlpacaPrefsSection("Installed Skins")
+                            AlpacaPrefsGroup {
+                                installedSkins.forEach { skin ->
+                                    AlpacaPrefsRadioRow(
+                                        title = skin.name,
+                                        summary = skin.filename,
+                                        selected = currentSkin == skin.id,
+                                        tag = "prefs.skin.${skin.md5}",
+                                        onSelect = { onSelectSkin(skin.id) },
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
                         AlpacaPrefsSection("Built-in Skins")
                         AlpacaPrefsGroup {
                             AlpacaPrefsRadioRow(
                                 title = "Walkit Classic",
                                 summary = "Classic Winamp 2.x stacked skin",
-                                selected = currentSkin != "modern",
+                                selected = currentSkin == "classic",
                                 tag = "prefs.skin.classic",
                                 onSelect = { onSelectSkin("classic") },
                             )
@@ -183,6 +240,8 @@ fun AlpacaPreferencesScreen(
                             )
                         }
                     }
+
+                    PrefsRoute.OnlineSkins -> Unit
 
                     PrefsRoute.Sources -> {
                         AlpacaPrefsSection("Configured")
@@ -257,6 +316,7 @@ fun AlpacaPreferencesScreen(
                             )
                         }
                     }
+                }
                 }
             }
         }

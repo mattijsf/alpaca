@@ -13,6 +13,7 @@
 
 mod library;
 pub mod skin_host;
+pub mod skin_museum;
 mod sources;
 mod store;
 pub mod vm;

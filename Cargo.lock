@@ -133,7 +133,9 @@ dependencies = [
  "alpaca-sources-builtin",
  "rusqlite",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
+ "ureq",
  "walkit",
 ]
 

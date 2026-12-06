@@ -97,6 +97,27 @@ interface IosMobileCoreCallbacks {
         knownIds: List<Int>,
         knownGenerations: List<Long>,
     ): IosSkinStepPayload
+
+    fun skinActiveId(): String
+
+    fun skinInstalledJson(): String
+
+    fun skinMuseumPageJson(
+        query: String?,
+        offset: Int,
+        count: Int,
+    ): String
+
+    fun skinMuseumThumbnail(
+        md5: String,
+        url: String,
+    ): ByteArray?
+
+    fun skinInstallMuseum(
+        md5: String,
+        filename: String,
+        downloadUrl: String,
+    ): String
 }
 
 /** Raw JSON bundle returned by [IosMobileCoreCallbacks.dispatchJson]. */
@@ -186,7 +207,7 @@ class IosPlaybackController(
 
 private class IosMobileBridge(
     private val callbacks: IosMobileCoreCallbacks,
-) : MobileCoreBridge, SkinBridge {
+) : MobileCoreBridge, SkinBridge, SkinMuseumBridge {
     override fun dispatch(action: MobileAction): DispatchSnapshot {
         val actionJson = MobileJson.encodeToString(MobileAction.serializer(), action)
         val raw = callbacks.dispatchJson(actionJson)
@@ -280,6 +301,33 @@ private class IosMobileBridge(
             actions = raw.actions.map { a -> SkinActionVm(a.name, a.param) },
         )
     }
+
+    override fun activeSkinId(): String = callbacks.skinActiveId()
+
+    override fun installedSkins(): List<InstalledSkinVm> =
+        MobileJson.decodeFromString(ListSerializer(InstalledSkinVm.serializer()), callbacks.skinInstalledJson())
+
+    override fun museumPage(
+        query: String?,
+        offset: Int,
+        count: Int,
+    ): MuseumPageVm =
+        MobileJson.decodeFromString(MuseumPageVm.serializer(), callbacks.skinMuseumPageJson(query, offset, count))
+
+    override fun museumThumbnail(
+        md5: String,
+        url: String,
+    ): ByteArray? = callbacks.skinMuseumThumbnail(md5, url)
+
+    override fun installMuseumSkin(
+        md5: String,
+        filename: String,
+        downloadUrl: String,
+    ): InstalledSkinVm =
+        MobileJson.decodeFromString(
+            InstalledSkinVm.serializer(),
+            callbacks.skinInstallMuseum(md5, filename, downloadUrl),
+        )
 }
 
 /**
@@ -304,6 +352,7 @@ fun makeAlpacaRootViewController(
         AlpacaIosRootScreen(
             bridge = bridge,
             skinBridge = bridge,
+            museumBridge = bridge,
             coverLoader = coverLoader,
             playback = playback,
             onEffect = { effect ->
@@ -317,6 +366,7 @@ fun makeAlpacaRootViewController(
 private fun AlpacaIosRootScreen(
     bridge: MobileCoreBridge,
     skinBridge: SkinBridge,
+    museumBridge: SkinMuseumBridge,
     coverLoader: CoverLoader,
     playback: IosPlaybackController,
     onEffect: (MobileEffect) -> Unit,
@@ -327,7 +377,7 @@ private fun AlpacaIosRootScreen(
     var libraryOpen by remember { mutableStateOf(false) }
     var prefsOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
-    var currentSkin by remember { mutableStateOf("classic") }
+    var currentSkin by remember(museumBridge) { mutableStateOf(museumBridge.activeSkinId()) }
 
     AlpacaMobileTheme(darkTheme = dark) {
         val palette = LocalAlpacaPalette.current
@@ -412,6 +462,7 @@ private fun AlpacaIosRootScreen(
             ) {
                 AlpacaPreferencesScreen(
                     bridge = bridge,
+                    museumBridge = museumBridge,
                     currentSkin = currentSkin,
                     topPadding = topPad,
                     bottomPadding = bottomPad,
