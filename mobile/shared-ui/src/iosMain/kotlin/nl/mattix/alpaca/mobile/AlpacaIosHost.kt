@@ -118,6 +118,8 @@ interface IosMobileCoreCallbacks {
         filename: String,
         downloadUrl: String,
     ): String
+
+    fun importLocalMusic()
 }
 
 /** Raw JSON bundle returned by [IosMobileCoreCallbacks.dispatchJson]. */
@@ -355,6 +357,7 @@ fun makeAlpacaRootViewController(
             museumBridge = bridge,
             coverLoader = coverLoader,
             playback = playback,
+            onImportLocalMusic = callbacks::importLocalMusic,
             onEffect = { effect ->
                 val json = MobileJson.encodeToString(MobileEffect.serializer(), effect)
                 onEffectJson(json)
@@ -369,6 +372,7 @@ private fun AlpacaIosRootScreen(
     museumBridge: SkinMuseumBridge,
     coverLoader: CoverLoader,
     playback: IosPlaybackController,
+    onImportLocalMusic: () -> Unit,
     onEffect: (MobileEffect) -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
@@ -472,6 +476,7 @@ private fun AlpacaIosRootScreen(
                     },
                     onClose = { prefsOpen = false },
                     onEffect = onEffect,
+                    onImportLocalMusic = onImportLocalMusic,
                 )
             }
         }

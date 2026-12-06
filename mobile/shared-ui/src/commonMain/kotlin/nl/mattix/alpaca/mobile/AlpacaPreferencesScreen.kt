@@ -57,6 +57,7 @@ fun AlpacaPreferencesScreen(
     onClose: () -> Unit,
     onEffect: (MobileEffect) -> Unit,
     modifier: Modifier = Modifier,
+    onImportLocalMusic: (() -> Unit)? = null,
 ) {
     val palette = LocalAlpacaPalette.current
     val scope = rememberCoroutineScope()
@@ -178,6 +179,15 @@ fun AlpacaPreferencesScreen(
                                 selected = false,
                                 onClick = { route = PrefsRoute.Sources },
                             )
+                            if (onImportLocalMusic != null) {
+                                AlpacaPrefsNavRow(
+                                    title = "Local Music",
+                                    summary = "Import audio files or folders from Files",
+                                    tag = "prefs.import.local_music",
+                                    selected = false,
+                                    onClick = onImportLocalMusic,
+                                )
+                            }
                         }
 
                         Spacer(Modifier.height(12.dp))

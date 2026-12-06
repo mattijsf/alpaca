@@ -176,7 +176,13 @@ impl SourceManager {
     }
 
     /// Syncs all signed-in built-in sources into `index` alongside any existing `"phone"` catalog.
-    pub(crate) fn sync_into_index(&self, index: &Index) -> Result<bool, MobileError> {
+    /// Syncs local audio folders (via `alpaca-tags`) and signed-in built-in music sources
+    /// into the shared `music.db` index in one pass so neither clobbers the other.
+    pub(crate) fn sync_into_index(
+        &self,
+        index: &Index,
+        local_folders: &[PathBuf],
+    ) -> Result<bool, MobileError> {
         let catalogs: Vec<Catalog> = self
             .added
             .iter()
@@ -195,7 +201,7 @@ impl SourceManager {
                 }
             })
             .collect();
-        if catalogs.is_empty() {
+        if catalogs.is_empty() && local_folders.is_empty() {
             return Ok(false);
         }
         let stop = AtomicBool::new(false);
@@ -230,9 +236,9 @@ impl SourceManager {
             Some((rows, answer.more))
         };
         let job = Job {
-            folders: &[],
-            list: &|_| None,
-            read: &|_| None,
+            folders: local_folders,
+            list: &|folder| scan::listed(folder, &is_audio_file),
+            read: &read_local_tags,
             stop: &stop,
             catalogs: &catalogs,
             page: &read_page,
@@ -311,4 +317,45 @@ fn setting_vm(setting: Setting) -> SourceSettingVm {
         label: setting.label,
         value,
     }
+}
+
+fn is_audio_file(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "mp3" | "flac" | "m4a" | "aac" | "ogg" | "opus" | "wav" | "aiff" | "aif" | "alac" | "wv"
+    )
+}
+
+fn read_local_tags(path: &Path) -> Option<Read> {
+    let tags = alpaca_tags::read(path).ok()?;
+    let title = tags.get("title").unwrap_or_default().to_string();
+    let artist = tags.get("artist").unwrap_or_default().to_string();
+    let album = tags.get("album").unwrap_or_default().to_string();
+    let album_artist = tags.get("albumartist").unwrap_or_default().to_string();
+    let genre = tags.get("genre").unwrap_or_default().to_string();
+    let year = tags.number("year").unwrap_or(0);
+    let track = tags.number("track").unwrap_or(0);
+    let disc = tags.number("disc").unwrap_or(0);
+    let folder = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+        .to_string();
+    Some(Read {
+        title,
+        artist,
+        album,
+        album_artist,
+        genre,
+        year,
+        track,
+        disc,
+        length_ms: tags.length_ms,
+        added: 0,
+        folder,
+    })
 }

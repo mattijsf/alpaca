@@ -12,6 +12,7 @@ alpaca-library = { workspace = true }
 alpaca-skin = { workspace = true }
 alpaca-sources = { workspace = true }
 alpaca-sources-builtin = { workspace = true }
+alpaca-tags = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -375,8 +375,30 @@ impl AlpacaMobile {
     }
 
     /// Fetches raw cover image bytes for a remote `<scheme>:<id>` address.
+    /// Returns cover art bytes for a track location (remote source or local audio file).
     pub fn cover_bytes(&self, location: &str) -> Option<Vec<u8>> {
-        self.sources.cover_bytes(location)
+        if let Some(bytes) = self.sources.cover_bytes(location) {
+            return Some(bytes);
+        }
+        let path = Path::new(location);
+        if path.is_file() {
+            if let Some(pic) = alpaca_tags::picture(path) {
+                if !pic.bytes.is_empty() {
+                    return Some(pic.bytes);
+                }
+            }
+            if let Some(parent) = path.parent() {
+                for name in ["cover.jpg", "cover.png", "folder.jpg", "folder.png"] {
+                    let candidate = parent.join(name);
+                    if let Ok(bytes) = std::fs::read(candidate) {
+                        if !bytes.is_empty() {
+                            return Some(bytes);
+                        }
+                    }
+                }
+            }
+        }
+        None
     }
 
     /// Resolves a remote `<scheme>:<id>` track address into an HTTP stream URL and headers.
@@ -389,7 +411,16 @@ impl AlpacaMobile {
     /// # Errors
     /// Returns [`MobileError::Storage`] if writing to the index fails.
     pub fn sync_sources(&self) -> Result<bool, MobileError> {
-        self.sources.sync_into_index(&self.index)
+        self.sources.sync_into_index(&self.index, &[])
+    }
+
+    /// Syncs local audio folders (reusing `alpaca-tags` + `alpaca-library`) together with
+    /// signed-in built-in music sources into the shared `music.db` index.
+    ///
+    /// # Errors
+    /// Returns [`MobileError::Storage`] if writing to the index fails.
+    pub fn sync_library(&self, local_folders: &[std::path::PathBuf]) -> Result<bool, MobileError> {
+        self.sources.sync_into_index(&self.index, local_folders)
     }
 }
 

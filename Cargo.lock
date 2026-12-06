@@ -131,6 +131,7 @@ dependencies = [
  "alpaca-skin",
  "alpaca-sources",
  "alpaca-sources-builtin",
+ "alpaca-tags",
  "rusqlite",
  "serde",
  "serde_json",

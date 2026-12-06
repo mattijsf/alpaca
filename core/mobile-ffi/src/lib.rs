@@ -208,6 +208,21 @@ impl AlpacaMobileSession {
         let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
         Ok(guard.sync_sources()?)
     }
+
+    /// Syncs local audio folders (`alpaca-tags` + `alpaca-library`) together with signed-in
+    /// built-in music sources into `music.db`.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Storage`] if writing to the index fails.
+    pub fn sync_library(&self, local_folders: Vec<String>) -> Result<bool, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        let paths: Vec<PathBuf> = local_folders
+            .into_iter()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .collect();
+        Ok(guard.sync_library(&paths)?)
+    }
 }
 
 /// One rendered skin window returned by [`AlpacaSkinSession::step`].

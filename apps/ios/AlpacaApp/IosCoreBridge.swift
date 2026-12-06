@@ -3,22 +3,41 @@
 import AlpacaFFI
 import AlpacaSharedUI
 import Foundation
+import UIKit
+import UniformTypeIdentifiers
 
 private struct ResolvedStreamDto: Decodable {
     let url: String
     let headers: [String: String]?
 }
 
+private final class LocalMusicPickerDelegate: NSObject, UIDocumentPickerDelegate {
+    private let onPick: @Sendable ([URL]) -> Void
+
+    init(onPick: @escaping @Sendable ([URL]) -> Void) {
+        self.onPick = onPick
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        onPick(urls)
+    }
+}
+
 /// Thin Swift adapter forwarding `AlpacaSharedUI` calls straight into Rust UniFFI sessions.
 final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable {
     private let session: AlpacaMobileSession
     private let skinSession: AlpacaSkinSession
+    private let documentsDir: URL
+    private var pickerDelegate: LocalMusicPickerDelegate?
     var onLibraryUpdated: (@Sendable () -> Void)?
 
     override init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let dataDir = appSupport.appendingPathComponent("alpaca", isDirectory: true)
         try? FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        try? FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        self.documentsDir = docs
         let dbPath = dataDir.appendingPathComponent("music.db").path
         do {
             self.session = try AlpacaMobileSession.open(dataDir: dataDir.path, musicDbPath: dbPath)
@@ -30,11 +49,60 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
     }
 
     func syncSourcesInBackground() {
+        let folders = [documentsDir.path]
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
-            if (try? self.session.syncSources()) == true {
+            if (try? self.session.syncLibrary(localFolders: folders)) == true {
                 self.onLibraryUpdated?()
             }
+        }
+    }
+
+    func importLocalMusic() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let delegate = LocalMusicPickerDelegate { [weak self] urls in
+                self?.importPickedUrls(urls)
+            }
+            self.pickerDelegate = delegate
+            let picker = UIDocumentPickerViewController(
+                forOpeningContentTypes: [.audio, .folder],
+                asCopy: false
+            )
+            picker.allowsMultipleSelection = true
+            picker.delegate = delegate
+            guard let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive }),
+                let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController
+            else { return }
+            var top = root
+            while let presented = top.presentedViewController {
+                top = presented
+            }
+            top.present(picker, animated: true)
+        }
+    }
+
+    private func importPickedUrls(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        let destRoot = documentsDir.appendingPathComponent("Music", isDirectory: true)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            let fm = FileManager.default
+            try? fm.createDirectory(at: destRoot, withIntermediateDirectories: true)
+            for url in urls {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer {
+                    if accessed { url.stopAccessingSecurityScopedResource() }
+                }
+                let target = destRoot.appendingPathComponent(url.lastPathComponent)
+                if fm.fileExists(atPath: target.path) {
+                    try? fm.removeItem(at: target)
+                }
+                try? fm.copyItem(at: url, to: target)
+            }
+            self.syncSourcesInBackground()
         }
     }
 
