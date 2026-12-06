@@ -981,6 +981,13 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, replaced the temporary iOS `AVPlayer` wrapper with desktop's full Rust
+  `alpaca-player` + `alpaca-dsp` engine inside `core/mobile` (`audio_out.rs`, `skin_host.rs`)
+  and `core/mobile-ffi` (`alpaca_mobile_audio_fill`), bringing live 75-band FFT spectrum,
+  waveform, VU meters, 10-band Winamp EQ + 18 EQ presets, and all 11 bundled Lua DSP effects
+  to iOS via a thin `AVAudioEngine`/`AVAudioSourceNode` output host, plus shared
+  `AlpacaRackScreen.kt` in `mobile/shared-ui` (`commonMain`).
+
 - 2026-12-06, reused desktop's `alpaca-tags` and `alpaca-library` scanner in `core/mobile`
   (`sync_library` + embedded/folder `cover_bytes`) and `core/mobile-ffi` so local audio
   files and signed-in music sources index together with zero duplicated tag parsing, enabled

@@ -119,6 +119,25 @@ interface IosMobileCoreCallbacks {
         downloadUrl: String,
     ): String
 
+    fun rackVmJson(): String
+
+    fun setEffectOn(
+        index: Int,
+        on: Boolean,
+    )
+
+    fun setEffectParam(
+        effectIndex: Int,
+        paramIndex: Int,
+        value: Float,
+    )
+
+    fun resetEffect(effectIndex: Int)
+
+    fun eqPresetsJson(): String
+
+    fun applyEqPreset(index: Int)
+
     fun importLocalMusic()
 }
 
@@ -209,7 +228,7 @@ class IosPlaybackController(
 
 private class IosMobileBridge(
     private val callbacks: IosMobileCoreCallbacks,
-) : MobileCoreBridge, SkinBridge, SkinMuseumBridge {
+) : MobileCoreBridge, SkinBridge, SkinMuseumBridge, DspRackBridge {
     override fun dispatch(action: MobileAction): DispatchSnapshot {
         val actionJson = MobileJson.encodeToString(MobileAction.serializer(), action)
         val raw = callbacks.dispatchJson(actionJson)
@@ -330,6 +349,27 @@ private class IosMobileBridge(
             InstalledSkinVm.serializer(),
             callbacks.skinInstallMuseum(md5, filename, downloadUrl),
         )
+
+    override fun rackEffects(): List<RackEffectVm> =
+        MobileJson.decodeFromString(ListSerializer(RackEffectVm.serializer()), callbacks.rackVmJson())
+
+    override fun setEffectOn(
+        index: Int,
+        on: Boolean,
+    ) = callbacks.setEffectOn(index, on)
+
+    override fun setEffectParam(
+        effectIndex: Int,
+        paramIndex: Int,
+        value: Float,
+    ) = callbacks.setEffectParam(effectIndex, paramIndex, value)
+
+    override fun resetEffect(effectIndex: Int) = callbacks.resetEffect(effectIndex)
+
+    override fun eqPresets(): List<EqPresetVm> =
+        MobileJson.decodeFromString(ListSerializer(EqPresetVm.serializer()), callbacks.eqPresetsJson())
+
+    override fun applyEqPreset(index: Int?) = callbacks.applyEqPreset(index ?: -1)
 }
 
 /**
@@ -355,6 +395,7 @@ fun makeAlpacaRootViewController(
             bridge = bridge,
             skinBridge = bridge,
             museumBridge = bridge,
+            rackBridge = bridge,
             coverLoader = coverLoader,
             playback = playback,
             onImportLocalMusic = callbacks::importLocalMusic,
@@ -370,6 +411,7 @@ private fun AlpacaIosRootScreen(
     bridge: MobileCoreBridge,
     skinBridge: SkinBridge,
     museumBridge: SkinMuseumBridge,
+    rackBridge: DspRackBridge,
     coverLoader: CoverLoader,
     playback: IosPlaybackController,
     onImportLocalMusic: () -> Unit,
@@ -380,6 +422,7 @@ private fun AlpacaIosRootScreen(
     val bottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var libraryOpen by remember { mutableStateOf(false) }
     var prefsOpen by remember { mutableStateOf(false) }
+    var prefsStartEffects by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var currentSkin by remember(museumBridge) { mutableStateOf(museumBridge.activeSkinId()) }
 
@@ -426,9 +469,18 @@ private fun AlpacaIosRootScreen(
                         },
                     )
                     AlpacaMenuItem(
+                        text = "Effects & EQ",
+                        onClick = {
+                            menuOpen = false
+                            prefsStartEffects = true
+                            prefsOpen = true
+                        },
+                    )
+                    AlpacaMenuItem(
                         text = "Preferences",
                         onClick = {
                             menuOpen = false
+                            prefsStartEffects = false
                             prefsOpen = true
                         },
                     )
@@ -474,9 +526,14 @@ private fun AlpacaIosRootScreen(
                         currentSkin = name
                         skinBridge.selectSkin(name)
                     },
-                    onClose = { prefsOpen = false },
+                    onClose = {
+                        prefsOpen = false
+                        prefsStartEffects = false
+                    },
                     onEffect = onEffect,
                     onImportLocalMusic = onImportLocalMusic,
+                    rackBridge = rackBridge,
+                    initialEffects = prefsStartEffects,
                 )
             }
         }

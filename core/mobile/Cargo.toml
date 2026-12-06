@@ -8,7 +8,9 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+alpaca-dsp = { workspace = true }
 alpaca-library = { workspace = true }
+alpaca-player = { workspace = true }
 alpaca-skin = { workspace = true }
 alpaca-sources = { workspace = true }
 alpaca-sources-builtin = { workspace = true }

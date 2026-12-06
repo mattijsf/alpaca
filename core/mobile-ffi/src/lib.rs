@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use alpaca_mobile::skin_host::{SkinHost, SkinPlaybackSnapshot, SkinPlaylistTrack};
+use alpaca_mobile::audio_out;
+use alpaca_mobile::skin_host::{SkinHost, SkinQueueTrack};
 use alpaca_mobile::skin_museum;
 use alpaca_mobile::{Action, AlpacaMobile, MobileError};
 use thiserror::Error;
@@ -253,13 +254,39 @@ pub struct FfiSkinAction {
     pub param: Option<String>,
 }
 
-/// One track entry displayed in the Winamp skin's Playlist window.
+/// Realtime-safe C entry point called by the iOS `AVAudioSourceNode` render thread to pull
+/// interleaved stereo `f32` PCM samples from `alpaca-player` (after 10-band EQ + Lua DSP rack).
+///
+/// # Safety
+/// `out` must point to a writable buffer of at least `sample_count` `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn alpaca_mobile_audio_fill(out: *mut f32, sample_count: u32) -> u32 {
+    if out.is_null() || sample_count == 0 {
+        return 0;
+    }
+    let slice = unsafe { std::slice::from_raw_parts_mut(out, sample_count as usize) };
+    audio_out::fill_pcm(slice) as u32
+}
+
+/// Live playback & audio-device snapshot returned with each [`AlpacaSkinSession::step`].
 #[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiSkinTrack {
-    /// Display title shown in the Playlist Editor.
+pub struct FfiNowPlaying {
+    /// Active track location (file path or `<source>:<id>`), if any.
+    pub location: Option<String>,
+    /// Display title of the active track.
     pub title: String,
-    /// Duration in milliseconds (`<= 0` when unknown).
+    /// Artist of the active track.
+    pub artist: String,
+    /// Elapsed position in milliseconds.
+    pub position_ms: i32,
+    /// Track duration in milliseconds.
     pub length_ms: i32,
+    /// Playback status (`0` stopped, `1` playing, `2` paused).
+    pub status: u8,
+    /// Whether `alpaca-player` currently has an active audio device running.
+    pub audio_running: bool,
+    /// Sample rate (Hz) requested for the audio device.
+    pub audio_sample_rate: u32,
 }
 
 /// Frame snapshot returned by [`AlpacaSkinSession::step`].
@@ -271,6 +298,8 @@ pub struct FfiSkinStep {
     pub next_due_ms: i64,
     /// Actions emitted since the last step.
     pub actions: Vec<FfiSkinAction>,
+    /// Live playback and audio-output state from `alpaca-player`.
+    pub now_playing: FfiNowPlaying,
 }
 
 /// Dedicated `walkit` skin engine session shared by iOS and Android shells.
@@ -380,26 +409,76 @@ impl AlpacaSkinSession {
         self.host.pointer_up(x, y);
     }
 
-    /// Updates playback info reflected on the skin (`status`: 0 stopped, 1 playing, 2 paused).
-    pub fn sync_playback(&self, title: String, position_ms: i32, length_ms: i32, status: u8) {
-        self.host.sync_playback(SkinPlaybackSnapshot {
-            title,
-            position_ms,
-            length_ms,
-            status,
-        });
+    /// Attaches all configured music sources from `mobile` to `alpaca-player` for streaming.
+    pub fn attach_mobile_sources(&self, mobile: &AlpacaMobileSession) {
+        if let Ok(guard) = mobile.inner.lock() {
+            self.host.set_sources(guard.music_sources());
+        }
     }
 
-    /// Updates the playlist queue and highlighted current track index in the Playlist window.
-    pub fn sync_playlist(&self, tracks: Vec<FfiSkinTrack>, current_index: i32) {
-        let mapped = tracks
-            .into_iter()
-            .map(|t| SkinPlaylistTrack {
-                title: t.title,
-                length_ms: t.length_ms,
-            })
-            .collect();
-        self.host.sync_playlist(mapped, current_index);
+    /// Replaces the playlist from a JSON array of `SkinQueueTrack` and starts playing at `start_index`.
+    pub fn play_tracks_json(&self, tracks_json: &str, start_index: u32) {
+        if let Ok(tracks) = serde_json::from_str::<Vec<SkinQueueTrack>>(tracks_json) {
+            self.host.play_tracks(tracks, start_index as usize);
+        }
+    }
+
+    /// Appends tracks from a JSON array of `SkinQueueTrack` to the playlist.
+    pub fn enqueue_tracks_json(&self, tracks_json: &str) {
+        if let Ok(tracks) = serde_json::from_str::<Vec<SkinQueueTrack>>(tracks_json) {
+            self.host.enqueue_tracks(tracks);
+        }
+    }
+
+    /// Toggles play/pause on `alpaca-player`.
+    pub fn toggle_play_pause(&self) {
+        self.host.toggle_play_pause();
+    }
+
+    /// Stops playback on `alpaca-player`.
+    pub fn stop(&self) {
+        self.host.stop();
+    }
+
+    /// Advances to the next track.
+    pub fn next_track(&self) {
+        self.host.next_track();
+    }
+
+    /// Goes to the previous track.
+    pub fn previous_track(&self) {
+        self.host.previous_track();
+    }
+
+    /// Returns the Effects Rack view model (all 11 Lua DSP effects) as JSON.
+    pub fn rack_vm_json(&self) -> String {
+        serde_json::to_string(&self.host.rack_vm()).unwrap_or_else(|_| "[]".to_string())
+    }
+
+    /// Enables or disables an effect in the DSP rack.
+    pub fn set_effect_on(&self, index: u32, on: bool) {
+        self.host.set_effect_on(index as usize, on);
+    }
+
+    /// Updates one parameter on an effect in the DSP rack.
+    pub fn set_effect_param(&self, effect_index: u32, param_index: u32, value: f32) {
+        self.host
+            .set_effect_param(effect_index as usize, param_index as usize, value);
+    }
+
+    /// Resets one effect in the DSP rack back to its defaults.
+    pub fn reset_effect(&self, effect_index: u32) {
+        self.host.reset_effect(effect_index as usize);
+    }
+
+    /// Returns the built-in 10-band Winamp EQ presets as JSON.
+    pub fn eq_presets_json(&self) -> String {
+        serde_json::to_string(&SkinHost::eq_presets()).unwrap_or_else(|_| "[]".to_string())
+    }
+
+    /// Applies one of the built-in 10-band Winamp EQ presets (`None` resets to Flat).
+    pub fn apply_eq_preset(&self, index: Option<u32>) {
+        self.host.apply_eq_preset(index.map(|i| i as usize));
     }
 
     /// Steps the skin engine and returns visible windows (only sending BGRA bytes when generation changed).
@@ -429,6 +508,16 @@ impl AlpacaSkinSession {
                     param: a.param,
                 })
                 .collect(),
+            now_playing: FfiNowPlaying {
+                location: res.now_playing.location,
+                title: res.now_playing.title,
+                artist: res.now_playing.artist,
+                position_ms: res.now_playing.position_ms,
+                length_ms: res.now_playing.length_ms,
+                status: res.now_playing.status,
+                audio_running: res.now_playing.audio_running,
+                audio_sample_rate: res.now_playing.audio_sample_rate,
+            },
         }
     }
 }
