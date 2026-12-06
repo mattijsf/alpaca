@@ -396,3 +396,121 @@ pub fn save_active_skin_id(data_dir: &Path, id: &str) {
     let _ = fs::create_dir_all(&dir);
     let _ = fs::write(dir.join("active.txt"), id.trim());
 }
+
+/// Imports a local `.wsz` or `.wal` skin archive into `<data_dir>/skins/`.
+///
+/// # Errors
+/// Returns an error string if the source file cannot be read or copied.
+pub fn import_skin_file(data_dir: &Path, source_path: &Path) -> Result<InstalledSkinVm, String> {
+    let bytes = fs::read(source_path).map_err(|e| format!("read skin file failed: {e}"))?;
+    if bytes.len() < 4 {
+        return Err("skin archive is empty".to_string());
+    }
+    let filename = source_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("imported.wsz")
+        .to_string();
+    let ext = if filename.to_ascii_lowercase().ends_with(".wal") {
+        "wal"
+    } else {
+        "wsz"
+    };
+    // Deterministic hex ID from FNV-1a 64-bit hash of archive bytes.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in &bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    let hex_id = format!("{hash:016x}");
+    let dir = skins_dir(data_dir);
+    fs::create_dir_all(&dir).map_err(|e| format!("create skins dir failed: {e}"))?;
+    fs::write(dir.join(format!("{hex_id}.{ext}")), &bytes)
+        .map_err(|e| format!("write skin failed: {e}"))?;
+    let installed = InstalledSkinVm {
+        id: format!("installed:{hex_id}"),
+        md5: hex_id.clone(),
+        name: display_name_from_filename(&filename),
+        filename,
+    };
+    if let Ok(json) = serde_json::to_string_pretty(&installed) {
+        let _ = fs::write(dir.join(format!("{hex_id}.json")), json);
+    }
+    Ok(installed)
+}
+
+/// Deletes a locally installed skin from `<data_dir>/skins/`.
+///
+/// # Errors
+/// Returns an error string if `md5` is invalid.
+pub fn delete_installed_skin(data_dir: &Path, md5: &str) -> Result<(), String> {
+    let clean = sanitize_md5(md5)?;
+    let dir = skins_dir(data_dir);
+    for ext in ["wsz", "wal", "json"] {
+        let path = dir.join(format!("{clean}.{ext}"));
+        if path.exists() {
+            let _ = fs::remove_file(path);
+        }
+    }
+    if load_active_skin_id(data_dir) == format!("installed:{clean}") {
+        save_active_skin_id(data_dir, "classic");
+    }
+    Ok(())
+}
+
+/// One saved track or internet radio bookmark.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BookmarkVm {
+    /// Display title for the bookmark.
+    pub title: String,
+    /// Track path, `<source>:<id>`, or HTTP/HTTPS stream URL.
+    pub location: String,
+}
+
+fn bookmarks_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("bookmarks.json")
+}
+
+/// Lists all saved bookmarks from `<data_dir>/bookmarks.json`.
+pub fn list_bookmarks(data_dir: &Path) -> Vec<BookmarkVm> {
+    fs::read_to_string(bookmarks_path(data_dir))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Vec<BookmarkVm>>(&raw).ok())
+        .unwrap_or_default()
+}
+
+/// Adds or updates a bookmark and returns the updated list.
+pub fn add_bookmark(data_dir: &Path, title: &str, location: &str) -> Vec<BookmarkVm> {
+    let loc = location.trim();
+    if loc.is_empty() {
+        return list_bookmarks(data_dir);
+    }
+    let label = if title.trim().is_empty() {
+        loc.to_string()
+    } else {
+        title.trim().to_string()
+    };
+    let mut list = list_bookmarks(data_dir);
+    list.retain(|b| b.location != loc);
+    list.insert(
+        0,
+        BookmarkVm {
+            title: label,
+            location: loc.to_string(),
+        },
+    );
+    if let Ok(json) = serde_json::to_string_pretty(&list) {
+        let _ = fs::write(bookmarks_path(data_dir), json);
+    }
+    list
+}
+
+/// Removes a bookmark by location and returns the updated list.
+pub fn remove_bookmark(data_dir: &Path, location: &str) -> Vec<BookmarkVm> {
+    let mut list = list_bookmarks(data_dir);
+    list.retain(|b| b.location != location);
+    if let Ok(json) = serde_json::to_string_pretty(&list) {
+        let _ = fs::write(bookmarks_path(data_dir), json);
+    }
+    list
+}

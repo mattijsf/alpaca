@@ -481,6 +481,94 @@ impl AlpacaSkinSession {
         self.host.apply_eq_preset(index.map(|i| i as usize));
     }
 
+    /// Plays an HTTP/HTTPS internet radio URL or local path immediately.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn play_url(&self, url: &str, title: Option<String>) {
+        self.host.play_url(url, title.as_deref());
+    }
+
+    /// Executes a playlist operation (`"clear"`, `"reverse"`, `"randomize"`, `"sort_title"`,
+    /// `"remove_duplicates"`, `"stop_after_current"`).
+    pub fn playlist_action(&self, op: &str) {
+        self.host.playlist_action(op);
+    }
+
+    /// Returns detailed metadata for the currently active track as JSON, if any.
+    pub fn current_track_info_json(&self) -> Option<String> {
+        let info = self.host.current_track_info()?;
+        serde_json::to_string(&info).ok()
+    }
+
+    /// Enables or disables crossfade.
+    pub fn set_crossfade(&self, on: bool) {
+        self.host.set_crossfade(on);
+    }
+
+    /// Returns whether crossfade is enabled.
+    pub fn crossfade(&self) -> bool {
+        self.host.playback_flags().0
+    }
+
+    /// Returns whether "stop after current track" is enabled.
+    pub fn stop_after_current(&self) -> bool {
+        self.host.playback_flags().1
+    }
+
+    /// Imports a local `.wsz`/`.wal` skin file, activates it, and returns its JSON record.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Storage`] if reading or loading the archive fails.
+    pub fn import_skin_file(&self, path: &str) -> Result<String, FfiError> {
+        let installed = skin_museum::import_skin_file(&self.data_dir, Path::new(path))
+            .map_err(|detail| FfiError::Storage { detail })?;
+        self.host
+            .select_skin(&installed.id)
+            .map_err(|detail| FfiError::Storage { detail })?;
+        serde_json::to_string(&installed).map_err(|e| FfiError::Serialization {
+            detail: e.to_string(),
+        })
+    }
+
+    /// Deletes a locally installed skin by its MD5/hex ID.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Storage`] if the ID is invalid.
+    pub fn delete_installed_skin(&self, md5: &str) -> Result<(), FfiError> {
+        skin_museum::delete_installed_skin(&self.data_dir, md5)
+            .map_err(|detail| FfiError::Storage { detail })
+    }
+
+    /// Imports a `.lua` DSP effect plugin file into the live rack and persists it.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Storage`] if reading or validating the Lua plugin fails.
+    pub fn import_lua_plugin_file(&self, path: &str) -> Result<String, FfiError> {
+        let source = std::fs::read_to_string(path).map_err(|e| FfiError::Storage {
+            detail: e.to_string(),
+        })?;
+        self.host
+            .import_lua_plugin(&source)
+            .map_err(|detail| FfiError::Storage { detail })
+    }
+
+    /// Returns saved bookmarks as a JSON array of `BookmarkVm`.
+    pub fn bookmarks_json(&self) -> String {
+        serde_json::to_string(&skin_museum::list_bookmarks(&self.data_dir))
+            .unwrap_or_else(|_| "[]".to_string())
+    }
+
+    /// Adds or updates a bookmark and returns the updated JSON array.
+    pub fn add_bookmark(&self, title: &str, location: &str) -> String {
+        serde_json::to_string(&skin_museum::add_bookmark(&self.data_dir, title, location))
+            .unwrap_or_else(|_| "[]".to_string())
+    }
+
+    /// Removes a bookmark by location and returns the updated JSON array.
+    pub fn remove_bookmark(&self, location: &str) -> String {
+        serde_json::to_string(&skin_museum::remove_bookmark(&self.data_dir, location))
+            .unwrap_or_else(|_| "[]".to_string())
+    }
+
     /// Steps the skin engine and returns visible windows (only sending BGRA bytes when generation changed).
     pub fn step(&self, known_ids: Vec<u32>, known_generations: Vec<u64>) -> FfiSkinStep {
         let known: HashMap<u32, u64> = known_ids.into_iter().zip(known_generations).collect();

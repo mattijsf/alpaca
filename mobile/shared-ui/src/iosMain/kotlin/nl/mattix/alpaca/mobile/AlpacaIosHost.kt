@@ -138,7 +138,37 @@ interface IosMobileCoreCallbacks {
 
     fun applyEqPreset(index: Int)
 
+    fun playUrl(
+        url: String,
+        title: String?,
+    )
+
+    fun playlistAction(op: String)
+
+    fun currentTrackInfoJson(): String?
+
+    fun crossfade(): Boolean
+
+    fun setCrossfade(on: Boolean)
+
+    fun stopAfterCurrent(): Boolean
+
+    fun bookmarksJson(): String
+
+    fun addBookmark(
+        title: String,
+        location: String,
+    ): String
+
+    fun removeBookmark(location: String): String
+
+    fun deleteInstalledSkin(md5: String)
+
     fun importLocalMusic()
+
+    fun importSkinFile()
+
+    fun importLuaPlugin()
 }
 
 /** Raw JSON bundle returned by [IosMobileCoreCallbacks.dispatchJson]. */
@@ -228,7 +258,7 @@ class IosPlaybackController(
 
 private class IosMobileBridge(
     private val callbacks: IosMobileCoreCallbacks,
-) : MobileCoreBridge, SkinBridge, SkinMuseumBridge, DspRackBridge {
+) : MobileCoreBridge, SkinBridge, SkinMuseumBridge, DspRackBridge, PlayerToolsBridge {
     override fun dispatch(action: MobileAction): DispatchSnapshot {
         val actionJson = MobileJson.encodeToString(MobileAction.serializer(), action)
         val raw = callbacks.dispatchJson(actionJson)
@@ -370,6 +400,38 @@ private class IosMobileBridge(
         MobileJson.decodeFromString(ListSerializer(EqPresetVm.serializer()), callbacks.eqPresetsJson())
 
     override fun applyEqPreset(index: Int?) = callbacks.applyEqPreset(index ?: -1)
+
+    override fun playUrl(
+        url: String,
+        title: String?,
+    ) = callbacks.playUrl(url, title)
+
+    override fun playlistAction(op: String) = callbacks.playlistAction(op)
+
+    override fun currentTrackInfo(): TrackInfoVm? =
+        callbacks.currentTrackInfoJson()?.let {
+            MobileJson.decodeFromString(TrackInfoVm.serializer(), it)
+        }
+
+    override fun crossfade(): Boolean = callbacks.crossfade()
+
+    override fun setCrossfade(on: Boolean) = callbacks.setCrossfade(on)
+
+    override fun stopAfterCurrent(): Boolean = callbacks.stopAfterCurrent()
+
+    override fun bookmarks(): List<BookmarkVm> =
+        MobileJson.decodeFromString(ListSerializer(BookmarkVm.serializer()), callbacks.bookmarksJson())
+
+    override fun addBookmark(
+        title: String,
+        location: String,
+    ): List<BookmarkVm> =
+        MobileJson.decodeFromString(ListSerializer(BookmarkVm.serializer()), callbacks.addBookmark(title, location))
+
+    override fun removeBookmark(location: String): List<BookmarkVm> =
+        MobileJson.decodeFromString(ListSerializer(BookmarkVm.serializer()), callbacks.removeBookmark(location))
+
+    override fun deleteInstalledSkin(md5: String) = callbacks.deleteInstalledSkin(md5)
 }
 
 /**
@@ -396,9 +458,12 @@ fun makeAlpacaRootViewController(
             skinBridge = bridge,
             museumBridge = bridge,
             rackBridge = bridge,
+            toolsBridge = bridge,
             coverLoader = coverLoader,
             playback = playback,
             onImportLocalMusic = callbacks::importLocalMusic,
+            onImportSkinFile = callbacks::importSkinFile,
+            onImportLuaPlugin = callbacks::importLuaPlugin,
             onEffect = { effect ->
                 val json = MobileJson.encodeToString(MobileEffect.serializer(), effect)
                 onEffectJson(json)
@@ -412,9 +477,12 @@ private fun AlpacaIosRootScreen(
     skinBridge: SkinBridge,
     museumBridge: SkinMuseumBridge,
     rackBridge: DspRackBridge,
+    toolsBridge: PlayerToolsBridge,
     coverLoader: CoverLoader,
     playback: IosPlaybackController,
     onImportLocalMusic: () -> Unit,
+    onImportSkinFile: () -> Unit,
+    onImportLuaPlugin: () -> Unit,
     onEffect: (MobileEffect) -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
@@ -424,7 +492,12 @@ private fun AlpacaIosRootScreen(
     var prefsOpen by remember { mutableStateOf(false) }
     var prefsStartEffects by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
-    var currentSkin by remember(museumBridge) { mutableStateOf(museumBridge.activeSkinId()) }
+    var openUrlDialog by remember { mutableStateOf(false) }
+    var bookmarksDialog by remember { mutableStateOf(false) }
+    var playlistToolsDialog by remember { mutableStateOf(false) }
+    var trackInfoDialog by remember { mutableStateOf(false) }
+    var aboutDialog by remember { mutableStateOf(false) }
+    var currentSkin by remember(museumBridge, playback.revision) { mutableStateOf(museumBridge.activeSkinId()) }
 
     AlpacaMobileTheme(darkTheme = dark) {
         val palette = LocalAlpacaPalette.current
@@ -469,6 +542,34 @@ private fun AlpacaIosRootScreen(
                         },
                     )
                     AlpacaMenuItem(
+                        text = "Open URL / Radio...",
+                        onClick = {
+                            menuOpen = false
+                            openUrlDialog = true
+                        },
+                    )
+                    AlpacaMenuItem(
+                        text = "Bookmarks",
+                        onClick = {
+                            menuOpen = false
+                            bookmarksDialog = true
+                        },
+                    )
+                    AlpacaMenuItem(
+                        text = "Playlist Tools",
+                        onClick = {
+                            menuOpen = false
+                            playlistToolsDialog = true
+                        },
+                    )
+                    AlpacaMenuItem(
+                        text = "Track Info",
+                        onClick = {
+                            menuOpen = false
+                            trackInfoDialog = true
+                        },
+                    )
+                    AlpacaMenuItem(
                         text = "Effects & EQ",
                         onClick = {
                             menuOpen = false
@@ -482,6 +583,13 @@ private fun AlpacaIosRootScreen(
                             menuOpen = false
                             prefsStartEffects = false
                             prefsOpen = true
+                        },
+                    )
+                    AlpacaMenuItem(
+                        text = "About Alpaca",
+                        onClick = {
+                            menuOpen = false
+                            aboutDialog = true
                         },
                     )
                 }
@@ -532,9 +640,42 @@ private fun AlpacaIosRootScreen(
                     },
                     onEffect = onEffect,
                     onImportLocalMusic = onImportLocalMusic,
+                    onImportSkinFile = onImportSkinFile,
+                    onImportLuaPlugin = onImportLuaPlugin,
                     rackBridge = rackBridge,
+                    toolsBridge = toolsBridge,
                     initialEffects = prefsStartEffects,
                 )
+            }
+
+            if (openUrlDialog) {
+                AlpacaOpenUrlDialog(
+                    onPlay = { url, title -> toolsBridge.playUrl(url, title) },
+                    onDismiss = { openUrlDialog = false },
+                )
+            }
+            if (bookmarksDialog) {
+                AlpacaBookmarksDialog(
+                    toolsBridge = toolsBridge,
+                    currentTitle = playback.title,
+                    currentLocation = playback.location,
+                    onDismiss = { bookmarksDialog = false },
+                )
+            }
+            if (playlistToolsDialog) {
+                AlpacaPlaylistToolsDialog(
+                    toolsBridge = toolsBridge,
+                    onDismiss = { playlistToolsDialog = false },
+                )
+            }
+            if (trackInfoDialog) {
+                AlpacaTrackInfoDialog(
+                    info = remember(playback.location) { toolsBridge.currentTrackInfo() },
+                    onDismiss = { trackInfoDialog = false },
+                )
+            }
+            if (aboutDialog) {
+                AlpacaAboutDialog(onDismiss = { aboutDialog = false })
             }
         }
     }
