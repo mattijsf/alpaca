@@ -2,8 +2,6 @@
 
 package nl.mattix.alpaca.mobile
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,16 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -28,12 +18,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 
 /**
@@ -58,7 +44,8 @@ data class SourceSettingsStrings(
  * signed-in status, credential form or browser/code sign-in, source settings (toggles, choices,
  * read-only text), and removing the source.
  *
- * Rendered identically on Android and iOS.
+ * Styled with [AlpacaTokens] via [AlpacaPrefsGroup] / [AlpacaPrefsSection] so Android and iOS
+ * look and behave identically.
  */
 @Composable
 fun BuiltinSourceSettingsContent(
@@ -79,7 +66,7 @@ fun BuiltinSourceSettingsContent(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        SectionHeader(strings.accountSection)
+        AlpacaPrefsSection(strings.accountSection)
 
         if (signedIn) {
             SignedInBlock(
@@ -108,8 +95,7 @@ fun BuiltinSourceSettingsContent(
         }
 
         if (settings.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            SectionHeader(strings.settingsSection)
+            AlpacaPrefsSection(strings.settingsSection)
             SourceSettingsList(
                 settings = settings,
                 cancelLabel = strings.cancel,
@@ -118,24 +104,12 @@ fun BuiltinSourceSettingsContent(
         }
 
         Spacer(Modifier.height(16.dp))
-        OutlinedButton(
+        AlpacaSecondaryButton(
+            text = strings.removeSource,
             onClick = onRemove,
             modifier = Modifier.padding(horizontal = 16.dp).testTag("prefs.builtin.remove"),
-        ) {
-            Text(strings.removeSource)
-        }
+        )
     }
-}
-
-@Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
-    )
 }
 
 @Composable
@@ -146,19 +120,13 @@ private fun SignedInBlock(
     onSignOut: () -> Unit,
 ) {
     val label = if (!accountName.isNullOrBlank()) strings.signedInAs(accountName) else strings.signedIn
-    Text(
-        text = label,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-    )
-    OutlinedButton(
+    AlpacaPrefsNote(label)
+    AlpacaSecondaryButton(
+        text = strings.signOut,
         onClick = onSignOut,
         enabled = !busy,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("prefs.builtin.signout"),
-    ) {
-        Text(strings.signOut)
-    }
+    )
 }
 
 @Composable
@@ -175,32 +143,33 @@ private fun FormSignInBlock(
                 fields.forEach { put(it.id, it.value) }
             }
         }
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        fields.forEach { field ->
-            val placeholder = field.placeholder.takeIf(String::isNotBlank)
-            OutlinedTextField(
-                value = values[field.id].orEmpty(),
-                onValueChange = { updated -> values[field.id] = updated },
-                label = { Text(field.label) },
-                placeholder = placeholder?.let { hint -> { Text(hint) } },
-                singleLine = true,
+    AlpacaPrefsGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            fields.forEach { field ->
+                AlpacaTextField(
+                    value = values[field.id].orEmpty(),
+                    onValueChange = { updated -> values[field.id] = updated },
+                    label = field.label,
+                    placeholder = field.placeholder,
+                    secret = field.secret,
+                    enabled = !busy,
+                    modifier =
+                        Modifier
+                            .padding(vertical = 6.dp)
+                            .testTag("prefs.builtin.field.${field.id}"),
+                )
+            }
+            error?.let { msg ->
+                Spacer(Modifier.height(6.dp))
+                Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(10.dp))
+            AlpacaPrimaryButton(
+                text = if (busy) strings.signingIn else strings.signIn,
+                onClick = { onSubmit(fields.map { it.id to values[it.id].orEmpty() }) },
                 enabled = !busy,
-                visualTransformation =
-                    if (field.secret) PasswordVisualTransformation() else VisualTransformation.None,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("prefs.builtin.field.${field.id}"),
+                modifier = Modifier.testTag("prefs.builtin.signin"),
             )
-        }
-        error?.let { msg ->
-            Spacer(Modifier.height(4.dp))
-            Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        }
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = { onSubmit(fields.map { it.id to values[it.id].orEmpty() }) },
-            enabled = !busy,
-            modifier = Modifier.testTag("prefs.builtin.signin"),
-        ) {
-            Text(if (busy) strings.signingIn else strings.signIn)
         }
     }
 }
@@ -214,27 +183,26 @@ private fun FlowSignInBlock(
     onStart: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        statusNote?.let { note ->
-            Text(note, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(8.dp))
-        }
-        error?.let { msg ->
-            Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(8.dp))
-        }
-        Row {
-            Button(
-                onClick = onStart,
-                enabled = !busy,
-                modifier = Modifier.testTag("prefs.builtin.signin"),
-            ) {
-                Text(if (busy) strings.signingIn else strings.signIn)
+    AlpacaPrefsGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            statusNote?.let { note ->
+                Text(note, color = LocalAlpacaPalette.current.text, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(8.dp))
             }
-            if (busy) {
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = onCancel) {
-                    Text(strings.cancel)
+            error?.let { msg ->
+                Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+            }
+            Row {
+                AlpacaPrimaryButton(
+                    text = if (busy) strings.signingIn else strings.signIn,
+                    onClick = onStart,
+                    enabled = !busy,
+                    modifier = Modifier.testTag("prefs.builtin.signin"),
+                )
+                if (busy) {
+                    Spacer(Modifier.width(8.dp))
+                    AlpacaSecondaryButton(text = strings.cancel, onClick = onCancel)
                 }
             }
         }
@@ -249,104 +217,51 @@ private fun SourceSettingsList(
 ) {
     var picking by remember { mutableStateOf<Pair<SourceSettingVm, SettingValueVm.Choice>?>(null) }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        settings.forEachIndexed { idx, setting ->
+    AlpacaPrefsGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
+        settings.forEach { setting ->
             when (val value = setting.value) {
                 is SettingValueVm.Toggle -> {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { onSet(setting.id, if (value.on) "0" else "1") }
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                                .testTag("prefs.builtin.setting.${setting.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = setting.label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Switch(
-                            checked = value.on,
-                            onCheckedChange = { on -> onSet(setting.id, if (on) "1" else "0") },
-                        )
-                    }
+                    AlpacaPrefsSwitchRow(
+                        title = setting.label,
+                        summary = "",
+                        checked = value.on,
+                        tag = "prefs.builtin.setting.${setting.id}",
+                        onChange = { on -> onSet(setting.id, if (on) "1" else "0") },
+                    )
                 }
 
                 is SettingValueVm.Choice -> {
                     val chosenLabel =
                         value.options.firstOrNull { it.firstOrNull() == value.picked }?.getOrNull(1)
                             ?: value.picked
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { picking = setting to value }
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                                .testTag("prefs.builtin.setting.${setting.id}"),
-                    ) {
-                        Text(text = setting.label, style = MaterialTheme.typography.bodyLarge)
-                        if (chosenLabel.isNotEmpty()) {
-                            Text(
-                                text = chosenLabel,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    AlpacaPrefsNavRow(
+                        title = setting.label,
+                        summary = chosenLabel,
+                        tag = "prefs.builtin.setting.${setting.id}",
+                        selected = false,
+                        onClick = { picking = setting to value },
+                    )
                 }
 
                 is SettingValueVm.Text -> {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(text = setting.label, style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            text = value.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    AlpacaPrefsStatRow(label = setting.label, value = value.text)
                 }
-            }
-            if (idx < settings.lastIndex) {
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             }
         }
     }
 
     picking?.let { (setting, choice) ->
-        AlertDialog(
-            onDismissRequest = { picking = null },
-            title = { Text(setting.label) },
-            text = {
-                Column {
-                    choice.options.forEach { pair ->
-                        val optionId = pair.firstOrNull() ?: return@forEach
-                        val optionLabel = pair.getOrNull(1) ?: optionId
-                        ListItem(
-                            headlineContent = { Text(optionLabel) },
-                            modifier =
-                                Modifier.clickable {
-                                    picking = null
-                                    onSet(setting.id, optionId)
-                                },
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { picking = null }) {
-                    Text(cancelLabel)
-                }
-            },
+        AlpacaChoiceDialog(
+            title = setting.label,
+            options =
+                choice.options.mapNotNull { pair ->
+                    val optionId = pair.firstOrNull() ?: return@mapNotNull null
+                    optionId to (pair.getOrNull(1) ?: optionId)
+                },
+            selectedId = choice.picked,
+            cancelLabel = cancelLabel,
+            onSelect = { optionId -> onSet(setting.id, optionId) },
+            onDismiss = { picking = null },
         )
     }
 }

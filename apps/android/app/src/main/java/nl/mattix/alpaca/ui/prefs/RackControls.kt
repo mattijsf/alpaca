@@ -22,12 +22,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,6 +51,9 @@ import androidx.compose.ui.window.PopupProperties
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.core.model.ParamSpec
 import nl.mattix.alpaca.core.model.RackSlot
+import nl.mattix.alpaca.mobile.AlpacaSegmentedControl
+import nl.mattix.alpaca.mobile.AlpacaSlider
+import nl.mattix.alpaca.mobile.AlpacaSwitch
 import nl.mattix.alpaca.state.DspOps
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -101,7 +99,7 @@ private fun ToggleRow(
         Text(param.name, style = MaterialTheme.typography.bodyMedium, color = textColour(enabled))
         Help(param, pluginId)
         Spacer(Modifier.weight(1f))
-        Switch(
+        AlpacaSwitch(
             checked = value >= HALF,
             enabled = enabled,
             onCheckedChange = { onChange(if (it) 1f else 0f) },
@@ -247,17 +245,13 @@ private fun ChoiceRow(
                 .entries
                 .toList()
         if (choices.size <= SEGMENTS && choices.all { it.key.length <= SEGMENT_CHARS }) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                choices.forEachIndexed { at, (label, choiceValue) ->
-                    SegmentedButton(
-                        selected = value == choiceValue,
-                        enabled = enabled,
-                        onClick = { onChange(choiceValue) },
-                        shape = SegmentedButtonDefaults.itemShape(index = at, count = choices.size),
-                        modifier = Modifier.testTag("dsp.$pluginId.choice.${label.lowercase()}"),
-                    ) { Text(label) }
-                }
-            }
+            AlpacaSegmentedControl(
+                options = choices.map { (k, v) -> k to v },
+                selectedValue = value,
+                enabled = enabled,
+                tagPrefix = "dsp.$pluginId.choice",
+                onSelect = onChange,
+            )
         } else {
             // the fallback for a plug-in with many or long options
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -327,7 +321,7 @@ private fun Knob(
                     }
                 },
         ) {
-            Slider(
+            AlpacaSlider(
                 value = value,
                 // snapped while the finger is down, so the value does not change on release
                 onValueChange = { onChange(if (touching[0]) param.snapped(it) else it) },

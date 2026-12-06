@@ -10,11 +10,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -23,7 +20,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
@@ -90,14 +86,13 @@ internal fun DspRack(
     LimiterCard(on = dsp.rack.limiter, onChange = dsp::setLimiter, peaks = peaks)
     // the link to the plug-ins sits at the end, where a new one will appear
     Spacer(Modifier.height(12.dp))
-    Card(onClick = onManage, modifier = Modifier.fillMaxWidth().testTag("prefs.plugins.manage")) {
-        ListItem(
-            leadingContent = { Icon(Icons.Outlined.Extension, contentDescription = null) },
-            headlineContent = { Text(stringResource(R.string.prefs_effects_manage_plugins)) },
-            supportingContent = {
-                Text(stringResource(R.string.prefs_effects_manage_plugins_summary))
-            },
-            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+    Group {
+        NavRow(
+            title = stringResource(R.string.prefs_effects_manage_plugins),
+            summary = stringResource(R.string.prefs_effects_manage_plugins_summary),
+            tag = "prefs.plugins.manage",
+            leading = Icons.Outlined.Extension,
+            onClick = onManage,
         )
     }
     MoreEffectsLink()

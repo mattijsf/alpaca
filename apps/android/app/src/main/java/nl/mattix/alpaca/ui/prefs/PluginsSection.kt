@@ -442,14 +442,16 @@ internal const val MORE_EFFECTS_URL = "https://alpaca.fm/extensions/plugins"
 @Composable
 internal fun MoreEffectsLink() {
     val links = androidx.compose.ui.platform.LocalUriHandler.current
-    Spacer(Modifier.height(4.dp))
-    NavRow(
-        title = stringResource(R.string.prefs_plugins_more_title),
-        summary = stringResource(R.string.prefs_plugins_more_summary),
-        tag = "prefs.plugins.more",
-        icon = Icons.AutoMirrored.Filled.OpenInNew,
-        onClick = { links.openUri(MORE_EFFECTS_URL) },
-    )
+    Spacer(Modifier.height(10.dp))
+    Group {
+        NavRow(
+            title = stringResource(R.string.prefs_plugins_more_title),
+            summary = stringResource(R.string.prefs_plugins_more_summary),
+            tag = "prefs.plugins.more",
+            icon = Icons.AutoMirrored.Filled.OpenInNew,
+            onClick = { links.openUri(MORE_EFFECTS_URL) },
+        )
+    }
 }
 
 /** How long the just-added plug-in's row takes to light up, and to fade again. */

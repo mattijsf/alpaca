@@ -7,33 +7,21 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
+import nl.mattix.alpaca.mobile.AlpacaAlertCard
+import nl.mattix.alpaca.mobile.AlpacaMobileTheme
 
 /**
  * A modal that works on both of the app's surfaces.
@@ -116,29 +104,16 @@ fun AmpAlert(
     body: @Composable () -> Unit,
 ) {
     AmpDialog(onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(CORNER),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = ELEVATION,
-            modifier = Modifier.widthIn(min = MIN_W, max = MAX_W),
-        ) {
-            Column(Modifier.padding(PAD)) {
-                Text(title, style = MaterialTheme.typography.headlineSmall)
-                Spacer(Modifier.height(GAP))
-                body()
-                Spacer(Modifier.height(GAP))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    if (dismissLabel != null) TextButton(onClick = onDismiss) { Text(dismissLabel) }
-                    TextButton(
-                        enabled = confirmEnabled,
-                        onClick = {
-                            onConfirm()
-                            onDismiss()
-                        },
-                        modifier = confirmTag?.let { Modifier.testTag(it) } ?: Modifier,
-                    ) { Text(confirmLabel) }
-                }
-            }
+        AlpacaMobileTheme(darkTheme = isSystemInDarkTheme()) {
+            AlpacaAlertCard(
+                title = title,
+                confirmLabel = confirmLabel,
+                onConfirm = onConfirm,
+                dismissLabel = dismissLabel,
+                onDismiss = onDismiss,
+                confirmEnabled = confirmEnabled,
+                confirmTag = confirmTag,
+            ) { body() }
         }
     }
 }
@@ -164,10 +139,3 @@ private const val ABOVE_EVERY_WINDOW = 1000f
 
 /** The scrim behind a modal drawn inside the composition. */
 private val SCRIM = Color.Black.copy(alpha = 0.6f)
-
-private val CORNER = 28.dp
-private val ELEVATION = 6.dp
-private val PAD = 24.dp
-private val GAP = 16.dp
-private val MIN_W = 280.dp
-private val MAX_W = 360.dp

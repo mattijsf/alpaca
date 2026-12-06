@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,6 +24,7 @@ import nl.mattix.alpaca.core.model.EffectSpec
 import nl.mattix.alpaca.core.model.ParamSpec
 import nl.mattix.alpaca.core.model.RackSlot
 import nl.mattix.alpaca.core.model.UiNode
+import nl.mattix.alpaca.mobile.AlpacaSwitch
 import nl.mattix.alpaca.state.DspOps
 
 /**
@@ -101,7 +101,7 @@ private fun GroupCard(
                         modifier = Modifier.weight(1f),
                     )
                     if (gate != null) {
-                        Switch(
+                        AlpacaSwitch(
                             checked = on,
                             enabled = enabled,
                             onCheckedChange = { dsp.setValue(spec.id, gate.id, if (it) 1f else 0f) },
