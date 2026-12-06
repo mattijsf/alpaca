@@ -416,7 +416,7 @@ private fun RackEffectCard(
                         .testTag("dsp.${effect.id}.expand")
                         .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             ) {
-                RackNodeBadge(position = badge, enabled = effect.on)
+                AlpacaRackNodeBadge(position = badge, enabled = effect.on)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -506,8 +506,9 @@ private fun RackEffectCard(
     }
 }
 
+/** Circular position badge (`In`, `1`, `2`, ...) shared by Android and iOS effect cards. */
 @Composable
-private fun RackNodeBadge(
+fun AlpacaRackNodeBadge(
     position: String,
     enabled: Boolean,
 ) {
@@ -1104,41 +1105,30 @@ private object HelpPopupPosition : PopupPositionProvider {
     }
 }
 
+/** Tone of the shared Output Peak Limiter status line. */
+enum class AlpacaLimiterTone { QUIET, HOLDING, CLIPPING }
+
+/** Shared Output Peak Limiter card used by both Android (`LimiterCard.kt`) and iOS. */
 @Composable
-private fun PeakLimiterCard(
-    reading: PeakReadingVm,
+fun AlpacaPeakLimiterCard(
+    title: String,
+    statusText: String,
+    tone: AlpacaLimiterTone,
+    on: Boolean,
     onToggle: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val palette = LocalAlpacaPalette.current
-    val (statusText, statusColor) =
-        when {
-            reading.clippedRecently && reading.limiterOn -> {
-                "Peaks cut off just now" to MaterialTheme.colorScheme.error
-            }
-
-            reading.clippedRecently -> {
-                "Peaks cut off just now · turn on to prevent" to MaterialTheme.colorScheme.error
-            }
-
-            reading.limiterOn && reading.holdingDb < -HOLDING_SHOWN_DB -> {
-                val tenths = (abs(reading.holdingDb) * 10f).roundToInt()
-                val formatted = "−${tenths / 10}.${tenths % 10}"
-                "Holding peaks · $formatted dB" to palette.accent
-            }
-
-            reading.limiterOn -> {
-                "Keeps loud peaks under −1 dB" to palette.dim
-            }
-
-            else -> {
-                "Off · loud peaks are cut off" to palette.dim
-            }
+    val statusColor =
+        when (tone) {
+            AlpacaLimiterTone.CLIPPING -> MaterialTheme.colorScheme.error
+            AlpacaLimiterTone.HOLDING -> palette.accent
+            AlpacaLimiterTone.QUIET -> palette.dim
         }
-
     Spacer(Modifier.height(8.dp))
     AlpacaCard(
-        highlighted = reading.limiterOn,
-        modifier = Modifier.testTag("dsp.limiter"),
+        highlighted = on,
+        modifier = modifier.testTag("dsp.limiter"),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1146,7 +1136,7 @@ private fun PeakLimiterCard(
         ) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
-                    text = "Peak limiter",
+                    text = title,
                     color = palette.text,
                     fontSize = AlpacaTokens.Type.rowTitle,
                     fontWeight = FontWeight.Medium,
@@ -1159,12 +1149,50 @@ private fun PeakLimiterCard(
                 )
             }
             AlpacaSwitch(
-                checked = reading.limiterOn,
+                checked = on,
                 onCheckedChange = onToggle,
                 modifier = Modifier.testTag("dsp.limiter.on"),
             )
         }
     }
+}
+
+@Composable
+private fun PeakLimiterCard(
+    reading: PeakReadingVm,
+    onToggle: (Boolean) -> Unit,
+) {
+    val (statusText, tone) =
+        when {
+            reading.clippedRecently && reading.limiterOn -> {
+                "Peaks cut off just now" to AlpacaLimiterTone.CLIPPING
+            }
+
+            reading.clippedRecently -> {
+                "Peaks cut off just now · turn on to prevent" to AlpacaLimiterTone.CLIPPING
+            }
+
+            reading.limiterOn && reading.holdingDb < -HOLDING_SHOWN_DB -> {
+                val tenths = (abs(reading.holdingDb) * 10f).roundToInt()
+                val formatted = "−${tenths / 10}.${tenths % 10}"
+                "Holding peaks · $formatted dB" to AlpacaLimiterTone.HOLDING
+            }
+
+            reading.limiterOn -> {
+                "Keeps loud peaks under −1 dB" to AlpacaLimiterTone.QUIET
+            }
+
+            else -> {
+                "Off · loud peaks are cut off" to AlpacaLimiterTone.QUIET
+            }
+        }
+    AlpacaPeakLimiterCard(
+        title = "Peak limiter",
+        statusText = statusText,
+        tone = tone,
+        on = reading.limiterOn,
+        onToggle = onToggle,
+    )
 }
 
 private fun effectStatusLine(effect: RackEffectVm): String {

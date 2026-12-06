@@ -29,3 +29,12 @@ actual fun bgraToImageBitmap(
     }
     return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
+
+actual fun argbToImageBitmap(
+    argb: IntArray,
+    width: Int,
+    height: Int,
+): ImageBitmap? {
+    if (width <= 0 || height <= 0 || argb.size < width * height) return null
+    return Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
+}

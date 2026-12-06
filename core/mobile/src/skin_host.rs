@@ -291,6 +291,42 @@ pub struct PeakReadingVm {
     pub clipped_recently: bool,
 }
 
+/// Persisted Player display & touch presentation preferences (`walkit::Presentation`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlayerPrefsVm {
+    /// Whether the classic playlist uses the skin's pixel bitmap font (`text.bmp`).
+    pub skin_list_font: bool,
+    /// Classic playlist row height preset: `"classic"`, `"roomy"`, or `"large"`.
+    pub row_height: String,
+    /// Whether touch targets around small skin buttons are widened (`touch_slop = 6`).
+    pub tap_assist: bool,
+}
+
+impl Default for PlayerPrefsVm {
+    fn default() -> Self {
+        Self {
+            skin_list_font: false,
+            row_height: "roomy".to_string(),
+            tap_assist: true,
+        }
+    }
+}
+
+/// One user-installed `.lua` DSP effect plugin stored under `<data_dir>/plugins/`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserPluginVm {
+    /// Plugin identifier.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Version string.
+    pub version: String,
+    /// Author string.
+    pub author: String,
+    /// Short description.
+    pub about: String,
+}
+
 /// One named 10-band Winamp EQ preset.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EqPresetVm {
@@ -597,6 +633,10 @@ enum Cmd {
     SetCrossfade(bool),
     PlaybackFlags(Sender<(bool, bool)>),
     ImportLuaPlugin(String, Sender<Result<String, String>>),
+    UserPlugins(Sender<Vec<UserPluginVm>>),
+    RemoveUserPlugin(String, Sender<bool>),
+    PlayerPrefs(Sender<PlayerPrefsVm>),
+    SetPlayerPrefs(PlayerPrefsVm),
     MenuState(Sender<SkinMenuStateVm>),
     ToggleWindow(String),
     SelectColorTheme(String),
@@ -607,6 +647,7 @@ enum Cmd {
     Play,
     Pause,
     SeekBySeconds(i32),
+    SeekToMs(i32),
     PlayIndex(usize),
     Step(HashMap<u32, u64>, Sender<SkinStepResult>),
 }
@@ -831,6 +872,34 @@ impl SkinHost {
             .unwrap_or_else(|_| Err("skin worker stopped".to_string()))
     }
 
+    /// Lists user-installed `.lua` DSP effect plugins stored under `<data_dir>/plugins/`.
+    pub fn user_plugins(&self) -> Vec<UserPluginVm> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::UserPlugins(reply_tx));
+        reply_rx.recv().unwrap_or_default()
+    }
+
+    /// Removes a user-installed `.lua` plugin by its plugin `id`.
+    pub fn remove_user_plugin(&self, id: &str) -> bool {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self
+            .tx
+            .send(Cmd::RemoveUserPlugin(id.to_string(), reply_tx));
+        reply_rx.recv().unwrap_or(false)
+    }
+
+    /// Returns persisted Player display preferences (`skin_list_font`, `row_height`, `tap_assist`).
+    pub fn player_prefs(&self) -> PlayerPrefsVm {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::PlayerPrefs(reply_tx));
+        reply_rx.recv().unwrap_or_default()
+    }
+
+    /// Updates and persists Player display preferences and refreshes the live skin immediately.
+    pub fn set_player_prefs(&self, prefs: PlayerPrefsVm) {
+        let _ = self.tx.send(Cmd::SetPlayerPrefs(prefs));
+    }
+
     /// Returns the live Winamp menu & window state snapshot.
     pub fn menu_state(&self) -> SkinMenuStateVm {
         let (reply_tx, reply_rx) = mpsc::channel();
@@ -881,6 +950,11 @@ impl SkinHost {
     /// Seeks relative to the current position by `delta_s` seconds.
     pub fn seek_by_seconds(&self, delta_s: i32) {
         let _ = self.tx.send(Cmd::SeekBySeconds(delta_s));
+    }
+
+    /// Seeks directly to an absolute position in milliseconds.
+    pub fn seek_to_ms(&self, position_ms: i32) {
+        let _ = self.tx.send(Cmd::SeekToMs(position_ms));
     }
 
     /// Jumps to and plays playlist index `index`.
@@ -1049,13 +1123,31 @@ fn build_rack_vm(data_dir: &Path, player: &Player) -> Vec<RackEffectVm> {
         .collect()
 }
 
-fn apply_mobile_presentation(skin: &mut Skin, viewport: (i32, i32)) {
+fn load_player_prefs(data_dir: &Path) -> PlayerPrefsVm {
+    std::fs::read_to_string(data_dir.join("player_prefs.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_player_prefs(data_dir: &Path, prefs: &PlayerPrefsVm) {
+    if let Ok(json) = serde_json::to_string(prefs) {
+        let _ = std::fs::write(data_dir.join("player_prefs.json"), json);
+    }
+}
+
+fn apply_mobile_presentation(skin: &mut Skin, viewport: (i32, i32), prefs: &PlayerPrefsVm) {
     let mut presentation = skin.runtime.presentation();
     presentation.free_windows = false;
     presentation.stretch_last = true;
     presentation.touch = true;
-    presentation.touch_slop = 6;
-    presentation.list_row_extra = 4;
+    presentation.touch_slop = if prefs.tap_assist { 6 } else { 0 };
+    presentation.skin_list_font = prefs.skin_list_font;
+    presentation.list_row_extra = match prefs.row_height.as_str() {
+        "classic" => 0,
+        "large" => 8,
+        _ => 4,
+    };
     presentation.view_size = Some(viewport);
     presentation.viewport = viewport;
     skin.runtime.set_presentation(&presentation);
@@ -1067,6 +1159,7 @@ fn open_skin(
     data_dir: &Path,
     fonts: &Rc<Fonts>,
     viewport: (i32, i32),
+    prefs: &PlayerPrefsVm,
     player: &Rc<RefCell<Player>>,
     pending: &Rc<RefCell<Vec<SkinHostAction>>>,
 ) -> Result<Skin, String> {
@@ -1104,7 +1197,7 @@ fn open_skin(
         },
     )?;
     // Mobile phone mode: full-height docked stack with touch menus & expanded Playlist.
-    apply_mobile_presentation(&mut skin, viewport);
+    apply_mobile_presentation(&mut skin, viewport, prefs);
     skin.set_switch("doublesize", true);
     skin.step();
     Ok(skin)
@@ -1327,6 +1420,50 @@ fn import_plugin_source(
     Ok(info.name)
 }
 
+fn list_user_plugins(data_dir: &Path, player: &Player) -> Vec<UserPluginVm> {
+    let dir = data_dir.join("plugins");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut installed_ids = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.extension().and_then(|e| e.to_str()) == Some("lua") {
+            if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                installed_ids.push(stem.to_string());
+            }
+        }
+    }
+    let mut out: Vec<UserPluginVm> = player
+        .rack
+        .effects()
+        .iter()
+        .filter(|e| installed_ids.iter().any(|id| id == &e.plugin.info.id))
+        .map(|e| UserPluginVm {
+            id: e.plugin.info.id.clone(),
+            name: e.plugin.info.name.clone(),
+            version: e.plugin.info.version.clone(),
+            author: e.plugin.info.author.clone(),
+            about: e.plugin.info.about.clone(),
+        })
+        .collect();
+    out.sort_by_key(|a| a.name.to_lowercase());
+    out
+}
+
+fn remove_user_plugin(data_dir: &Path, player: &Rc<RefCell<Player>>, id: &str) -> bool {
+    let mut p = player.borrow_mut();
+    let file = data_dir.join("plugins").join(format!("{id}.lua"));
+    let existed = file.exists();
+    let _ = std::fs::remove_file(&file);
+    if let Some(idx) = p.rack.effects().iter().position(|e| e.plugin.info.id == id) {
+        p.rack.remove(idx);
+        save_audio_state(data_dir, &p);
+        return true;
+    }
+    existed
+}
+
 fn apply_queue_tracks(
     player: &Rc<RefCell<Player>>,
     tracks: &[SkinQueueTrack],
@@ -1447,6 +1584,14 @@ fn handle_audio_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> 
             let pos = p.position_ms();
             if len > 0 {
                 p.seek_to((pos + delta_s * 1000).clamp(0, len));
+            }
+            true
+        }
+        Cmd::SeekToMs(target_ms) => {
+            let mut p = player.borrow_mut();
+            let len = p.length_ms();
+            if len > 0 {
+                p.seek_to(target_ms.clamp(0, len));
             }
             true
         }
@@ -1619,6 +1764,14 @@ fn handle_rack_and_settings_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, c
             let _ = reply.send(import_plugin_source(data_dir, player, &src));
             false
         }
+        Cmd::UserPlugins(reply) => {
+            let _ = reply.send(list_user_plugins(data_dir, &player.borrow()));
+            false
+        }
+        Cmd::RemoveUserPlugin(id, reply) => {
+            let _ = reply.send(remove_user_plugin(data_dir, player, &id));
+            false
+        }
         _ => false,
     }
 }
@@ -1629,27 +1782,45 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
     let pending: Rc<RefCell<Vec<SkinHostAction>>> = Rc::new(RefCell::new(Vec::new()));
 
     let mut viewport = (275, 500);
+    let mut prefs = load_player_prefs(data_dir);
     let initial = crate::skin_museum::load_active_skin_id(data_dir);
-    let mut skin = open_skin(&initial, data_dir, &fonts, viewport, &player, &pending)
-        .or_else(|_| open_skin("classic", data_dir, &fonts, viewport, &player, &pending))
-        .ok();
+    let mut skin = open_skin(
+        &initial, data_dir, &fonts, viewport, &prefs, &player, &pending,
+    )
+    .or_else(|_| {
+        open_skin(
+            "classic", data_dir, &fonts, viewport, &prefs, &player, &pending,
+        )
+    })
+    .ok();
 
     while let Ok(cmd) = rx.recv() {
         match cmd {
             Cmd::SetViewport(w, h) => {
                 viewport = (w.max(275), h.max(232));
                 if let Some(s) = skin.as_mut() {
-                    apply_mobile_presentation(s, viewport);
+                    apply_mobile_presentation(s, viewport, &prefs);
                     s.refresh();
                 }
             }
             Cmd::SelectSkin(name, reply) => {
-                let res =
-                    open_skin(&name, data_dir, &fonts, viewport, &player, &pending).map(|next| {
+                let res = open_skin(&name, data_dir, &fonts, viewport, &prefs, &player, &pending)
+                    .map(|next| {
                         skin = Some(next);
                         crate::skin_museum::save_active_skin_id(data_dir, &name);
                     });
                 let _ = reply.send(res);
+            }
+            Cmd::PlayerPrefs(reply) => {
+                let _ = reply.send(prefs.clone());
+            }
+            Cmd::SetPlayerPrefs(next) => {
+                prefs = next;
+                save_player_prefs(data_dir, &prefs);
+                if let Some(s) = skin.as_mut() {
+                    apply_mobile_presentation(s, viewport, &prefs);
+                    s.refresh();
+                }
             }
             Cmd::PointerDown(x, y) => {
                 if let Some(s) = skin.as_mut() {
@@ -1676,7 +1847,7 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
             Cmd::ToggleWindow(container) => {
                 if let Some(s) = skin.as_mut() {
                     s.toggle_window(&container);
-                    apply_mobile_presentation(s, viewport);
+                    apply_mobile_presentation(s, viewport, &prefs);
                     s.refresh();
                 }
             }

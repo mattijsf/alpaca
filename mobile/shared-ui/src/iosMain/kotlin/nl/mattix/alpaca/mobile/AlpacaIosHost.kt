@@ -187,6 +187,18 @@ interface IosMobileCoreCallbacks {
 
     fun deleteInstalledSkin(md5: String)
 
+    fun userPluginsJson(): String
+
+    fun removeUserPlugin(id: String): Boolean
+
+    fun playerPrefsJson(): String
+
+    fun setPlayerPrefs(
+        skinListFont: Boolean,
+        rowHeight: String,
+        tapAssist: Boolean,
+    )
+
     fun menuStateJson(): String
 
     fun toggleWindow(container: String)
@@ -498,6 +510,17 @@ private class IosMobileBridge(
         MobileJson.decodeFromString(ListSerializer(BookmarkVm.serializer()), callbacks.removeBookmark(location))
 
     override fun deleteInstalledSkin(md5: String) = callbacks.deleteInstalledSkin(md5)
+
+    override fun userPlugins(): List<UserPluginVm> =
+        MobileJson.decodeFromString(ListSerializer(UserPluginVm.serializer()), callbacks.userPluginsJson())
+
+    override fun removeUserPlugin(id: String): Boolean = callbacks.removeUserPlugin(id)
+
+    override fun playerPrefs(): PlayerPrefsVm =
+        MobileJson.decodeFromString(PlayerPrefsVm.serializer(), callbacks.playerPrefsJson())
+
+    override fun setPlayerPrefs(prefs: PlayerPrefsVm) =
+        callbacks.setPlayerPrefs(prefs.skinListFont, prefs.rowHeight, prefs.tapAssist)
 
     fun menuState(): SkinMenuStateVm =
         MobileJson.decodeFromString(SkinMenuStateVm.serializer(), callbacks.menuStateJson())

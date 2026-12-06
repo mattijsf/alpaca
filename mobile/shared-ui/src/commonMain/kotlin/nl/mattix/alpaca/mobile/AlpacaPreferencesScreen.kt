@@ -9,9 +9,12 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -23,9 +26,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,6 +53,8 @@ private sealed interface PrefsRoute {
     data object OnlineSkins : PrefsRoute
 
     data object Effects : PrefsRoute
+
+    data object Plugins : PrefsRoute
 
     data object Sources : PrefsRoute
 
@@ -91,6 +100,9 @@ fun AlpacaPreferencesScreen(
     var settings by remember(bridge) { mutableStateOf(bridge.settingsVm()) }
     var installedSkins by remember(museumBridge) { mutableStateOf(museumBridge.installedSkins()) }
     var crossfadeOn by remember(toolsBridge) { mutableStateOf(toolsBridge?.crossfade() ?: false) }
+    var playerPrefs by remember(toolsBridge) { mutableStateOf(toolsBridge?.playerPrefs() ?: PlayerPrefsVm()) }
+    var userPlugins by remember(toolsBridge, route) { mutableStateOf(toolsBridge?.userPlugins().orEmpty()) }
+    var confirmingRemovePlugin by remember { mutableStateOf<UserPluginVm?>(null) }
     var aboutOpen by remember { mutableStateOf(false) }
 
     val activeEffectsCount =
@@ -114,9 +126,10 @@ fun AlpacaPreferencesScreen(
     val title =
         when (val r = route) {
             PrefsRoute.Root -> "Preferences"
-            PrefsRoute.Skins -> "Skins"
+            PrefsRoute.Skins -> "Player & Skins"
             PrefsRoute.OnlineSkins -> "Online Skins Museum"
             PrefsRoute.Effects -> "Effects"
+            PrefsRoute.Plugins -> "Plug-ins"
             PrefsRoute.Sources -> "Add a Source"
             is PrefsRoute.SourceDetail -> sources.added.firstOrNull { it.id == r.id }?.name ?: "Music Source"
         }
@@ -133,6 +146,7 @@ fun AlpacaPreferencesScreen(
             when (route) {
                 PrefsRoute.Root -> PrefsRoute.Root
                 PrefsRoute.Skins, PrefsRoute.Sources, PrefsRoute.Effects -> PrefsRoute.Root
+                PrefsRoute.Plugins -> if (rackBridge != null) PrefsRoute.Effects else PrefsRoute.Root
                 PrefsRoute.OnlineSkins -> PrefsRoute.Skins
                 is PrefsRoute.SourceDetail -> PrefsRoute.Root
             }
@@ -197,7 +211,7 @@ fun AlpacaPreferencesScreen(
                 AlpacaRackScreen(
                     rackBridge = rackBridge,
                     bottomPadding = bottomPadding,
-                    onManagePlugins = onImportLuaPlugin,
+                    onManagePlugins = { route = PrefsRoute.Plugins },
                 )
             } else {
                 Column(
@@ -271,13 +285,18 @@ fun AlpacaPreferencesScreen(
                                         },
                                     )
                                 }
-                                if (onImportLuaPlugin != null) {
+                                if (onImportLuaPlugin != null || toolsBridge != null) {
                                     AlpacaPrefsNavRow(
-                                        title = "Installed Plug-ins",
-                                        summary = "Import a custom Lua DSP effect (.lua)",
-                                        tag = "prefs.import.lua_plugin",
+                                        title = "Plug-ins",
+                                        summary =
+                                            if (userPlugins.isEmpty()) {
+                                                "Plug-ins you added, and adding more"
+                                            } else {
+                                                "${userPlugins.size} custom plug-in(s) installed"
+                                            },
+                                        tag = "prefs.open.plugins",
                                         selected = false,
-                                        onClick = onImportLuaPlugin,
+                                        onClick = { route = PrefsRoute.Plugins },
                                     )
                                 }
                             }
@@ -368,6 +387,186 @@ fun AlpacaPreferencesScreen(
                                     onSelect = { onSelectSkin("modern") },
                                 )
                             }
+
+                            if (toolsBridge != null) {
+                                Spacer(Modifier.height(14.dp))
+                                AlpacaPrefsSection("Lists & Touch")
+                                AlpacaCard {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = "List font",
+                                                color = palette.text,
+                                                fontSize = AlpacaTokens.Type.rowTitle,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                            AlpacaSegmentedControl(
+                                                options = listOf("Skin" to 1f, "Regular" to 0f),
+                                                selectedValue = if (playerPrefs.skinListFont) 1f else 0f,
+                                                enabled = true,
+                                                tagPrefix = "prefs.lists.font",
+                                                onSelect = { chosen ->
+                                                    val next = playerPrefs.copy(skinListFont = chosen >= 0.5f)
+                                                    playerPrefs = next
+                                                    toolsBridge.setPlayerPrefs(next)
+                                                },
+                                            )
+                                            Text(
+                                                text =
+                                                    if (playerPrefs.skinListFont) {
+                                                        "The skin's pixel letters, like the song title in the main window."
+                                                    } else {
+                                                        "A regular font, drawn smooth, with small and capital letters."
+                                                    },
+                                                color = palette.dim,
+                                                fontSize = AlpacaTokens.Type.caption,
+                                                lineHeight = 17.sp,
+                                            )
+                                        }
+
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = "Row height",
+                                                color = palette.text,
+                                                fontSize = AlpacaTokens.Type.rowTitle,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                            val rowIndex =
+                                                when (playerPrefs.rowHeight) {
+                                                    "classic" -> 0f
+                                                    "large" -> 2f
+                                                    else -> 1f
+                                                }
+                                            AlpacaSegmentedControl(
+                                                options = listOf("Classic" to 0f, "Roomy" to 1f, "Large" to 2f),
+                                                selectedValue = rowIndex,
+                                                enabled = true,
+                                                tagPrefix = "prefs.lists.rows",
+                                                onSelect = { chosen ->
+                                                    val key =
+                                                        when (chosen.toInt()) {
+                                                            0 -> "classic"
+                                                            2 -> "large"
+                                                            else -> "roomy"
+                                                        }
+                                                    val next = playerPrefs.copy(rowHeight = key)
+                                                    playerPrefs = next
+                                                    toolsBridge.setPlayerPrefs(next)
+                                                },
+                                            )
+                                            Text(
+                                                text =
+                                                    if (playerPrefs.rowHeight == "classic") {
+                                                        "Rows as tight as Winamp's. Pick a taller one if they are hard to tap."
+                                                    } else {
+                                                        "Taller rows in the playlist with more room for a finger."
+                                                    },
+                                                color = palette.dim,
+                                                fontSize = AlpacaTokens.Type.caption,
+                                                lineHeight = 17.sp,
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                AlpacaPrefsGroup {
+                                    AlpacaPrefsSwitchRow(
+                                        title = "Tap assist",
+                                        summary = "Wider touch targets around small skin buttons",
+                                        checked = playerPrefs.tapAssist,
+                                        tag = "prefs.tap_assist",
+                                        onChange = { on ->
+                                            val next = playerPrefs.copy(tapAssist = on)
+                                            playerPrefs = next
+                                            toolsBridge.setPlayerPrefs(next)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        PrefsRoute.Plugins -> {
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = "Add Lua DSP effect plug-ins (.lua) to extend the Effects rack.",
+                                color = palette.dim,
+                                fontSize = AlpacaTokens.Type.rowSubtitle,
+                                lineHeight = 19.sp,
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            if (onImportLuaPlugin != null) {
+                                AlpacaPrimaryButton(
+                                    text = "Add plug-in (.lua)",
+                                    onClick = onImportLuaPlugin,
+                                )
+                            }
+                            if (userPlugins.isEmpty()) {
+                                Spacer(Modifier.height(28.dp))
+                                Text(
+                                    text = "No custom plug-ins added yet",
+                                    color = palette.text,
+                                    fontSize = AlpacaTokens.Type.rowTitle,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Built-in effects are always available in the Effects rack.",
+                                    color = palette.dim,
+                                    fontSize = AlpacaTokens.Type.rowSubtitle,
+                                )
+                            } else {
+                                Spacer(Modifier.height(14.dp))
+                                userPlugins.forEach { plugin ->
+                                    AlpacaCard {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = plugin.name,
+                                                    color = palette.text,
+                                                    fontSize = AlpacaTokens.Type.rowTitle,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                                val meta =
+                                                    listOf(plugin.version, plugin.author)
+                                                        .filter { it.isNotBlank() }
+                                                        .joinToString(" · ")
+                                                if (meta.isNotEmpty()) {
+                                                    Text(
+                                                        text = meta,
+                                                        color = palette.dim,
+                                                        fontSize = AlpacaTokens.Type.caption,
+                                                    )
+                                                }
+                                                if (plugin.about.isNotBlank()) {
+                                                    Spacer(Modifier.height(2.dp))
+                                                    Text(
+                                                        text = plugin.about,
+                                                        color = palette.dim,
+                                                        fontSize = AlpacaTokens.Type.caption,
+                                                    )
+                                                }
+                                            }
+                                            AlpacaSecondaryButton(
+                                                text = "Remove",
+                                                onClick = { confirmingRemovePlugin = plugin },
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                }
+                                Text(
+                                    text = "Built-in effects are always available in the Effects rack.",
+                                    color = palette.dim,
+                                    fontSize = AlpacaTokens.Type.caption,
+                                )
+                            }
                         }
 
                         PrefsRoute.Sources -> {
@@ -431,6 +630,28 @@ fun AlpacaPreferencesScreen(
                         PrefsRoute.OnlineSkins, PrefsRoute.Effects -> Unit
                     }
                 }
+            }
+        }
+    }
+
+    confirmingRemovePlugin?.let { plugin ->
+        Dialog(onDismissRequest = { confirmingRemovePlugin = null }) {
+            AlpacaAlertCard(
+                title = "Remove ${plugin.name}?",
+                confirmLabel = "Remove",
+                onConfirm = {
+                    toolsBridge?.removeUserPlugin(plugin.id)
+                    userPlugins = toolsBridge?.userPlugins().orEmpty()
+                    confirmingRemovePlugin = null
+                },
+                dismissLabel = "Cancel",
+                onDismiss = { confirmingRemovePlugin = null },
+            ) {
+                Text(
+                    text = "This removes the plug-in file and takes it out of the Effects rack.",
+                    color = palette.dim,
+                    fontSize = AlpacaTokens.Type.rowSubtitle,
+                )
             }
         }
     }

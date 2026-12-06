@@ -37,6 +37,46 @@ targets:
           UIApplicationSupportsMultipleScenes: true
         UILaunchScreen: {}
         NSAppleMusicUsageDescription: "Alpaca reads your local music library so you can browse and play your tracks."
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: "Winamp Classic Skin"
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - nl.mattix.alpaca.wsz
+          - CFBundleTypeName: "Winamp Modern Skin"
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - nl.mattix.alpaca.wal
+          - CFBundleTypeName: "Alpaca DSP Plug-in"
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - nl.mattix.alpaca.lua-plugin
+          - CFBundleTypeName: "Audio File"
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.audio
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: nl.mattix.alpaca.wsz
+            UTTypeDescription: "Winamp Classic Skin"
+            UTTypeConformsTo:
+              - public.zip-archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - wsz
+          - UTTypeIdentifier: nl.mattix.alpaca.wal
+            UTTypeDescription: "Winamp Modern Skin"
+            UTTypeConformsTo:
+              - public.zip-archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - wal
+          - UTTypeIdentifier: nl.mattix.alpaca.lua-plugin
+            UTTypeDescription: "Alpaca DSP Plug-in"
+            UTTypeConformsTo:
+              - public.source-code
+              - public.plain-text
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - lua
     sources:
       - path: AlpacaApp
         excludes:

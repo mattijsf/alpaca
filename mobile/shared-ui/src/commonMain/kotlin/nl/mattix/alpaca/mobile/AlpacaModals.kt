@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -26,9 +29,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -56,7 +62,25 @@ data class TrackInfoVm(
     @SerialName("length_ms") val lengthMs: Int = 0,
 )
 
-/** Platform-neutral bridge for Radio/URL playback, Bookmarks, Track Info, Playlist Tools, and Crossfade. */
+/** Persisted Player display & touch presentation preferences (`walkit::Presentation`). */
+@Serializable
+data class PlayerPrefsVm(
+    @SerialName("skin_list_font") val skinListFont: Boolean = false,
+    @SerialName("row_height") val rowHeight: String = "roomy",
+    @SerialName("tap_assist") val tapAssist: Boolean = true,
+)
+
+/** One user-installed `.lua` DSP effect plugin stored under `<data_dir>/plugins/`. */
+@Serializable
+data class UserPluginVm(
+    val id: String,
+    val name: String,
+    val version: String = "",
+    val author: String = "",
+    val about: String = "",
+)
+
+/** Platform-neutral bridge for Radio/URL playback, Bookmarks, Track Info, Playlist Tools, Plug-ins, and Player prefs. */
 interface PlayerToolsBridge {
     fun playUrl(
         url: String,
@@ -83,6 +107,14 @@ interface PlayerToolsBridge {
     fun removeBookmark(location: String): List<BookmarkVm>
 
     fun deleteInstalledSkin(md5: String)
+
+    fun userPlugins(): List<UserPluginVm> = emptyList()
+
+    fun removeUserPlugin(id: String): Boolean = false
+
+    fun playerPrefs(): PlayerPrefsVm = PlayerPrefsVm()
+
+    fun setPlayerPrefs(prefs: PlayerPrefsVm) {}
 }
 
 /** Shared dialog for opening an HTTP/HTTPS internet radio stream or URL. */
@@ -218,36 +250,80 @@ fun AlpacaBookmarksDialog(
     }
 }
 
+/**
+ * Shared Track Info card body used by both Android (`TrackInfoDialog.kt`) and iOS
+ * ([AlpacaTrackInfoDialog]).
+ */
+@Composable
+fun AlpacaTrackInfoBody(
+    heading: String,
+    lines: List<Pair<String, String>>,
+    closeLabel: String = "Close",
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalAlpacaPalette.current
+    AlpacaDialogCard(
+        title = heading,
+        modifier = Modifier.testTag("info.heading"),
+        actions = {
+            AlpacaSecondaryButton(
+                text = closeLabel,
+                onClick = onDismiss,
+            )
+        },
+    ) {
+        if (lines.isEmpty()) {
+            Text(
+                text = "No track is currently loaded.",
+                color = palette.dim,
+                fontSize = AlpacaTokens.Type.rowSubtitle,
+            )
+        } else {
+            LazyColumn(
+                Modifier.heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(lines) { (label, value) ->
+                    Row(Modifier.fillMaxWidth().testTag("info.$label")) {
+                        Text(
+                            text = label,
+                            color = palette.dim,
+                            fontSize = AlpacaTokens.Type.rowSubtitle,
+                            lineHeight = 18.sp,
+                            modifier = Modifier.widthIn(min = 104.dp, max = 104.dp),
+                        )
+                        Text(
+                            text = value,
+                            color = palette.text,
+                            fontSize = AlpacaTokens.Type.rowSubtitle,
+                            lineHeight = 18.sp,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Shared Track Info dialog displaying live tags & codec/audio specs from `alpaca-player`. */
 @Composable
 fun AlpacaTrackInfoDialog(
     info: TrackInfoVm?,
     onDismiss: () -> Unit,
 ) {
-    val palette = LocalAlpacaPalette.current
-    Dialog(onDismissRequest = onDismiss) {
-        AlpacaDialogCard(
-            title = "Track Info",
-            actions = {
-                AlpacaPrimaryButton(text = "Close", onClick = onDismiss)
-            },
-        ) {
+    val lines =
+        remember(info) {
             if (info == null) {
-                Text(
-                    text = "No track is currently loaded.",
-                    color = palette.dim,
-                    fontSize = AlpacaTokens.Type.rowSubtitle,
-                )
+                emptyList()
             } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TrackInfoRow("Title", info.title)
-                    if (info.artist.isNotEmpty()) TrackInfoRow("Artist", info.artist)
-                    if (info.album.isNotEmpty()) TrackInfoRow("Album", info.album)
-                    if (info.genre.isNotEmpty()) TrackInfoRow("Genre", info.genre)
-                    if (info.year.isNotEmpty()) TrackInfoRow("Year", info.year)
+                buildList {
+                    add("Title" to info.title)
+                    if (info.artist.isNotEmpty()) add("Artist" to info.artist)
+                    if (info.album.isNotEmpty()) add("Album" to info.album)
+                    if (info.genre.isNotEmpty()) add("Genre" to info.genre)
+                    if (info.year.isNotEmpty()) add("Year" to info.year)
                     val formatParts =
                         buildList {
                             if (info.codec.isNotEmpty()) add(info.codec.uppercase())
@@ -256,38 +332,23 @@ fun AlpacaTrackInfoDialog(
                             if (info.channels > 0) add(if (info.channels == 1) "Mono" else "Stereo")
                         }
                     if (formatParts.isNotEmpty()) {
-                        TrackInfoRow("Format", formatParts.joinToString(" · "))
+                        add("Format" to formatParts.joinToString(" · "))
                     }
                     if (info.lengthMs > 0) {
                         val secs = info.lengthMs / 1000
                         val mm = secs / 60
                         val ss = (secs % 60).toString().padStart(2, '0')
-                        TrackInfoRow("Duration", "$mm:$ss")
+                        add("Duration" to "$mm:$ss")
                     }
-                    TrackInfoRow("Location", info.location)
+                    add("Location" to info.location)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun TrackInfoRow(
-    label: String,
-    value: String,
-) {
-    val palette = LocalAlpacaPalette.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = label,
-            color = palette.dim,
-            fontSize = AlpacaTokens.Type.caption,
-            fontWeight = FontWeight.Medium,
-        )
-        Text(
-            text = value,
-            color = palette.text,
-            fontSize = AlpacaTokens.Type.rowSubtitle,
+    Dialog(onDismissRequest = onDismiss) {
+        AlpacaTrackInfoBody(
+            heading = info?.title?.ifEmpty { "Track Info" } ?: "Track Info",
+            lines = lines,
+            onDismiss = onDismiss,
         )
     }
 }
@@ -316,35 +377,10 @@ fun AlpacaPlaylistToolsDialog(
     )
 }
 
-/** Shared About Alpaca dialog. */
+/** Shared animated About Alpaca dialog (Winamp-warped logo + link stamps). */
 @Composable
 fun AlpacaAboutDialog(onDismiss: () -> Unit) {
-    val palette = LocalAlpacaPalette.current
     Dialog(onDismissRequest = onDismiss) {
-        AlpacaDialogCard(
-            title = "About Alpaca",
-            actions = {
-                AlpacaPrimaryButton(text = "Close", onClick = onDismiss)
-            },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Alpaca is a cross-platform Winamp-compatible music player with Classic (.wsz) and Modern (.wal) skin support.",
-                    color = palette.text,
-                    fontSize = AlpacaTokens.Type.rowSubtitle,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Powered by shared Rust core (walkit, alpaca-player, alpaca-dsp, alpaca-library, alpaca-tags) and 120 Hz Compose Multiplatform UI.",
-                    color = palette.dim,
-                    fontSize = AlpacaTokens.Type.caption,
-                )
-                Text(
-                    text = "License: GPL-3.0-or-later",
-                    color = palette.dim,
-                    fontSize = AlpacaTokens.Type.caption,
-                )
-            }
-        }
+        AlpacaAboutBody(onClose = onDismiss)
     }
 }

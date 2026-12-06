@@ -591,6 +591,31 @@ impl AlpacaSkinSession {
             .map_err(|detail| FfiError::Storage { detail })
     }
 
+    /// Returns user-installed `.lua` DSP plugins as a JSON array of `UserPluginVm`.
+    pub fn user_plugins_json(&self) -> String {
+        serde_json::to_string(&self.host.user_plugins()).unwrap_or_else(|_| "[]".to_string())
+    }
+
+    /// Removes a user-installed `.lua` DSP plugin by plugin ID.
+    pub fn remove_user_plugin(&self, id: &str) -> bool {
+        self.host.remove_user_plugin(id)
+    }
+
+    /// Returns persisted Player display preferences as JSON (`PlayerPrefsVm`).
+    pub fn player_prefs_json(&self) -> String {
+        serde_json::to_string(&self.host.player_prefs()).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Updates and persists Player display preferences (`skin_list_font`, `row_height`, `tap_assist`).
+    pub fn set_player_prefs(&self, skin_list_font: bool, row_height: &str, tap_assist: bool) {
+        self.host
+            .set_player_prefs(alpaca_mobile::skin_host::PlayerPrefsVm {
+                skin_list_font,
+                row_height: row_height.to_string(),
+                tap_assist,
+            });
+    }
+
     /// Returns saved bookmarks as a JSON array of `BookmarkVm`.
     pub fn bookmarks_json(&self) -> String {
         serde_json::to_string(&skin_museum::list_bookmarks(&self.data_dir))
@@ -657,6 +682,11 @@ impl AlpacaSkinSession {
     /// Seeks relative to the current position by `delta_s` seconds.
     pub fn seek_by_seconds(&self, delta_s: i32) {
         self.host.seek_by_seconds(delta_s);
+    }
+
+    /// Seeks directly to an absolute position in milliseconds.
+    pub fn seek_to_ms(&self, position_ms: i32) {
+        self.host.seek_to_ms(position_ms);
     }
 
     /// Jumps to and plays playlist index `index`.
