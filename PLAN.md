@@ -981,6 +981,11 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, added cross-platform Internet Radio / Open URL playback, Bookmarks, Track
+  Info, Playlist Tools (Sort/Randomize/Reverse/Deduplicate/Stop After Current/Clear),
+  Crossfade, custom `.wsz`/`.wal` skin & `.lua` DSP plugin file imports, and About Alpaca
+  in `core/mobile`, `core/mobile-ffi`, `mobile/shared-ui` (`AlpacaModals.kt`), and `apps/ios`.
+
 - 2026-12-06, replaced the temporary iOS `AVPlayer` wrapper with desktop's full Rust
   `alpaca-player` + `alpaca-dsp` engine inside `core/mobile` (`audio_out.rs`, `skin_host.rs`)
   and `core/mobile-ffi` (`alpaca_mobile_audio_fill`), bringing live 75-band FFT spectrum,

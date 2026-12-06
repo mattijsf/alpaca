@@ -61,17 +61,45 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
     }
 
     func importLocalMusic() {
+        presentDocumentPicker(types: [.audio, .folder], multiple: true) { [weak self] urls in
+            self?.importPickedAudioUrls(urls)
+        }
+    }
+
+    func importSkinFile() {
+        presentDocumentPicker(types: [.item], multiple: false) { [weak self] urls in
+            guard let self, let url = urls.first else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                _ = try? self.skinSession.importSkinFile(path: url.path)
+                self.onLibraryUpdated?()
+            }
+        }
+    }
+
+    func importLuaPlugin() {
+        presentDocumentPicker(types: [.item], multiple: false) { [weak self] urls in
+            guard let self, let url = urls.first else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                _ = try? self.skinSession.importLuaPluginFile(path: url.path)
+            }
+        }
+    }
+
+    private func presentDocumentPicker(
+        types: [UTType],
+        multiple: Bool,
+        onPick: @escaping @Sendable ([URL]) -> Void
+    ) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            let delegate = LocalMusicPickerDelegate { [weak self] urls in
-                self?.importPickedUrls(urls)
-            }
+            let delegate = LocalMusicPickerDelegate(onPick: onPick)
             self.pickerDelegate = delegate
-            let picker = UIDocumentPickerViewController(
-                forOpeningContentTypes: [.audio, .folder],
-                asCopy: false
-            )
-            picker.allowsMultipleSelection = true
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
+            picker.allowsMultipleSelection = multiple
             picker.delegate = delegate
             guard let scene = UIApplication.shared.connectedScenes
                 .compactMap({ $0 as? UIWindowScene })
@@ -86,7 +114,7 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         }
     }
 
-    private func importPickedUrls(_ urls: [URL]) {
+    private func importPickedAudioUrls(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         let destRoot = documentsDir.appendingPathComponent("Music", isDirectory: true)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -290,6 +318,46 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
 
     func applyEqPreset(index_ index: Int32) {
         skinSession.applyEqPreset(index: index < 0 ? nil : UInt32(index))
+    }
+
+    func playUrl(url: String, title: String?) {
+        skinSession.playUrl(url: url, title: title)
+    }
+
+    func playlistAction(op: String) {
+        skinSession.playlistAction(op: op)
+    }
+
+    func currentTrackInfoJson() -> String? {
+        skinSession.currentTrackInfoJson()
+    }
+
+    func crossfade() -> Bool {
+        skinSession.crossfade()
+    }
+
+    func setCrossfade(on: Bool) {
+        skinSession.setCrossfade(on: on)
+    }
+
+    func stopAfterCurrent() -> Bool {
+        skinSession.stopAfterCurrent()
+    }
+
+    func bookmarksJson() -> String {
+        skinSession.bookmarksJson()
+    }
+
+    func addBookmark(title: String, location: String) -> String {
+        skinSession.addBookmark(title: title, location: location)
+    }
+
+    func removeBookmark(location: String) -> String {
+        skinSession.removeBookmark(location: location)
+    }
+
+    func deleteInstalledSkin(md5: String) {
+        try? skinSession.deleteInstalledSkin(md5: md5)
     }
 
     private static func toKotlinByteArray(_ data: Data) -> KotlinByteArray {

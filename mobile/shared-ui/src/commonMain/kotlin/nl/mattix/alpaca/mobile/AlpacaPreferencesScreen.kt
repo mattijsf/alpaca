@@ -60,7 +60,10 @@ fun AlpacaPreferencesScreen(
     onEffect: (MobileEffect) -> Unit,
     modifier: Modifier = Modifier,
     onImportLocalMusic: (() -> Unit)? = null,
+    onImportSkinFile: (() -> Unit)? = null,
+    onImportLuaPlugin: (() -> Unit)? = null,
     rackBridge: DspRackBridge? = null,
+    toolsBridge: PlayerToolsBridge? = null,
     initialEffects: Boolean = false,
 ) {
     val palette = LocalAlpacaPalette.current
@@ -71,6 +74,8 @@ fun AlpacaPreferencesScreen(
     var sources by remember(bridge) { mutableStateOf(bridge.sourcesVm()) }
     var settings by remember(bridge) { mutableStateOf(bridge.settingsVm()) }
     var installedSkins by remember(museumBridge) { mutableStateOf(museumBridge.installedSkins()) }
+    var crossfadeOn by remember(toolsBridge) { mutableStateOf(toolsBridge?.crossfade() ?: false) }
+    var aboutOpen by remember { mutableStateOf(false) }
 
     fun send(action: MobileAction) {
         scope.launch {
@@ -221,6 +226,44 @@ fun AlpacaPreferencesScreen(
                                 tag = "prefs.shuffle",
                                 onChange = { on -> send(MobileAction.SetSetting("shuffle", on.toString())) },
                             )
+                            if (toolsBridge != null) {
+                                AlpacaPrefsSwitchRow(
+                                    title = "Crossfade",
+                                    summary = "Smoothly blend between consecutive tracks",
+                                    checked = crossfadeOn,
+                                    tag = "prefs.crossfade",
+                                    onChange = { on ->
+                                        crossfadeOn = on
+                                        toolsBridge.setCrossfade(on)
+                                    },
+                                )
+                            }
+                        }
+
+                        if (onImportLuaPlugin != null) {
+                            Spacer(Modifier.height(12.dp))
+                            AlpacaPrefsSection("Plugins")
+                            AlpacaPrefsGroup {
+                                AlpacaPrefsNavRow(
+                                    title = "Import DSP Plugin (.lua)",
+                                    summary = "Load a custom Lua effect into the Effects Rack",
+                                    tag = "prefs.import.lua_plugin",
+                                    selected = false,
+                                    onClick = onImportLuaPlugin,
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        AlpacaPrefsSection("About")
+                        AlpacaPrefsGroup {
+                            AlpacaPrefsNavRow(
+                                title = "About Alpaca",
+                                summary = "Version, license & shared Rust engine",
+                                tag = "prefs.open.about",
+                                selected = false,
+                                onClick = { aboutOpen = true },
+                            )
                         }
                     }
 
@@ -234,6 +277,15 @@ fun AlpacaPreferencesScreen(
                                 selected = false,
                                 onClick = { route = PrefsRoute.OnlineSkins },
                             )
+                            if (onImportSkinFile != null) {
+                                AlpacaPrefsNavRow(
+                                    title = "Import Skin File (.wsz / .wal)",
+                                    summary = "Load a Classic or Modern skin from Files",
+                                    tag = "prefs.import.skin_file",
+                                    selected = false,
+                                    onClick = onImportSkinFile,
+                                )
+                            }
                         }
 
                         if (installedSkins.isNotEmpty()) {
@@ -351,5 +403,9 @@ fun AlpacaPreferencesScreen(
                 }
             }
         }
+    }
+
+    if (aboutOpen) {
+        AlpacaAboutDialog(onDismiss = { aboutOpen = false })
     }
 }

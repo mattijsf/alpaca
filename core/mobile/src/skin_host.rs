@@ -225,6 +225,33 @@ pub struct EqPresetVm {
     pub name: String,
 }
 
+/// Detailed metadata for the currently selected or playing track.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrackInfoVm {
+    /// File path, `<source>:<id>`, or stream URL.
+    pub location: String,
+    /// Track title.
+    pub title: String,
+    /// Artist tag.
+    pub artist: String,
+    /// Album tag.
+    pub album: String,
+    /// Genre tag.
+    pub genre: String,
+    /// Year tag.
+    pub year: String,
+    /// Decoder codec name (e.g. `"flac"`, `"mp3"`).
+    pub codec: String,
+    /// Bitrate in kbps.
+    pub bitrate_kbps: i32,
+    /// Sample rate in Hz.
+    pub sample_rate: u32,
+    /// Channel count.
+    pub channels: u32,
+    /// Duration in milliseconds.
+    pub length_ms: i32,
+}
+
 /// Bridges `walkit::player::Player` directly to desktop's `alpaca_player::Player`.
 struct MobileSkinPlayer {
     player: Rc<RefCell<Player>>,
@@ -450,6 +477,12 @@ enum Cmd {
     SetEffectParam(usize, usize, f32),
     ResetEffect(usize),
     ApplyEqPreset(Option<usize>),
+    PlayUrl(String, Option<String>),
+    PlaylistAction(String),
+    CurrentTrackInfo(Sender<Option<TrackInfoVm>>),
+    SetCrossfade(bool),
+    PlaybackFlags(Sender<(bool, bool)>),
+    ImportLuaPlugin(String, Sender<Result<String, String>>),
     Step(HashMap<u32, u64>, Sender<SkinStepResult>),
 }
 
@@ -580,6 +613,55 @@ impl SkinHost {
     /// Applies one of the built-in EQ presets (`None` resets to Flat).
     pub fn apply_eq_preset(&self, index: Option<usize>) {
         let _ = self.tx.send(Cmd::ApplyEqPreset(index));
+    }
+
+    /// Plays an HTTP/HTTPS internet radio URL or local path immediately.
+    pub fn play_url(&self, url: &str, title: Option<&str>) {
+        let _ = self.tx.send(Cmd::PlayUrl(
+            url.trim().to_string(),
+            title
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty()),
+        ));
+    }
+
+    /// Runs a playlist operation (`"clear"`, `"reverse"`, `"randomize"`, `"sort_title"`,
+    /// `"remove_duplicates"`, `"stop_after_current"`).
+    pub fn playlist_action(&self, op: &str) {
+        let _ = self.tx.send(Cmd::PlaylistAction(op.to_string()));
+    }
+
+    /// Returns detailed metadata for the currently active track, if any.
+    pub fn current_track_info(&self) -> Option<TrackInfoVm> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::CurrentTrackInfo(reply_tx));
+        reply_rx.recv().ok().flatten()
+    }
+
+    /// Enables or disables crossfade on `alpaca-player`.
+    pub fn set_crossfade(&self, on: bool) {
+        let _ = self.tx.send(Cmd::SetCrossfade(on));
+    }
+
+    /// Returns `(crossfade, stop_after_current)` flags from `alpaca-player`.
+    pub fn playback_flags(&self) -> (bool, bool) {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::PlaybackFlags(reply_tx));
+        reply_rx.recv().unwrap_or((false, false))
+    }
+
+    /// Imports a user `.lua` DSP effect plugin into the live rack and persists it under `<data_dir>/plugins/`.
+    ///
+    /// # Errors
+    /// Returns an error string if the Lua plugin fails validation.
+    pub fn import_lua_plugin(&self, source: &str) -> Result<String, String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self
+            .tx
+            .send(Cmd::ImportLuaPlugin(source.to_string(), reply_tx));
+        reply_rx
+            .recv()
+            .unwrap_or_else(|_| Err("skin worker stopped".to_string()))
     }
 
     /// Steps the player and skin engine, returning visible windows and live playback/audio state.
@@ -838,6 +920,17 @@ fn init_player(data_dir: &Path) -> Rc<RefCell<Player>> {
     for src in BUNDLED_EFFECTS {
         let _ = raw_player.rack.add(src);
     }
+    let user_plugins = data_dir.join("plugins");
+    if let Ok(entries) = std::fs::read_dir(&user_plugins) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|e| e.to_str()) == Some("lua") {
+                if let Ok(src) = std::fs::read_to_string(&p) {
+                    let _ = raw_player.rack.add(&src);
+                }
+            }
+        }
+    }
     if let Ok(saved) = std::fs::read_to_string(data_dir.join("player.state")) {
         raw_player.restore(&saved);
     }
@@ -845,6 +938,65 @@ fn init_player(data_dir: &Path) -> Rc<RefCell<Player>> {
         raw_player.rack.restore(&saved);
     }
     Rc::new(RefCell::new(raw_player))
+}
+
+fn build_track_info(player: &Player) -> Option<TrackInfoVm> {
+    let entry = player.entry()?;
+    let tag = |k: &str| entry.info.tags.get(k).cloned().unwrap_or_default();
+    Some(TrackInfoVm {
+        location: entry.path.to_string_lossy().into_owned(),
+        title: entry.title.clone(),
+        artist: tag("artist"),
+        album: tag("album"),
+        genre: tag("genre"),
+        year: tag("year"),
+        codec: entry.info.codec.clone(),
+        bitrate_kbps: entry.info.bitrate_kbps,
+        sample_rate: entry.info.sample_rate,
+        channels: entry.info.channels,
+        length_ms: entry.info.length_ms,
+    })
+}
+
+fn run_playlist_action(player: &Rc<RefCell<Player>>, op: &str) {
+    let mut p = player.borrow_mut();
+    match op {
+        "clear" => {
+            p.stop();
+            p.clear();
+        }
+        "reverse" => p.reverse(),
+        "randomize" => {
+            let seed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(42, |d| d.as_nanos() as u64);
+            p.randomize(seed);
+        }
+        "sort_title" => p.sort_by_title(),
+        "remove_duplicates" => {
+            let _ = p.remove_duplicates();
+        }
+        "stop_after_current" => {
+            let next = !p.stop_after_current();
+            p.set_stop_after_current(next);
+        }
+        _ => {}
+    }
+}
+
+fn import_plugin_source(
+    data_dir: &Path,
+    player: &Rc<RefCell<Player>>,
+    source: &str,
+) -> Result<String, String> {
+    let mut p = player.borrow_mut();
+    let idx = p.rack.add(source)?;
+    let info = p.rack.effects()[idx].plugin.info.clone();
+    let dir = data_dir.join("plugins");
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join(format!("{}.lua", info.id)), source);
+    save_audio_state(data_dir, &p);
+    Ok(info.name)
 }
 
 fn apply_queue_tracks(
@@ -869,6 +1021,107 @@ fn apply_queue_tracks(
         if was_empty && !tracks.is_empty() && p.status() == PlayerStatus::Stopped {
             p.play_index(0);
         }
+    }
+}
+
+fn handle_audio_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> bool {
+    match cmd {
+        Cmd::SetSources(sources) => {
+            player.borrow_mut().set_sources(sources);
+            false
+        }
+        Cmd::PlayTracks(tracks, start_index) => {
+            apply_queue_tracks(player, &tracks, Some(start_index));
+            true
+        }
+        Cmd::EnqueueTracks(tracks) => {
+            apply_queue_tracks(player, &tracks, None);
+            true
+        }
+        Cmd::TogglePlayPause => {
+            let mut p = player.borrow_mut();
+            if p.status() == PlayerStatus::Playing {
+                p.pause();
+            } else {
+                p.play();
+            }
+            true
+        }
+        Cmd::Stop => {
+            player.borrow_mut().stop();
+            true
+        }
+        Cmd::Next => {
+            player.borrow_mut().next();
+            true
+        }
+        Cmd::Previous => {
+            player.borrow_mut().previous();
+            true
+        }
+        Cmd::RackVm(reply) => {
+            let _ = reply.send(build_rack_vm(&player.borrow()));
+            false
+        }
+        Cmd::SetEffectOn(idx, on) => {
+            let mut p = player.borrow_mut();
+            p.rack.set_on(idx, on);
+            save_audio_state(data_dir, &p);
+            false
+        }
+        Cmd::SetEffectParam(eff_idx, param_idx, val) => {
+            let mut p = player.borrow_mut();
+            p.rack.set_value(eff_idx, param_idx, val);
+            save_audio_state(data_dir, &p);
+            false
+        }
+        Cmd::ResetEffect(eff_idx) => {
+            let mut p = player.borrow_mut();
+            p.rack.reset(eff_idx);
+            save_audio_state(data_dir, &p);
+            false
+        }
+        Cmd::ApplyEqPreset(idx) => {
+            let mut p = player.borrow_mut();
+            p.apply_eq_preset(idx);
+            save_audio_state(data_dir, &p);
+            true
+        }
+        Cmd::PlayUrl(url, title) => {
+            let label = title.unwrap_or_else(|| url.clone());
+            let track = SkinQueueTrack {
+                location: url,
+                title: label,
+                artist: String::new(),
+                length_ms: 0,
+            };
+            apply_queue_tracks(player, &[track], Some(0));
+            true
+        }
+        Cmd::PlaylistAction(op) => {
+            run_playlist_action(player, &op);
+            true
+        }
+        Cmd::CurrentTrackInfo(reply) => {
+            let _ = reply.send(build_track_info(&player.borrow()));
+            false
+        }
+        Cmd::SetCrossfade(on) => {
+            let mut p = player.borrow_mut();
+            p.set_crossfade(on);
+            save_audio_state(data_dir, &p);
+            false
+        }
+        Cmd::PlaybackFlags(reply) => {
+            let p = player.borrow();
+            let _ = reply.send((p.crossfade(), p.stop_after_current()));
+            false
+        }
+        Cmd::ImportLuaPlugin(src, reply) => {
+            let _ = reply.send(import_plugin_source(data_dir, player, &src));
+            false
+        }
+        _ => false,
     }
 }
 
@@ -918,68 +1171,14 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
                 }
                 save_audio_state(data_dir, &player.borrow());
             }
-            Cmd::SetSources(sources) => player.borrow_mut().set_sources(sources),
-            Cmd::PlayTracks(tracks, start_index) => {
-                apply_queue_tracks(&player, &tracks, Some(start_index));
-                skin.as_mut().map(Skin::refresh);
-            }
-            Cmd::EnqueueTracks(tracks) => {
-                apply_queue_tracks(&player, &tracks, None);
-                skin.as_mut().map(Skin::refresh);
-            }
-            Cmd::TogglePlayPause => {
-                let mut p = player.borrow_mut();
-                if p.status() == PlayerStatus::Playing {
-                    p.pause();
-                } else {
-                    p.play();
-                }
-                drop(p);
-                skin.as_mut().map(Skin::refresh);
-            }
-            Cmd::Stop => {
-                player.borrow_mut().stop();
-                skin.as_mut().map(Skin::refresh);
-            }
-            Cmd::Next => {
-                player.borrow_mut().next();
-                skin.as_mut().map(Skin::refresh);
-            }
-            Cmd::Previous => {
-                player.borrow_mut().previous();
-                skin.as_mut().map(Skin::refresh);
-            }
-            Cmd::RackVm(reply) => {
-                let _ = reply.send(build_rack_vm(&player.borrow()));
-            }
-            Cmd::SetEffectOn(idx, on) => {
-                let mut p = player.borrow_mut();
-                p.rack.set_on(idx, on);
-                save_audio_state(data_dir, &p);
-            }
-            Cmd::SetEffectParam(eff_idx, param_idx, val) => {
-                let mut p = player.borrow_mut();
-                p.rack.set_value(eff_idx, param_idx, val);
-                save_audio_state(data_dir, &p);
-            }
-            Cmd::ResetEffect(eff_idx) => {
-                let mut p = player.borrow_mut();
-                p.rack.reset(eff_idx);
-                save_audio_state(data_dir, &p);
-            }
-            Cmd::ApplyEqPreset(idx) => {
-                {
-                    let mut p = player.borrow_mut();
-                    p.apply_eq_preset(idx);
-                    save_audio_state(data_dir, &p);
-                }
-                if let Some(s) = skin.as_mut() {
-                    s.refresh();
-                }
-            }
             Cmd::Step(known, reply) => {
                 let result = step_skin(skin.as_mut(), &player, &pending, &known);
                 let _ = reply.send(result);
+            }
+            other => {
+                if handle_audio_cmd(data_dir, &player, other) {
+                    skin.as_mut().map(Skin::refresh);
+                }
             }
         }
     }
