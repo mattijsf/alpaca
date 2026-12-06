@@ -403,6 +403,26 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         try? skinSession.deleteInstalledSkin(md5: md5)
     }
 
+    func userPluginsJson() -> String {
+        skinSession.userPluginsJson()
+    }
+
+    func removeUserPlugin(id: String) -> Bool {
+        skinSession.removeUserPlugin(id: id)
+    }
+
+    func playerPrefsJson() -> String {
+        skinSession.playerPrefsJson()
+    }
+
+    func setPlayerPrefs(skinListFont: Bool, rowHeight: String, tapAssist: Bool) {
+        skinSession.setPlayerPrefs(
+            skinListFont: skinListFont,
+            rowHeight: rowHeight,
+            tapAssist: tapAssist
+        )
+    }
+
     func menuStateJson() -> String {
         skinSession.menuStateJson()
     }
@@ -441,6 +461,42 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
 
     func seekBySeconds(deltaS: Int32) {
         skinSession.seekBySeconds(deltaS: deltaS)
+    }
+
+    func seekToMs(_ positionMs: Int32) {
+        skinSession.seekToMs(positionMs: positionMs)
+    }
+
+    func coverBytesData(location: String) -> Data? {
+        try? session.coverBytes(location: location)
+    }
+
+    /// Handles files opened into Alpaca from Files, Safari, or AirDrop (`.wsz`, `.wal`, `.lua`, audio).
+    func handleOpenUrl(_ url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+        }
+        let ext = url.pathExtension.lowercased()
+        switch ext {
+        case "wsz", "wal":
+            _ = try? skinSession.importSkinFile(path: url.path)
+            onLibraryUpdated?()
+        case "lua":
+            _ = try? skinSession.importLuaPluginFile(path: url.path)
+            onLibraryUpdated?()
+        default:
+            let musicDir = documentsDir.appendingPathComponent("Music", isDirectory: true)
+            try? FileManager.default.createDirectory(at: musicDir, withIntermediateDirectories: true)
+            let dest = musicDir.appendingPathComponent(url.lastPathComponent)
+            if url.standardizedFileURL != dest.standardizedFileURL {
+                try? FileManager.default.removeItem(at: dest)
+                try? FileManager.default.copyItem(at: url, to: dest)
+            }
+            let playPath = FileManager.default.fileExists(atPath: dest.path) ? dest.path : url.path
+            skinSession.playUrl(url: playPath, title: url.deletingPathExtension().lastPathComponent)
+            syncSourcesInBackground()
+        }
     }
 
     func playIndex(index: Int32) {

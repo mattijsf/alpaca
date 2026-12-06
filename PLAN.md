@@ -981,6 +981,17 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, consolidated Android's `AboutDialog`, `AboutAnimation`, `TrackInfoDialog`,
+  `LimiterCard`, and `RackSection` node badges onto shared `mobile/shared-ui` components
+  (`AlpacaAbout.kt`, `AlpacaAboutAnimation.kt`, `AlpacaTrackInfoBody`, `AlpacaPeakLimiterCard`,
+  `AlpacaRackNodeBadge`) so iOS gets the exact Winamp-warped Alpaca ↔ mattix.nl About dialog
+  and identical Track Info table; added Plug-ins manager (`user_plugins`, `remove_user_plugin`)
+  and live Player display preferences (`skin_list_font`, `row_height`, `tap_assist`) in
+  `core/mobile`, `core/mobile-ffi`, and `AlpacaPreferencesScreen.kt`; and added iOS Lock Screen
+  artwork (`MPMediaItemArtwork`), scrubbing (`changePlaybackPositionCommand` -> `seek_to_ms`),
+  audio interruption / headphone-unplug handling, and Open-In file associations (`.wsz`, `.wal`,
+  `.lua`, audio) in `apps/ios`.
+
 - 2026-12-06, brought the shared Effects Rack (`AlpacaRackScreen.kt` + `AlpacaRackDrag.kt`)
   to full visual and functional parity with Android's `EffectsPage` / `RackSection` /
   `RackLayout` / `RackControls` / `LimiterCard`: added `Rack::move_effect` and

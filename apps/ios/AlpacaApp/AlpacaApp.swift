@@ -18,26 +18,31 @@ struct AlpacaApp: App {
             onPlayTracks: { [weak bridge] json, start in bridge?.playTracksJson(json, startIndex: start) },
             onEnqueueTracks: { [weak bridge] json in bridge?.enqueueTracksJson(json) },
             onTogglePlayPause: { [weak bridge] in bridge?.togglePlayPause() },
+            onPlay: { [weak bridge] in bridge?.play() },
+            onPause: { [weak bridge] in bridge?.pause() },
             onStop: { [weak bridge] in bridge?.stopPlayback() },
             onNext: { [weak bridge] in bridge?.nextTrack() },
-            onPrevious: { [weak bridge] in bridge?.previousTrack() }
+            onPrevious: { [weak bridge] in bridge?.previousTrack() },
+            onSeekToMs: { [weak bridge] ms in bridge?.seekToMs(ms) },
+            coverBytesProvider: { [weak bridge] loc in bridge?.coverBytesData(location: loc) }
         )
         let controller = IosPlaybackController(
             onTogglePlayPause: { [weak bridge] in bridge?.togglePlayPause() },
             onStop: { [weak bridge] in bridge?.stopPlayback() },
             onNext: { [weak bridge] in bridge?.nextTrack() },
             onPrevious: { [weak bridge] in bridge?.previousTrack() },
-            onSeek: { _ in },
+            onSeek: { [weak bridge] ms in bridge?.seekToMs(ms.int32Value) },
             onVolume: { _ in },
-            onPlayTrack: { _ in },
-            onShuffle: { _ in },
-            onRepeat: { _ in }
+            onPlayTrack: { [weak bridge] idx in bridge?.playIndex(index: idx.int32Value) },
+            onShuffle: { [weak bridge] on in bridge?.setShuffle(on: on.boolValue) },
+            onRepeat: { [weak bridge] on in bridge?.setRepeat(on: on.boolValue) }
         )
         bridge.onNowPlayingTick = { [weak player, weak controller] np in
             let playing = np.status == 1
             player?.syncFromCore(
                 running: np.audioRunning,
                 sampleRate: np.audioSampleRate,
+                location: np.location,
                 title: np.title,
                 artist: np.artist,
                 positionMs: np.positionMs,
@@ -76,6 +81,9 @@ struct AlpacaApp: App {
             )
             .ignoresSafeArea()
             .preferredColorScheme(.dark)
+            .onOpenURL { url in
+                core.handleOpenUrl(url)
+            }
         }
     }
 }

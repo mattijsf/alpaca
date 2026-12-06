@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DragHandle
@@ -62,6 +61,7 @@ import nl.mattix.alpaca.core.model.RackSlot
 import nl.mattix.alpaca.mobile.AlpacaMenu
 import nl.mattix.alpaca.mobile.AlpacaMenuDivider
 import nl.mattix.alpaca.mobile.AlpacaMenuItem
+import nl.mattix.alpaca.mobile.AlpacaRackNodeBadge
 import nl.mattix.alpaca.mobile.AlpacaSwitch
 import nl.mattix.alpaca.mobile.AlpacaTokens
 import nl.mattix.alpaca.mobile.LocalAlpacaPalette
@@ -169,7 +169,7 @@ private fun EffectCard(
                         .testTag("dsp.${spec.id}.expand")
                         .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             ) {
-                NodeBadge(position, slot.enabled)
+                AlpacaRackNodeBadge(position, slot.enabled)
                 Spacer(Modifier.size(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -217,34 +217,6 @@ private fun EffectCard(
                 }
             }
         }
-    }
-}
-
-/** The effect's position in the chain: filled when the effect is heard, hollow when it is off. */
-@Composable
-private fun NodeBadge(
-    position: String,
-    enabled: Boolean,
-) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        modifier =
-            Modifier
-                .size(24.dp)
-                .then(
-                    if (enabled) {
-                        Modifier.background(colors.primary, CircleShape)
-                    } else {
-                        Modifier.border(1.5.dp, colors.outline, CircleShape)
-                    },
-                ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            position,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (enabled) colors.onPrimary else colors.onSurfaceVariant,
-        )
     }
 }
 

@@ -74,3 +74,10 @@ expect fun bgraToImageBitmap(
     width: Int,
     height: Int,
 ): ImageBitmap?
+
+/** Wraps opaque ARGB8888 pixels (`0xAARRGGBB`) into a GPU-ready [ImageBitmap]. */
+expect fun argbToImageBitmap(
+    argb: IntArray,
+    width: Int,
+    height: Int,
+): ImageBitmap?

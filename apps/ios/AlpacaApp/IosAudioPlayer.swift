@@ -3,6 +3,7 @@
 import AVFoundation
 import Foundation
 import MediaPlayer
+import UIKit
 
 @_silgen_name("alpaca_mobile_audio_fill")
 private func alpaca_mobile_audio_fill(_ out: UnsafeMutablePointer<Float>, _ sampleCount: UInt32) -> UInt32
@@ -27,39 +28,63 @@ private struct EffectTrack: Codable {
     }
 }
 
-/// Ultra-thin iOS `AVAudioEngine` + `AVAudioSourceNode` output & lock-screen host.
+/// Ultra-thin iOS `AVAudioEngine` + `AVAudioSourceNode` output & Lock Screen host.
 ///
-/// All decoding (Symphonia), gapless playback, 10-band Winamp EQ, 11 Lua DSP effects, and
-/// 75-band FFT spectrum/waveform/VU analysis run in Rust (`alpaca-player` + `alpaca-dsp`).
+/// All decoding (Symphonia), gapless playback, 10-band Winamp EQ, Lua DSP effects, peak limiter,
+/// and 75-band FFT spectrum/waveform/VU analysis run in Rust (`alpaca-player` + `alpaca-dsp`).
 final class IosAudioPlayer: @unchecked Sendable {
     private let engine = AVAudioEngine()
     private var sourceNode: AVAudioSourceNode?
     private var currentSampleRate: Double = 0
     private var isEngineRunning: Bool = false
+    private var lastPlaying: Bool = false
+    private var wasPlayingBeforeInterruption: Bool = false
+
+    private let artQueue = DispatchQueue(label: "nl.mattix.alpaca.lockscreen-art", qos: .utility)
+    private let artLock = NSLock()
+    private var lastArtLocation: String?
+    private var cachedArtwork: MPMediaItemArtwork?
 
     private let onPlayTracks: (String, UInt32) -> Void
     private let onEnqueueTracks: (String) -> Void
     private let onTogglePlayPause: () -> Void
+    private let onPlay: () -> Void
+    private let onPause: () -> Void
     private let onStop: () -> Void
     private let onNext: () -> Void
     private let onPrevious: () -> Void
+    private let onSeekToMs: (Int32) -> Void
+    private let coverBytesProvider: (String) -> Data?
 
     init(
         onPlayTracks: @escaping (String, UInt32) -> Void,
         onEnqueueTracks: @escaping (String) -> Void,
         onTogglePlayPause: @escaping () -> Void,
+        onPlay: @escaping () -> Void,
+        onPause: @escaping () -> Void,
         onStop: @escaping () -> Void,
         onNext: @escaping () -> Void,
-        onPrevious: @escaping () -> Void
+        onPrevious: @escaping () -> Void,
+        onSeekToMs: @escaping (Int32) -> Void,
+        coverBytesProvider: @escaping (String) -> Data?
     ) {
         self.onPlayTracks = onPlayTracks
         self.onEnqueueTracks = onEnqueueTracks
         self.onTogglePlayPause = onTogglePlayPause
+        self.onPlay = onPlay
+        self.onPause = onPause
         self.onStop = onStop
         self.onNext = onNext
         self.onPrevious = onPrevious
+        self.onSeekToMs = onSeekToMs
+        self.coverBytesProvider = coverBytesProvider
         configureAudioSession()
         configureRemoteCommands()
+        observeAudioSessionNotifications()
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     func handleEffectJson(_ json: String) {
@@ -86,16 +111,19 @@ final class IosAudioPlayer: @unchecked Sendable {
         }
     }
 
-    /// Synchronizes `AVAudioEngine` and `MPNowPlayingInfoCenter` with `alpaca-player`'s live state.
+    /// Synchronizes `AVAudioEngine` and `MPNowPlayingInfoCenter` (including album art & seek bar)
+    /// with `alpaca-player`'s live state.
     func syncFromCore(
         running: Bool,
         sampleRate: UInt32,
+        location: String?,
         title: String,
         artist: String,
         positionMs: Int32,
         lengthMs: Int32,
         playing: Bool
     ) {
+        lastPlaying = playing
         let rate = Double(max(8000, sampleRate))
         if running {
             if !isEngineRunning || currentSampleRate != rate {
@@ -106,6 +134,7 @@ final class IosAudioPlayer: @unchecked Sendable {
             isEngineRunning = false
         }
 
+        let artwork = resolveArtwork(for: location)
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: title,
             MPMediaItemPropertyArtist: artist,
@@ -115,7 +144,36 @@ final class IosAudioPlayer: @unchecked Sendable {
         if lengthMs > 0 {
             info[MPMediaItemPropertyPlaybackDuration] = Double(lengthMs) / 1000.0
         }
+        if let artwork {
+            info[MPMediaItemPropertyArtwork] = artwork
+        }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func resolveArtwork(for location: String?) -> MPMediaItemArtwork? {
+        artLock.lock()
+        let current = lastArtLocation
+        let cached = cachedArtwork
+        if current == location {
+            artLock.unlock()
+            return cached
+        }
+        lastArtLocation = location
+        cachedArtwork = nil
+        artLock.unlock()
+
+        guard let loc = location, !loc.isEmpty else { return nil }
+        let loader = coverBytesProvider
+        artQueue.async { [weak self] in
+            guard let self, let data = loader(loc), let image = UIImage(data: data) else { return }
+            let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            self.artLock.lock()
+            if self.lastArtLocation == loc {
+                self.cachedArtwork = art
+            }
+            self.artLock.unlock()
+        }
+        return nil
     }
 
     private func startEngine(sampleRate: Double) {
@@ -160,6 +218,51 @@ final class IosAudioPlayer: @unchecked Sendable {
         try? session.setActive(true)
     }
 
+    private func observeAudioSessionNotifications() {
+        let nc = NotificationCenter.default
+        nc.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: nil
+        ) { [weak self] notification in
+            guard let self,
+                  let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw)
+            else { return }
+            switch type {
+            case .began:
+                self.wasPlayingBeforeInterruption = self.lastPlaying
+                if self.lastPlaying {
+                    self.onPause()
+                }
+            case .ended:
+                try? AVAudioSession.sharedInstance().setActive(true)
+                let optRaw = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                let options = AVAudioSession.InterruptionOptions(rawValue: optRaw)
+                if options.contains(.shouldResume) && self.wasPlayingBeforeInterruption {
+                    self.onPlay()
+                }
+                self.wasPlayingBeforeInterruption = false
+            @unknown default:
+                break
+            }
+        }
+
+        nc.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: nil
+        ) { [weak self] notification in
+            guard let self,
+                  let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  let reason = AVAudioSession.RouteChangeReason(rawValue: raw)
+            else { return }
+            if reason == .oldDeviceUnavailable && self.lastPlaying {
+                self.onPause()
+            }
+        }
+    }
+
     private func configureRemoteCommands() {
         let center = MPRemoteCommandCenter.shared()
         center.togglePlayPauseCommand.addTarget { [weak self] _ in
@@ -167,11 +270,11 @@ final class IosAudioPlayer: @unchecked Sendable {
             return .success
         }
         center.playCommand.addTarget { [weak self] _ in
-            self?.onTogglePlayPause()
+            self?.onPlay()
             return .success
         }
         center.pauseCommand.addTarget { [weak self] _ in
-            self?.onTogglePlayPause()
+            self?.onPause()
             return .success
         }
         center.stopCommand.addTarget { [weak self] _ in
@@ -184,6 +287,14 @@ final class IosAudioPlayer: @unchecked Sendable {
         }
         center.previousTrackCommand.addTarget { [weak self] _ in
             self?.onPrevious()
+            return .success
+        }
+        center.changePlaybackPositionCommand.isEnabled = true
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let posEvent = event as? MPChangePlaybackPositionCommandEvent else {
+                return .commandFailed
+            }
+            self?.onSeekToMs(Int32(max(0, posEvent.positionTime * 1000.0)))
             return .success
         }
     }
