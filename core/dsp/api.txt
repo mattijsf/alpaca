@@ -118,11 +118,13 @@ pub fn alpaca_dsp::rack::Rack::apply_preset(&mut self, usize, usize)
 pub fn alpaca_dsp::rack::Rack::collect(&mut self)
 pub fn alpaca_dsp::rack::Rack::connect(&mut self, u32) -> alpaca_dsp::rack::RackVoice
 pub fn alpaca_dsp::rack::Rack::effects(&self) -> &[alpaca_dsp::rack::Effect]
+pub fn alpaca_dsp::rack::Rack::move_effect(&mut self, usize, usize)
 pub fn alpaca_dsp::rack::Rack::remove(&mut self, usize)
 pub fn alpaca_dsp::rack::Rack::reset(&mut self, usize)
 pub fn alpaca_dsp::rack::Rack::restore(&mut self, &str)
 pub fn alpaca_dsp::rack::Rack::set_on(&mut self, usize, bool)
 pub fn alpaca_dsp::rack::Rack::set_value(&mut self, usize, usize, f32)
+pub fn alpaca_dsp::rack::Rack::set_values(&mut self, usize, &[(usize, f32)])
 pub fn alpaca_dsp::rack::Rack::state(&self) -> alloc::string::String
 pub struct alpaca_dsp::rack::RackVoice
 impl alpaca_dsp::rack::RackVoice

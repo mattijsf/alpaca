@@ -134,6 +134,29 @@ interface IosMobileCoreCallbacks {
 
     fun resetEffect(effectIndex: Int)
 
+    fun applyEffectPreset(
+        effectIndex: Int,
+        presetIndex: Int,
+    )
+
+    fun moveEffect(
+        fromIndex: Int,
+        toIndex: Int,
+    )
+
+    fun rememberEffect(effectIndex: Int)
+
+    fun restoreEffect(effectIndex: Int)
+
+    fun applyEffectValuesJson(
+        effectIndex: Int,
+        valuesJson: String,
+    )
+
+    fun setLimiterOn(on: Boolean)
+
+    fun peakReadingJson(): String
+
     fun eqPresetsJson(): String
 
     fun applyEqPreset(index: Int)
@@ -411,6 +434,33 @@ private class IosMobileBridge(
     ) = callbacks.setEffectParam(effectIndex, paramIndex, value)
 
     override fun resetEffect(effectIndex: Int) = callbacks.resetEffect(effectIndex)
+
+    override fun applyEffectPreset(
+        effectIndex: Int,
+        presetIndex: Int,
+    ) = callbacks.applyEffectPreset(effectIndex, presetIndex)
+
+    override fun moveEffect(
+        fromIndex: Int,
+        toIndex: Int,
+    ) = callbacks.moveEffect(fromIndex, toIndex)
+
+    override fun rememberEffect(effectIndex: Int) = callbacks.rememberEffect(effectIndex)
+
+    override fun restoreEffect(effectIndex: Int) = callbacks.restoreEffect(effectIndex)
+
+    override fun applyEffectValues(
+        effectIndex: Int,
+        values: List<Pair<Int, Float>>,
+    ) {
+        val json = values.joinToString(prefix = "[", postfix = "]") { (idx, v) -> "[$idx,$v]" }
+        callbacks.applyEffectValuesJson(effectIndex, json)
+    }
+
+    override fun setLimiterOn(on: Boolean) = callbacks.setLimiterOn(on)
+
+    override fun peakReading(): PeakReadingVm =
+        MobileJson.decodeFromString(PeakReadingVm.serializer(), callbacks.peakReadingJson())
 
     override fun eqPresets(): List<EqPresetVm> =
         MobileJson.decodeFromString(ListSerializer(EqPresetVm.serializer()), callbacks.eqPresetsJson())

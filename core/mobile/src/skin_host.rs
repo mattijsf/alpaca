@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use alpaca_dsp::lua::Kind as ParamKind;
+use alpaca_dsp::lua::{Kind as ParamKind, Widget as UiWidget};
 use alpaca_player::{Entry, Player, Status as PlayerStatus, EQ_PRESETS, REQUEST_OPEN_FILES};
 use alpaca_skin::fonts::Fonts;
 use alpaca_skin::Skin;
@@ -192,12 +192,67 @@ pub struct RackParamVm {
     pub min: f32,
     /// Maximum value.
     pub max: f32,
+    /// Default value.
+    pub default: f32,
     /// Current value.
     pub value: f32,
     /// Formatted value readout (e.g. `"+3.0 dB"`, `"45%"`).
     pub readout: String,
+    /// Optional tooltip / help text.
+    pub help: String,
     /// Named options when `kind == "choice"`.
     pub choices: Vec<RackChoiceVm>,
+}
+
+/// One parameter override inside a [`RackPresetVm`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RackPresetValueVm {
+    /// Parameter index within the effect.
+    pub param_index: usize,
+    /// Target value.
+    pub value: f32,
+}
+
+/// One built-in preset declared by a Lua DSP plugin.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RackPresetVm {
+    /// Preset index within the plugin.
+    pub index: usize,
+    /// Preset display name.
+    pub name: String,
+    /// Parameter values set by this preset.
+    pub values: Vec<RackPresetValueVm>,
+}
+
+/// Declarative UI layout tree node from a Lua DSP plugin's `ui { }` block.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RackUiNodeVm {
+    /// One control widget bound to `param`.
+    Control {
+        /// Parameter index.
+        param: usize,
+        /// Optional label override.
+        label: Option<String>,
+        /// Optional help override.
+        help: Option<String>,
+    },
+    /// Informational text line.
+    Label {
+        /// Text content.
+        text: String,
+    },
+    /// Grouped sub-card with optional gating toggle parameter.
+    Group {
+        /// Optional group title.
+        name: Option<String>,
+        /// Child widgets inside the group.
+        items: Vec<RackUiNodeVm>,
+        /// Optional toggle parameter index that enables/dims the group.
+        enabled_by: Option<usize>,
+        /// Optional help text for the group.
+        help: Option<String>,
+    },
 }
 
 /// One Lua DSP effect in the shared Effects Rack.
@@ -213,8 +268,27 @@ pub struct RackEffectVm {
     pub about: String,
     /// Whether the effect is enabled.
     pub on: bool,
+    /// Whether the effect is pinned to the fixed Input stage before the chain.
+    pub pinned: bool,
+    /// Whether saved ("remembered") settings exist for this effect.
+    pub has_remembered: bool,
     /// Parameter controls.
     pub params: Vec<RackParamVm>,
+    /// Named presets declared by the plugin.
+    pub presets: Vec<RackPresetVm>,
+    /// Declarative UI layout tree (empty means flat `params` order).
+    pub ui: Vec<RackUiNodeVm>,
+}
+
+/// Live output peak-limiter state and gain-reduction readout.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PeakReadingVm {
+    /// Whether the output peak limiter is enabled.
+    pub limiter_on: bool,
+    /// Current gain reduction in dB (`<= 0.0`) while holding peaks.
+    pub holding_db: f32,
+    /// Whether any output sample exceeded full scale in the last 2 seconds.
+    pub clipped_recently: bool,
 }
 
 /// One named 10-band Winamp EQ preset.
@@ -509,7 +583,13 @@ enum Cmd {
     RackVm(Sender<Vec<RackEffectVm>>),
     SetEffectOn(usize, bool),
     SetEffectParam(usize, usize, f32),
+    ApplyEffectPreset(usize, usize),
+    MoveEffect(usize, usize),
+    RememberEffect(usize),
+    RestoreEffect(usize),
+    ApplyEffectValues(usize, Vec<(usize, f32)>),
     ResetEffect(usize),
+    SetLimiterOn(bool),
     ApplyEqPreset(Option<usize>),
     PlayUrl(String, Option<String>),
     PlaylistAction(String),
@@ -641,6 +721,48 @@ impl SkinHost {
     /// Resets one effect in the DSP rack back to its defaults.
     pub fn reset_effect(&self, effect_index: usize) {
         let _ = self.tx.send(Cmd::ResetEffect(effect_index));
+    }
+
+    /// Applies a plugin's built-in preset to effect `effect_index`.
+    pub fn apply_effect_preset(&self, effect_index: usize, preset_index: usize) {
+        let _ = self
+            .tx
+            .send(Cmd::ApplyEffectPreset(effect_index, preset_index));
+    }
+
+    /// Moves effect `from_index` to `to_index` in the audio signal chain.
+    pub fn move_effect(&self, from_index: usize, to_index: usize) {
+        let _ = self.tx.send(Cmd::MoveEffect(from_index, to_index));
+    }
+
+    /// Saves the current parameter values of effect `effect_index` so they can be restored later.
+    pub fn remember_effect(&self, effect_index: usize) {
+        let _ = self.tx.send(Cmd::RememberEffect(effect_index));
+    }
+
+    /// Restores previously saved parameter values for effect `effect_index`.
+    pub fn restore_effect(&self, effect_index: usize) {
+        let _ = self.tx.send(Cmd::RestoreEffect(effect_index));
+    }
+
+    /// Applies several `(param_index, value)` pairs to effect `effect_index` in one step (e.g. Undo).
+    pub fn apply_effect_values(&self, effect_index: usize, values: Vec<(usize, f32)>) {
+        let _ = self.tx.send(Cmd::ApplyEffectValues(effect_index, values));
+    }
+
+    /// Enables or disables the output peak limiter and persists the preference.
+    pub fn set_limiter_on(&self, on: bool) {
+        let _ = self.tx.send(Cmd::SetLimiterOn(on));
+    }
+
+    /// Returns the live output peak-limiter reading.
+    pub fn peak_reading() -> PeakReadingVm {
+        let (limiter_on, holding_db, clipped_recently) = audio_out::peak_reading();
+        PeakReadingVm {
+            limiter_on,
+            holding_db,
+            clipped_recently,
+        }
     }
 
     /// Returns the list of built-in 10-band Winamp EQ presets.
@@ -813,7 +935,47 @@ fn make_entry(track: &SkinQueueTrack) -> Entry {
     }
 }
 
-fn build_rack_vm(player: &Player) -> Vec<RackEffectVm> {
+const PINNED_INPUT_ID: &str = "nl.mattix.andamp.preamp";
+
+type RememberedMap = HashMap<String, Vec<(String, f32)>>;
+
+fn load_remembered(data_dir: &Path) -> RememberedMap {
+    std::fs::read_to_string(data_dir.join("effects_remembered.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_remembered(data_dir: &Path, map: &RememberedMap) {
+    if let Ok(json) = serde_json::to_string(map) {
+        let _ = std::fs::write(data_dir.join("effects_remembered.json"), json);
+    }
+}
+
+fn convert_ui_node(w: &UiWidget) -> RackUiNodeVm {
+    match w {
+        UiWidget::Control { param, label, help } => RackUiNodeVm::Control {
+            param: *param,
+            label: label.clone(),
+            help: help.clone(),
+        },
+        UiWidget::Label(text) => RackUiNodeVm::Label { text: text.clone() },
+        UiWidget::Group {
+            name,
+            items,
+            enabled_by,
+            help,
+        } => RackUiNodeVm::Group {
+            name: name.clone(),
+            items: items.iter().map(convert_ui_node).collect(),
+            enabled_by: *enabled_by,
+            help: help.clone(),
+        },
+    }
+}
+
+fn build_rack_vm(data_dir: &Path, player: &Player) -> Vec<RackEffectVm> {
+    let remembered = load_remembered(data_dir);
     player
         .rack
         .effects()
@@ -847,19 +1009,41 @@ fn build_rack_vm(player: &Player) -> Vec<RackEffectVm> {
                         kind,
                         min: p.min,
                         max: p.max,
+                        default: p.default,
                         value: val,
                         readout: p.readout(val),
+                        help: p.help.clone(),
                         choices,
                     }
                 })
                 .collect();
+            let presets = eff
+                .plugin
+                .presets
+                .iter()
+                .enumerate()
+                .map(|(preset_idx, preset)| RackPresetVm {
+                    index: preset_idx,
+                    name: preset.name.clone(),
+                    values: preset
+                        .values
+                        .iter()
+                        .map(|&(param_index, value)| RackPresetValueVm { param_index, value })
+                        .collect(),
+                })
+                .collect();
+            let ui = eff.plugin.ui.iter().map(convert_ui_node).collect();
             RackEffectVm {
                 index,
                 id: eff.plugin.info.id.clone(),
                 name: eff.plugin.info.name.clone(),
                 about: eff.plugin.info.about.clone(),
                 on: eff.on,
+                pinned: eff.plugin.info.id == PINNED_INPUT_ID,
+                has_remembered: remembered.contains_key(&eff.plugin.info.id),
                 params,
+                presets,
+                ui,
             }
         })
         .collect()
@@ -1047,7 +1231,39 @@ fn init_player(data_dir: &Path) -> Rc<RefCell<Player>> {
         raw_player.restore(&saved);
     }
     if let Ok(saved) = std::fs::read_to_string(data_dir.join("effects.state")) {
+        // Restore saved signal-chain order before restoring parameter values.
+        let mut target_pos = 0usize;
+        for line in saved.lines() {
+            let Some(id) = line.split('\t').next() else {
+                continue;
+            };
+            if let Some(cur) = raw_player
+                .rack
+                .effects()
+                .iter()
+                .position(|e| e.plugin.info.id == id)
+            {
+                if cur != target_pos && target_pos < raw_player.rack.effects().len() {
+                    raw_player.rack.move_effect(cur, target_pos);
+                }
+                target_pos += 1;
+            }
+        }
+        // Keep the pinned Input stage first in the chain.
+        if let Some(pin) = raw_player
+            .rack
+            .effects()
+            .iter()
+            .position(|e| e.plugin.info.id == PINNED_INPUT_ID)
+        {
+            if pin != 0 {
+                raw_player.rack.move_effect(pin, 0);
+            }
+        }
         raw_player.rack.restore(&saved);
+    }
+    if let Ok(saved) = std::fs::read_to_string(data_dir.join("limiter.state")) {
+        audio_out::set_limiter_on(saved.trim() == "1");
     }
     Rc::new(RefCell::new(raw_player))
 }
@@ -1261,10 +1477,48 @@ fn handle_audio_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> 
     }
 }
 
+fn remember_effect_state(data_dir: &Path, player: &Player, eff_idx: usize) {
+    if let Some(eff) = player.rack.effects().get(eff_idx) {
+        let mut map = load_remembered(data_dir);
+        let saved_vals: Vec<(String, f32)> = eff
+            .plugin
+            .params
+            .iter()
+            .zip(&eff.values)
+            .map(|(param, &val)| (param.id.clone(), val))
+            .collect();
+        map.insert(eff.plugin.info.id.clone(), saved_vals);
+        save_remembered(data_dir, &map);
+    }
+}
+
+fn restore_effect_state(data_dir: &Path, player: &mut Player, eff_idx: usize) {
+    let updates: Option<Vec<(usize, f32)>> = player.rack.effects().get(eff_idx).and_then(|eff| {
+        let map = load_remembered(data_dir);
+        let saved_vals = map.get(&eff.plugin.info.id)?;
+        Some(
+            saved_vals
+                .iter()
+                .filter_map(|(id, val)| {
+                    eff.plugin
+                        .params
+                        .iter()
+                        .position(|param| param.id == *id)
+                        .map(|idx| (idx, *val))
+                })
+                .collect(),
+        )
+    });
+    if let Some(values) = updates {
+        player.rack.set_values(eff_idx, &values);
+        save_audio_state(data_dir, player);
+    }
+}
+
 fn handle_rack_and_settings_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> bool {
     match cmd {
         Cmd::RackVm(reply) => {
-            let _ = reply.send(build_rack_vm(&player.borrow()));
+            let _ = reply.send(build_rack_vm(data_dir, &player.borrow()));
             false
         }
         Cmd::SetEffectOn(idx, on) => {
@@ -1279,10 +1533,53 @@ fn handle_rack_and_settings_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, c
             save_audio_state(data_dir, &p);
             false
         }
+        Cmd::ApplyEffectPreset(eff_idx, preset_idx) => {
+            let mut p = player.borrow_mut();
+            p.rack.apply_preset(eff_idx, preset_idx);
+            save_audio_state(data_dir, &p);
+            false
+        }
+        Cmd::MoveEffect(from_idx, to_idx) => {
+            let mut p = player.borrow_mut();
+            let pinned_from = p
+                .rack
+                .effects()
+                .get(from_idx)
+                .is_some_and(|e| e.plugin.info.id == PINNED_INPUT_ID);
+            let pinned_to = p
+                .rack
+                .effects()
+                .get(to_idx)
+                .is_some_and(|e| e.plugin.info.id == PINNED_INPUT_ID);
+            if !pinned_from && !pinned_to {
+                p.rack.move_effect(from_idx, to_idx);
+                save_audio_state(data_dir, &p);
+            }
+            false
+        }
+        Cmd::RememberEffect(eff_idx) => {
+            remember_effect_state(data_dir, &player.borrow(), eff_idx);
+            false
+        }
+        Cmd::RestoreEffect(eff_idx) => {
+            restore_effect_state(data_dir, &mut player.borrow_mut(), eff_idx);
+            false
+        }
+        Cmd::ApplyEffectValues(eff_idx, values) => {
+            let mut p = player.borrow_mut();
+            p.rack.set_values(eff_idx, &values);
+            save_audio_state(data_dir, &p);
+            false
+        }
         Cmd::ResetEffect(eff_idx) => {
             let mut p = player.borrow_mut();
             p.rack.reset(eff_idx);
             save_audio_state(data_dir, &p);
+            false
+        }
+        Cmd::SetLimiterOn(on) => {
+            audio_out::set_limiter_on(on);
+            let _ = std::fs::write(data_dir.join("limiter.state"), if on { "1" } else { "0" });
             false
         }
         Cmd::ApplyEqPreset(idx) => {

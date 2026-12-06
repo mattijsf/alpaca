@@ -981,6 +981,16 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, brought the shared Effects Rack (`AlpacaRackScreen.kt` + `AlpacaRackDrag.kt`)
+  to full visual and functional parity with Android's `EffectsPage` / `RackSection` /
+  `RackLayout` / `RackControls` / `LimiterCard`: added `Rack::move_effect` and
+  `Rack::set_values` in `core/dsp`, a realtime `-1 dBFS` output peak limiter with live
+  gain-reduction and clip telemetry in `core/mobile/src/audio_out.rs`, full Lua `ui` tree /
+  per-effect presets / remembered snapshots / pinned Input stage in `core/mobile` and
+  `core/mobile-ffi`, consolidated Android's `RackDrag.kt` onto shared `AlpacaRackDrag`, and
+  visually verified the new expandable signal-chain cards, presets, nested groups, and Peak
+  limiter card on iOS Simulator.
+
 - 2026-12-06, brought Online Skins Museum polish (`Museum` / `Shuffled` golden-ratio coprime
   stepping / `Installed` filter chips, Uninstall action, and monospaced `readme_text` card)
   into `core/mobile/src/skin_museum.rs`, `core/mobile-ffi`, and shared

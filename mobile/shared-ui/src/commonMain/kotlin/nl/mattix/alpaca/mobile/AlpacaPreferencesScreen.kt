@@ -197,6 +197,7 @@ fun AlpacaPreferencesScreen(
                 AlpacaRackScreen(
                     rackBridge = rackBridge,
                     bottomPadding = bottomPadding,
+                    onManagePlugins = onImportLuaPlugin,
                 )
             } else {
                 Column(
@@ -249,9 +250,9 @@ fun AlpacaPreferencesScreen(
                                         title = "Effects",
                                         summary =
                                             if (activeEffectsCount > 0) {
-                                                "$activeEffectsCount active · 10-band EQ presets"
+                                                "$activeEffectsCount active · effect chain & peak limiter"
                                             } else {
-                                                "Off · 11 DSP effects & EQ presets"
+                                                "Effect chain, plug-ins and peak limiter"
                                             },
                                         tag = "prefs.open.effects",
                                         selected = false,
