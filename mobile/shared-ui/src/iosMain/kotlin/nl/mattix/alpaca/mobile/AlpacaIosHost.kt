@@ -134,7 +134,14 @@ class IosSkinStepPayload(
 /** Observable playback state updated by the thin Swift `AVPlayer` / `MPNowPlayingInfoCenter` host. */
 class IosPlaybackController(
     private val onTogglePlayPause: () -> Unit,
+    private val onStop: () -> Unit,
     private val onNext: () -> Unit,
+    private val onPrevious: () -> Unit,
+    private val onSeek: (Int) -> Unit,
+    private val onVolume: (Int) -> Unit,
+    private val onPlayTrack: (Int) -> Unit,
+    private val onShuffle: (Boolean) -> Unit,
+    private val onRepeat: (Boolean) -> Unit,
 ) {
     var location by mutableStateOf<String?>(null)
     var title by mutableStateOf<String?>(null)
@@ -160,7 +167,21 @@ class IosPlaybackController(
 
     internal fun togglePlayPause() = onTogglePlayPause()
 
+    internal fun stop() = onStop()
+
     internal fun nextTrack() = onNext()
+
+    internal fun previousTrack() = onPrevious()
+
+    internal fun seekTo(ms: Int) = onSeek(ms)
+
+    internal fun setVolume(raw: Int) = onVolume(raw)
+
+    internal fun playTrackAt(index: Int) = onPlayTrack(index)
+
+    internal fun setShuffle(on: Boolean) = onShuffle(on)
+
+    internal fun setRepeat(on: Boolean) = onRepeat(on)
 }
 
 private class IosMobileBridge(
@@ -321,7 +342,14 @@ private fun AlpacaIosRootScreen(
                         "preferences", "prefs" -> prefsOpen = true
                         "mainmenu", "menu" -> menuOpen = true
                         "play", "pause" -> playback.togglePlayPause()
+                        "stop" -> playback.stop()
                         "next" -> playback.nextTrack()
+                        "prev", "previous" -> playback.previousTrack()
+                        "seek" -> action.param?.toIntOrNull()?.let(playback::seekTo)
+                        "volume" -> action.param?.toIntOrNull()?.let(playback::setVolume)
+                        "play_track" -> action.param?.toIntOrNull()?.let(playback::playTrackAt)
+                        "shuffle" -> action.param?.toBooleanStrictOrNull()?.let(playback::setShuffle)
+                        "repeat" -> action.param?.toBooleanStrictOrNull()?.let(playback::setRepeat)
                     }
                 },
             )

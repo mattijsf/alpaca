@@ -121,6 +121,15 @@ pub struct SkinPlaybackSnapshot {
     pub status: u8,
 }
 
+/// One track row pushed into the skin's Playlist window.
+#[derive(Debug, Clone, Default)]
+pub struct SkinPlaylistTrack {
+    /// Display title shown in the Winamp Playlist Editor.
+    pub title: String,
+    /// Track duration in milliseconds (`<= 0` if unknown).
+    pub length_ms: i32,
+}
+
 #[derive(Default)]
 struct PlayerShared {
     title: String,
@@ -336,6 +345,7 @@ enum Cmd {
     PointerMove(i32, i32),
     PointerUp(i32, i32),
     SyncPlayback(SkinPlaybackSnapshot),
+    SyncPlaylist(Vec<Track>, i32),
     Step(HashMap<u32, u64>, Sender<SkinStepResult>),
 }
 
@@ -394,6 +404,18 @@ impl SkinHost {
     /// Updates the playback state reflected by the skin's title, time, and transport buttons.
     pub fn sync_playback(&self, snap: SkinPlaybackSnapshot) {
         let _ = self.tx.send(Cmd::SyncPlayback(snap));
+    }
+
+    /// Updates the active playlist queue and current track index shown in the Playlist window.
+    pub fn sync_playlist(&self, tracks: Vec<SkinPlaylistTrack>, current_index: i32) {
+        let mapped = tracks
+            .into_iter()
+            .map(|t| Track {
+                title: t.title,
+                length_ms: t.length_ms,
+            })
+            .collect();
+        let _ = self.tx.send(Cmd::SyncPlaylist(mapped, current_index));
     }
 
     /// Steps the skin engine and returns visible windows (with BGRA pixels only for changed generations).
@@ -495,6 +517,7 @@ fn worker_loop(fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
             Cmd::PointerMove(x, y) => {
                 if let Some(s) = skin.as_mut() {
                     s.runtime.pointer_move(x, y);
+                    s.refresh();
                 }
             }
             Cmd::PointerUp(x, y) => {
@@ -510,6 +533,17 @@ fn worker_loop(fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
                     p.position_ms = snap.position_ms;
                     p.length_ms = snap.length_ms;
                     p.status = snap.status;
+                }
+                if let Some(s) = skin.as_mut() {
+                    s.refresh();
+                }
+            }
+            Cmd::SyncPlaylist(tracks, current_index) => {
+                {
+                    let mut p = shared.borrow_mut();
+                    p.tracks = tracks;
+                    p.track_index = current_index;
+                    p.playlist_version = p.playlist_version.wrapping_add(1);
                 }
                 if let Some(s) = skin.as_mut() {
                     s.refresh();

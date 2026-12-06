@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 
-use alpaca_mobile::skin_host::{SkinHost, SkinPlaybackSnapshot};
+use alpaca_mobile::skin_host::{SkinHost, SkinPlaybackSnapshot, SkinPlaylistTrack};
 use alpaca_mobile::{Action, AlpacaMobile, MobileError};
 use thiserror::Error;
 
@@ -237,6 +237,15 @@ pub struct FfiSkinAction {
     pub param: Option<String>,
 }
 
+/// One track entry displayed in the Winamp skin's Playlist window.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiSkinTrack {
+    /// Display title shown in the Playlist Editor.
+    pub title: String,
+    /// Duration in milliseconds (`<= 0` when unknown).
+    pub length_ms: i32,
+}
+
 /// Frame snapshot returned by [`AlpacaSkinSession::step`].
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiSkinStep {
@@ -302,6 +311,18 @@ impl AlpacaSkinSession {
             length_ms,
             status,
         });
+    }
+
+    /// Updates the playlist queue and highlighted current track index in the Playlist window.
+    pub fn sync_playlist(&self, tracks: Vec<FfiSkinTrack>, current_index: i32) {
+        let mapped = tracks
+            .into_iter()
+            .map(|t| SkinPlaylistTrack {
+                title: t.title,
+                length_ms: t.length_ms,
+            })
+            .collect();
+        self.host.sync_playlist(mapped, current_index);
     }
 
     /// Steps the skin engine and returns visible windows (only sending BGRA bytes when generation changed).

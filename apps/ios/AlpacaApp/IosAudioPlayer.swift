@@ -31,10 +31,13 @@ final class IosAudioPlayer: @unchecked Sendable {
     private var queue: [EffectTrack] = []
     private var currentIndex: Int = 0
     private var isPlaying: Bool = false
+    private var shuffleEnabled: Bool = false
+    private var repeatEnabled: Bool = false
     private var timeObserver: Any?
 
     var onStateChanged: ((String?, String?, String?, Bool) -> Void)?
     var onSkinSync: ((String, Int32, Int32, UInt8) -> Void)?
+    var onPlaylistSync: (([(String, Int32)], Int32) -> Void)?
 
     init(streamResolver: @escaping @Sendable (String) -> (URL, [String: String])?) {
         self.streamResolver = streamResolver
@@ -65,10 +68,12 @@ final class IosAudioPlayer: @unchecked Sendable {
             guard let tracks = envelope.tracks, !tracks.isEmpty else { return }
             queue = tracks
             currentIndex = min(max(0, envelope.from ?? 0), tracks.count - 1)
+            emitPlaylistSync()
             playCurrent()
         case "enqueue_tracks":
             guard let tracks = envelope.tracks, !tracks.isEmpty else { return }
             queue.append(contentsOf: tracks)
+            emitPlaylistSync()
             if !isPlaying && queue.count == tracks.count {
                 currentIndex = 0
                 playCurrent()
@@ -98,8 +103,18 @@ final class IosAudioPlayer: @unchecked Sendable {
 
     func next() {
         guard !queue.isEmpty else { return }
-        if currentIndex + 1 < queue.count {
+        if shuffleEnabled && queue.count > 1 {
+            var nextIdx = Int.random(in: 0..<queue.count)
+            if nextIdx == currentIndex {
+                nextIdx = (currentIndex + 1) % queue.count
+            }
+            currentIndex = nextIdx
+            playCurrent()
+        } else if currentIndex + 1 < queue.count {
             currentIndex += 1
+            playCurrent()
+        } else if repeatEnabled {
+            currentIndex = 0
             playCurrent()
         } else {
             player.pause()
@@ -113,10 +128,36 @@ final class IosAudioPlayer: @unchecked Sendable {
         if currentIndex > 0 {
             currentIndex -= 1
             playCurrent()
+        } else if repeatEnabled && queue.count > 1 {
+            currentIndex = queue.count - 1
+            playCurrent()
         } else {
             player.seek(to: .zero)
             emitSkinSync()
         }
+    }
+
+    func seek(toMs ms: Int32) {
+        let clamped = max(0, ms)
+        let target = CMTime(value: CMTimeValue(clamped), timescale: 1000)
+        player.seek(to: target) { [weak self] _ in
+            self?.emitSkinSync()
+        }
+    }
+
+    func playTrack(at index: Int32) {
+        let idx = Int(index)
+        guard idx >= 0, idx < queue.count else { return }
+        currentIndex = idx
+        playCurrent()
+    }
+
+    func setShuffle(_ enabled: Bool) {
+        shuffleEnabled = enabled
+    }
+
+    func setRepeat(_ enabled: Bool) {
+        repeatEnabled = enabled
     }
 
     func setVolume(_ raw: Int32) {
@@ -154,7 +195,17 @@ final class IosAudioPlayer: @unchecked Sendable {
         }
         info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        emitPlaylistSync()
         emitSkinSync()
+    }
+
+    private func emitPlaylistSync() {
+        let rows: [(String, Int32)] = queue.map { track in
+            let label = track.artist.isEmpty ? track.title : "\(track.artist) - \(track.title)"
+            return (label, Int32(track.lengthMs ?? 0))
+        }
+        let idx: Int32 = queue.isEmpty ? -1 : Int32(currentIndex)
+        onPlaylistSync?(rows, idx)
     }
 
     private func emitSkinSync() {

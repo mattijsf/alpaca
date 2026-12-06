@@ -82,6 +82,11 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         skinSession.syncPlayback(title: title, positionMs: positionMs, lengthMs: lengthMs, status: status)
     }
 
+    func syncSkinPlaylist(tracks: [(String, Int32)], currentIndex: Int32) {
+        let mapped = tracks.map { FfiSkinTrack(title: $0.0, lengthMs: $0.1) }
+        skinSession.syncPlaylist(tracks: mapped, currentIndex: currentIndex)
+    }
+
     func libraryVmJson() -> String {
         (try? session.libraryVmJson()) ?? "{}"
     }
