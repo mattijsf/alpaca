@@ -13,12 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -28,6 +25,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaPrimaryButton
+import nl.mattix.alpaca.mobile.AlpacaSecondaryButton
 import nl.mattix.alpaca.state.PresetNotice
 import nl.mattix.alpaca.state.presets.PresetDetails
 import nl.mattix.alpaca.ui.rememberWords
@@ -83,17 +82,23 @@ internal fun PresetDetailsPage(
             )
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
-            Button(onClick = onPlay, modifier = Modifier.testTag("preset.details.play")) {
-                Text(stringResource(R.string.preset_details_play))
-            }
-            OutlinedButton(onClick = onToggleFavorite, modifier = Modifier.testTag("preset.details.favorite")) {
-                Text(stringResource(if (favorite) R.string.menu_remove_favorite else R.string.menu_add_favorite))
-            }
+            AlpacaPrimaryButton(
+                text = stringResource(R.string.preset_details_play),
+                onClick = onPlay,
+                modifier = Modifier.testTag("preset.details.play"),
+            )
+            AlpacaSecondaryButton(
+                text = stringResource(if (favorite) R.string.menu_remove_favorite else R.string.menu_add_favorite),
+                onClick = onToggleFavorite,
+                modifier = Modifier.testTag("preset.details.favorite"),
+            )
             // only a preset that is skipped has something to stop
             if (gaps != null && (gaps.unreadable || gaps.blank)) {
-                TextButton(onClick = onForget, modifier = Modifier.testTag("preset.details.forget")) {
-                    Text(stringResource(R.string.preset_details_forget))
-                }
+                AlpacaSecondaryButton(
+                    text = stringResource(R.string.preset_details_forget),
+                    onClick = onForget,
+                    modifier = Modifier.testTag("preset.details.forget"),
+                )
             }
         }
 

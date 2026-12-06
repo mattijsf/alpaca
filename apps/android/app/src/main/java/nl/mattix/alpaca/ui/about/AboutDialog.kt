@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -25,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,6 +64,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import nl.mattix.alpaca.BuildConfig
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaMobileTheme
+import nl.mattix.alpaca.mobile.AlpacaSecondaryButton
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.ui.menu.AmpDialog
 
 /**
@@ -80,44 +83,50 @@ fun AboutDialog(onClose: () -> Unit) {
 /** The dialog's contents, separate so a test can drive them. */
 @Composable
 fun AboutBody(onClose: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(CORNER),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = ELEVATION,
-        modifier = Modifier.widthIn(max = WIDTH),
-    ) {
-        Column(
-            // a phone held sideways is shorter than this box
-            Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+    AlpacaMobileTheme(darkTheme = isSystemInDarkTheme()) {
+        val palette = LocalAlpacaPalette.current
+        Surface(
+            shape = RoundedCornerShape(CORNER),
+            color = palette.card,
+            tonalElevation = 0.dp,
+            modifier = Modifier.widthIn(max = WIDTH).border(1.dp, palette.edge, RoundedCornerShape(CORNER)),
         ) {
-            LogoPanel()
-            Spacer(Modifier.height(20.dp))
-            Text(
-                stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                stringResource(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
-                style = MaterialTheme.typography.labelLarge,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                stringResource(R.string.about_blurb),
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(16.dp))
-            Stamp("alpaca.fm", "https://alpaca.fm", "about.site")
-            Spacer(Modifier.height(SHADOW + 8.dp))
-            Stamp("mattix.nl", "https://mattix.nl", "about.maker")
-            Spacer(Modifier.height(4.dp))
-            TextButton(onClick = onClose, modifier = Modifier.testTag("about.close")) {
-                Text(stringResource(R.string.about_close))
+            Column(
+                // a phone held sideways is shorter than this box
+                Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                LogoPanel()
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.text,
+                )
+                Text(
+                    stringResource(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontFamily = FontFamily.Monospace,
+                    color = palette.dim,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.about_blurb),
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                    color = palette.dim,
+                )
+                Spacer(Modifier.height(16.dp))
+                Stamp("alpaca.fm", "https://alpaca.fm", "about.site")
+                Spacer(Modifier.height(SHADOW + 8.dp))
+                Stamp("mattix.nl", "https://mattix.nl", "about.maker")
+                Spacer(Modifier.height(12.dp))
+                AlpacaSecondaryButton(
+                    text = stringResource(R.string.about_close),
+                    onClick = onClose,
+                    modifier = Modifier.testTag("about.close"),
+                )
             }
         }
     }
@@ -293,7 +302,6 @@ private val PINK = Color(0xFFFF5FA2)
 private val LIME = Color(0xFFCCFF00)
 
 private val CORNER = 16.dp
-private val ELEVATION = 6.dp
 private val WIDTH = 360.dp
 
 private val SHADOW = 6.dp

@@ -64,9 +64,10 @@ data class WindowScreen(
 internal fun androidx.compose.foundation.layout.BoxWithConstraintsScope.windowScreen(
     scale: Int,
     state: nl.mattix.alpaca.state.WinampState,
+    includeIme: Boolean = true,
 ): WindowScreen {
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val bottomInset = surfaceBottomInset(density)
+    val bottomInset = surfaceBottomInset(density, includeIme = includeIme)
     val screen =
         WindowScreen(
             width = constraints.maxWidth / scale,

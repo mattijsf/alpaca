@@ -153,10 +153,8 @@ private fun FormSignInBlock(
                     placeholder = field.placeholder,
                     secret = field.secret,
                     enabled = !busy,
-                    modifier =
-                        Modifier
-                            .padding(vertical = 6.dp)
-                            .testTag("prefs.builtin.field.${field.id}"),
+                    inputTag = "prefs.builtin.field.${field.id}",
+                    modifier = Modifier.padding(vertical = 6.dp),
                 )
             }
             error?.let { msg ->

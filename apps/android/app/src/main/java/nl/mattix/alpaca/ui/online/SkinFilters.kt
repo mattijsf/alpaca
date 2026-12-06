@@ -2,59 +2,68 @@
 
 package nl.mattix.alpaca.ui.online
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaChip
+import nl.mattix.alpaca.mobile.AlpacaSwitch
+import nl.mattix.alpaca.mobile.AlpacaTokens
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.online.OnlineSkins
 import nl.mattix.alpaca.state.online.SkinOrder
 
 /** The museum's filter sheet: the order of the list, and whether to show only installed skins. */
 @Composable
 internal fun SkinFilters(online: OnlineSkins) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        // it lies over the list, so opening it does not move what the listener was looking at. The
-        // sheet consumes every pointer event on it, so a drag across it does not scroll the grid
-        // underneath
-        shadowElevation = LIFT.dp,
+    val palette = LocalAlpacaPalette.current
+    Column(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .shadow(LIFT.dp)
+                .background(palette.card)
+                // it lies over the list, so opening it does not move what the listener was looking at. The
+                // sheet consumes every pointer event on it, so a drag across it does not scroll the grid
+                // underneath
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
                             awaitPointerEvent().changes.forEach { it.consume() }
                         }
                     }
-                }.testTag("$TAG.filters"),
+                }.testTag("$TAG.filters")
+                .padding(GAP.dp),
+        verticalArrangement = Arrangement.spacedBy(TIGHT.dp),
     ) {
-        Column(Modifier.padding(GAP.dp), verticalArrangement = Arrangement.spacedBy(TIGHT.dp)) {
-            Text(stringResource(R.string.museum_order), style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(TIGHT.dp)) {
-                Sort(online, SkinOrder.MUSEUM, stringResource(R.string.museum_order_museum))
-                Sort(online, SkinOrder.SHUFFLED, stringResource(R.string.museum_order_shuffle))
-            }
-            HorizontalDivider(Modifier.padding(vertical = TIGHT.dp))
-            Toggle(stringResource(R.string.museum_only_skins_you_have), online.onlyInstalled, "$TAG.f.installed") {
-                online.installedOnly(it)
-            }
+        Text(
+            stringResource(R.string.museum_order),
+            color = palette.dim,
+            fontSize = AlpacaTokens.Type.caption,
+            fontWeight = FontWeight.SemiBold,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(TIGHT.dp)) {
+            Sort(online, SkinOrder.MUSEUM, stringResource(R.string.museum_order_museum))
+            Sort(online, SkinOrder.SHUFFLED, stringResource(R.string.museum_order_shuffle))
+        }
+        HorizontalDivider(Modifier.padding(vertical = TIGHT.dp), color = palette.edge.copy(alpha = 0.6f))
+        Toggle(stringResource(R.string.museum_only_skins_you_have), online.onlyInstalled, "$TAG.f.installed") {
+            online.installedOnly(it)
         }
     }
 }
@@ -65,11 +74,11 @@ private fun Sort(
     order: SkinOrder,
     label: String,
 ) {
-    FilterChip(
+    AlpacaChip(
+        label = label,
         selected = online.order == order,
         enabled = online.canSort(order),
         onClick = { online.sortBy(order) },
-        label = { Text(label) },
         modifier = Modifier.testTag("$TAG.sort.${order.name.lowercase()}"),
     )
 }
@@ -82,6 +91,7 @@ private fun Toggle(
     enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
+    val palette = LocalAlpacaPalette.current
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -89,15 +99,10 @@ private fun Toggle(
     ) {
         Text(
             label,
-            style = MaterialTheme.typography.bodyMedium,
-            color =
-                if (enabled) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+            fontSize = AlpacaTokens.Type.rowTitle,
+            color = if (enabled) palette.text else palette.dim,
         )
-        Switch(checked = on, enabled = enabled, onCheckedChange = onChange, modifier = Modifier.testTag(tag))
+        AlpacaSwitch(checked = on, enabled = enabled, onCheckedChange = onChange, modifier = Modifier.testTag(tag))
     }
 }
 

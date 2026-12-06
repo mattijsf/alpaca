@@ -11,18 +11,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.core.model.Track
+import nl.mattix.alpaca.mobile.AlpacaChip
+import nl.mattix.alpaca.mobile.AlpacaSecondaryButton
+import nl.mattix.alpaca.mobile.AlpacaTextField
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.RowFormat
 import nl.mattix.alpaca.state.TrackField
 import nl.mattix.alpaca.state.TrackInfo
@@ -99,24 +101,38 @@ internal fun RowFormatPage(prefs: ListPrefs) {
 
     val addable = TrackField.entries.filter { it in known && it !in format.fields }
     if (addable.isNotEmpty()) {
+        val palette = LocalAlpacaPalette.current
         Section(stringResource(R.string.prefs_rows_add_section))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
+        ) {
             addable.forEach { field ->
-                AssistChip(
+                AlpacaChip(
+                    label = stringResource(nameOf(field)),
+                    selected = false,
                     onClick = { prefs.onRowFormat(format.added(field)) },
-                    label = { Text(stringResource(nameOf(field))) },
-                    leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    leading = {
+                        Icon(
+                            Icons.Filled.Add,
+                            contentDescription = null,
+                            tint = palette.dim,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    },
                     modifier = Modifier.testTag("prefs.rows.add.${field.code}"),
                 )
             }
         }
         About(stringResource(R.string.prefs_rows_add_about))
     }
-    TextButton(
-        onClick = { prefs.onRowFormat(RowFormat.DEFAULT) },
+    AlpacaSecondaryButton(
+        text = stringResource(R.string.prefs_rows_reset),
         enabled = format != RowFormat.DEFAULT,
+        onClick = { prefs.onRowFormat(RowFormat.DEFAULT) },
         modifier = Modifier.padding(top = 16.dp).testTag("prefs.rows.reset"),
-    ) { Text(stringResource(R.string.prefs_rows_reset)) }
+    )
 }
 
 /** The format as playlist rows in Winamp's colors: in the fields' names, then the song playing, as the current row. */
@@ -256,16 +272,12 @@ private fun Piece(
     indent: Boolean = false,
     onText: (String) -> Unit,
 ) {
-    OutlinedTextField(
+    AlpacaTextField(
         value = text,
         onValueChange = { onText(it.replace("\n", "").take(MAX_TEXT)) },
-        label = { Text(stringResource(label)) },
-        singleLine = true,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(start = if (indent) 32.dp else 0.dp, top = 2.dp, bottom = 2.dp)
-                .testTag(tag),
+        label = stringResource(label),
+        inputTag = tag,
+        modifier = Modifier.padding(start = if (indent) 32.dp else 0.dp, top = 4.dp, bottom = 4.dp),
     )
 }
 

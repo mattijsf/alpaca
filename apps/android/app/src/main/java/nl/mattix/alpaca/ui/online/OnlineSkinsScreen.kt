@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -21,23 +22,28 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewAgenda
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,10 +51,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -66,20 +68,28 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.mobile.AlpacaMobileTheme
+import nl.mattix.alpaca.mobile.AlpacaPrimaryButton
 import nl.mattix.alpaca.mobile.AlpacaSnackbarHost
+import nl.mattix.alpaca.mobile.AlpacaTokens
 import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.online.MuseumHttp
 import nl.mattix.alpaca.state.online.OnlineSkin
@@ -95,7 +105,7 @@ import nl.mattix.alpaca.ui.rememberBackPull
  * behind the visible rows are fetched as they are needed, and the handle beside the list runs the
  * whole catalog, not only the part that is loaded.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun OnlineSkinsScreen(
     online: OnlineSkins,
@@ -217,7 +227,6 @@ fun OnlineSkinsScreen(
 }
 
 /** The museum itself: the bar, the grid and the handle beside it. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 @Suppress("LongParameterList") // the whole browser, and what it does
 private fun Browser(
@@ -391,7 +400,6 @@ private fun BrowserEffects(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 @Suppress("LongParameterList") // a title and the controls beside it
 private fun BrowserBar(
@@ -402,31 +410,70 @@ private fun BrowserBar(
     onFiltering: (Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
-    TopAppBar(
-        title = {
-            if (online.searchOpen) {
-                SearchField(online, total, count)
-            } else {
-                Column {
-                    Text(stringResource(R.string.museum_title))
-                    Text(
-                        when {
-                            total <= 0 -> stringResource(R.string.museum_from)
-                            online.query.isBlank() -> stringResource(R.string.museum_count_in_museum, count)
-                            else -> stringResource(R.string.museum_count_found, count)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+    val palette = LocalAlpacaPalette.current
+    val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val closeDesc = stringResource(R.string.museum_close)
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(palette.window)
+                .padding(top = topPad),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(AlpacaTokens.Spacing.navBarHeight)
+                    .padding(horizontal = AlpacaTokens.Spacing.screenHorizontal),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
+                        .background(palette.control)
+                        .clickable(onClick = onClose)
+                        .semantics { contentDescription = closeDesc }
+                        .testTag("$TAG.back"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "‹",
+                    color = palette.text,
+                    fontSize = AlpacaTokens.Type.rootTitle,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (online.searchOpen) {
+                    SearchField(online, total, count)
+                } else {
+                    Column {
+                        Text(
+                            stringResource(R.string.museum_title),
+                            color = palette.text,
+                            fontSize = AlpacaTokens.Type.subTitle,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            when {
+                                total <= 0 -> stringResource(R.string.museum_from)
+                                online.query.isBlank() -> stringResource(R.string.museum_count_in_museum, count)
+                                else -> stringResource(R.string.museum_count_found, count)
+                            },
+                            color = palette.dim,
+                            fontSize = AlpacaTokens.Type.caption,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
-        },
-        navigationIcon = {
-            IconButton(onClick = onClose, modifier = Modifier.testTag("$TAG.back")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.museum_close))
-            }
-        },
-        actions = {
             IconButton(
                 onClick = {
                     online.searchOpen = !online.searchOpen
@@ -438,6 +485,7 @@ private fun BrowserBar(
                     if (online.searchOpen) Icons.Filled.Close else Icons.Filled.Search,
                     contentDescription =
                         stringResource(if (online.searchOpen) R.string.museum_stop_searching else R.string.museum_search),
+                    tint = palette.text,
                 )
             }
             IconButton(onClick = { online.wide = !online.wide }, modifier = Modifier.testTag("$TAG.layout")) {
@@ -445,22 +493,19 @@ private fun BrowserBar(
                     if (online.wide) Icons.Filled.GridView else Icons.Filled.ViewAgenda,
                     contentDescription =
                         stringResource(if (online.wide) R.string.museum_show_tiles else R.string.museum_show_one_at_a_time),
+                    tint = palette.text,
                 )
             }
             IconButton(onClick = { onFiltering(!filtering) }, modifier = Modifier.testTag("$TAG.tune")) {
                 Icon(
                     Icons.Filled.Tune,
                     contentDescription = stringResource(R.string.museum_order_and_filters),
-                    tint =
-                        if (filtering) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                    tint = if (filtering) palette.accent else palette.dim,
                 )
             }
-        },
-    )
+        }
+        HorizontalDivider(color = palette.edge.copy(alpha = 0.6f))
+    }
 }
 
 /**
@@ -473,6 +518,7 @@ private fun SearchField(
     total: Int,
     count: String,
 ) {
+    val palette = LocalAlpacaPalette.current
     var typed by remember { mutableStateOf(online.query) }
     // opening the field is asking to type in it
     val typing = remember { FocusRequester() }
@@ -481,24 +527,51 @@ private fun SearchField(
         delay(TYPING_MS)
         online.search(typed.trim())
     }
-    TextField(
-        value = typed,
-        onValueChange = { typed = it },
-        singleLine = true,
-        placeholder = { Text(stringResource(R.string.museum_search)) },
-        // the count sits in the field, since the field has taken the title's place
-        suffix = { if (online.query.isNotBlank() && total >= 0) Text(stringResource(R.string.museum_count_found, count)) },
-        colors =
-            TextFieldDefaults.colors(
-                focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent,
-            ),
+    val shape = RoundedCornerShape(AlpacaTokens.Radius.row)
+    Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .focusRequester(typing)
-                .testTag("$TAG.query"),
-    )
+                .clip(shape)
+                .background(palette.control)
+                .border(1.dp, palette.accent.copy(alpha = 0.7f), shape)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (typed.isEmpty()) {
+                Text(
+                    stringResource(R.string.museum_search),
+                    color = palette.dim.copy(alpha = 0.7f),
+                    fontSize = AlpacaTokens.Type.rowTitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = typed,
+                onValueChange = { typed = it },
+                singleLine = true,
+                textStyle = TextStyle(color = palette.text, fontSize = AlpacaTokens.Type.rowTitle, lineHeight = 20.sp),
+                cursorBrush = SolidColor(palette.accent),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .focusRequester(typing)
+                        .testTag("$TAG.query"),
+            )
+        }
+        // the count sits in the field, since the field has taken the title's place
+        if (online.query.isNotBlank() && total >= 0) {
+            Text(
+                stringResource(R.string.museum_count_found, count),
+                color = palette.dim,
+                fontSize = AlpacaTokens.Type.caption,
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 @Composable
@@ -539,9 +612,12 @@ private fun Unreachable(
     ) {
         Text(stringResource(R.string.museum_out_of_reach), style = MaterialTheme.typography.titleMedium)
         Text(why, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = onRetry, modifier = Modifier.testTag("$TAG.retry")) {
-            Text(stringResource(R.string.museum_try_again))
-        }
+        Spacer(Modifier.height(12.dp))
+        AlpacaPrimaryButton(
+            text = stringResource(R.string.museum_try_again),
+            onClick = onRetry,
+            modifier = Modifier.testTag("$TAG.retry"),
+        )
     }
 }
 

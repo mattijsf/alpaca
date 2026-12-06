@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -14,24 +15,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaChip
+import nl.mattix.alpaca.mobile.AlpacaTextField
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.ui.menu.idleLabelRes
 
 /** Narrows the list to the presets whose title or folders hold every word typed. */
@@ -41,56 +40,72 @@ internal fun SearchField(
     onQuery: (String) -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    OutlinedTextField(
+    val palette = LocalAlpacaPalette.current
+    AlpacaTextField(
         value = query,
         onValueChange = onQuery,
-        singleLine = true,
-        placeholder = { Text(stringResource(R.string.prefs_milkdrop_search_hint)) },
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQuery("") }, modifier = Modifier.testTag("milkdrop.search.clear")) {
-                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.prefs_milkdrop_search_clear))
-                }
-            }
-        },
+        label = "",
+        placeholder = stringResource(R.string.prefs_milkdrop_search_hint),
+        inputTag = "milkdrop.search",
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-        shape = MaterialTheme.shapes.extraLarge,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .testTag("milkdrop.search"),
+        leading = { Icon(Icons.Filled.Search, contentDescription = null, tint = palette.dim, modifier = Modifier.size(18.dp)) },
+        trailing =
+            if (query.isNotEmpty()) {
+                {
+                    IconButton(
+                        onClick = { onQuery("") },
+                        modifier = Modifier.size(28.dp).testTag("milkdrop.search.clear"),
+                    ) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.prefs_milkdrop_search_clear),
+                            tint = palette.dim,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
 
 /** What can play: the favorites, the engine's idle preset, and each pack. */
 @Composable
 internal fun Sources(prefs: VisualizerPrefs) {
+    val palette = LocalAlpacaPalette.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        FilterChip(
+        AlpacaChip(
+            label = stringResource(R.string.prefs_milkdrop_favorites_chip, prefs.favoriteCount),
             selected = prefs.favoritesOn,
-            onClick = prefs.onSelectFavorites,
             enabled = prefs.favoriteCount > 0,
-            label = { Text(stringResource(R.string.prefs_milkdrop_favorites_chip, prefs.favoriteCount)) },
-            leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null) },
+            onClick = prefs.onSelectFavorites,
+            leading = {
+                Icon(
+                    Icons.Filled.Star,
+                    contentDescription = null,
+                    tint = if (prefs.favoritesOn) palette.onAccent else palette.dim,
+                    modifier = Modifier.size(15.dp),
+                )
+            },
             modifier = Modifier.testTag("milkdrop.source.favorites"),
         )
-        FilterChip(
+        AlpacaChip(
+            label = stringResource(prefs.plugin.idleLabelRes),
             selected = !prefs.favoritesOn && prefs.activePack == null,
             onClick = { prefs.onSelectPack(null) },
-            label = { Text(stringResource(prefs.plugin.idleLabelRes)) },
             modifier = Modifier.testTag("milkdrop.source.idle"),
         )
         prefs.packs.forEach { pack ->
-            FilterChip(
+            AlpacaChip(
+                label = pack.name,
                 selected = !prefs.favoritesOn && prefs.activePack == pack.name,
                 onClick = { prefs.onSelectPack(pack.name) },
-                label = { Text(pack.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.testTag("milkdrop.source.${pack.name}"),
             )
         }
