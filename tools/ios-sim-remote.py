@@ -275,9 +275,10 @@ HTML_PAGE = """<!doctype html>
     padding: 8px; position: relative; touch-action: none; user-select: none;
   }
   #screen {
-    max-width: 100%; max-height: 100%; border-radius: 18px;
+    display: block; border-radius: 18px;
     border: 1px solid #2a2e39; box-shadow: 0 12px 36px rgba(0,0,0,0.6);
-    touch-action: none; user-select: none; background: #000;
+    touch-action: none; user-select: none; -moz-user-select: none;
+    background: #000; cursor: pointer;
   }
   .ripple {
     position: fixed; width: 24px; height: 24px; border-radius: 50%;
@@ -332,29 +333,67 @@ HTML_PAGE = """<!doctype html>
 <script>
 const W = __WIDTH__;
 const H = __HEIGHT__;
+const stage = document.querySelector('.stage');
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d', { alpha: false });
 const statusEl = document.getElementById('status');
 
+function layoutCanvas() {
+  const pad = 16;
+  const availW = Math.max(1, stage.clientWidth - pad);
+  const availH = Math.max(1, stage.clientHeight - pad);
+  const scale = Math.min(availW / W, availH / H);
+  canvas.style.width = Math.max(1, Math.floor(W * scale)) + 'px';
+  canvas.style.height = Math.max(1, Math.floor(H * scale)) + 'px';
+}
+layoutCanvas();
+window.addEventListener('resize', layoutCanvas);
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(layoutCanvas).observe(stage);
+}
+
 let ws = null;
 let decoding = false;
-let pendingBlob = null;
+let pendingBuf = null;
 let framesThisSec = 0;
 let lastFpsAt = performance.now();
 
+function decodeWithImage(blob) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = (err) => { URL.revokeObjectURL(url); reject(err); };
+    img.src = url;
+  });
+}
+
 async function drawLatest() {
-  if (decoding || !pendingBlob) return;
+  if (decoding || !pendingBuf) return;
   decoding = true;
-  const blob = pendingBlob;
-  pendingBlob = null;
+  const buf = pendingBuf;
+  pendingBuf = null;
   try {
-    const bmp = await createImageBitmap(blob);
-    if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
-      canvas.width = bmp.width;
-      canvas.height = bmp.height;
+    const blob = new Blob([buf], { type: 'image/jpeg' });
+    let frame = null;
+    if (typeof createImageBitmap === 'function') {
+      try {
+        frame = await createImageBitmap(blob);
+      } catch (_) {
+        frame = await decodeWithImage(blob);
+      }
+    } else {
+      frame = await decodeWithImage(blob);
     }
-    ctx.drawImage(bmp, 0, 0);
-    bmp.close();
+    const fw = frame.width || frame.naturalWidth;
+    const fh = frame.height || frame.naturalHeight;
+    if (fw > 0 && fh > 0 && (canvas.width !== fw || canvas.height !== fh)) {
+      canvas.width = fw;
+      canvas.height = fh;
+      layoutCanvas();
+    }
+    ctx.drawImage(frame, 0, 0);
+    if (typeof frame.close === 'function') frame.close();
     framesThisSec++;
     const now = performance.now();
     if (now - lastFpsAt >= 1000) {
@@ -362,22 +401,27 @@ async function drawLatest() {
       framesThisSec = 0;
       lastFpsAt = now;
     }
+  } catch (_) {
+    // Ignore transient frame decode failure
   } finally {
     decoding = false;
-    if (pendingBlob) drawLatest();
+    if (pendingBuf) drawLatest();
   }
 }
 
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(proto + '//' + location.host + '/ws');
-  ws.binaryType = 'blob';
+  ws.binaryType = 'arraybuffer';
   ws.onopen = () => { statusEl.textContent = 'Connected · WS'; };
   ws.onmessage = (ev) => {
-    if (ev.data instanceof Blob) {
-      pendingBlob = ev.data;
+    if (ev.data instanceof ArrayBuffer) {
+      pendingBuf = ev.data;
       drawLatest();
     }
+  };
+  ws.onerror = () => {
+    try { ws.close(); } catch (_) {}
   };
   ws.onclose = () => {
     statusEl.textContent = 'Reconnecting…';
@@ -412,9 +456,12 @@ let activePointer = null;
 let lastMoveAt = 0;
 let lastDev = null;
 
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
 canvas.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
   e.preventDefault();
-  canvas.setPointerCapture(e.pointerId);
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
   activePointer = e.pointerId;
   const dev = toDeviceCoords(e.clientX, e.clientY);
   lastDev = dev;
@@ -438,6 +485,7 @@ canvas.addEventListener('pointermove', (e) => {
 function finishPointer(e) {
   if (activePointer !== e.pointerId) return;
   e.preventDefault();
+  try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
   const dev = toDeviceCoords(e.clientX, e.clientY);
   activePointer = null;
   lastDev = null;
@@ -446,6 +494,8 @@ function finishPointer(e) {
 
 canvas.addEventListener('pointerup', finishPointer);
 canvas.addEventListener('pointercancel', finishPointer);
+canvas.addEventListener('lostpointercapture', finishPointer);
+window.addEventListener('pointerup', finishPointer);
 
 document.getElementById('typeForm').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -569,6 +619,7 @@ def make_handler(
             if parsed.path in ("/", "/index.html"):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(html_bytes)))
                 self.end_headers()
                 self.wfile.write(html_bytes)
