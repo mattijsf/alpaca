@@ -981,6 +981,11 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, added live playlist queue syncing (`sync_playlist` in `core/mobile/src/skin_host.rs`
+  and `core/mobile-ffi`), immediate slider drag redraws on `PointerMove`, and full Winamp skin
+  transport/volume/seek/shuffle/repeat/playlist-track wiring in `AlpacaIosHost.kt`,
+  `IosAudioPlayer.swift`, `IosCoreBridge.swift`, and `AlpacaApp.swift`.
+
 - 2026-12-06, wired authenticated stream resolution (`AVURLAssetHTTPHeaderFieldsKey`),
   background music-source catalog syncing on launch and after sign-in, and 250 ms live
   playback clock/title synchronization into the Winamp skin host in `apps/ios`
