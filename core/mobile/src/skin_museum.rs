@@ -29,6 +29,8 @@ pub struct MuseumSkinVm {
     pub download_url: String,
     /// Optional museum web page URL.
     pub museum_url: Option<String>,
+    /// Optional author readme text shipped inside the skin archive.
+    pub readme_text: Option<String>,
     /// Whether the museum flagged this skin as NSFW.
     pub nsfw: bool,
 }
@@ -127,6 +129,12 @@ fn parse_nodes(nodes: Option<&Vec<Value>>) -> Vec<MuseumSkinVm> {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_string);
+            let readme_text = node
+                .get("readme_text")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
             let nsfw = node.get("nsfw").and_then(Value::as_bool).unwrap_or(false);
             if nsfw {
                 return None;
@@ -137,13 +145,62 @@ fn parse_nodes(nodes: Option<&Vec<Value>>) -> Vec<MuseumSkinVm> {
                 screenshot_url,
                 download_url: download_url.to_string(),
                 museum_url,
+                readme_text,
                 nsfw,
             })
         })
         .collect()
 }
 
+fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    a
+}
+
+fn stride_for(length: u64, seed: u64) -> u64 {
+    if length < 3 {
+        return 1;
+    }
+    let mut step = (((length as f64) * 0.618_033_988_7) as u64).max(1) | 1;
+    step = step.wrapping_add(seed % length);
+    while gcd(step, length) != 1 {
+        step += 1;
+    }
+    (step % length).max(1)
+}
+
+fn shuffle_page_index(wanted: u64, total_pages: u64, seed: u64) -> u64 {
+    if total_pages < 2 || wanted >= total_pages {
+        return wanted;
+    }
+    let stride = stride_for(total_pages, seed);
+    let shift = seed.wrapping_mul(2_654_435_761) % total_pages;
+    (wanted.wrapping_mul(stride).wrapping_add(shift)) % total_pages
+}
+
+fn shuffle_within(items: Vec<MuseumSkinVm>, page: u64, seed: u64) -> Vec<MuseumSkinVm> {
+    let n = items.len() as u64;
+    if n < 2 {
+        return items;
+    }
+    let stride = stride_for(n, seed);
+    let shift = page.wrapping_add(seed) % n;
+    (0..n)
+        .map(|i| {
+            let idx = (i.wrapping_mul(stride).wrapping_add(shift) % n) as usize;
+            items[idx].clone()
+        })
+        .collect()
+}
+
 /// Fetches a page of Winamp skins from the public Winamp Skin Museum GraphQL endpoint.
+///
+/// When `shuffle_seed` is `Some(seed)` and `query` is empty, pages and items within each page
+/// are deterministically permuted across the ~100,000 skin catalog without extra network calls.
 ///
 /// # Errors
 /// Returns an error string if the network request fails or the museum returns invalid JSON.
@@ -151,21 +208,34 @@ pub fn fetch_museum_page(
     query: Option<&str>,
     offset: u32,
     count: u32,
+    shuffle_seed: Option<u32>,
 ) -> Result<MuseumPageVm, String> {
     let clamped_count = count.clamp(1, 60);
     let trimmed = query.map(sanitize_query).unwrap_or_default();
     let is_search = !trimmed.is_empty();
+    let effective_offset = if is_search {
+        offset
+    } else if let Some(seed) = shuffle_seed {
+        // Museum holds ~100k skins; ~3,000 full pages at 30/page keeps offsets in valid range.
+        let pages = (90_000 / u64::from(clamped_count)).max(2);
+        let wanted_page = u64::from(offset) / u64::from(clamped_count);
+        let dealt = shuffle_page_index(wanted_page, pages, u64::from(seed));
+        (dealt * u64::from(clamped_count)) as u32
+    } else {
+        offset
+    };
+
     let gql = if is_search {
         let escaped = trimmed.replace('\\', "\\\\").replace('"', "\\\"");
         format!(
             "{{ search_classic_skins(query: \"{escaped}\", first: {clamped_count}, offset: {offset}) \
-             {{ md5 filename download_url screenshot_url museum_url nsfw }} }}"
+             {{ md5 filename download_url screenshot_url museum_url readme_text nsfw }} }}"
         )
     } else {
         format!(
-            "{{ skins(sort: MUSEUM, first: {clamped_count}, offset: {offset}) \
+            "{{ skins(sort: MUSEUM, first: {clamped_count}, offset: {effective_offset}) \
              {{ count nodes {{ ... on ClassicSkin \
-             {{ md5 filename download_url screenshot_url museum_url nsfw }} }} }} }}"
+             {{ md5 filename download_url screenshot_url museum_url readme_text nsfw }} }} }} }}"
         )
     };
 
@@ -217,7 +287,11 @@ pub fn fetch_museum_page(
             .unwrap_or(0);
         let raw_nodes = skins.get("nodes").and_then(Value::as_array);
         let raw_len = raw_nodes.map_or(0, Vec::len);
-        let items = parse_nodes(raw_nodes);
+        let mut items = parse_nodes(raw_nodes);
+        if let Some(seed) = shuffle_seed {
+            let page_idx = u64::from(effective_offset) / u64::from(clamped_count);
+            items = shuffle_within(items, page_idx, u64::from(seed));
+        }
         let more = offset.saturating_add(raw_len as u32) < total;
         Ok(MuseumPageVm {
             total,

@@ -277,8 +277,14 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         skinSession.installedSkinsJson()
     }
 
-    func skinMuseumPageJson(query: String?, offset: Int32, count: Int32) -> String {
-        (try? skinSession.museumPageJson(query: query, offset: UInt32(max(0, offset)), count: UInt32(max(1, count)))) ?? "{\"total\":0,\"offset\":0,\"more\":false,\"items\":[]}"
+    func skinMuseumPageJson(query: String?, offset: Int32, count: Int32, shuffleSeed: Int32) -> String {
+        let seed: UInt32? = shuffleSeed < 0 ? nil : UInt32(shuffleSeed)
+        return (try? skinSession.museumPageJson(
+            query: query,
+            offset: UInt32(max(0, offset)),
+            count: UInt32(max(1, count)),
+            shuffleSeed: seed
+        )) ?? "{\"total\":0,\"offset\":0,\"more\":false,\"items\":[]}"
     }
 
     func skinMuseumThumbnail(md5: String, url: String) -> KotlinByteArray? {

@@ -171,7 +171,7 @@ fun AlpacaPreferencesScreen(
             if (active == PrefsRoute.OnlineSkins) {
                 AlpacaOnlineSkinsScreen(
                     museumBridge = museumBridge,
-                    installedIds = installedSkins.mapTo(HashSet()) { it.id },
+                    installedSkins = installedSkins,
                     bottomPadding = bottomPadding,
                     onSkinInstalled = { installed ->
                         installedSkins = museumBridge.installedSkins()
@@ -182,6 +182,16 @@ fun AlpacaPreferencesScreen(
                         onSelectSkin(id)
                         onClose()
                     },
+                    onUninstallSkin =
+                        toolsBridge?.let { tools ->
+                            { md5 ->
+                                tools.deleteInstalledSkin(md5)
+                                installedSkins = museumBridge.installedSkins()
+                                if (currentSkin == "installed:$md5") {
+                                    onSelectSkin("classic")
+                                }
+                            }
+                        },
                 )
             } else if (active == PrefsRoute.Effects && rackBridge != null) {
                 AlpacaRackScreen(

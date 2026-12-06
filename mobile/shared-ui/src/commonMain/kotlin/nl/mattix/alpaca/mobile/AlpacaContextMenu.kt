@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -22,9 +21,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.SerialName
@@ -55,6 +58,7 @@ sealed interface AlpacaMenuNode {
         val label: String,
         val enabled: Boolean = true,
         val checked: Boolean = false,
+        val leadingContent: (@Composable (Color) -> Unit)? = null,
         val onClick: () -> Unit,
     ) : AlpacaMenuNode
 
@@ -67,15 +71,16 @@ sealed interface AlpacaMenuNode {
     data object Divider : AlpacaMenuNode
 }
 
-/** A complete context menu popup anchored at [anchorPx]. */
+/** A complete context menu popup anchored at [anchorPx] with optional widget [anchorSize]. */
 data class AlpacaPopupMenu(
     val title: String,
     val items: List<AlpacaMenuNode>,
     val anchorPx: IntOffset,
+    val anchorSize: IntSize = IntSize(1, 1),
 )
 
 /**
- * Shared hierarchical Winamp context menu (lifted directly from Android `AmpContextMenu`):
+ * Shared hierarchical Winamp context menu used by both Android (`AmpContextMenu`) and iOS:
  * - In-place cascading submenus with `‹ Title` back header
  * - Blue `✓` checkmarks and semi-bold labels for active toggles
  * - Proper dimmed disabled rows
@@ -87,17 +92,25 @@ fun AlpacaContextMenuPopup(
     menu: AlpacaPopupMenu,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    onCancel: () -> Unit = {},
 ) {
     var path by remember(menu) { mutableStateOf(emptyList<AlpacaMenuNode.Submenu>()) }
+    val density = LocalDensity.current
     Box(
         modifier =
             modifier
                 .offset { menu.anchorPx }
-                .size(1.dp),
+                .size(
+                    with(density) { menu.anchorSize.width.toDp() },
+                    with(density) { menu.anchorSize.height.toDp() },
+                ).testTag("menu.anchor"),
     ) {
         AlpacaMenu(
             expanded = true,
-            onDismissRequest = onDismiss,
+            onDismissRequest = {
+                onCancel()
+                onDismiss()
+            },
         ) {
             val palette = LocalAlpacaPalette.current
             val open = path.lastOrNull()
@@ -119,6 +132,7 @@ fun AlpacaContextMenuPopup(
                             enabled = item.enabled,
                             leading = if (item.checked) "\u2713" else null,
                             checked = item.checked,
+                            leadingContent = item.leadingContent,
                             onClick = {
                                 item.onClick()
                                 onDismiss()
@@ -155,6 +169,7 @@ private fun ContextMenuRow(
     trailing: String? = null,
     emphasized: Boolean = false,
     checked: Boolean = false,
+    leadingContent: (@Composable (Color) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalAlpacaPalette.current
@@ -169,8 +184,8 @@ private fun ContextMenuRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .widthIn(min = 216.dp)
-                .heightIn(min = 44.dp)
+                .widthIn(min = 190.dp)
+                .heightIn(min = 42.dp)
                 .clickable(enabled = enabled, onClick = onClick)
                 .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -181,24 +196,26 @@ private fun ContextMenuRow(
                 color = color,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.width(22.dp),
+                modifier = Modifier.padding(end = 10.dp),
             )
         }
+        leadingContent?.invoke(color)
         Text(
             text = label,
             color = color,
-            fontSize = 15.sp,
+            fontSize = AlpacaTokens.Type.rowTitle,
             fontWeight = weight,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         if (trailing != null) {
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.padding(start = 6.dp))
             Text(
                 text = trailing,
                 color = palette.dim,
                 fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
             )
         }
     }
