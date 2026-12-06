@@ -75,6 +75,7 @@ struct AlpacaApp: App {
                 }
             )
             .ignoresSafeArea()
+            .preferredColorScheme(.dark)
         }
     }
 }

@@ -981,6 +981,15 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, brought iOS full-screen Winamp player layout and hierarchical menus to visual
+  and behavioral parity with Android: enabled `walkit`'s `stretch_last`, `view_size`, `touch`,
+  and `list_row_extra` presentation in `core/mobile/src/skin_host.rs` so Main + EQ + Playlist
+  fill the iPhone screen cleanly over a pure black safe-area canvas, lifted Android's
+  hierarchical `AlpacaContextMenu` (`Play`, `View file info`, `Bookmarks`, `Playlist Editor`,
+  `Equalizer`, `Media Library`, `Options`, `Playback`, `Visualization`, `Skins`, `About`)
+  plus `EQ_PRESETS` and `PLAYLIST` button menus into `mobile/shared-ui/src/commonMain/`,
+  and aligned `AlpacaPreferencesScreen.kt` to Android's section order.
+
 - 2026-12-06, added cross-platform Internet Radio / Open URL playback, Bookmarks, Track
   Info, Playlist Tools (Sort/Randomize/Reverse/Deduplicate/Stop After Current/Clear),
   Crossfade, custom `.wsz`/`.wal` skin & `.lua` DSP plugin file imports, and About Alpaca

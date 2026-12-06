@@ -22,6 +22,7 @@ use alpaca_skin::fonts::Fonts;
 use alpaca_skin::Skin;
 use alpaca_sources::MusicSource;
 use serde::{Deserialize, Serialize};
+use walkit::classic::vis::VisMode;
 use walkit::files::MemoryFiles;
 use walkit::player::{Status as SkinStatus, Track};
 
@@ -223,6 +224,39 @@ pub struct EqPresetVm {
     pub index: usize,
     /// Display name.
     pub name: String,
+}
+
+/// Live UI/menu state snapshot used to populate Winamp's hierarchical Main Menu & Preferences.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SkinMenuStateVm {
+    /// Whether a classic (`.wsz`) skin is active (vs a modern `.wal` skin).
+    pub classic: bool,
+    /// Whether the classic Playlist Editor window is open.
+    pub pl_open: bool,
+    /// Whether the classic Equalizer window is open.
+    pub eq_open: bool,
+    /// Whether Repeat is enabled.
+    pub repeat: bool,
+    /// Whether Shuffle is enabled.
+    pub shuffle: bool,
+    /// Whether Crossfade is enabled.
+    pub crossfade: bool,
+    /// Whether Stop After Current Track is armed.
+    pub stop_after_current: bool,
+    /// Whether the main window clock displays remaining time instead of elapsed time.
+    pub time_remaining: bool,
+    /// Classic visualizer mode (`"analyzer"`, `"scope"`, `"off"`).
+    pub vis_mode: String,
+    /// Whether a track is currently loaded.
+    pub has_track: bool,
+    /// Total tracks in the active playlist.
+    pub track_count: usize,
+    /// Current playlist track index.
+    pub current_index: usize,
+    /// Available color themes for modern skins.
+    pub color_themes: Vec<String>,
+    /// Active color theme name, if any.
+    pub active_theme: Option<String>,
 }
 
 /// Detailed metadata for the currently selected or playing track.
@@ -483,6 +517,17 @@ enum Cmd {
     SetCrossfade(bool),
     PlaybackFlags(Sender<(bool, bool)>),
     ImportLuaPlugin(String, Sender<Result<String, String>>),
+    MenuState(Sender<SkinMenuStateVm>),
+    ToggleWindow(String),
+    SelectColorTheme(String),
+    SetTimeRemaining(bool),
+    SetVisMode(String),
+    SetRepeat(bool),
+    SetShuffle(bool),
+    Play,
+    Pause,
+    SeekBySeconds(i32),
+    PlayIndex(usize),
     Step(HashMap<u32, u64>, Sender<SkinStepResult>),
 }
 
@@ -664,6 +709,63 @@ impl SkinHost {
             .unwrap_or_else(|_| Err("skin worker stopped".to_string()))
     }
 
+    /// Returns the live Winamp menu & window state snapshot.
+    pub fn menu_state(&self) -> SkinMenuStateVm {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::MenuState(reply_tx));
+        reply_rx.recv().unwrap_or_default()
+    }
+
+    /// Toggles a classic skin window (`"pledit"` or `"equalizer"`).
+    pub fn toggle_window(&self, container: &str) {
+        let _ = self.tx.send(Cmd::ToggleWindow(container.to_string()));
+    }
+
+    /// Selects a color theme on the active modern skin.
+    pub fn select_color_theme(&self, name: &str) {
+        let _ = self.tx.send(Cmd::SelectColorTheme(name.to_string()));
+    }
+
+    /// Sets whether the main clock shows time remaining (`true`) or time elapsed (`false`).
+    pub fn set_time_remaining(&self, on: bool) {
+        let _ = self.tx.send(Cmd::SetTimeRemaining(on));
+    }
+
+    /// Sets the classic visualizer mode (`"analyzer"`, `"scope"`, `"off"`).
+    pub fn set_vis_mode(&self, mode: &str) {
+        let _ = self.tx.send(Cmd::SetVisMode(mode.to_string()));
+    }
+
+    /// Sets repeat mode.
+    pub fn set_repeat(&self, on: bool) {
+        let _ = self.tx.send(Cmd::SetRepeat(on));
+    }
+
+    /// Sets shuffle mode.
+    pub fn set_shuffle(&self, on: bool) {
+        let _ = self.tx.send(Cmd::SetShuffle(on));
+    }
+
+    /// Starts playback.
+    pub fn play(&self) {
+        let _ = self.tx.send(Cmd::Play);
+    }
+
+    /// Pauses playback.
+    pub fn pause(&self) {
+        let _ = self.tx.send(Cmd::Pause);
+    }
+
+    /// Seeks relative to the current position by `delta_s` seconds.
+    pub fn seek_by_seconds(&self, delta_s: i32) {
+        let _ = self.tx.send(Cmd::SeekBySeconds(delta_s));
+    }
+
+    /// Jumps to and plays playlist index `index`.
+    pub fn play_index(&self, index: usize) {
+        let _ = self.tx.send(Cmd::PlayIndex(index));
+    }
+
     /// Steps the player and skin engine, returning visible windows and live playback/audio state.
     pub fn step(&self, known_generations: HashMap<u32, u64>) -> SkinStepResult {
         let (reply_tx, reply_rx) = mpsc::channel();
@@ -763,6 +865,19 @@ fn build_rack_vm(player: &Player) -> Vec<RackEffectVm> {
         .collect()
 }
 
+fn apply_mobile_presentation(skin: &mut Skin, viewport: (i32, i32)) {
+    let mut presentation = skin.runtime.presentation();
+    presentation.free_windows = false;
+    presentation.stretch_last = true;
+    presentation.touch = true;
+    presentation.touch_slop = 6;
+    presentation.list_row_extra = 4;
+    presentation.view_size = Some(viewport);
+    presentation.viewport = viewport;
+    skin.runtime.set_presentation(&presentation);
+    skin.set_viewport(viewport.0, viewport.1);
+}
+
 fn open_skin(
     name: &str,
     data_dir: &Path,
@@ -804,11 +919,8 @@ fn open_skin(
             })
         },
     )?;
-    // Mobile phone mode: docked stack (no free-floating draggable windows) + finger touch slop.
-    let mut presentation = skin.runtime.presentation();
-    presentation.free_windows = false;
-    presentation.touch_slop = 6;
-    skin.runtime.set_presentation(&presentation);
+    // Mobile phone mode: full-height docked stack with touch menus & expanded Playlist.
+    apply_mobile_presentation(&mut skin, viewport);
     skin.set_switch("doublesize", true);
     skin.step();
     Ok(skin)
@@ -1024,6 +1136,52 @@ fn apply_queue_tracks(
     }
 }
 
+fn build_menu_state(skin: Option<&mut Skin>, player: &Player) -> SkinMenuStateVm {
+    let (classic, pl_open, eq_open, time_remaining, vis_mode, color_themes, active_theme) =
+        if let Some(s) = skin {
+            let mode = match s.runtime.classic_vis_mode() {
+                VisMode::Scope => "scope",
+                VisMode::Off => "off",
+                VisMode::Analyzer => "analyzer",
+            };
+            (
+                s.classic,
+                s.window_shown("pledit").unwrap_or(false),
+                s.window_shown("equalizer").unwrap_or(false),
+                s.runtime.classic_time_remaining(),
+                mode.to_string(),
+                s.runtime.color_themes().clone(),
+                s.runtime.color_theme().map(str::to_string),
+            )
+        } else {
+            (
+                true,
+                true,
+                true,
+                false,
+                "analyzer".to_string(),
+                Vec::new(),
+                None,
+            )
+        };
+    SkinMenuStateVm {
+        classic,
+        pl_open,
+        eq_open,
+        repeat: player.repeat(),
+        shuffle: player.shuffle(),
+        crossfade: player.crossfade(),
+        stop_after_current: player.stop_after_current(),
+        time_remaining,
+        vis_mode,
+        has_track: player.entry().is_some(),
+        track_count: player.entries().len(),
+        current_index: player.index(),
+        color_themes,
+        active_theme,
+    }
+}
+
 fn handle_audio_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> bool {
     match cmd {
         Cmd::SetSources(sources) => {
@@ -1047,6 +1205,14 @@ fn handle_audio_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> 
             }
             true
         }
+        Cmd::Play => {
+            player.borrow_mut().play();
+            true
+        }
+        Cmd::Pause => {
+            player.borrow_mut().pause();
+            true
+        }
         Cmd::Stop => {
             player.borrow_mut().stop();
             true
@@ -1059,6 +1225,44 @@ fn handle_audio_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> 
             player.borrow_mut().previous();
             true
         }
+        Cmd::SeekBySeconds(delta_s) => {
+            let mut p = player.borrow_mut();
+            let len = p.length_ms();
+            let pos = p.position_ms();
+            if len > 0 {
+                p.seek_to((pos + delta_s * 1000).clamp(0, len));
+            }
+            true
+        }
+        Cmd::PlayIndex(index) => {
+            let mut p = player.borrow_mut();
+            let count = p.entries().len();
+            if count > 0 {
+                p.play_index(index.min(count - 1));
+            }
+            true
+        }
+        Cmd::PlayUrl(url, title) => {
+            let label = title.unwrap_or_else(|| url.clone());
+            let track = SkinQueueTrack {
+                location: url,
+                title: label,
+                artist: String::new(),
+                length_ms: 0,
+            };
+            apply_queue_tracks(player, &[track], Some(0));
+            true
+        }
+        Cmd::PlaylistAction(op) => {
+            run_playlist_action(player, &op);
+            true
+        }
+        other => handle_rack_and_settings_cmd(data_dir, player, other),
+    }
+}
+
+fn handle_rack_and_settings_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> bool {
+    match cmd {
         Cmd::RackVm(reply) => {
             let _ = reply.send(build_rack_vm(&player.borrow()));
             false
@@ -1087,21 +1291,6 @@ fn handle_audio_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> 
             save_audio_state(data_dir, &p);
             true
         }
-        Cmd::PlayUrl(url, title) => {
-            let label = title.unwrap_or_else(|| url.clone());
-            let track = SkinQueueTrack {
-                location: url,
-                title: label,
-                artist: String::new(),
-                length_ms: 0,
-            };
-            apply_queue_tracks(player, &[track], Some(0));
-            true
-        }
-        Cmd::PlaylistAction(op) => {
-            run_playlist_action(player, &op);
-            true
-        }
         Cmd::CurrentTrackInfo(reply) => {
             let _ = reply.send(build_track_info(&player.borrow()));
             false
@@ -1111,6 +1300,18 @@ fn handle_audio_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> 
             p.set_crossfade(on);
             save_audio_state(data_dir, &p);
             false
+        }
+        Cmd::SetRepeat(on) => {
+            let mut p = player.borrow_mut();
+            p.set_repeat(on);
+            save_audio_state(data_dir, &p);
+            true
+        }
+        Cmd::SetShuffle(on) => {
+            let mut p = player.borrow_mut();
+            p.set_shuffle(on);
+            save_audio_state(data_dir, &p);
+            true
         }
         Cmd::PlaybackFlags(reply) => {
             let p = player.borrow();
@@ -1141,7 +1342,8 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
             Cmd::SetViewport(w, h) => {
                 viewport = (w.max(275), h.max(232));
                 if let Some(s) = skin.as_mut() {
-                    s.set_viewport(viewport.0, viewport.1);
+                    apply_mobile_presentation(s, viewport);
+                    s.refresh();
                 }
             }
             Cmd::SelectSkin(name, reply) => {
@@ -1170,6 +1372,39 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
                     s.refresh();
                 }
                 save_audio_state(data_dir, &player.borrow());
+            }
+            Cmd::MenuState(reply) => {
+                let _ = reply.send(build_menu_state(skin.as_mut(), &player.borrow()));
+            }
+            Cmd::ToggleWindow(container) => {
+                if let Some(s) = skin.as_mut() {
+                    s.toggle_window(&container);
+                    apply_mobile_presentation(s, viewport);
+                    s.refresh();
+                }
+            }
+            Cmd::SelectColorTheme(name) => {
+                if let Some(s) = skin.as_mut() {
+                    s.runtime.select_color_theme(&name);
+                    s.refresh();
+                }
+            }
+            Cmd::SetTimeRemaining(on) => {
+                if let Some(s) = skin.as_mut() {
+                    s.runtime.set_classic_time_remaining(on);
+                    s.refresh();
+                }
+            }
+            Cmd::SetVisMode(mode) => {
+                if let Some(s) = skin.as_mut() {
+                    let m = match mode.as_str() {
+                        "scope" => VisMode::Scope,
+                        "off" => VisMode::Off,
+                        _ => VisMode::Analyzer,
+                    };
+                    s.runtime.set_classic_vis_mode(m);
+                    s.refresh();
+                }
             }
             Cmd::Step(known, reply) => {
                 let result = step_skin(skin.as_mut(), &player, &pending, &known);

@@ -30,6 +30,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Optional landing page when opening [AlpacaPreferencesScreen] directly from a menu entry. */
+enum class PrefsStartPage {
+    ROOT,
+    EFFECTS,
+    ONLINE_SKINS,
+    SKINS,
+}
+
 private sealed interface PrefsRoute {
     data object Root : PrefsRoute
 
@@ -45,8 +53,9 @@ private sealed interface PrefsRoute {
 }
 
 /**
- * Shared 120 Hz Preferences & Music Sources screen in `commonMain`, driven by [MobileCoreBridge]
- * (`core/mobile` in Rust). Runs identically on iOS (Metal) and Android (Vulkan).
+ * Shared 120 Hz Preferences screen in `commonMain`, matching Android's `PreferencesScreen.kt`
+ * hierarchy: Music Sources first (Local Music + configured sources + add), Sound (Effects & EQ,
+ * Crossfade), Look & feel (Skins / Museum, Playback), Plugins, and About Alpaca.
  */
 @Composable
 fun AlpacaPreferencesScreen(
@@ -64,18 +73,30 @@ fun AlpacaPreferencesScreen(
     onImportLuaPlugin: (() -> Unit)? = null,
     rackBridge: DspRackBridge? = null,
     toolsBridge: PlayerToolsBridge? = null,
-    initialEffects: Boolean = false,
+    startPage: PrefsStartPage = PrefsStartPage.ROOT,
 ) {
     val palette = LocalAlpacaPalette.current
     val scope = rememberCoroutineScope()
-    var route by remember(initialEffects) {
-        mutableStateOf<PrefsRoute>(if (initialEffects && rackBridge != null) PrefsRoute.Effects else PrefsRoute.Root)
+    var route by remember(startPage) {
+        mutableStateOf<PrefsRoute>(
+            when (startPage) {
+                PrefsStartPage.EFFECTS -> if (rackBridge != null) PrefsRoute.Effects else PrefsRoute.Root
+                PrefsStartPage.ONLINE_SKINS -> PrefsRoute.OnlineSkins
+                PrefsStartPage.SKINS -> PrefsRoute.Skins
+                PrefsStartPage.ROOT -> PrefsRoute.Root
+            },
+        )
     }
     var sources by remember(bridge) { mutableStateOf(bridge.sourcesVm()) }
     var settings by remember(bridge) { mutableStateOf(bridge.settingsVm()) }
     var installedSkins by remember(museumBridge) { mutableStateOf(museumBridge.installedSkins()) }
     var crossfadeOn by remember(toolsBridge) { mutableStateOf(toolsBridge?.crossfade() ?: false) }
     var aboutOpen by remember { mutableStateOf(false) }
+
+    val activeEffectsCount =
+        remember(rackBridge, route) {
+            rackBridge?.rackEffects()?.count { it.on } ?: 0
+        }
 
     fun send(action: MobileAction) {
         scope.launch {
@@ -95,22 +116,25 @@ fun AlpacaPreferencesScreen(
             PrefsRoute.Root -> "Preferences"
             PrefsRoute.Skins -> "Skins"
             PrefsRoute.OnlineSkins -> "Online Skins Museum"
-            PrefsRoute.Effects -> "Effects & EQ"
-            PrefsRoute.Sources -> "Music Sources"
+            PrefsRoute.Effects -> "Effects"
+            PrefsRoute.Sources -> "Add a Source"
             is PrefsRoute.SourceDetail -> sources.added.firstOrNull { it.id == r.id }?.name ?: "Music Source"
         }
 
     fun goBack() {
+        val leavingDirect =
+            (startPage == PrefsStartPage.ONLINE_SKINS && route == PrefsRoute.OnlineSkins) ||
+                (startPage == PrefsStartPage.EFFECTS && route == PrefsRoute.Effects)
+        if (leavingDirect || route == PrefsRoute.Root) {
+            onClose()
+            return
+        }
         route =
             when (route) {
-                PrefsRoute.Root -> {
-                    onClose()
-                    PrefsRoute.Root
-                }
-
+                PrefsRoute.Root -> PrefsRoute.Root
                 PrefsRoute.Skins, PrefsRoute.Sources, PrefsRoute.Effects -> PrefsRoute.Root
                 PrefsRoute.OnlineSkins -> PrefsRoute.Skins
-                is PrefsRoute.SourceDetail -> PrefsRoute.Sources
+                is PrefsRoute.SourceDetail -> PrefsRoute.Root
             }
     }
 
@@ -175,168 +199,18 @@ fun AlpacaPreferencesScreen(
                 ) {
                     when (active) {
                         PrefsRoute.Root -> {
-                            AlpacaPrefsSection("Player")
+                            // Matches Android PreferencesScreen.kt: Music Sources come first!
+                            AlpacaPrefsSection("Music Sources")
                             AlpacaPrefsGroup {
-                                AlpacaPrefsNavRow(
-                                    title = "Skins",
-                                    summary = activeSkinLabel,
-                                    tag = "prefs.open.skins",
-                                    selected = false,
-                                    onClick = { route = PrefsRoute.Skins },
-                                )
-                                if (rackBridge != null) {
+                                if (onImportLocalMusic != null) {
                                     AlpacaPrefsNavRow(
-                                        title = "Effects & EQ",
-                                        summary = "11 DSP effects & 10-band EQ presets",
-                                        tag = "prefs.open.effects",
+                                        title = "This Phone",
+                                        summary = "Import audio files or folders from Files",
+                                        tag = "prefs.import.local_music",
                                         selected = false,
-                                        onClick = { route = PrefsRoute.Effects },
+                                        onClick = onImportLocalMusic,
                                     )
                                 }
-                            AlpacaPrefsNavRow(
-                                title = "Music Sources",
-                                summary =
-                                    if (sources.added.isEmpty()) {
-                                        "Add built-in music servers"
-                                    } else {
-                                        "${sources.added.size} configured"
-                                    },
-                                tag = "prefs.open.sources",
-                                selected = false,
-                                onClick = { route = PrefsRoute.Sources },
-                            )
-                            if (onImportLocalMusic != null) {
-                                AlpacaPrefsNavRow(
-                                    title = "Local Music",
-                                    summary = "Import audio files or folders from Files",
-                                    tag = "prefs.import.local_music",
-                                    selected = false,
-                                    onClick = onImportLocalMusic,
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-                        AlpacaPrefsSection("Playback")
-                        AlpacaPrefsGroup {
-                            AlpacaPrefsSwitchRow(
-                                title = "Shuffle",
-                                summary = "Play tracks in random order",
-                                checked = settings.shuffle,
-                                tag = "prefs.shuffle",
-                                onChange = { on -> send(MobileAction.SetSetting("shuffle", on.toString())) },
-                            )
-                            if (toolsBridge != null) {
-                                AlpacaPrefsSwitchRow(
-                                    title = "Crossfade",
-                                    summary = "Smoothly blend between consecutive tracks",
-                                    checked = crossfadeOn,
-                                    tag = "prefs.crossfade",
-                                    onChange = { on ->
-                                        crossfadeOn = on
-                                        toolsBridge.setCrossfade(on)
-                                    },
-                                )
-                            }
-                        }
-
-                        if (onImportLuaPlugin != null) {
-                            Spacer(Modifier.height(12.dp))
-                            AlpacaPrefsSection("Plugins")
-                            AlpacaPrefsGroup {
-                                AlpacaPrefsNavRow(
-                                    title = "Import DSP Plugin (.lua)",
-                                    summary = "Load a custom Lua effect into the Effects Rack",
-                                    tag = "prefs.import.lua_plugin",
-                                    selected = false,
-                                    onClick = onImportLuaPlugin,
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-                        AlpacaPrefsSection("About")
-                        AlpacaPrefsGroup {
-                            AlpacaPrefsNavRow(
-                                title = "About Alpaca",
-                                summary = "Version, license & shared Rust engine",
-                                tag = "prefs.open.about",
-                                selected = false,
-                                onClick = { aboutOpen = true },
-                            )
-                        }
-                    }
-
-                    PrefsRoute.Skins -> {
-                        AlpacaPrefsSection("Online Museum")
-                        AlpacaPrefsGroup {
-                            AlpacaPrefsNavRow(
-                                title = "Browse Online Skins Museum",
-                                summary = "Search & install 100,000+ classic Winamp skins",
-                                tag = "prefs.open.online_skins",
-                                selected = false,
-                                onClick = { route = PrefsRoute.OnlineSkins },
-                            )
-                            if (onImportSkinFile != null) {
-                                AlpacaPrefsNavRow(
-                                    title = "Import Skin File (.wsz / .wal)",
-                                    summary = "Load a Classic or Modern skin from Files",
-                                    tag = "prefs.import.skin_file",
-                                    selected = false,
-                                    onClick = onImportSkinFile,
-                                )
-                            }
-                        }
-
-                        if (installedSkins.isNotEmpty()) {
-                            Spacer(Modifier.height(12.dp))
-                            AlpacaPrefsSection("Installed Skins")
-                            AlpacaPrefsGroup {
-                                installedSkins.forEach { skin ->
-                                    AlpacaPrefsRadioRow(
-                                        title = skin.name,
-                                        summary = skin.filename,
-                                        selected = currentSkin == skin.id,
-                                        tag = "prefs.skin.${skin.md5}",
-                                        onSelect = { onSelectSkin(skin.id) },
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-                        AlpacaPrefsSection("Built-in Skins")
-                        AlpacaPrefsGroup {
-                            AlpacaPrefsRadioRow(
-                                title = "Walkit Classic",
-                                summary = "Classic Winamp 2.x stacked skin",
-                                selected = currentSkin == "classic",
-                                tag = "prefs.skin.classic",
-                                onSelect = { onSelectSkin("classic") },
-                            )
-                            AlpacaPrefsRadioRow(
-                                title = "Walkit Modern",
-                                summary = "Modern Winamp 3/5 WAL skin",
-                                selected = currentSkin == "modern",
-                                tag = "prefs.skin.modern",
-                                onSelect = { onSelectSkin("modern") },
-                            )
-                        }
-                    }
-
-                    PrefsRoute.OnlineSkins, PrefsRoute.Effects -> Unit
-
-                    PrefsRoute.Sources -> {
-                        AlpacaPrefsSection("Configured")
-                        if (sources.added.isEmpty()) {
-                            Text(
-                                text = "No music sources added yet.",
-                                color = palette.dim,
-                                fontSize = AlpacaTokens.Type.rowSubtitle,
-                                modifier = Modifier.padding(vertical = 8.dp),
-                            )
-                        } else {
-                            AlpacaPrefsGroup {
                                 sources.added.forEach { src ->
                                     AlpacaPrefsNavRow(
                                         title = src.name,
@@ -346,60 +220,205 @@ fun AlpacaPreferencesScreen(
                                         onClick = { route = PrefsRoute.SourceDetail(src.id) },
                                     )
                                 }
-                            }
-                        }
-
-                        if (sources.addable.isNotEmpty()) {
-                            Spacer(Modifier.height(12.dp))
-                            AlpacaPrefsSection("Add a Source")
-                            AlpacaPrefsGroup {
-                                sources.addable.forEach { item ->
+                                if (sources.addable.isNotEmpty()) {
                                     AlpacaPrefsNavRow(
-                                        title = item.name,
-                                        summary = "",
-                                        tag = "prefs.add.${item.id}",
+                                        title = "Add a Source",
+                                        summary = sources.addable.joinToString(", ") { it.name },
+                                        tag = "prefs.open.sources",
                                         selected = false,
-                                        onClick = {
-                                            send(MobileAction.AddSource(item.id))
-                                            route = PrefsRoute.SourceDetail(item.id)
-                                        },
+                                        onClick = { route = PrefsRoute.Sources },
                                     )
                                 }
                             }
-                        }
-                    }
 
-                    is PrefsRoute.SourceDetail -> {
-                        val src = sources.added.firstOrNull { it.id == active.id }
-                        if (src != null) {
-                            BuiltinSourceSettingsContent(
-                                signedIn = src.signedIn,
-                                accountName = src.accountName,
-                                fields = src.signInFields,
-                                settings = src.settings,
-                                busy = false,
-                                statusNote = null,
-                                error = null,
-                                onFormSignIn = { pairs ->
-                                    send(
-                                        MobileAction.SignInForm(
-                                            id = src.id,
-                                            fields = pairs.map { (k, v) -> listOf(k, v) },
-                                        ),
+                            Spacer(Modifier.height(12.dp))
+                            AlpacaPrefsSection("Sound")
+                            AlpacaPrefsGroup {
+                                if (rackBridge != null) {
+                                    AlpacaPrefsNavRow(
+                                        title = "Effects",
+                                        summary =
+                                            if (activeEffectsCount > 0) {
+                                                "$activeEffectsCount active · 10-band EQ presets"
+                                            } else {
+                                                "Off · 11 DSP effects & EQ presets"
+                                            },
+                                        tag = "prefs.open.effects",
+                                        selected = false,
+                                        onClick = { route = PrefsRoute.Effects },
                                     )
-                                },
-                                onFlowSignInStart = {},
-                                onFlowSignInCancel = {},
-                                onSignOut = { send(MobileAction.SignOut(src.id)) },
-                                onSetSetting = { key, value -> send(MobileAction.SetSourceSetting(src.id, key, value)) },
-                                onRemove = {
-                                    send(MobileAction.RemoveSource(src.id))
-                                    route = PrefsRoute.Sources
-                                },
-                            )
+                                }
+                                if (toolsBridge != null) {
+                                    AlpacaPrefsSwitchRow(
+                                        title = "Crossfade",
+                                        summary = "Smoothly blend between consecutive tracks",
+                                        checked = crossfadeOn,
+                                        tag = "prefs.crossfade",
+                                        onChange = { on ->
+                                            crossfadeOn = on
+                                            toolsBridge.setCrossfade(on)
+                                        },
+                                    )
+                                }
+                                if (onImportLuaPlugin != null) {
+                                    AlpacaPrefsNavRow(
+                                        title = "Installed Plug-ins",
+                                        summary = "Import a custom Lua DSP effect (.lua)",
+                                        tag = "prefs.import.lua_plugin",
+                                        selected = false,
+                                        onClick = onImportLuaPlugin,
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(12.dp))
+                            AlpacaPrefsSection("Look & feel")
+                            AlpacaPrefsGroup {
+                                AlpacaPrefsNavRow(
+                                    title = "Player & Skins",
+                                    summary = activeSkinLabel,
+                                    tag = "prefs.open.skins",
+                                    selected = false,
+                                    onClick = { route = PrefsRoute.Skins },
+                                )
+                                AlpacaPrefsSwitchRow(
+                                    title = "Shuffle",
+                                    summary = "Play tracks in random order",
+                                    checked = settings.shuffle,
+                                    tag = "prefs.shuffle",
+                                    onChange = { on -> send(MobileAction.SetSetting("shuffle", on.toString())) },
+                                )
+                            }
+
+                            Spacer(Modifier.height(12.dp))
+                            AlpacaPrefsGroup {
+                                AlpacaPrefsNavRow(
+                                    title = "About Alpaca",
+                                    summary = "Version, license & shared Rust engine",
+                                    tag = "prefs.open.about",
+                                    selected = false,
+                                    onClick = { aboutOpen = true },
+                                )
+                            }
                         }
+
+                        PrefsRoute.Skins -> {
+                            AlpacaPrefsSection("Online Museum")
+                            AlpacaPrefsGroup {
+                                AlpacaPrefsNavRow(
+                                    title = "Get more skins…",
+                                    summary = "Browse 100,000+ skins in the Winamp Skin Museum",
+                                    tag = "prefs.open.online_skins",
+                                    selected = false,
+                                    onClick = { route = PrefsRoute.OnlineSkins },
+                                )
+                                if (onImportSkinFile != null) {
+                                    AlpacaPrefsNavRow(
+                                        title = "Load skin…",
+                                        summary = "Import a .wsz or .wal archive from Files",
+                                        tag = "prefs.import.skin_file",
+                                        selected = false,
+                                        onClick = onImportSkinFile,
+                                    )
+                                }
+                            }
+
+                            if (installedSkins.isNotEmpty()) {
+                                Spacer(Modifier.height(12.dp))
+                                AlpacaPrefsSection("Installed Skins")
+                                AlpacaPrefsGroup {
+                                    installedSkins.forEach { skin ->
+                                        AlpacaPrefsRadioRow(
+                                            title = skin.name,
+                                            summary = skin.filename,
+                                            selected = currentSkin == skin.id,
+                                            tag = "prefs.skin.${skin.md5}",
+                                            onSelect = { onSelectSkin(skin.id) },
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(12.dp))
+                            AlpacaPrefsSection("Built-in Skins")
+                            AlpacaPrefsGroup {
+                                AlpacaPrefsRadioRow(
+                                    title = "Walkit Classic",
+                                    summary = "Classic Winamp 2.x stacked skin",
+                                    selected = currentSkin == "classic",
+                                    tag = "prefs.skin.classic",
+                                    onSelect = { onSelectSkin("classic") },
+                                )
+                                AlpacaPrefsRadioRow(
+                                    title = "Walkit Modern",
+                                    summary = "Modern Winamp 3/5 WAL skin",
+                                    selected = currentSkin == "modern",
+                                    tag = "prefs.skin.modern",
+                                    onSelect = { onSelectSkin("modern") },
+                                )
+                            }
+                        }
+
+                        PrefsRoute.Sources -> {
+                            AlpacaPrefsSection("Available Music Sources")
+                            if (sources.addable.isEmpty()) {
+                                Text(
+                                    text = "All built-in music sources are already added.",
+                                    color = palette.dim,
+                                    fontSize = AlpacaTokens.Type.rowSubtitle,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                )
+                            } else {
+                                AlpacaPrefsGroup {
+                                    sources.addable.forEach { item ->
+                                        AlpacaPrefsNavRow(
+                                            title = item.name,
+                                            summary = "Tap to configure",
+                                            tag = "prefs.add.${item.id}",
+                                            selected = false,
+                                            onClick = {
+                                                send(MobileAction.AddSource(item.id))
+                                                route = PrefsRoute.SourceDetail(item.id)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        is PrefsRoute.SourceDetail -> {
+                            val src = sources.added.firstOrNull { it.id == active.id }
+                            if (src != null) {
+                                BuiltinSourceSettingsContent(
+                                    signedIn = src.signedIn,
+                                    accountName = src.accountName,
+                                    fields = src.signInFields,
+                                    settings = src.settings,
+                                    busy = false,
+                                    statusNote = null,
+                                    error = null,
+                                    onFormSignIn = { pairs ->
+                                        send(
+                                            MobileAction.SignInForm(
+                                                id = src.id,
+                                                fields = pairs.map { (k, v) -> listOf(k, v) },
+                                            ),
+                                        )
+                                    },
+                                    onFlowSignInStart = {},
+                                    onFlowSignInCancel = {},
+                                    onSignOut = { send(MobileAction.SignOut(src.id)) },
+                                    onSetSetting = { key, value -> send(MobileAction.SetSourceSetting(src.id, key, value)) },
+                                    onRemove = {
+                                        send(MobileAction.RemoveSource(src.id))
+                                        route = PrefsRoute.Root
+                                    },
+                                )
+                            }
+                        }
+
+                        PrefsRoute.OnlineSkins, PrefsRoute.Effects -> Unit
                     }
-                }
                 }
             }
         }

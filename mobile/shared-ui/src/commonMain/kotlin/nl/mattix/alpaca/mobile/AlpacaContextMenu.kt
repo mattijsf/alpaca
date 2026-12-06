@@ -1,0 +1,526 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package nl.mattix.alpaca.mobile
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** Live Winamp menu & window state returned by Rust `AlpacaSkinSession.menu_state_json`. */
+@Serializable
+data class SkinMenuStateVm(
+    val classic: Boolean = true,
+    @SerialName("pl_open") val plOpen: Boolean = true,
+    @SerialName("eq_open") val eqOpen: Boolean = true,
+    val repeat: Boolean = false,
+    val shuffle: Boolean = false,
+    val crossfade: Boolean = false,
+    @SerialName("stop_after_current") val stopAfterCurrent: Boolean = false,
+    @SerialName("time_remaining") val timeRemaining: Boolean = false,
+    @SerialName("vis_mode") val visMode: String = "analyzer",
+    @SerialName("has_track") val hasTrack: Boolean = false,
+    @SerialName("track_count") val trackCount: Int = 0,
+    @SerialName("current_index") val currentIndex: Int = 0,
+    @SerialName("color_themes") val colorThemes: List<String> = emptyList(),
+    @SerialName("active_theme") val activeTheme: String? = null,
+)
+
+/** One entry in a shared hierarchical Winamp context menu (mirrors Android `AmpMenuItem`). */
+sealed interface AlpacaMenuNode {
+    data class Action(
+        val label: String,
+        val enabled: Boolean = true,
+        val checked: Boolean = false,
+        val onClick: () -> Unit,
+    ) : AlpacaMenuNode
+
+    data class Submenu(
+        val label: String,
+        val items: List<AlpacaMenuNode>,
+        val enabled: Boolean = true,
+    ) : AlpacaMenuNode
+
+    data object Divider : AlpacaMenuNode
+}
+
+/** A complete context menu popup anchored at [anchorPx]. */
+data class AlpacaPopupMenu(
+    val title: String,
+    val items: List<AlpacaMenuNode>,
+    val anchorPx: IntOffset,
+)
+
+/**
+ * Shared hierarchical Winamp context menu (lifted directly from Android `AmpContextMenu`):
+ * - In-place cascading submenus with `‹ Title` back header
+ * - Blue `✓` checkmarks and semi-bold labels for active toggles
+ * - Proper dimmed disabled rows
+ * - `›` right-aligned submenu chevrons and hairline dividers
+ * - Anchored directly at the button/touch that opened it
+ */
+@Composable
+fun AlpacaContextMenuPopup(
+    menu: AlpacaPopupMenu,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var path by remember(menu) { mutableStateOf(emptyList<AlpacaMenuNode.Submenu>()) }
+    Box(
+        modifier =
+            modifier
+                .offset { menu.anchorPx }
+                .size(1.dp),
+    ) {
+        AlpacaMenu(
+            expanded = true,
+            onDismissRequest = onDismiss,
+        ) {
+            val palette = LocalAlpacaPalette.current
+            val open = path.lastOrNull()
+            if (open != null) {
+                ContextMenuRow(
+                    label = open.label,
+                    leading = "‹",
+                    emphasized = true,
+                    onClick = { path = path.dropLast(1) },
+                )
+                HorizontalDivider(color = palette.edge.copy(alpha = 0.6f))
+            }
+            val items = open?.items ?: menu.items
+            items.forEach { item ->
+                when (item) {
+                    is AlpacaMenuNode.Action -> {
+                        ContextMenuRow(
+                            label = item.label,
+                            enabled = item.enabled,
+                            leading = if (item.checked) "\u2713" else null,
+                            checked = item.checked,
+                            onClick = {
+                                item.onClick()
+                                onDismiss()
+                            },
+                        )
+                    }
+
+                    is AlpacaMenuNode.Submenu -> {
+                        ContextMenuRow(
+                            label = item.label,
+                            enabled = item.enabled,
+                            trailing = "›",
+                            onClick = { path = path + item },
+                        )
+                    }
+
+                    AlpacaMenuNode.Divider -> {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 4.dp),
+                            color = palette.edge.copy(alpha = 0.6f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContextMenuRow(
+    label: String,
+    enabled: Boolean = true,
+    leading: String? = null,
+    trailing: String? = null,
+    emphasized: Boolean = false,
+    checked: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val palette = LocalAlpacaPalette.current
+    val color =
+        when {
+            !enabled -> palette.dim.copy(alpha = 0.45f)
+            checked -> palette.accent
+            else -> palette.text
+        }
+    val weight = if (emphasized || checked) FontWeight.SemiBold else FontWeight.Normal
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .widthIn(min = 216.dp)
+                .heightIn(min = 44.dp)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            Text(
+                text = leading,
+                color = color,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.width(22.dp),
+            )
+        }
+        Text(
+            text = label,
+            color = color,
+            fontSize = 15.sp,
+            fontWeight = weight,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailing != null) {
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = trailing,
+                color = palette.dim,
+                fontSize = 16.sp,
+            )
+        }
+    }
+}
+
+/** Callbacks backing the authentic Winamp / Alpaca Android hierarchical main menu. */
+interface MainMenuActions {
+    fun openFiles()
+
+    fun openUrl()
+
+    fun openTrackInfo()
+
+    fun openBookmarks()
+
+    fun addCurrentBookmark()
+
+    fun playBookmark(
+        url: String,
+        title: String,
+    )
+
+    fun toggleWindow(container: String)
+
+    fun toggleLibrary()
+
+    fun openPreferences()
+
+    fun openEffects()
+
+    fun openMuseum()
+
+    fun importSkinFile()
+
+    fun selectSkin(id: String)
+
+    fun selectColorTheme(name: String)
+
+    fun setTimeRemaining(on: Boolean)
+
+    fun setVisMode(mode: String)
+
+    fun setRepeat(on: Boolean)
+
+    fun setShuffle(on: Boolean)
+
+    fun previous()
+
+    fun play()
+
+    fun pause()
+
+    fun stop()
+
+    fun next()
+
+    fun toggleStopAfterCurrent()
+
+    fun seekBySeconds(deltaS: Int)
+
+    fun playIndex(index: Int)
+
+    fun openAbout()
+}
+
+/**
+ * Builds the exact Winamp / Alpaca Android Main Menu hierarchy (`MainMenu.kt`), or one section
+ * (`"wa5:options"` / `"wa5:play"`) when invoked from a modern skin menu bar.
+ */
+fun buildAlpacaMainMenu(
+    state: SkinMenuStateVm,
+    currentSkin: String,
+    installedSkins: List<InstalledSkinVm>,
+    bookmarks: List<BookmarkVm>,
+    libraryOpen: Boolean,
+    section: String?,
+    anchorPx: IntOffset,
+    actions: MainMenuActions,
+): AlpacaPopupMenu {
+    val skins = buildSkinsSubmenuItems(state, currentSkin, installedSkins, actions)
+    val options = buildOptionsSubmenuItems(state, skins, actions)
+    val playback = buildPlaybackSubmenuItems(state, actions)
+    val vis = buildVisSubmenuItems(state, actions)
+
+    when (section?.lowercase()) {
+        "wa5:options", "options" -> return AlpacaPopupMenu("Options", options, anchorPx)
+        "wa5:play", "playback" -> return AlpacaPopupMenu("Playback", playback, anchorPx)
+    }
+
+    val bookmarkPlayItems =
+        if (bookmarks.isEmpty()) {
+            listOf(AlpacaMenuNode.Action("No bookmarks yet", enabled = false) {})
+        } else {
+            bookmarks.map { bm ->
+                AlpacaMenuNode.Action(bm.title) { actions.playBookmark(bm.location, bm.title) }
+            }
+        }
+
+    val bookmarksMenu =
+        buildList {
+            add(
+                AlpacaMenuNode.Action(
+                    label = "Add current as bookmark",
+                    enabled = state.hasTrack,
+                    onClick = actions::addCurrentBookmark,
+                ),
+            )
+            add(AlpacaMenuNode.Action("Edit bookmarks…", onClick = actions::openBookmarks))
+            if (bookmarks.isNotEmpty()) {
+                add(AlpacaMenuNode.Divider)
+                addAll(bookmarkPlayItems)
+            }
+        }
+
+    val playMenu =
+        listOf(
+            AlpacaMenuNode.Action("File / Folder…", onClick = actions::openFiles),
+            AlpacaMenuNode.Action("URL…", onClick = actions::openUrl),
+            AlpacaMenuNode.Divider,
+            AlpacaMenuNode.Submenu("Bookmark", bookmarkPlayItems),
+        )
+
+    val root =
+        listOf(
+            AlpacaMenuNode.Submenu("Play", playMenu),
+            AlpacaMenuNode.Action("View file info", enabled = state.hasTrack, onClick = actions::openTrackInfo),
+            AlpacaMenuNode.Submenu("Bookmarks", bookmarksMenu),
+            AlpacaMenuNode.Divider,
+            AlpacaMenuNode.Action(
+                label = "Playlist Editor",
+                enabled = state.classic,
+                checked = state.classic && state.plOpen,
+                onClick = { actions.toggleWindow("pledit") },
+            ),
+            AlpacaMenuNode.Action(
+                label = "Equalizer",
+                enabled = state.classic,
+                checked = state.classic && state.eqOpen,
+                onClick = { actions.toggleWindow("equalizer") },
+            ),
+            AlpacaMenuNode.Action(
+                label = "Media Library",
+                checked = libraryOpen,
+                onClick = actions::toggleLibrary,
+            ),
+            AlpacaMenuNode.Divider,
+            AlpacaMenuNode.Submenu("Options", options),
+            AlpacaMenuNode.Submenu("Playback", playback),
+            AlpacaMenuNode.Submenu("Visualization", vis),
+            AlpacaMenuNode.Submenu("Skins", skins),
+            AlpacaMenuNode.Divider,
+            AlpacaMenuNode.Action("About Alpaca…", onClick = actions::openAbout),
+        )
+
+    return AlpacaPopupMenu("Alpaca", root, anchorPx)
+}
+
+fun buildVisSubmenuItems(
+    state: SkinMenuStateVm,
+    actions: MainMenuActions,
+): List<AlpacaMenuNode> =
+    listOf(
+        AlpacaMenuNode.Action(
+            label = "Spectrum Analyzer",
+            enabled = state.classic,
+            checked = state.classic && state.visMode == "analyzer",
+            onClick = { actions.setVisMode("analyzer") },
+        ),
+        AlpacaMenuNode.Action(
+            label = "Oscilloscope",
+            enabled = state.classic,
+            checked = state.classic && state.visMode == "scope",
+            onClick = { actions.setVisMode("scope") },
+        ),
+        AlpacaMenuNode.Action(
+            label = "Off",
+            enabled = state.classic,
+            checked = state.classic && state.visMode == "off",
+            onClick = { actions.setVisMode("off") },
+        ),
+    )
+
+private fun buildSkinsSubmenuItems(
+    state: SkinMenuStateVm,
+    currentSkin: String,
+    installedSkins: List<InstalledSkinVm>,
+    actions: MainMenuActions,
+): List<AlpacaMenuNode> =
+    buildList {
+        add(AlpacaMenuNode.Action("Load skin…", onClick = actions::importSkinFile))
+        if (state.colorThemes.size >= 2) {
+            add(
+                AlpacaMenuNode.Submenu(
+                    label = "Color Themes",
+                    items =
+                        state.colorThemes.map { name ->
+                            AlpacaMenuNode.Action(
+                                label = name.take(128),
+                                checked = name.equals(state.activeTheme, ignoreCase = true),
+                                onClick = { actions.selectColorTheme(name) },
+                            )
+                        },
+                ),
+            )
+        }
+        add(AlpacaMenuNode.Divider)
+        add(
+            AlpacaMenuNode.Action(
+                label = "Walkit Classic",
+                checked = currentSkin == "classic",
+                onClick = { actions.selectSkin("classic") },
+            ),
+        )
+        add(
+            AlpacaMenuNode.Action(
+                label = "Walkit Modern",
+                checked = currentSkin == "modern",
+                onClick = { actions.selectSkin("modern") },
+            ),
+        )
+        add(AlpacaMenuNode.Action("Get more skins…", onClick = actions::openMuseum))
+        if (installedSkins.isNotEmpty()) {
+            add(AlpacaMenuNode.Divider)
+            installedSkins.forEach { skin ->
+                add(
+                    AlpacaMenuNode.Action(
+                        label = skin.name,
+                        checked = currentSkin == skin.id,
+                        onClick = { actions.selectSkin(skin.id) },
+                    ),
+                )
+            }
+        }
+    }
+
+private fun buildOptionsSubmenuItems(
+    state: SkinMenuStateVm,
+    skins: List<AlpacaMenuNode>,
+    actions: MainMenuActions,
+): List<AlpacaMenuNode> =
+    listOf(
+        AlpacaMenuNode.Action("Preferences…", onClick = actions::openPreferences),
+        AlpacaMenuNode.Action("Effects…", onClick = actions::openEffects),
+        AlpacaMenuNode.Submenu("Skins", skins),
+        AlpacaMenuNode.Divider,
+        AlpacaMenuNode.Action(
+            label = "Time elapsed",
+            enabled = state.classic,
+            checked = state.classic && !state.timeRemaining,
+            onClick = { actions.setTimeRemaining(false) },
+        ),
+        AlpacaMenuNode.Action(
+            label = "Time remaining",
+            enabled = state.classic,
+            checked = state.classic && state.timeRemaining,
+            onClick = { actions.setTimeRemaining(true) },
+        ),
+        AlpacaMenuNode.Divider,
+        AlpacaMenuNode.Action("Repeat", checked = state.repeat, onClick = { actions.setRepeat(!state.repeat) }),
+        AlpacaMenuNode.Action("Shuffle", checked = state.shuffle, onClick = { actions.setShuffle(!state.shuffle) }),
+    )
+
+private fun buildPlaybackSubmenuItems(
+    state: SkinMenuStateVm,
+    actions: MainMenuActions,
+): List<AlpacaMenuNode> =
+    listOf(
+        AlpacaMenuNode.Action("Previous", onClick = actions::previous),
+        AlpacaMenuNode.Action("Play", onClick = actions::play),
+        AlpacaMenuNode.Action("Pause", onClick = actions::pause),
+        AlpacaMenuNode.Action("Stop", onClick = actions::stop),
+        AlpacaMenuNode.Action("Next", onClick = actions::next),
+        AlpacaMenuNode.Divider,
+        AlpacaMenuNode.Action(
+            label = "Stop after current",
+            checked = state.stopAfterCurrent,
+            onClick = actions::toggleStopAfterCurrent,
+        ),
+        AlpacaMenuNode.Divider,
+        AlpacaMenuNode.Action("Back 5 seconds", enabled = state.hasTrack) { actions.seekBySeconds(-5) },
+        AlpacaMenuNode.Action("Fwd 5 seconds", enabled = state.hasTrack) { actions.seekBySeconds(5) },
+        AlpacaMenuNode.Divider,
+        AlpacaMenuNode.Action("Start of list", enabled = state.trackCount > 0) { actions.playIndex(0) },
+        AlpacaMenuNode.Action("10 tracks back", enabled = state.trackCount > 0) {
+            actions.playIndex((state.currentIndex - 10).coerceAtLeast(0))
+        },
+    )
+
+/** Builds the Equalizer `PRESETS` button popup menu anchored at [anchorPx]. */
+fun buildEqPresetsMenu(
+    presets: List<EqPresetVm>,
+    anchorPx: IntOffset,
+    onApply: (Int?) -> Unit,
+): AlpacaPopupMenu =
+    AlpacaPopupMenu(
+        title = "EQ Presets",
+        items =
+            buildList {
+                add(AlpacaMenuNode.Action("Flat (Reset)") { onApply(null) })
+                add(AlpacaMenuNode.Divider)
+                presets.forEach { preset ->
+                    add(AlpacaMenuNode.Action(preset.name) { onApply(preset.index) })
+                }
+            },
+        anchorPx = anchorPx,
+    )
+
+/** Builds the Playlist `MISC -> Sort list` popup menu anchored at [anchorPx]. */
+fun buildPlaylistSortMenu(
+    anchorPx: IntOffset,
+    onOp: (String) -> Unit,
+): AlpacaPopupMenu =
+    AlpacaPopupMenu(
+        title = "Sort List",
+        items =
+            listOf(
+                AlpacaMenuNode.Action("Sort list by title") { onOp("sort_title") },
+                AlpacaMenuNode.Divider,
+                AlpacaMenuNode.Action("Reverse list") { onOp("reverse") },
+                AlpacaMenuNode.Action("Randomize list") { onOp("randomize") },
+                AlpacaMenuNode.Divider,
+                AlpacaMenuNode.Action("Remove duplicate entries") { onOp("remove_duplicates") },
+            ),
+        anchorPx = anchorPx,
+    )
