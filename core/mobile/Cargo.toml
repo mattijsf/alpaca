@@ -9,11 +9,13 @@ rust-version.workspace = true
 
 [dependencies]
 alpaca-library = { workspace = true }
+alpaca-skin = { workspace = true }
 alpaca-sources = { workspace = true }
 alpaca-sources-builtin = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
+walkit = { workspace = true }
 
 [dev-dependencies]
 alpaca-scratch = { workspace = true }

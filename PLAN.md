@@ -981,6 +981,13 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, added the cross-platform `walkit` Winamp skin host to `core/mobile`
+  (`skin_host.rs`) and `core/mobile-ffi` (`AlpacaSkinSession` via UniFFI) with docked
+  mobile stack mode (`free_windows = false`, `doublesize = true`, `touch_slop = 6`),
+  built shared `AlpacaSkinPlayerScreen.kt` and `AlpacaPreferencesScreen.kt` in
+  `mobile/shared-ui` (`commonMain`), wired both into `apps/ios`, and upgraded
+  `tools/ios-sim-remote.py` to 30 FPS raw BGRA→`ffmpeg` over WebSocket.
+
 - 2026-12-06, scaffolded the thin iOS shell (`apps/ios`, `tools/build-ios.sh`,
   `mobile/shared-ui/src/iosMain/kotlin/nl/mattix/alpaca/mobile/AlpacaIosHost.kt`) linking
   `AlpacaMobileFFI.xcframework` (Rust UniFFI) and `AlpacaSharedUI.xcframework` (Compose

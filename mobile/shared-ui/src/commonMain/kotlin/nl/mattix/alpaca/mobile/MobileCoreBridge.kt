@@ -67,3 +67,10 @@ fun interface CoverLoader {
 
 /** Decodes encoded PNG/JPEG/WebP bytes into a GPU-ready [ImageBitmap]. */
 expect fun decodeImageBitmap(bytes: ByteArray): ImageBitmap?
+
+/** Wraps premultiplied BGRA8888 pixels from `alpaca-skin` into a GPU-ready [ImageBitmap]. */
+expect fun bgraToImageBitmap(
+    bgra: ByteArray,
+    width: Int,
+    height: Int,
+): ImageBitmap?

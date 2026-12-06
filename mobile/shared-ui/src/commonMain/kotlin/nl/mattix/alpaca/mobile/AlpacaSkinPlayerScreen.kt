@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package nl.mattix.alpaca.mobile
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.delay
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** One rendered window from `alpaca-skin` (`walkit`). */
+data class SkinWindowVm(
+    val id: Int,
+    val x: Int,
+    val y: Int,
+    val width: Int,
+    val height: Int,
+    val generation: Long,
+    val bgra: ByteArray?,
+)
+
+/** Action emitted by a button or menu inside the Winamp skin. */
+data class SkinActionVm(
+    val name: String,
+    val param: String?,
+)
+
+/** Snapshot returned by [SkinBridge.step]. */
+data class SkinStepVm(
+    val windows: List<SkinWindowVm>,
+    val nextDueMs: Long,
+    val actions: List<SkinActionVm>,
+)
+
+/** Platform-neutral bridge to Rust `AlpacaSkinSession` (UniFFI on Android and iOS). */
+interface SkinBridge {
+    fun setViewport(
+        width: Int,
+        height: Int,
+    )
+
+    fun selectSkin(name: String)
+
+    fun pointerDown(
+        x: Int,
+        y: Int,
+    )
+
+    fun pointerMove(
+        x: Int,
+        y: Int,
+    )
+
+    fun pointerUp(
+        x: Int,
+        y: Int,
+    )
+
+    fun step(
+        knownIds: List<Int>,
+        knownGenerations: List<Long>,
+    ): SkinStepVm
+}
+
+private data class CachedWindow(
+    val id: Int,
+    val x: Int,
+    val y: Int,
+    val width: Int,
+    val height: Int,
+    val generation: Long,
+    val bitmap: ImageBitmap,
+)
+
+/**
+ * Shared 120 Hz GPU Winamp skin player rendered from `walkit` (`alpaca-skin`) onto a Compose
+ * `Canvas` with crisp nearest-neighbor scaling (`FilterQuality.None`).
+ *
+ * Runs identically on iOS (Metal) and Android (Vulkan) from `commonMain`.
+ */
+@Composable
+fun AlpacaSkinPlayerScreen(
+    skinBridge: SkinBridge,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    onAction: (SkinActionVm) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalAlpacaPalette.current
+    val density = LocalDensity.current
+    val cache = remember(skinBridge) { LinkedHashMap<Int, CachedWindow>() }
+    var windows by remember(skinBridge) { mutableStateOf<List<CachedWindow>>(emptyList()) }
+    var pulse by remember(skinBridge) { mutableIntStateOf(0) }
+
+    fun pollOnce(): Long {
+        val knownIds = ArrayList<Int>(cache.size)
+        val knownGens = ArrayList<Long>(cache.size)
+        cache.forEach { (id, win) ->
+            knownIds.add(id)
+            knownGens.add(win.generation)
+        }
+        val res = skinBridge.step(knownIds, knownGens)
+        val nextList = ArrayList<CachedWindow>(res.windows.size)
+        for (w in res.windows) {
+            val prev = cache[w.id]
+            val bmp =
+                if (w.bgra != null) {
+                    bgraToImageBitmap(w.bgra, w.width, w.height) ?: prev?.bitmap
+                } else {
+                    prev?.bitmap
+                }
+            if (bmp != null) {
+                val entry = CachedWindow(w.id, w.x, w.y, w.width, w.height, w.generation, bmp)
+                cache[w.id] = entry
+                nextList.add(entry)
+            }
+        }
+        windows = nextList
+        res.actions.forEach(onAction)
+        return res.nextDueMs
+    }
+
+    LaunchedEffect(skinBridge, pulse) {
+        while (true) {
+            val due = pollOnce()
+            val waitMs =
+                when {
+                    due < 0L -> 250L
+                    due == 0L -> 16L
+                    else -> min(due, 250L)
+                }
+            delay(waitMs)
+        }
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(palette.window)) {
+        val availW = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val topPx = with(density) { topPadding.toPx() }
+        val bottomPx = with(density) { bottomPadding.toPx() }
+        val availH = (with(density) { maxHeight.toPx() } - topPx - bottomPx).coerceAtLeast(1f)
+
+        val (minX, minY, contentW, contentH) =
+            if (windows.isEmpty()) {
+                Quad(0, 0, 275, 348)
+            } else {
+                var x0 = Int.MAX_VALUE
+                var y0 = Int.MAX_VALUE
+                var x1 = Int.MIN_VALUE
+                var y1 = Int.MIN_VALUE
+                for (w in windows) {
+                    if (w.x < x0) x0 = w.x
+                    if (w.y < y0) y0 = w.y
+                    if (w.x + w.width > x1) x1 = w.x + w.width
+                    if (w.y + w.height > y1) y1 = w.y + w.height
+                }
+                Quad(x0, y0, max(1, x1 - x0), max(1, y1 - y0))
+            }
+
+        // Always fill the full phone width (double-size docked mobile mode) and expand vertically
+        // into the safe area so Main + EQ + Playlist sit edge-to-edge without floating.
+        val scale = (availW / contentW.toFloat()).coerceAtLeast(1f)
+        val originX = (availW - contentW * scale) / 2f - minX * scale
+        val originY = topPx + ((availH - contentH * scale).coerceAtLeast(0f)) / 2f - minY * scale
+
+        LaunchedEffect(availW, availH) {
+            val fitScale = (availW / 275f).coerceAtLeast(1f)
+            val vpH = max(348, (availH / fitScale).roundToInt())
+            skinBridge.setViewport(275, vpH)
+            pulse++
+        }
+
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(skinBridge, scale, originX, originY) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val downX = ((down.position.x - originX) / scale).roundToInt()
+                            val downY = ((down.position.y - originY) / scale).roundToInt()
+                            skinBridge.pointerDown(downX, downY)
+                            pollOnce()
+                            var lastX = downX
+                            var lastY = downY
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull() ?: break
+                                lastX = ((change.position.x - originX) / scale).roundToInt()
+                                lastY = ((change.position.y - originY) / scale).roundToInt()
+                                if (event.type == PointerEventType.Move) {
+                                    skinBridge.pointerMove(lastX, lastY)
+                                    pollOnce()
+                                }
+                                if (!change.pressed) {
+                                    skinBridge.pointerUp(lastX, lastY)
+                                    pollOnce()
+                                    break
+                                }
+                            }
+                        }
+                    },
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                for (w in windows) {
+                    val dstX = (originX + w.x * scale).roundToInt()
+                    val dstY = (originY + w.y * scale).roundToInt()
+                    val dstW = (w.width * scale).roundToInt().coerceAtLeast(1)
+                    val dstH = (w.height * scale).roundToInt().coerceAtLeast(1)
+                    drawImage(
+                        image = w.bitmap,
+                        dstOffset = IntOffset(dstX, dstY),
+                        dstSize = IntSize(dstW, dstH),
+                        filterQuality = FilterQuality.None,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class Quad(
+    val a: Int,
+    val b: Int,
+    val c: Int,
+    val d: Int,
+)
