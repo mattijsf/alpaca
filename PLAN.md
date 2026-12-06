@@ -981,6 +981,11 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, wired authenticated stream resolution (`AVURLAssetHTTPHeaderFieldsKey`),
+  background music-source catalog syncing on launch and after sign-in, and 250 ms live
+  playback clock/title synchronization into the Winamp skin host in `apps/ios`
+  (`IosCoreBridge.swift`, `IosAudioPlayer.swift`, `AlpacaApp.swift`).
+
 - 2026-12-06, added the cross-platform `walkit` Winamp skin host to `core/mobile`
   (`skin_host.rs`) and `core/mobile-ffi` (`AlpacaSkinSession` via UniFFI) with docked
   mobile stack mode (`free_windows = false`, `doublesize = true`, `touch_slop = 6`),

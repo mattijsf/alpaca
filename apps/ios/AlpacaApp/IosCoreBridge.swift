@@ -4,10 +4,16 @@ import AlpacaFFI
 import AlpacaSharedUI
 import Foundation
 
+private struct ResolvedStreamDto: Decodable {
+    let url: String
+    let headers: [String: String]?
+}
+
 /// Thin Swift adapter forwarding `AlpacaSharedUI` calls straight into Rust UniFFI sessions.
 final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable {
     private let session: AlpacaMobileSession
     private let skinSession: AlpacaSkinSession
+    var onLibraryUpdated: (@Sendable () -> Void)?
 
     override init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -23,9 +29,35 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         super.init()
     }
 
+    func syncSourcesInBackground() {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            if (try? self.session.syncSources()) == true {
+                self.onLibraryUpdated?()
+            }
+        }
+    }
+
+    func resolveStream(location: String) -> (URL, [String: String])? {
+        if let json = try? session.resolveStreamJson(location: location),
+           let data = json.data(using: .utf8),
+           let dto = try? JSONDecoder().decode(ResolvedStreamDto.self, from: data),
+           let url = URL(string: dto.url)
+        {
+            return (url, dto.headers ?? [:])
+        }
+        if let url = URL(string: location), url.scheme != nil {
+            return (url, [:])
+        }
+        return (URL(fileURLWithPath: location), [:])
+    }
+
     func dispatchJson(actionJson: String) -> IosDispatchPayload {
         do {
             let res = try session.dispatch(actionJson: actionJson)
+            if actionJson.contains("\"sign_in_form\"") {
+                syncSourcesInBackground()
+            }
             return IosDispatchPayload(
                 libraryJson: res.libraryJson,
                 sourcesJson: res.sourcesJson,
