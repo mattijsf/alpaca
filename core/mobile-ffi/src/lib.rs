@@ -472,6 +472,45 @@ impl AlpacaSkinSession {
         self.host.reset_effect(effect_index as usize);
     }
 
+    /// Applies a plugin preset to an effect in the DSP rack.
+    pub fn apply_effect_preset(&self, effect_index: u32, preset_index: u32) {
+        self.host
+            .apply_effect_preset(effect_index as usize, preset_index as usize);
+    }
+
+    /// Moves an effect in the audio signal chain.
+    pub fn move_effect(&self, from_index: u32, to_index: u32) {
+        self.host
+            .move_effect(from_index as usize, to_index as usize);
+    }
+
+    /// Saves the current settings of an effect so they can be restored later.
+    pub fn remember_effect(&self, effect_index: u32) {
+        self.host.remember_effect(effect_index as usize);
+    }
+
+    /// Restores previously saved settings of an effect.
+    pub fn restore_effect(&self, effect_index: u32) {
+        self.host.restore_effect(effect_index as usize);
+    }
+
+    /// Applies a JSON list of `[param_index, value]` updates to an effect (used for Undo).
+    pub fn apply_effect_values_json(&self, effect_index: u32, values_json: &str) {
+        if let Ok(values) = serde_json::from_str::<Vec<(usize, f32)>>(values_json) {
+            self.host.apply_effect_values(effect_index as usize, values);
+        }
+    }
+
+    /// Enables or disables the output peak limiter (-1 dBFS ceiling).
+    pub fn set_limiter_on(&self, on: bool) {
+        self.host.set_limiter_on(on);
+    }
+
+    /// Returns the live output peak-limiter state and gain-reduction reading as JSON.
+    pub fn peak_reading_json(&self) -> String {
+        serde_json::to_string(&SkinHost::peak_reading()).unwrap_or_else(|_| "{}".to_string())
+    }
+
     /// Returns the built-in 10-band Winamp EQ presets as JSON.
     pub fn eq_presets_json(&self) -> String {
         serde_json::to_string(&SkinHost::eq_presets()).unwrap_or_else(|_| "[]".to_string())

@@ -318,6 +318,43 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         skinSession.resetEffect(effectIndex: UInt32(max(0, effectIndex)))
     }
 
+    func applyEffectPreset(effectIndex: Int32, presetIndex: Int32) {
+        skinSession.applyEffectPreset(
+            effectIndex: UInt32(max(0, effectIndex)),
+            presetIndex: UInt32(max(0, presetIndex))
+        )
+    }
+
+    func moveEffect(fromIndex: Int32, toIndex: Int32) {
+        skinSession.moveEffect(
+            fromIndex: UInt32(max(0, fromIndex)),
+            toIndex: UInt32(max(0, toIndex))
+        )
+    }
+
+    func rememberEffect(effectIndex: Int32) {
+        skinSession.rememberEffect(effectIndex: UInt32(max(0, effectIndex)))
+    }
+
+    func restoreEffect(effectIndex: Int32) {
+        skinSession.restoreEffect(effectIndex: UInt32(max(0, effectIndex)))
+    }
+
+    func applyEffectValuesJson(effectIndex: Int32, valuesJson: String) {
+        skinSession.applyEffectValuesJson(
+            effectIndex: UInt32(max(0, effectIndex)),
+            valuesJson: valuesJson
+        )
+    }
+
+    func setLimiterOn(on: Bool) {
+        skinSession.setLimiterOn(on: on)
+    }
+
+    func peakReadingJson() -> String {
+        skinSession.peakReadingJson()
+    }
+
     func eqPresetsJson() -> String {
         skinSession.eqPresetsJson()
     }

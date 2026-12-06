@@ -284,6 +284,23 @@ impl Rack {
         }
     }
 
+    /// Moves effect `from` to position `to` in the signal chain and rebuilds the audio chain.
+    pub fn move_effect(&mut self, from: usize, to: usize) {
+        if from < self.effects.len() && to < self.effects.len() && from != to {
+            let effect = self.effects.remove(from);
+            self.effects.insert(to, effect);
+            self.rebuild();
+        }
+    }
+
+    /// Applies several `(param, value)` updates to effect `index` in one settled step.
+    pub fn set_values(&mut self, index: usize, values: &[(usize, f32)]) {
+        for &(param, value) in values {
+            self.set_value(index, param, value);
+        }
+        self.send(Command::Settle { effect: index });
+    }
+
     /// Switches effect `index`.
     pub fn set_on(&mut self, index: usize, on: bool) {
         if let Some(effect) = self.effects.get_mut(index) {
