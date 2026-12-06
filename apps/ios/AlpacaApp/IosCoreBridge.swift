@@ -360,6 +360,50 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         try? skinSession.deleteInstalledSkin(md5: md5)
     }
 
+    func menuStateJson() -> String {
+        skinSession.menuStateJson()
+    }
+
+    func toggleWindow(container: String) {
+        skinSession.toggleWindow(container: container)
+    }
+
+    func selectColorTheme(name: String) {
+        skinSession.selectColorTheme(name: name)
+    }
+
+    func setTimeRemaining(on: Bool) {
+        skinSession.setTimeRemaining(on: on)
+    }
+
+    func setVisMode(mode: String) {
+        skinSession.setVisMode(mode: mode)
+    }
+
+    func setRepeat(on: Bool) {
+        skinSession.setRepeat(on: on)
+    }
+
+    func setShuffle(on: Bool) {
+        skinSession.setShuffle(on: on)
+    }
+
+    func play() {
+        skinSession.play()
+    }
+
+    func pause() {
+        skinSession.pause()
+    }
+
+    func seekBySeconds(deltaS: Int32) {
+        skinSession.seekBySeconds(deltaS: deltaS)
+    }
+
+    func playIndex(index: Int32) {
+        skinSession.playIndex(index: UInt32(max(0, index)))
+    }
+
     private static func toKotlinByteArray(_ data: Data) -> KotlinByteArray {
         let array = KotlinByteArray(size: Int32(data.count))
         data.withUnsafeBytes { raw in

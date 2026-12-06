@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,9 +21,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -164,6 +163,28 @@ interface IosMobileCoreCallbacks {
 
     fun deleteInstalledSkin(md5: String)
 
+    fun menuStateJson(): String
+
+    fun toggleWindow(container: String)
+
+    fun selectColorTheme(name: String)
+
+    fun setTimeRemaining(on: Boolean)
+
+    fun setVisMode(mode: String)
+
+    fun setRepeat(on: Boolean)
+
+    fun setShuffle(on: Boolean)
+
+    fun play()
+
+    fun pause()
+
+    fun seekBySeconds(deltaS: Int)
+
+    fun playIndex(index: Int)
+
     fun importLocalMusic()
 
     fun importSkinFile()
@@ -203,7 +224,7 @@ class IosSkinStepPayload(
     val actions: List<IosSkinActionPayload>,
 )
 
-/** Observable playback state updated by the thin Swift `AVPlayer` / `MPNowPlayingInfoCenter` host. */
+/** Observable playback state updated by the thin Swift host from Rust `alpaca-player`. */
 class IosPlaybackController(
     private val onTogglePlayPause: () -> Unit,
     private val onStop: () -> Unit,
@@ -244,16 +265,6 @@ class IosPlaybackController(
     internal fun nextTrack() = onNext()
 
     internal fun previousTrack() = onPrevious()
-
-    internal fun seekTo(ms: Int) = onSeek(ms)
-
-    internal fun setVolume(raw: Int) = onVolume(raw)
-
-    internal fun playTrackAt(index: Int) = onPlayTrack(index)
-
-    internal fun setShuffle(on: Boolean) = onShuffle(on)
-
-    internal fun setRepeat(on: Boolean) = onRepeat(on)
 }
 
 private class IosMobileBridge(
@@ -432,6 +443,9 @@ private class IosMobileBridge(
         MobileJson.decodeFromString(ListSerializer(BookmarkVm.serializer()), callbacks.removeBookmark(location))
 
     override fun deleteInstalledSkin(md5: String) = callbacks.deleteInstalledSkin(md5)
+
+    fun menuState(): SkinMenuStateVm =
+        MobileJson.decodeFromString(SkinMenuStateVm.serializer(), callbacks.menuStateJson())
 }
 
 /**
@@ -455,15 +469,9 @@ fun makeAlpacaRootViewController(
             }
         AlpacaIosRootScreen(
             bridge = bridge,
-            skinBridge = bridge,
-            museumBridge = bridge,
-            rackBridge = bridge,
-            toolsBridge = bridge,
+            callbacks = callbacks,
             coverLoader = coverLoader,
             playback = playback,
-            onImportLocalMusic = callbacks::importLocalMusic,
-            onImportSkinFile = callbacks::importSkinFile,
-            onImportLuaPlugin = callbacks::importLuaPlugin,
             onEffect = { effect ->
                 val json = MobileJson.encodeToString(MobileEffect.serializer(), effect)
                 onEffectJson(json)
@@ -473,128 +481,205 @@ fun makeAlpacaRootViewController(
 
 @Composable
 private fun AlpacaIosRootScreen(
-    bridge: MobileCoreBridge,
-    skinBridge: SkinBridge,
-    museumBridge: SkinMuseumBridge,
-    rackBridge: DspRackBridge,
-    toolsBridge: PlayerToolsBridge,
+    bridge: IosMobileBridge,
+    callbacks: IosMobileCoreCallbacks,
     coverLoader: CoverLoader,
     playback: IosPlaybackController,
-    onImportLocalMusic: () -> Unit,
-    onImportSkinFile: () -> Unit,
-    onImportLuaPlugin: () -> Unit,
     onEffect: (MobileEffect) -> Unit,
 ) {
-    val dark = isSystemInDarkTheme()
+    val systemDark = isSystemInDarkTheme()
     val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var libraryOpen by remember { mutableStateOf(false) }
     var prefsOpen by remember { mutableStateOf(false) }
-    var prefsStartEffects by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
+    var prefsStartPage by remember { mutableStateOf(PrefsStartPage.ROOT) }
+    var activeMenu by remember { mutableStateOf<AlpacaPopupMenu?>(null) }
     var openUrlDialog by remember { mutableStateOf(false) }
     var bookmarksDialog by remember { mutableStateOf(false) }
-    var playlistToolsDialog by remember { mutableStateOf(false) }
     var trackInfoDialog by remember { mutableStateOf(false) }
     var aboutDialog by remember { mutableStateOf(false) }
-    var currentSkin by remember(museumBridge, playback.revision) { mutableStateOf(museumBridge.activeSkinId()) }
+    var currentSkin by remember(bridge, playback.revision) { mutableStateOf(bridge.activeSkinId()) }
 
-    AlpacaMobileTheme(darkTheme = dark) {
-        val palette = LocalAlpacaPalette.current
-        Box(modifier = Modifier.fillMaxSize().background(palette.window)) {
+    val menuActions =
+        remember(bridge, callbacks, playback) {
+            object : MainMenuActions {
+                override fun openFiles() = callbacks.importLocalMusic()
+
+                override fun openUrl() {
+                    openUrlDialog = true
+                }
+
+                override fun openTrackInfo() {
+                    trackInfoDialog = true
+                }
+
+                override fun openBookmarks() {
+                    bookmarksDialog = true
+                }
+
+                override fun addCurrentBookmark() {
+                    val loc = playback.location ?: return
+                    bridge.addBookmark(playback.title ?: loc, loc)
+                }
+
+                override fun playBookmark(
+                    url: String,
+                    title: String,
+                ) = bridge.playUrl(url, title)
+
+                override fun toggleWindow(container: String) = callbacks.toggleWindow(container)
+
+                override fun toggleLibrary() {
+                    libraryOpen = !libraryOpen
+                }
+
+                override fun openPreferences() {
+                    prefsStartPage = PrefsStartPage.ROOT
+                    prefsOpen = true
+                }
+
+                override fun openEffects() {
+                    prefsStartPage = PrefsStartPage.EFFECTS
+                    prefsOpen = true
+                }
+
+                override fun openMuseum() {
+                    prefsStartPage = PrefsStartPage.ONLINE_SKINS
+                    prefsOpen = true
+                }
+
+                override fun importSkinFile() = callbacks.importSkinFile()
+
+                override fun selectSkin(id: String) {
+                    currentSkin = id
+                    bridge.selectSkin(id)
+                }
+
+                override fun selectColorTheme(name: String) = callbacks.selectColorTheme(name)
+
+                override fun setTimeRemaining(on: Boolean) = callbacks.setTimeRemaining(on)
+
+                override fun setVisMode(mode: String) = callbacks.setVisMode(mode)
+
+                override fun setRepeat(on: Boolean) = callbacks.setRepeat(on)
+
+                override fun setShuffle(on: Boolean) = callbacks.setShuffle(on)
+
+                override fun previous() = playback.previousTrack()
+
+                override fun play() = callbacks.play()
+
+                override fun pause() = callbacks.pause()
+
+                override fun stop() = playback.stop()
+
+                override fun next() = playback.nextTrack()
+
+                override fun toggleStopAfterCurrent() = bridge.playlistAction("stop_after_current")
+
+                override fun seekBySeconds(deltaS: Int) = callbacks.seekBySeconds(deltaS)
+
+                override fun playIndex(index: Int) = callbacks.playIndex(index)
+
+                override fun openAbout() {
+                    aboutDialog = true
+                }
+            }
+        }
+
+    fun openMainMenu(
+        section: String?,
+        anchorPx: IntOffset,
+    ) {
+        activeMenu =
+            buildAlpacaMainMenu(
+                state = bridge.menuState(),
+                currentSkin = currentSkin,
+                installedSkins = bridge.installedSkins(),
+                bookmarks = bridge.bookmarks(),
+                libraryOpen = libraryOpen,
+                section = section,
+                anchorPx = anchorPx,
+                actions = menuActions,
+            )
+    }
+
+    fun handlePlaylistPick(
+        pick: String,
+        anchorPx: IntOffset,
+    ) {
+        when (pick.lowercase()) {
+            "add_file", "add_dir" -> callbacks.importLocalMusic()
+            "add_url" -> openUrlDialog = true
+            "remove_all", "list_new" -> bridge.playlistAction("clear")
+            "remove_misc" -> bridge.playlistAction("remove_duplicates")
+            "sort" -> {
+                activeMenu =
+                    buildPlaylistSortMenu(anchorPx) { op ->
+                        bridge.playlistAction(op)
+                    }
+            }
+
+            "file_info" -> trackInfoDialog = true
+            else -> Unit
+        }
+    }
+
+    // Use dark chrome over the Winamp player canvas (matching Android's Winamp menus),
+    // and respect system dark/light theme inside Preferences & Media Library.
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        AlpacaMobileTheme(darkTheme = true) {
             AlpacaSkinPlayerScreen(
-                skinBridge = skinBridge,
+                skinBridge = bridge,
                 topPadding = topPad,
                 bottomPadding = bottomPad,
-                onAction = { action ->
-                    when (action.name.lowercase()) {
-                        "open_library", "ml", "library" -> libraryOpen = true
-                        "preferences", "prefs" -> prefsOpen = true
-                        "mainmenu", "menu" -> menuOpen = true
-                        "play", "pause" -> playback.togglePlayPause()
-                        "stop" -> playback.stop()
-                        "next" -> playback.nextTrack()
-                        "prev", "previous" -> playback.previousTrack()
-                        "seek" -> action.param?.toIntOrNull()?.let(playback::seekTo)
-                        "volume" -> action.param?.toIntOrNull()?.let(playback::setVolume)
-                        "play_track" -> action.param?.toIntOrNull()?.let(playback::playTrackAt)
-                        "shuffle" -> action.param?.toBooleanStrictOrNull()?.let(playback::setShuffle)
-                        "repeat" -> action.param?.toBooleanStrictOrNull()?.let(playback::setRepeat)
+                onAction = { action, anchorPx ->
+                    val name = action.name.uppercase()
+                    when (name) {
+                        "MENU", "MAINMENU", "SYSMENU", "CONTROLMENU" -> openMainMenu(action.param, anchorPx)
+                        "EQ_PRESETS" -> {
+                            activeMenu =
+                                buildEqPresetsMenu(bridge.eqPresets(), anchorPx) { idx ->
+                                    bridge.applyEqPreset(idx)
+                                }
+                        }
+
+                        "VIS_MENU" -> {
+                            activeMenu =
+                                AlpacaPopupMenu(
+                                    title = "Visualization",
+                                    items = buildVisSubmenuItems(bridge.menuState(), menuActions),
+                                    anchorPx = anchorPx,
+                                )
+                        }
+
+                        "PLAYLIST" -> action.param?.let { handlePlaylistPick(it, anchorPx) }
+                        "TRACKINFO" -> trackInfoDialog = true
+                        "ABOUT" -> aboutDialog = true
+                        "OPEN_LIBRARY", "ML", "LIBRARY" -> libraryOpen = true
+                        "TOGGLE" -> {
+                            if (action.param.equals("ml", ignoreCase = true)) {
+                                libraryOpen = !libraryOpen
+                            }
+                        }
+
+                        "PREFERENCES", "PREFS" -> {
+                            prefsStartPage = PrefsStartPage.ROOT
+                            prefsOpen = true
+                        }
                     }
                 },
             )
 
-            Box(
-                modifier =
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(top = topPad + 8.dp, start = 12.dp),
-            ) {
-                AlpacaMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                ) {
-                    AlpacaMenuItem(
-                        text = "Media Library",
-                        onClick = {
-                            menuOpen = false
-                            libraryOpen = true
-                        },
-                    )
-                    AlpacaMenuItem(
-                        text = "Open URL / Radio...",
-                        onClick = {
-                            menuOpen = false
-                            openUrlDialog = true
-                        },
-                    )
-                    AlpacaMenuItem(
-                        text = "Bookmarks",
-                        onClick = {
-                            menuOpen = false
-                            bookmarksDialog = true
-                        },
-                    )
-                    AlpacaMenuItem(
-                        text = "Playlist Tools",
-                        onClick = {
-                            menuOpen = false
-                            playlistToolsDialog = true
-                        },
-                    )
-                    AlpacaMenuItem(
-                        text = "Track Info",
-                        onClick = {
-                            menuOpen = false
-                            trackInfoDialog = true
-                        },
-                    )
-                    AlpacaMenuItem(
-                        text = "Effects & EQ",
-                        onClick = {
-                            menuOpen = false
-                            prefsStartEffects = true
-                            prefsOpen = true
-                        },
-                    )
-                    AlpacaMenuItem(
-                        text = "Preferences",
-                        onClick = {
-                            menuOpen = false
-                            prefsStartEffects = false
-                            prefsOpen = true
-                        },
-                    )
-                    AlpacaMenuItem(
-                        text = "About Alpaca",
-                        onClick = {
-                            menuOpen = false
-                            aboutDialog = true
-                        },
-                    )
-                }
+            activeMenu?.let { menu ->
+                AlpacaContextMenuPopup(
+                    menu = menu,
+                    onDismiss = { activeMenu = null },
+                )
             }
+        }
 
+        AlpacaMobileTheme(darkTheme = systemDark) {
             AnimatedVisibility(
                 visible = libraryOpen,
                 enter = slideInVertically { it / 3 } + fadeIn(),
@@ -603,7 +688,7 @@ private fun AlpacaIosRootScreen(
                 AlpacaLibraryScreen(
                     bridge = bridge,
                     coverLoader = coverLoader,
-                    darkTheme = dark,
+                    darkTheme = systemDark,
                     revision = playback.revision,
                     playingLocation = playback.location,
                     playingActive = playback.active,
@@ -626,51 +711,45 @@ private fun AlpacaIosRootScreen(
             ) {
                 AlpacaPreferencesScreen(
                     bridge = bridge,
-                    museumBridge = museumBridge,
+                    museumBridge = bridge,
                     currentSkin = currentSkin,
                     topPadding = topPad,
                     bottomPadding = bottomPad,
                     onSelectSkin = { name ->
                         currentSkin = name
-                        skinBridge.selectSkin(name)
+                        bridge.selectSkin(name)
                     },
                     onClose = {
                         prefsOpen = false
-                        prefsStartEffects = false
+                        prefsStartPage = PrefsStartPage.ROOT
                     },
                     onEffect = onEffect,
-                    onImportLocalMusic = onImportLocalMusic,
-                    onImportSkinFile = onImportSkinFile,
-                    onImportLuaPlugin = onImportLuaPlugin,
-                    rackBridge = rackBridge,
-                    toolsBridge = toolsBridge,
-                    initialEffects = prefsStartEffects,
+                    onImportLocalMusic = callbacks::importLocalMusic,
+                    onImportSkinFile = callbacks::importSkinFile,
+                    onImportLuaPlugin = callbacks::importLuaPlugin,
+                    rackBridge = bridge,
+                    toolsBridge = bridge,
+                    startPage = prefsStartPage,
                 )
             }
 
             if (openUrlDialog) {
                 AlpacaOpenUrlDialog(
-                    onPlay = { url, title -> toolsBridge.playUrl(url, title) },
+                    onPlay = { url, title -> bridge.playUrl(url, title) },
                     onDismiss = { openUrlDialog = false },
                 )
             }
             if (bookmarksDialog) {
                 AlpacaBookmarksDialog(
-                    toolsBridge = toolsBridge,
+                    toolsBridge = bridge,
                     currentTitle = playback.title,
                     currentLocation = playback.location,
                     onDismiss = { bookmarksDialog = false },
                 )
             }
-            if (playlistToolsDialog) {
-                AlpacaPlaylistToolsDialog(
-                    toolsBridge = toolsBridge,
-                    onDismiss = { playlistToolsDialog = false },
-                )
-            }
             if (trackInfoDialog) {
                 AlpacaTrackInfoDialog(
-                    info = remember(playback.location) { toolsBridge.currentTrackInfo() },
+                    info = remember(playback.location) { bridge.currentTrackInfo() },
                     onDismiss = { trackInfoDialog = false },
                 )
             }

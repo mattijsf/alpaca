@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.delay
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -98,21 +100,23 @@ private data class CachedWindow(
  * Shared 120 Hz GPU Winamp skin player rendered from `walkit` (`alpaca-skin`) onto a Compose
  * `Canvas` with crisp nearest-neighbor scaling (`FilterQuality.None`).
  *
- * Runs identically on iOS (Metal) and Android (Vulkan) from `commonMain`.
+ * Mirrors Android's full-screen double-size docked stack: pure black safe-area backdrop,
+ * full phone width, and Playlist stretched vertically from below Equalizer down to the bottom
+ * safe area. Reports the exact pixel anchor of the touch that triggered each [SkinActionVm].
  */
 @Composable
 fun AlpacaSkinPlayerScreen(
     skinBridge: SkinBridge,
     topPadding: Dp,
     bottomPadding: Dp,
-    onAction: (SkinActionVm) -> Unit,
+    onAction: (SkinActionVm, IntOffset) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val palette = LocalAlpacaPalette.current
     val density = LocalDensity.current
     val cache = remember(skinBridge) { LinkedHashMap<Int, CachedWindow>() }
     var windows by remember(skinBridge) { mutableStateOf<List<CachedWindow>>(emptyList()) }
     var pulse by remember(skinBridge) { mutableIntStateOf(0) }
+    var lastTouchPx by remember { mutableStateOf(IntOffset(24, 120)) }
 
     fun pollOnce(): Long {
         val knownIds = ArrayList<Int>(cache.size)
@@ -138,7 +142,7 @@ fun AlpacaSkinPlayerScreen(
             }
         }
         windows = nextList
-        res.actions.forEach(onAction)
+        res.actions.forEach { action -> onAction(action, lastTouchPx) }
         return res.nextDueMs
     }
 
@@ -155,7 +159,7 @@ fun AlpacaSkinPlayerScreen(
         }
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize().background(palette.window)) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(Color.Black)) {
         val availW = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val topPx = with(density) { topPadding.toPx() }
         val bottomPx = with(density) { bottomPadding.toPx() }
@@ -178,15 +182,21 @@ fun AlpacaSkinPlayerScreen(
                 Quad(x0, y0, max(1, x1 - x0), max(1, y1 - y0))
             }
 
-        // Always fill the full phone width (double-size docked mobile mode) and expand vertically
-        // into the safe area so Main + EQ + Playlist sit edge-to-edge without floating.
-        val scale = (availW / contentW.toFloat()).coerceAtLeast(1f)
+        // Fill phone width edge-to-edge; walkit stretches the Playlist to fill availH cleanly
+        // so Main + EQ + Playlist sit from top safe area down to the bottom gesture bar.
+        val widthScale = (availW / contentW.toFloat()).coerceAtLeast(1f)
+        val scale =
+            if (contentH * widthScale > availH + 2f) {
+                (availH / contentH.toFloat()).coerceAtLeast(0.5f)
+            } else {
+                widthScale
+            }
         val originX = (availW - contentW * scale) / 2f - minX * scale
-        val originY = topPx + ((availH - contentH * scale).coerceAtLeast(0f)) / 2f - minY * scale
+        val originY = topPx - minY * scale
 
         LaunchedEffect(availW, availH) {
             val fitScale = (availW / 275f).coerceAtLeast(1f)
-            val vpH = max(348, (availH / fitScale).roundToInt())
+            val vpH = max(348, floor(availH / fitScale).toInt())
             skinBridge.setViewport(275, vpH)
             pulse++
         }
@@ -198,6 +208,7 @@ fun AlpacaSkinPlayerScreen(
                     .pointerInput(skinBridge, scale, originX, originY) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            lastTouchPx = IntOffset(down.position.x.roundToInt(), down.position.y.roundToInt())
                             val downX = ((down.position.x - originX) / scale).roundToInt()
                             val downY = ((down.position.y - originY) / scale).roundToInt()
                             skinBridge.pointerDown(downX, downY)
@@ -214,6 +225,7 @@ fun AlpacaSkinPlayerScreen(
                                     pollOnce()
                                 }
                                 if (!change.pressed) {
+                                    lastTouchPx = IntOffset(change.position.x.roundToInt(), change.position.y.roundToInt())
                                     skinBridge.pointerUp(lastX, lastY)
                                     pollOnce()
                                     break

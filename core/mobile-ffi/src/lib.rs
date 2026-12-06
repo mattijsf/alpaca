@@ -569,6 +569,61 @@ impl AlpacaSkinSession {
             .unwrap_or_else(|_| "[]".to_string())
     }
 
+    /// Returns the live Winamp menu & window state as JSON (`SkinMenuStateVm`).
+    pub fn menu_state_json(&self) -> String {
+        serde_json::to_string(&self.host.menu_state()).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Toggles a classic skin window (`"pledit"` or `"equalizer"`).
+    pub fn toggle_window(&self, container: &str) {
+        self.host.toggle_window(container);
+    }
+
+    /// Selects a color theme on the active modern skin.
+    pub fn select_color_theme(&self, name: &str) {
+        self.host.select_color_theme(name);
+    }
+
+    /// Sets whether the main clock displays remaining time (`true`) or elapsed time (`false`).
+    pub fn set_time_remaining(&self, on: bool) {
+        self.host.set_time_remaining(on);
+    }
+
+    /// Sets the classic visualizer mode (`"analyzer"`, `"scope"`, `"off"`).
+    pub fn set_vis_mode(&self, mode: &str) {
+        self.host.set_vis_mode(mode);
+    }
+
+    /// Sets repeat mode.
+    pub fn set_repeat(&self, on: bool) {
+        self.host.set_repeat(on);
+    }
+
+    /// Sets shuffle mode.
+    pub fn set_shuffle(&self, on: bool) {
+        self.host.set_shuffle(on);
+    }
+
+    /// Starts playback.
+    pub fn play(&self) {
+        self.host.play();
+    }
+
+    /// Pauses playback.
+    pub fn pause(&self) {
+        self.host.pause();
+    }
+
+    /// Seeks relative to the current position by `delta_s` seconds.
+    pub fn seek_by_seconds(&self, delta_s: i32) {
+        self.host.seek_by_seconds(delta_s);
+    }
+
+    /// Jumps to and plays playlist index `index`.
+    pub fn play_index(&self, index: u32) {
+        self.host.play_index(index as usize);
+    }
+
     /// Steps the skin engine and returns visible windows (only sending BGRA bytes when generation changed).
     pub fn step(&self, known_ids: Vec<u32>, known_generations: Vec<u64>) -> FfiSkinStep {
         let known: HashMap<u32, u64> = known_ids.into_iter().zip(known_generations).collect();
