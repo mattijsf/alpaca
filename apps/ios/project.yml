@@ -1,0 +1,51 @@
+name: Alpaca
+options:
+  bundleIdPrefix: nl.mattix
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+targets:
+  AlpacaFFI:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: Generated/alpaca_mobile_ffi.swift
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        SWIFT_INSTALL_OBJC_HEADER: NO
+    dependencies:
+      - framework: Frameworks/AlpacaMobileFFI.xcframework
+        embed: false
+
+  Alpaca:
+    type: application
+    platform: iOS
+    info:
+      path: AlpacaApp/Info.plist
+      properties:
+        CFBundleDisplayName: Alpaca
+        CADisableMinimumFrameDurationOnPhone: true
+        UIBackgroundModes:
+          - audio
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        UILaunchScreen: {}
+        NSAppleMusicUsageDescription: "Alpaca reads your local music library so you can browse and play your tracks."
+    sources:
+      - path: AlpacaApp
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        PRODUCT_BUNDLE_IDENTIFIER: nl.mattix.alpaca.ios
+    dependencies:
+      - target: AlpacaFFI
+      - framework: Frameworks/AlpacaMobileFFI.xcframework
+        embed: false
+      - framework: Frameworks/AlpacaSharedUI.xcframework
+        embed: false

@@ -981,6 +981,13 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, scaffolded the thin iOS shell (`apps/ios`, `tools/build-ios.sh`,
+  `mobile/shared-ui/src/iosMain/kotlin/nl/mattix/alpaca/mobile/AlpacaIosHost.kt`) linking
+  `AlpacaMobileFFI.xcframework` (Rust UniFFI) and `AlpacaSharedUI.xcframework` (Compose
+  Multiplatform 120 Hz Metal UI) into `Alpaca.app` with `CADisableMinimumFrameDurationOnPhone`,
+  added `tools/ios-sim-remote.py` for low-latency remote iOS Simulator control, and fixed
+  `SkinViewer.kt` upright scrolling and status/navigation bar insets.
+
 - 2026-12-06, prevented the skin stack from refitting or shifting the Main Window when the
   soft keyboard opens inside a modal dialog, clamped connected docked skin window groups
   rigidly inside the viewport (`SurfaceScreen.kt`, `FloatingWindow.kt`, `WalLayer.kt`,
