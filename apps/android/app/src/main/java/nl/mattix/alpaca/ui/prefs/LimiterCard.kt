@@ -5,11 +5,8 @@ package nl.mattix.alpaca.ui.prefs
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.core.playback.PeakReading
+import nl.mattix.alpaca.mobile.AlpacaCard
 import nl.mattix.alpaca.mobile.AlpacaSwitch
 import nl.mattix.alpaca.state.Words
 import nl.mattix.alpaca.ui.rememberWords
@@ -58,13 +56,9 @@ internal fun LimiterCard(
     }
     val status = limiterStatus(on, reading, now, rememberWords())
     Spacer(Modifier.height(8.dp))
-    Card(
-        colors =
-            CardDefaults.cardColors(
-                containerColor =
-                    if (on) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-        modifier = Modifier.fillMaxWidth().testTag("dsp.limiter"),
+    AlpacaCard(
+        highlighted = on,
+        modifier = Modifier.testTag("dsp.limiter"),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

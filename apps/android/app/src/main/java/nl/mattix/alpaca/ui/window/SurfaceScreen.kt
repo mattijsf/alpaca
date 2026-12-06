@@ -4,6 +4,7 @@ package nl.mattix.alpaca.ui.window
 
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
@@ -48,12 +49,20 @@ internal fun grabbableTop(
 }
 
 /**
- * What the bottom of the surface keeps for the system's own gestures and the keyboard, in the
- * surface's pixels: what [LocalSurfaceScreen] says, or the window's own inset.
+ * What the bottom of the surface keeps for the system's own gestures (and optionally the keyboard),
+ * in the surface's pixels: what [LocalSurfaceScreen] says, or the window's own inset.
  */
 @Composable
-internal fun surfaceBottomInset(density: Density): Int =
-    LocalSurfaceScreen.current?.bottom ?: WindowInsets.safeDrawing.getBottom(density)
+internal fun surfaceBottomInset(
+    density: Density,
+    includeIme: Boolean = true,
+): Int =
+    LocalSurfaceScreen.current?.bottom
+        ?: if (includeIme) {
+            WindowInsets.safeDrawing.getBottom(density)
+        } else {
+            WindowInsets.navigationBars.getBottom(density)
+        }
 
 /** How much of the notification shade's gesture strip the window's insets leave below the status bar. */
 @Composable

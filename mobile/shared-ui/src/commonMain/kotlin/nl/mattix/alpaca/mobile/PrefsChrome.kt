@@ -128,6 +128,7 @@ fun AlpacaPrefsTopBar(
     onBack: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    backTag: String = "prefs.back",
 ) {
     val palette = LocalAlpacaPalette.current
     Column(
@@ -154,7 +155,7 @@ fun AlpacaPrefsTopBar(
                             .background(palette.control)
                             .clickable(onClick = onBack)
                             .semantics { contentDescription = backDescription }
-                            .testTag("prefs.back"),
+                            .testTag(backTag),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(

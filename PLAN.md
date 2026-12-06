@@ -981,6 +981,17 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, prevented the skin stack from refitting or shifting the Main Window when the
+  soft keyboard opens inside a modal dialog, clamped connected docked skin window groups
+  rigidly inside the viewport (`SurfaceScreen.kt`, `FloatingWindow.kt`, `WalLayer.kt`,
+  `WalEngine.kt`), and unified all remaining cross-platform dialogs, context menus,
+  Welcome, Milkdrop preset manager, Online Skins Museum, Plugins, Effects Rack, and
+  Preferences sub-pages onto `AlpacaTokens` (`AlpacaControls.kt`, `AlpacaDialogs.kt`,
+  `PrefsChrome.kt`, `AmpModals.kt`, `PresetPickerDialog.kt`, `ChoiceSheetDialog.kt`,
+  `TrackInfoDialog.kt`, `BookmarkSheetDialog.kt`, `SkinSettingsDialog.kt`, `AboutDialog.kt`,
+  `WelcomeScreen.kt`, `MilkdropScreen.kt`, `OnlineSkinsScreen.kt`, `PluginsSection.kt`,
+  `RowFormatPage.kt`, `ListPrefs.kt`, `RackSection.kt`, `RackLayout.kt`, `LimiterCard.kt`).
+
 - 2026-12-06, unified Preferences, Effects, Dialogs, and Online Skins onto custom
   `AlpacaTokens` Compose Multiplatform UI in `mobile/shared-ui` (`PrefsChrome.kt`,
   `AlpacaControls.kt`, `AlpacaDialogs.kt`, `SourceSettingsScreen.kt`, `LibraryScreen.kt`,

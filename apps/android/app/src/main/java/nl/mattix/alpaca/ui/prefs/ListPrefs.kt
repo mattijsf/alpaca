@@ -2,23 +2,37 @@
 
 package nl.mattix.alpaca.ui.prefs
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.core.model.Track
+import nl.mattix.alpaca.mobile.AlpacaTokens
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.Libraries
 import nl.mattix.alpaca.state.ListFont
 import nl.mattix.alpaca.state.ListStyleStore
@@ -145,16 +159,51 @@ private fun <T : Enum<T>> ChoiceRow(
     tag: String,
     label: (T) -> Int,
 ) {
+    val palette = LocalAlpacaPalette.current
+    val shape = RoundedCornerShape(AlpacaTokens.Radius.row)
     Column(Modifier.prefsRow().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            choices.forEachIndexed { at, choice ->
-                SegmentedButton(
-                    selected = choice == chosen,
-                    onClick = { onChoose(choice) },
-                    shape = SegmentedButtonDefaults.itemShape(index = at, count = choices.size),
-                    modifier = Modifier.testTag("$tag.${choice.name.lowercase()}"),
-                ) { Text(stringResource(label(choice))) }
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp)
+                    .clip(shape)
+                    .background(palette.control)
+                    .border(1.dp, palette.edge.copy(alpha = 0.7f), shape)
+                    .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            choices.forEach { choice ->
+                val selected = choice == chosen
+                val bg by animateColorAsState(
+                    targetValue = if (selected) palette.accent else Color.Transparent,
+                    animationSpec = AlpacaTokens.Motion.chipSpring(),
+                    label = "choiceBg",
+                )
+                Box(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(bg)
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = { onChoose(choice) },
+                            ).testTag("$tag.${choice.name.lowercase()}")
+                            .padding(vertical = 8.dp, horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(label(choice)),
+                        color = if (selected) palette.onAccent else palette.text,
+                        fontSize = AlpacaTokens.Type.chip,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         Text(about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

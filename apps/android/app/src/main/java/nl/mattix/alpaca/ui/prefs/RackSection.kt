@@ -21,11 +21,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -63,6 +63,8 @@ import nl.mattix.alpaca.mobile.AlpacaMenu
 import nl.mattix.alpaca.mobile.AlpacaMenuDivider
 import nl.mattix.alpaca.mobile.AlpacaMenuItem
 import nl.mattix.alpaca.mobile.AlpacaSwitch
+import nl.mattix.alpaca.mobile.AlpacaTokens
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.DspOps
 import nl.mattix.alpaca.ui.rememberWords
 
@@ -128,15 +130,14 @@ private fun EffectCard(
     scope: CoroutineScope,
 ) {
     val carried = drag.carried == spec.id
+    val palette = LocalAlpacaPalette.current
+    val shape = RoundedCornerShape(AlpacaTokens.Radius.card)
     // tone says heard or not; the controls stay live either way
     val tone by animateColorAsState(
-        if (slot.enabled) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
+        if (slot.enabled) palette.card else palette.window,
         label = "cardTone",
     )
+    val borderColor = if (slot.enabled) palette.accent.copy(alpha = 0.45f) else palette.edge.copy(alpha = 0.7f)
     val headerDoes = stringResource(if (open) R.string.prefs_rack_hide_controls else R.string.prefs_rack_show_controls)
     Column(
         Modifier
@@ -146,16 +147,17 @@ private fun EffectCard(
             .graphicsLayer { translationY = if (carried) drag.offset else 0f },
     ) {
         Spacer(Modifier.height(12.dp))
-        Card(
-            colors = CardDefaults.cardColors(containerColor = tone),
+        Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .shadow(
                         elevation = if (carried) CARRIED_LIFT else 0.dp,
-                        shape = CardDefaults.shape,
+                        shape = shape,
                         clip = false,
-                    ),
+                    ).clip(shape)
+                    .background(tone)
+                    .border(1.dp, borderColor, shape),
         ) {
             // the whole header is the tap target; the switch, menu and handle sit on top and take
             // their own presses first

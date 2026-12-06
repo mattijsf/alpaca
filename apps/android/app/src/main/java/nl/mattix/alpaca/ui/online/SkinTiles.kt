@@ -31,10 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaPrimaryButton
+import nl.mattix.alpaca.mobile.AlpacaSecondaryButton
 import nl.mattix.alpaca.state.online.OnlineSkin
 import nl.mattix.alpaca.state.online.SkinCatalog
 
@@ -241,21 +240,18 @@ private fun WideSkin(
                 modifier = Modifier.weight(1f),
             )
             if (installed) {
-                FilledTonalButton(
+                AlpacaSecondaryButton(
+                    text = stringResource(R.string.museum_uninstall),
                     onClick = onUninstall,
-                    colors =
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        ),
                     modifier = Modifier.testTag("$TAG.uninstall.${skin.md5}"),
-                ) { Text(stringResource(R.string.museum_uninstall)) }
+                )
             } else {
-                Button(
-                    onClick = onInstall,
+                AlpacaPrimaryButton(
+                    text = stringResource(if (busy) R.string.museum_installing else R.string.museum_install),
                     enabled = !busy,
+                    onClick = onInstall,
                     modifier = Modifier.testTag("$TAG.install.${skin.md5}"),
-                ) { Text(stringResource(if (busy) R.string.museum_installing else R.string.museum_install)) }
+                )
             }
         }
     }

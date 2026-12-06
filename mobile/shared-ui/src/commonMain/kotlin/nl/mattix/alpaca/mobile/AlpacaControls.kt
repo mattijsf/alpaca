@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -459,6 +460,83 @@ fun AlpacaSecondaryButton(
             color = if (enabled) palette.text else palette.dim,
             fontSize = AlpacaTokens.Type.chip,
             fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+/**
+ * Custom-rendered rounded pill filter chip using [AlpacaTokens] with 120 Hz spring press feedback.
+ * Uses `selectable` semantics so accessibility and UI tests report selection state accurately.
+ */
+@Composable
+fun AlpacaChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
+) {
+    val palette = LocalAlpacaPalette.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = AlpacaTokens.Motion.chipSpring(),
+        label = "chipScale",
+    )
+    val bg by animateColorAsState(
+        targetValue =
+            when {
+                selected -> palette.accent
+                else -> palette.control
+            },
+        animationSpec = AlpacaTokens.Motion.chipSpring(),
+        label = "chipBg",
+    )
+    val border by animateColorAsState(
+        targetValue = if (selected) palette.accent else palette.edge,
+        animationSpec = AlpacaTokens.Motion.chipSpring(),
+        label = "chipBorder",
+    )
+    val textColor =
+        when {
+            !enabled -> palette.dim.copy(alpha = 0.5f)
+            selected -> palette.onAccent
+            else -> palette.text
+        }
+    val shape = RoundedCornerShape(AlpacaTokens.Radius.pill)
+    Row(
+        modifier =
+            modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }.defaultMinSize(minWidth = 44.dp, minHeight = 34.dp)
+                .clip(shape)
+                .background(if (enabled) bg else palette.control.copy(alpha = 0.5f))
+                .border(1.dp, if (enabled) border else palette.edge.copy(alpha = 0.5f), shape)
+                .selectable(
+                    selected = selected,
+                    enabled = enabled,
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Checkbox,
+                    onClick = onClick,
+                ).padding(horizontal = 13.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    ) {
+        if (leading != null) {
+            leading()
+        }
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = AlpacaTokens.Type.chip,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

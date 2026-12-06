@@ -4,6 +4,7 @@ package nl.mattix.alpaca.ui.menu
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,12 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,13 +32,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaMenu
+import nl.mattix.alpaca.mobile.AlpacaMobileTheme
+import nl.mattix.alpaca.mobile.AlpacaTokens
+import nl.mattix.alpaca.mobile.AlpacaValueTextField
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.AmpMenu
 import nl.mattix.alpaca.state.AmpMenuItem
 import nl.mattix.alpaca.state.AmpPrompt
@@ -51,7 +55,6 @@ import nl.mattix.alpaca.state.NamePrompt
 import nl.mattix.alpaca.state.SourceMark
 import nl.mattix.alpaca.state.WinampState
 import nl.mattix.alpaca.ui.about.AboutDialog
-import nl.mattix.alpaca.ui.theme.rememberSkinColorScheme
 import nl.mattix.alpaca.ui.window.MarkInk
 import kotlin.math.roundToInt
 
@@ -62,17 +65,17 @@ import kotlin.math.roundToInt
  * AmpModals; the popup opens from that rectangle.
  */
 @Composable
+@Suppress("UNUSED_PARAMETER")
 fun AmpModals(
     s: WinampState,
     anchorBounds: (MenuAnchor?) -> IntRect,
     modifier: Modifier = Modifier,
-    /** Colors the Material theme after the skin on screen; null uses Material's dark scheme. */
+    /** Kept for call-site compatibility; modals render in [AlpacaMobileTheme]. */
     skin: nl.mattix.alpaca.skin.Skin? = null,
     /** Called after the listener took the offer to add a modern skin; see [WinampState.modernOffer]. */
     onModernOfferTaken: () -> Unit = {},
 ) {
-    val scheme = skin?.let { rememberSkinColorScheme(it) } ?: darkColorScheme()
-    MaterialTheme(colorScheme = scheme) {
+    AlpacaMobileTheme(darkTheme = isSystemInDarkTheme()) {
         s.activeMenu?.let { menu ->
             // clear only the menu this popup showed: another may have been put up in its place
             AmpContextMenu(menu, anchorBounds(menu.anchor), modifier) { if (s.activeMenu === menu) s.activeMenu = null }
@@ -144,17 +147,18 @@ internal fun AmpContextMenu(
             .size(with(density) { anchor.width.toDp() }, with(density) { anchor.height.toDp() })
             .testTag("menu.anchor"),
     ) {
-        DropdownMenu(
+        AlpacaMenu(
             expanded = true,
             onDismissRequest = {
                 menu.onDismiss?.invoke()
                 onDismiss()
             },
         ) {
+            val palette = LocalAlpacaPalette.current
             val open = path.lastOrNull()
             if (open != null) {
                 MenuRow(open.label, leading = "‹", emphasized = true) { path = path.dropLast(1) }
-                HorizontalDivider()
+                HorizontalDivider(color = palette.edge.copy(alpha = 0.6f))
             }
             val items = open?.items ?: menu.items
             // the sources' marks in this list, so each takes the room of the widest
@@ -166,6 +170,7 @@ internal fun AmpContextMenu(
                             item.label,
                             enabled = item.enabled,
                             leading = if (item.checked) "\u2713" else null,
+                            checked = item.checked,
                             mark = item.mark,
                             marks = marks,
                         ) {
@@ -179,7 +184,7 @@ internal fun AmpContextMenu(
                     }
 
                     AmpMenuItem.Divider -> {
-                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = palette.edge.copy(alpha = 0.6f))
                     }
                 }
             }
@@ -194,11 +199,13 @@ private fun MenuRow(
     leading: String? = null,
     trailing: String? = null,
     emphasized: Boolean = false,
+    checked: Boolean = false,
     /** A source's mark before the label, in a cell as wide as the widest of [marks]. */
     mark: SourceMark? = null,
     marks: List<SourceMark> = emptyList(),
     onClick: () -> Unit,
 ) {
+    val palette = LocalAlpacaPalette.current
     Row(
         Modifier
             .fillMaxWidth()
@@ -209,14 +216,32 @@ private fun MenuRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val color =
-            if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-        val style = if (emphasized) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium
+            when {
+                !enabled -> palette.dim.copy(alpha = 0.45f)
+                checked -> palette.accent
+                else -> palette.text
+            }
+        val weight = if (emphasized || checked) FontWeight.SemiBold else FontWeight.Normal
         if (leading != null) {
-            Text(leading, color = color, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(end = 10.dp))
+            Text(
+                leading,
+                color = color,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(end = 10.dp),
+            )
         }
-        if (mark != null) MenuMark(mark, marks, color, style.fontSize)
-        Text(label, color = color, style = style, modifier = Modifier.weight(1f))
-        if (trailing != null) Text(trailing, color = color, style = MaterialTheme.typography.titleMedium)
+        if (mark != null) MenuMark(mark, marks, color, AlpacaTokens.Type.rowTitle)
+        Text(
+            label,
+            color = color,
+            fontSize = AlpacaTokens.Type.rowTitle,
+            fontWeight = weight,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailing != null) {
+            Text(trailing, color = palette.dim, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        }
     }
 }
 
@@ -284,10 +309,9 @@ private fun NamePromptDialog(
     ) {
         // the keyboard's own key submits too: on a phone held sideways the keyboard can
         // cover the buttons under the field
-        OutlinedTextField(
+        AlpacaValueTextField(
             value = field,
             onValueChange = { field = it },
-            singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) prompt.onSubmit(text.trim()) }),
         )

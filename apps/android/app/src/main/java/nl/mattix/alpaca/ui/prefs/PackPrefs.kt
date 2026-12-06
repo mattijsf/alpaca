@@ -4,7 +4,6 @@ package nl.mattix.alpaca.ui.prefs
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,6 +14,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.backend.pack.PackReach
+import nl.mattix.alpaca.mobile.AlpacaPrimaryButton
 import nl.mattix.alpaca.state.Words
 import nl.mattix.alpaca.ui.rememberWords
 
@@ -107,8 +107,9 @@ fun PackPage(
     )
     if (reach != PackReach.Outdated) return
     Spacer(Modifier.height(12.dp))
-    Button(
+    AlpacaPrimaryButton(
+        text = stringResource(R.string.prefs_pack_update, named),
         onClick = { links.openUri(MORE_SOURCES_URL) },
         modifier = Modifier.testTag("prefs.pack.more"),
-    ) { Text(stringResource(R.string.prefs_pack_update, named)) }
+    )
 }

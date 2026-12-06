@@ -216,7 +216,9 @@ internal fun WalLayer(
 ) {
     val surface = parts.surface
     BoxWithConstraints(modifier) {
-        val box = WalPlacement.box(constraints.maxWidth, windowScreen(scale, state), scale)
+        // Ignore the transient IME keyboard inset so opening a dialog with a text field never
+        // shrinks the skin box and shifts the Main Window out of the stack.
+        val box = WalPlacement.box(constraints.maxWidth, windowScreen(scale, state, includeIme = false), scale)
         val fit = WalPlacement.fit(box, LocalDensity.current.density, state.sideways, parts.compact)
         val drag = remember(surface) { WalDrag { sideways, move -> surface.places[sideways] = move } }
         val layout = surface.layout

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,7 +53,7 @@ import androidx.compose.ui.window.Dialog
 fun AlpacaDialogCard(
     title: String,
     modifier: Modifier = Modifier,
-    actions: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalAlpacaPalette.current
@@ -168,6 +172,98 @@ fun AlpacaTextField(
     placeholder: String = "",
     secret: Boolean = false,
     enabled: Boolean = true,
+    inputTag: String? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalAlpacaPalette.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(AlpacaTokens.Radius.row)
+    val borderColor = if (focused) palette.accent else palette.edge
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (label.isNotEmpty()) {
+            Text(
+                text = label,
+                color = if (focused) palette.accent else palette.dim,
+                fontSize = AlpacaTokens.Type.caption,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(bottom = 5.dp),
+            )
+        }
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(palette.control)
+                    .border(if (focused) 1.5.dp else 1.dp, borderColor, shape)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (leading != null) {
+                leading()
+            }
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty() && placeholder.isNotEmpty()) {
+                    Text(
+                        text = placeholder,
+                        color = palette.dim.copy(alpha = 0.7f),
+                        fontSize = AlpacaTokens.Type.rowTitle,
+                        lineHeight = 20.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    enabled = enabled,
+                    singleLine = true,
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = keyboardActions,
+                    visualTransformation =
+                        if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+                    textStyle =
+                        TextStyle(
+                            color = if (enabled) palette.text else palette.dim,
+                            fontSize = AlpacaTokens.Type.rowTitle,
+                            lineHeight = 20.sp,
+                        ),
+                    cursorBrush = SolidColor(palette.accent),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .then(if (inputTag != null) Modifier.testTag(inputTag) else Modifier)
+                            .onFocusChanged { focused = it.isFocused },
+                )
+            }
+            if (trailing != null) {
+                trailing()
+            }
+        }
+    }
+}
+
+/**
+ * Custom-rendered single-line text input accepting a [TextFieldValue] (for pre-selected initial
+ * text in prompts like Save Preset or Rename).
+ */
+@Composable
+fun AlpacaValueTextField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    label: String = "",
+    placeholder: String = "",
+    enabled: Boolean = true,
+    inputTag: String? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAlpacaPalette.current
@@ -196,7 +292,7 @@ fun AlpacaTextField(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            if (value.isEmpty() && placeholder.isNotEmpty()) {
+            if (value.text.isEmpty() && placeholder.isNotEmpty()) {
                 Text(
                     text = placeholder,
                     color = palette.dim.copy(alpha = 0.7f),
@@ -211,8 +307,8 @@ fun AlpacaTextField(
                 onValueChange = onValueChange,
                 enabled = enabled,
                 singleLine = true,
-                visualTransformation =
-                    if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
                 textStyle =
                     TextStyle(
                         color = if (enabled) palette.text else palette.dim,
@@ -223,6 +319,7 @@ fun AlpacaTextField(
                 modifier =
                     Modifier
                         .fillMaxWidth()
+                        .then(if (inputTag != null) Modifier.testTag(inputTag) else Modifier)
                         .onFocusChanged { focused = it.isFocused },
             )
         }

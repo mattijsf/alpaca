@@ -40,6 +40,9 @@ fun AmpDialog(
     onDismiss: (() -> Unit)?,
     content: @Composable () -> Unit,
 ) {
+    val themed: @Composable () -> Unit = {
+        AlpacaMobileTheme(darkTheme = isSystemInDarkTheme()) { content() }
+    }
     if (LocalContext.current.hostActivity() != null) {
         Dialog(
             onDismissRequest = { onDismiss?.invoke() },
@@ -48,7 +51,7 @@ fun AmpDialog(
                     dismissOnBackPress = onDismiss != null,
                     dismissOnClickOutside = onDismiss != null,
                 ),
-        ) { content() }
+        ) { themed() }
         return
     }
     Box(
@@ -83,7 +86,7 @@ fun AmpDialog(
                 indication = null,
                 onClick = {},
             ),
-        ) { content() }
+        ) { themed() }
     }
 }
 
@@ -104,17 +107,15 @@ fun AmpAlert(
     body: @Composable () -> Unit,
 ) {
     AmpDialog(onDismiss) {
-        AlpacaMobileTheme(darkTheme = isSystemInDarkTheme()) {
-            AlpacaAlertCard(
-                title = title,
-                confirmLabel = confirmLabel,
-                onConfirm = onConfirm,
-                dismissLabel = dismissLabel,
-                onDismiss = onDismiss,
-                confirmEnabled = confirmEnabled,
-                confirmTag = confirmTag,
-            ) { body() }
-        }
+        AlpacaAlertCard(
+            title = title,
+            confirmLabel = confirmLabel,
+            onConfirm = onConfirm,
+            dismissLabel = dismissLabel,
+            onDismiss = onDismiss,
+            confirmEnabled = confirmEnabled,
+            confirmTag = confirmTag,
+        ) { body() }
     }
 }
 
