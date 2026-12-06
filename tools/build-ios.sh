@@ -38,7 +38,7 @@ HOST_LIB="$ROOT_DIR/target/debug/libalpaca_mobile_ffi.dylib"
 (cd "$ROOT_DIR" && cargo build --release --target aarch64-apple-ios-sim -p alpaca-mobile-ffi)
 SIM_LIB="$ROOT_DIR/target/aarch64-apple-ios-sim/release/libalpaca_mobile_ffi.a"
 
-rm -rf "$HEADERS_DIR"/*
+rm -rf "${HEADERS_DIR:?}"/*
 cp "$GEN_DIR/alpaca_mobile_ffiFFI.h" "$HEADERS_DIR/alpaca_mobile_ffiFFI.h"
 cp "$GEN_DIR/alpaca_mobile_ffiFFI.modulemap" "$HEADERS_DIR/module.modulemap"
 rm -f "$GEN_DIR/alpaca_mobile_ffiFFI.modulemap" "$GEN_DIR/alpaca_mobile_ffiFFI.h"
