@@ -35,8 +35,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -424,21 +422,15 @@ private fun LibraryTopBar(
                             fontSize = AlpacaTokens.Type.rowSubtitle,
                         )
                     }
-                    DropdownMenu(
+                    AlpacaMenu(
                         expanded = expanded,
                         onDismissRequest = { expanded = false },
-                        containerColor = palette.card,
                     ) {
                         switcher.options.forEach { opt ->
                             val selected = opt.key == switcher.activeKey
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = opt.label,
-                                        color = if (selected) palette.accent else palette.text,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
-                                },
+                            AlpacaMenuItem(
+                                text = opt.label,
+                                selected = selected,
                                 onClick = {
                                     expanded = false
                                     onSelectSource(opt.key)
@@ -1198,20 +1190,19 @@ private fun TrackRow(
                     fontSize = AlpacaTokens.Type.subTitle,
                 )
             }
-            DropdownMenu(
+            AlpacaMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
-                containerColor = palette.card,
             ) {
-                DropdownMenuItem(
-                    text = { Text("Play", color = palette.text) },
+                AlpacaMenuItem(
+                    text = "Play",
                     onClick = {
                         menuOpen = false
                         onPlay()
                     },
                 )
-                DropdownMenuItem(
-                    text = { Text("Enqueue", color = palette.text) },
+                AlpacaMenuItem(
+                    text = "Enqueue",
                     onClick = {
                         menuOpen = false
                         onEnqueue()

@@ -9,7 +9,6 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,15 +24,10 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +51,9 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.core.shared.BuiltinDescriptor
+import nl.mattix.alpaca.mobile.AlpacaChoiceDialog
+import nl.mattix.alpaca.mobile.AlpacaPrimaryButton
+import nl.mattix.alpaca.mobile.AlpacaSecondaryButton
 import nl.mattix.alpaca.state.ExtraSource
 import nl.mattix.alpaca.state.LibraryAccess
 import nl.mattix.alpaca.state.MusicPermission
@@ -174,29 +171,13 @@ internal fun SourcesSection(
         )
     }
     if (pickingBuiltin) {
-        AlertDialog(
-            onDismissRequest = { pickingBuiltin = false },
-            title = { Text(stringResource(R.string.prefs_sources_add_builtin_title)) },
-            text = {
-                Column {
-                    sources.addable.forEach { desc ->
-                        ListItem(
-                            headlineContent = { Text(desc.name) },
-                            modifier =
-                                Modifier
-                                    .clickable {
-                                        pickingBuiltin = false
-                                        sources.onAddBuiltin(desc.id)?.let(onSource)
-                                    }.testTag("prefs.source.add.${desc.id}"),
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { pickingBuiltin = false }) {
-                    Text(stringResource(R.string.prefs_builtin_cancel))
-                }
-            },
+        AlpacaChoiceDialog(
+            title = stringResource(R.string.prefs_sources_add_builtin_title),
+            options = sources.addable.map { it.id to it.name },
+            cancelLabel = stringResource(R.string.prefs_builtin_cancel),
+            optionTagPrefix = "prefs.source.add",
+            onSelect = { id -> sources.onAddBuiltin(id)?.let(onSource) },
+            onDismiss = { pickingBuiltin = false },
         )
     }
 }
@@ -284,11 +265,12 @@ internal fun PhonePage(
     Section(stringResource(R.string.prefs_phone_access_section))
     Note(access.summary(MusicPermission.current(words), words))
     access.action(words)?.let { action ->
-        Button(
+        AlpacaPrimaryButton(
+            text = action,
             // when access is blocked the button opens the app's system settings directly
             onClick = { if (access == LibraryAccess.BLOCKED) context.openAppSettings() else onRequestAccess() },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("prefs.library.action"),
-        ) { Text(action) }
+        )
     }
     // counting and scanning read the index the permission guards, so they are not shown without it
     if (access != LibraryAccess.GRANTED) return
@@ -311,11 +293,12 @@ internal fun PhonePage(
     Note(stringResource(R.string.prefs_phone_scan_note))
     val scanning = phone.scanning
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Button(
+        AlpacaPrimaryButton(
+            text = stringResource(if (scanning == null) R.string.prefs_phone_scan_now else R.string.prefs_phone_scanning),
             onClick = phone.onScan,
             enabled = scanning == null,
             modifier = Modifier.testTag("prefs.phone.scan"),
-        ) { Text(stringResource(if (scanning == null) R.string.prefs_phone_scan_now else R.string.prefs_phone_scanning)) }
+        )
         if (scanning != null) {
             Spacer(Modifier.height(12.dp))
             LinearProgressIndicator(
@@ -451,10 +434,11 @@ internal fun UpdatesSection(
                 style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(12.dp))
-            Button(
+            AlpacaPrimaryButton(
+                text = stringResource(R.string.prefs_updates_open),
                 onClick = { links.openUri(now.latest.page) },
                 modifier = Modifier.testTag("prefs.updates.download"),
-            ) { Text(stringResource(R.string.prefs_updates_open)) }
+            )
         }
 
         SourceUpdates.Check.Failed -> {
@@ -464,7 +448,7 @@ internal fun UpdatesSection(
                 modifier = Modifier.testTag("prefs.updates.failed"),
             )
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = { attempt++ }) { Text(stringResource(R.string.prefs_updates_retry)) }
+            AlpacaSecondaryButton(text = stringResource(R.string.prefs_updates_retry), onClick = { attempt++ })
         }
     }
 }

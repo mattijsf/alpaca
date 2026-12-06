@@ -981,6 +981,15 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-06, unified Preferences, Effects, Dialogs, and Online Skins onto custom
+  `AlpacaTokens` Compose Multiplatform UI in `mobile/shared-ui` (`PrefsChrome.kt`,
+  `AlpacaControls.kt`, `AlpacaDialogs.kt`, `SourceSettingsScreen.kt`, `LibraryScreen.kt`,
+  `PreferencesScreen.kt`, `PrefsTopBar.kt`, `PrefsRows.kt`, `RackSection.kt`, `RackControls.kt`,
+  `RackLayout.kt`, `LimiterCard.kt`, `EffectsPage.kt`, `PluginsSection.kt`, `SourcesPrefs.kt`,
+  `AmpDialog.kt`, `OnlineSkinsScreen.kt`). Replaced stock Material3 switches, sliders,
+  segmented pickers, popup menus, snackbars, buttons, text fields, and dialogs with custom
+  120 Hz spring-animated components shared between Android and iOS.
+
 - 2026-12-05, moved built-in music source settings UI into `mobile/shared-ui`
   (`SourceSettingsScreen.kt`, `Models.kt`, `MobileCoreBridge.kt`, `AndroidMobileBridge.kt`,
   `BuiltinSourcePage.kt`) and removed the superseded CPU-drawn `CoreLibraryView.kt` and

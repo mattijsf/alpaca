@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -36,11 +37,8 @@ import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -54,7 +52,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -66,6 +63,9 @@ import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.flow.first
 import nl.mattix.alpaca.BuildConfig
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaMobileTheme
+import nl.mattix.alpaca.mobile.AlpacaSnackbarHost
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.AndroidAutoStore
 import nl.mattix.alpaca.state.BuiltinSourceRegistry
 import nl.mattix.alpaca.state.DspOps
@@ -228,9 +228,6 @@ private const val ASIDE = 6
  */
 private val BESIDE = 840.dp
 
-/** From this height the bar has room to open large over the page; a phone on its side has not. */
-private val TALL = 480.dp
-
 /** The list's width when it sits beside a page. */
 private val LIST_W = 360.dp
 
@@ -379,104 +376,87 @@ fun PreferencesPage(
             if (beside && here == PrefsPage.ROOT && arrival.page == null) open(PrefsPage.PHONE.route)
         }
         KeepStackInShape(pages, beside, here, list = PrefsPage.ROOT, open = open)
-        val tall = maxHeight >= TALL
-        val bar = barBehavior(tall, here)
-        Surface(Modifier.fillMaxSize()) {
-            Scaffold(
-                modifier = Modifier.nestedScroll(bar.nestedScrollConnection),
-                snackbarHost = { SnackbarHost(snackbars) },
-                topBar = {
-                    // beside the list, only a page opened from inside another
-                    // has somewhere to go back to
-                    PrefsTopBar(
-                        title =
-                            PrefsPage.of(here)?.let { stringResource(it.title) }
-                                ?: sections.sources.extras
-                                    .firstOrNull { sourceRoute(it.source) == currentRoute }
-                                    ?.source
-                                    ?.label
-                                ?: stringResource(R.string.prefs_title),
-                        deeper = if (beside) pages.previousBackStackEntry != null else here != PrefsPage.ROOT,
-                        tall = tall,
-                        onBack = { pages.popBackStack() },
-                        onClose = onClose,
-                        scrollBehavior = bar,
-                    )
-                },
-            ) { padding ->
-                // a page enters from the side it goes deeper towards and leaves back the way it
-                // came
-                val host: @Composable (Modifier) -> Unit = { modifier ->
-                    NavHost(
-                        pages,
-                        startDestination = PrefsPage.ROOT,
-                        modifier = modifier,
-                        enterTransition = { slideInHorizontally { it / ASIDE } + fadeIn() },
-                        exitTransition = { slideOutHorizontally { -it / ASIDE } + fadeOut() },
-                        popEnterTransition = { slideInHorizontally { -it / ASIDE } + fadeIn() },
-                        popExitTransition = { slideOutHorizontally { it / ASIDE } + fadeOut() },
-                    ) {
-                        page(
-                            PrefsPage.ROOT,
+        AlpacaMobileTheme(darkTheme = isSystemInDarkTheme()) {
+            val palette = LocalAlpacaPalette.current
+            Surface(Modifier.fillMaxSize(), color = palette.window) {
+                Scaffold(
+                    containerColor = palette.window,
+                    snackbarHost = { AlpacaSnackbarHost(snackbars) },
+                    topBar = {
+                        // beside the list, only a page opened from inside another
+                        // has somewhere to go back to
+                        PrefsTopBar(
+                            title =
+                                PrefsPage.of(here)?.let { stringResource(it.title) }
+                                    ?: sections.sources.extras
+                                        .firstOrNull { sourceRoute(it.source) == currentRoute }
+                                        ?.source
+                                        ?.label
+                                    ?: stringResource(R.string.prefs_title),
+                            deeper = if (beside) pages.previousBackStackEntry != null else here != PrefsPage.ROOT,
+                            onBack = { pages.popBackStack() },
+                            onClose = onClose,
+                        )
+                    },
+                ) { padding ->
+                    // a page enters from the side it goes deeper towards and leaves back the way it
+                    // came
+                    val host: @Composable (Modifier) -> Unit = { modifier ->
+                        NavHost(
+                            pages,
+                            startDestination = PrefsPage.ROOT,
+                            modifier = modifier,
+                            enterTransition = { slideInHorizontally { it / ASIDE } + fadeIn() },
+                            exitTransition = { slideOutHorizontally { -it / ASIDE } + fadeOut() },
+                            popEnterTransition = { slideInHorizontally { -it / ASIDE } + fadeIn() },
+                            popExitTransition = { slideOutHorizontally { it / ASIDE } + fadeOut() },
                         ) {
-                            // beside the list, the list is not a page as well
-                            if (!beside) Root(access, dsp, sections, open)
-                        }
-                        page(PrefsPage.PHONE.route) { PhonePage(access, onRequestAccess, sections.sources.phone) }
-                        // one parameterized route for every installed pack or added built-in source
-                        sourceRoutePage(pages, sections.sources)
-                        page(PrefsPage.DSP.route) {
-                            DspRack(dsp, snackbars, scope, sections.peaks) { pages.navigate(PrefsPage.INSTALLED.route) }
-                        }
-                        page(PrefsPage.INSTALLED.route) { InstalledPlugins(plugins, dsp, snackbars, scope, onPickPlugin) }
-                        page(PrefsPage.VISUALIZER.route) { VisualizerSettings(sections.visualizer) }
-                        playerPages(sections, pages::navigate)
-                        page(PrefsPage.WIDGET.route) { WidgetRows(sections.widget) }
-                        page(PrefsPage.ANDROID_AUTO.route) { AndroidAutoPage(sections.androidAuto) }
-                        page(PrefsPage.SUPPORT.route) { SupportPage(sections.support) }
-                        page(PrefsPage.ABOUT.route) { AboutPage(pages::navigate) }
-                        page(PrefsPage.LICENCES.route) { LicencesPage() }
-                    }
-                }
-                if (beside) {
-                    Row(Modifier.padding(padding).fillMaxSize()) {
-                        CompositionLocalProvider(LocalShowingPage provides rootRowOf(currentRoute)) {
-                            Column(
-                                Modifier
-                                    .width(LIST_W)
-                                    .fillMaxHeight()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 16.dp),
+                            page(
+                                PrefsPage.ROOT,
                             ) {
-                                Root(access, dsp, sections, open)
-                                Spacer(Modifier.height(32.dp))
+                                // beside the list, the list is not a page as well
+                                if (!beside) Root(access, dsp, sections, open)
                             }
+                            page(PrefsPage.PHONE.route) { PhonePage(access, onRequestAccess, sections.sources.phone) }
+                            // one parameterized route for every installed pack or added built-in source
+                            sourceRoutePage(pages, sections.sources)
+                            page(PrefsPage.DSP.route) {
+                                DspRack(dsp, snackbars, scope, sections.peaks) { pages.navigate(PrefsPage.INSTALLED.route) }
+                            }
+                            page(PrefsPage.INSTALLED.route) { InstalledPlugins(plugins, dsp, snackbars, scope, onPickPlugin) }
+                            page(PrefsPage.VISUALIZER.route) { VisualizerSettings(sections.visualizer) }
+                            playerPages(sections, pages::navigate)
+                            page(PrefsPage.WIDGET.route) { WidgetRows(sections.widget) }
+                            page(PrefsPage.ANDROID_AUTO.route) { AndroidAutoPage(sections.androidAuto) }
+                            page(PrefsPage.SUPPORT.route) { SupportPage(sections.support) }
+                            page(PrefsPage.ABOUT.route) { AboutPage(pages::navigate) }
+                            page(PrefsPage.LICENCES.route) { LicencesPage() }
                         }
-                        VerticalDivider()
-                        host(Modifier.weight(1f))
                     }
-                } else {
-                    host(Modifier.padding(padding))
+                    if (beside) {
+                        Row(Modifier.padding(padding).fillMaxSize()) {
+                            CompositionLocalProvider(LocalShowingPage provides rootRowOf(currentRoute)) {
+                                Column(
+                                    Modifier
+                                        .width(LIST_W)
+                                        .fillMaxHeight()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 16.dp),
+                                ) {
+                                    Root(access, dsp, sections, open)
+                                    Spacer(Modifier.height(32.dp))
+                                }
+                            }
+                            VerticalDivider()
+                            host(Modifier.weight(1f))
+                        }
+                    } else {
+                        host(Modifier.padding(padding))
+                    }
                 }
             }
         }
     }
-}
-
-/**
- * How the bar answers the page's scroll: where the window is tall it folds as a page scrolls, and
- * every page starts with it open; a short window keeps a plain bar in place.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun barBehavior(
-    tall: Boolean,
-    here: String?,
-): TopAppBarScrollBehavior {
-    val bar =
-        if (tall) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else TopAppBarDefaults.pinnedScrollBehavior()
-    LaunchedEffect(here) { bar.state.heightOffset = 0f }
-    return bar
 }
 
 /**

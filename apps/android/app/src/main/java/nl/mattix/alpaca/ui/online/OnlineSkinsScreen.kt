@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,7 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -78,6 +78,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaMobileTheme
+import nl.mattix.alpaca.mobile.AlpacaSnackbarHost
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.online.MuseumHttp
 import nl.mattix.alpaca.state.online.OnlineSkin
 import nl.mattix.alpaca.state.online.OnlineSkins
@@ -135,70 +138,76 @@ fun OnlineSkinsScreen(
     // Which of the two the back gesture is about has to hold for the whole gesture, so the museum's
     // pull depends on the skin that is leaving, not the one that is open. With a skin open the
     // gesture belongs to the skin.
-    Surface(modifier.fillMaxSize().pulledAside(pull, drawn = leaving == null)) {
-        SharedTransitionLayout {
-            // where the open skin's tile is, written by that tile and read by
-            // the viewer while a gesture carries the skin back to it
-            val home = remember { mutableStateOf<Rect?>(null) }
-            CompositionLocalProvider(
-                LocalSkinTransition provides this,
-                LocalOpenedSkin provides opened?.md5,
-                LocalSkinHome provides home,
-            ) {
-                // the museum stays underneath the viewer, blurred. Blur is a render effect, so on
-                // Android 11 and older it does nothing and the viewer's wash alone dims the list.
-                val softening by animateDpAsState(
-                    targetValue = if (opened == null) 0.dp else BLUR.dp,
-                    animationSpec = tween(HERO_MS),
-                    label = "blur",
-                )
-                Browser(
-                    online = online,
-                    catalog = catalog,
-                    gridState = gridState,
-                    snackbars = snackbars,
-                    filtering = filtering,
-                    onFiltering = { filtering = it },
-                    steering = steering,
-                    onSteering = { steering = it },
-                    scrollTo = scrollTo,
-                    onOpen = { opened = it },
-                    onClose = onClose,
-                    modifier = Modifier.blur(softening),
-                )
-                // the viewer has to know when the shared element has stopped moving: the player
-                // draws in whole virtual pixels, and the transition passes through every fraction
-                // in between
-                val showing = remember { MutableTransitionState(false) }
-                showing.targetState = opened != null
-                // the pull is reset only once the viewer has gone, so the skin does not return to
-                // full size mid-transition
-                LaunchedEffect(showing.isIdle, showing.currentState) {
-                    if (showing.isIdle && !showing.currentState) {
-                        pull.rest()
-                        leaving = null
-                    }
-                }
-                AnimatedVisibility(
-                    visibleState = showing,
-                    enter = fadeIn(tween(HERO_MS)),
-                    exit = fadeOut(tween(HERO_MS)),
+    AlpacaMobileTheme(darkTheme = isSystemInDarkTheme()) {
+        val palette = LocalAlpacaPalette.current
+        Surface(
+            modifier.fillMaxSize().pulledAside(pull, drawn = leaving == null),
+            color = palette.window,
+        ) {
+            SharedTransitionLayout {
+                // where the open skin's tile is, written by that tile and read by
+                // the viewer while a gesture carries the skin back to it
+                val home = remember { mutableStateOf<Rect?>(null) }
+                CompositionLocalProvider(
+                    LocalSkinTransition provides this,
+                    LocalOpenedSkin provides opened?.md5,
+                    LocalSkinHome provides home,
                 ) {
-                    CompositionLocalProvider(LocalSkinAppearance provides this@AnimatedVisibility) {
-                        leaving?.let { skin ->
-                            LaunchedEffect(skin.md5) { online.previews?.want(skin) }
-                            SkinViewer(
-                                pull = pull,
-                                // a back gesture under way counts as movement too
-                                settled = showing.isIdle && showing.currentState && pull.progress == 0f,
-                                skin = skin,
-                                live = online.previews?.of(skin.md5),
-                                installed = ops.isInstalled(skin.md5),
-                                busy = ops.isBusy(skin.md5),
-                                onInstall = { ops.install(skin) },
-                                onUninstall = { ops.uninstall(skin) },
-                                onClose = { opened = null },
-                            )
+                    // the museum stays underneath the viewer, blurred. Blur is a render effect, so on
+                    // Android 11 and older it does nothing and the viewer's wash alone dims the list.
+                    val softening by animateDpAsState(
+                        targetValue = if (opened == null) 0.dp else BLUR.dp,
+                        animationSpec = tween(HERO_MS),
+                        label = "blur",
+                    )
+                    Browser(
+                        online = online,
+                        catalog = catalog,
+                        gridState = gridState,
+                        snackbars = snackbars,
+                        filtering = filtering,
+                        onFiltering = { filtering = it },
+                        steering = steering,
+                        onSteering = { steering = it },
+                        scrollTo = scrollTo,
+                        onOpen = { opened = it },
+                        onClose = onClose,
+                        modifier = Modifier.blur(softening),
+                    )
+                    // the viewer has to know when the shared element has stopped moving: the player
+                    // draws in whole virtual pixels, and the transition passes through every fraction
+                    // in between
+                    val showing = remember { MutableTransitionState(false) }
+                    showing.targetState = opened != null
+                    // the pull is reset only once the viewer has gone, so the skin does not return to
+                    // full size mid-transition
+                    LaunchedEffect(showing.isIdle, showing.currentState) {
+                        if (showing.isIdle && !showing.currentState) {
+                            pull.rest()
+                            leaving = null
+                        }
+                    }
+                    AnimatedVisibility(
+                        visibleState = showing,
+                        enter = fadeIn(tween(HERO_MS)),
+                        exit = fadeOut(tween(HERO_MS)),
+                    ) {
+                        CompositionLocalProvider(LocalSkinAppearance provides this@AnimatedVisibility) {
+                            leaving?.let { skin ->
+                                LaunchedEffect(skin.md5) { online.previews?.want(skin) }
+                                SkinViewer(
+                                    pull = pull,
+                                    // a back gesture under way counts as movement too
+                                    settled = showing.isIdle && showing.currentState && pull.progress == 0f,
+                                    skin = skin,
+                                    live = online.previews?.of(skin.md5),
+                                    installed = ops.isInstalled(skin.md5),
+                                    busy = ops.isBusy(skin.md5),
+                                    onInstall = { ops.install(skin) },
+                                    onUninstall = { ops.uninstall(skin) },
+                                    onClose = { opened = null },
+                                )
+                            }
                         }
                     }
                 }
@@ -229,7 +238,8 @@ private fun Browser(
     val resources = LocalContext.current.resources
     Box(modifier) {
         Scaffold(
-            snackbarHost = { SnackbarHost(snackbars) },
+            containerColor = LocalAlpacaPalette.current.window,
+            snackbarHost = { AlpacaSnackbarHost(snackbars) },
             topBar = {
                 BrowserBar(
                     online = online,
