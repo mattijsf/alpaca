@@ -4,6 +4,74 @@ What changed for somebody who uses Alpaca, newest first. It is written from the 
 messages, which is why those are conventional (`feat:`, `fix:`, `change:`). `docs:` and
 `chore:` commits do not appear here.
 
+## [0.18.0](https://github.com/mattijsf/alpaca/compare/v0.17.0...v0.18.0) (2026-12-06)
+
+
+### New
+
+* a modern skin's windows can sit apart on the player, as on Winamp's desktop ([#196](https://github.com/mattijsf/alpaca/issues/196)) ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* a phone's library lists scroll smoothly and can be flung ([#299](https://github.com/mattijsf/alpaca/issues/299)) ([22fece1](https://github.com/mattijsf/alpaca/commit/22fece1c528055ad0dd223efbc597d420d8271e5))
+* add built-in Rust music sources to Android ([#322](https://github.com/mattijsf/alpaca/issues/322)) ([a7a5041](https://github.com/mattijsf/alpaca/commit/a7a50411bd8e6e990306a4dee921968ad0140333))
+* add shared 120 Hz Compose Multiplatform mobile library UI ([#337](https://github.com/mattijsf/alpaca/issues/337)) ([e084f82](https://github.com/mattijsf/alpaca/commit/e084f8253f48a20b056b51ebdab2c34440fe772e))
+* Alpaca's links go to alpaca.fm and plug-in links from it open the app ([#213](https://github.com/mattijsf/alpaca/issues/213)) ([1789e57](https://github.com/mattijsf/alpaca/commit/1789e575dc4a104386867e73d04ed28cf55d1b6c))
+* android core library integrates built-in music sources and becomes the default ([#335](https://github.com/mattijsf/alpaca/issues/335)) ([52eef8e](https://github.com/mattijsf/alpaca/commit/52eef8e0e5f142232c7663a0a016f38e59e0b92a))
+* classic skins are now drawn as Winamp draws them, with no switch to turn on ([#201](https://github.com/mattijsf/alpaca/issues/201)) ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* classic skins can be drawn as Winamp draws them, with a new renderer to try in Preferences ([#197](https://github.com/mattijsf/alpaca/issues/197)) ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* compact search caret blinks only while keyboard accepts input ([#327](https://github.com/mattijsf/alpaca/issues/327)) ([a619edd](https://github.com/mattijsf/alpaca/commit/a619edd4d0ba43deba82ddb3f997319ecc84584f))
+* **ios:** scaffold thin iOS shell hosting AlpacaSharedUI and AlpacaMobileFFI ([#341](https://github.com/mattijsf/alpaca/issues/341)) ([83872f0](https://github.com/mattijsf/alpaca/commit/83872f09cac0b863f718b634a5040a03c89ce57f))
+* mobile media library highlights playing track, uses overflow menu, and shows album info ([#328](https://github.com/mattijsf/alpaca/issues/328)) ([d265767](https://github.com/mattijsf/alpaca/commit/d2657673d34bd2d8177e4c3d0f05381c0ddfec09))
+* mobile media library scrolls edge-to-edge with fast album rasterization, cached covers, and transitions ([#334](https://github.com/mattijsf/alpaca/issues/334)) ([0764040](https://github.com/mattijsf/alpaca/commit/07640406a387ed218137c71bf0095b2cd843b9db))
+* mobile tracks show animated playing viz, 46dp covers, and long-press back to root ([#332](https://github.com/mattijsf/alpaca/issues/332)) ([a120a32](https://github.com/mattijsf/alpaca/commit/a120a32a4fc1eea384a98a5f1678eaf66d939339))
+* **mobile:** add museum shuffle, filters, readme and share Android context menu ([#351](https://github.com/mattijsf/alpaca/issues/351)) ([eee6e36](https://github.com/mattijsf/alpaca/commit/eee6e36e70554b5d04500bf13d9c25541d84d3d2))
+* **mobile:** match Android Effects rack UI, signal-chain ordering, presets, and peak limiter ([#352](https://github.com/mattijsf/alpaca/issues/352)) ([8150a1d](https://github.com/mattijsf/alpaca/commit/8150a1d8d855c37857d5d1973e272d09b0e3d1a0))
+* **mobile:** share About, TrackInfo, Rack badges, add Plugins/Player prefs and iOS OS polish ([#353](https://github.com/mattijsf/alpaca/issues/353)) ([8ba7eef](https://github.com/mattijsf/alpaca/commit/8ba7eef6d75abcb5f2c22000c61326eb31038f48))
+* modern skins can run on Alpaca's native engine, behind a switch in Preferences ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* modern skins run on Alpaca's native engine only ([#193](https://github.com/mattijsf/alpaca/issues/193)) ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* on Android Auto, your classic skin is drawn as the player draws it ([#204](https://github.com/mattijsf/alpaca/issues/204)) ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* share built-in music source settings UI across mobile platforms ([#338](https://github.com/mattijsf/alpaca/issues/338)) ([74f38d1](https://github.com/mattijsf/alpaca/commit/74f38d121d7660c29e1077f1a0aa6eb89d136fbf))
+* show phone folders in the core-drawn Media Library on Android ([#323](https://github.com/mattijsf/alpaca/issues/323)) ([3b20317](https://github.com/mattijsf/alpaca/commit/3b20317a44acdec14132c6e4128a247b91028e21))
+* skins in the museum and on the welcome screen are previewed as the player draws them ([#203](https://github.com/mattijsf/alpaca/issues/203)) ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* the app icon is an alpaca, on Android, Android Auto and the Mac ([85e56b7](https://github.com/mattijsf/alpaca/commit/85e56b72254a183dbbe4f7523cabbb423a5e7331))
+* the bundled skins carry the alpaca where the bolt was ([85e56b7](https://github.com/mattijsf/alpaca/commit/85e56b72254a183dbbe4f7523cabbb423a5e7331))
+* the home screen widget shows your classic skin as the player draws it ([#202](https://github.com/mattijsf/alpaca/issues/202)) ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* the icon is an alpaca seen from the front ([#215](https://github.com/mattijsf/alpaca/issues/215)) ([2466e52](https://github.com/mattijsf/alpaca/commit/2466e52d09500480f0d7ef68fc9b70317f90ef76))
+* the icon is an alpaca wearing headphones ([#308](https://github.com/mattijsf/alpaca/issues/308)) ([5b613b5](https://github.com/mattijsf/alpaca/commit/5b613b50c871c90623242900a13b9555c398f4ec))
+* the menu has one Media Library entry for every source ([#300](https://github.com/mattijsf/alpaca/issues/300)) ([15c1323](https://github.com/mattijsf/alpaca/commit/15c13239dda816c26605c91797bd018e0d58d171))
+* the phone can show the library the core draws ([#297](https://github.com/mattijsf/alpaca/issues/297)) ([b54c6d1](https://github.com/mattijsf/alpaca/commit/b54c6d1344152db6f8ff2c7e87b3485b581401ea))
+* the phone's library shows album covers ([#301](https://github.com/mattijsf/alpaca/issues/301)) ([1afc54f](https://github.com/mattijsf/alpaca/commit/1afc54fd72f2979cf83b20adb03ed040fb551caf))
+* unify Preferences, Effects, Dialogs, and Online Skins on shared mobile UI ([#339](https://github.com/mattijsf/alpaca/issues/339)) ([e0a6d89](https://github.com/mattijsf/alpaca/commit/e0a6d89eefba9be6585030fc09ad6026c585fa68))
+* with the new renderer, a classic skin keeps its menus, playlist marks, multi-row selection and the shade setting ([#199](https://github.com/mattijsf/alpaca/issues/199)) ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* with the new renderer, Alpaca's own skins are drawn as Winamp draws them too, in your wallpaper's colors ([#200](https://github.com/mattijsf/alpaca/issues/200)) ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+
+
+### Changed
+
+* the Android Auto app is called Alpaca Auto ([85e56b7](https://github.com/mattijsf/alpaca/commit/85e56b72254a183dbbe4f7523cabbb423a5e7331))
+* the app is named Alpaca ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* the AVS presets that come with the app are the Alpaca pack, favorites kept ([85e56b7](https://github.com/mattijsf/alpaca/commit/85e56b72254a183dbbe4f7523cabbb423a5e7331))
+* the bundled skins say Alpaca in the title bar ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* the intro track is called Alpaca Whippin' Intro ([85e56b7](https://github.com/mattijsf/alpaca/commit/85e56b72254a183dbbe4f7523cabbb423a5e7331))
+* walkit classic and walkit modern replace the built-in skins ([#223](https://github.com/mattijsf/alpaca/issues/223)) ([2f59d8e](https://github.com/mattijsf/alpaca/commit/2f59d8e755af759b25bf62973a4c7ecbb097acbe))
+
+
+### Fixed
+
+* a classic skin the new renderer cannot draw gives way to Alpaca Dark until the next start ([#205](https://github.com/mattijsf/alpaca/issues/205)) ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* a library tab opens while another list is still loading ([#293](https://github.com/mattijsf/alpaca/issues/293)) ([a0c471e](https://github.com/mattijsf/alpaca/commit/a0c471e00ab0fac77a9a85ceace466edb08e69fc))
+* Double Size switched on earlier now fills the screen with your skin, and switches off again ([#208](https://github.com/mattijsf/alpaca/issues/208)) ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* holding a button or slider no longer pops up the menu ([#209](https://github.com/mattijsf/alpaca/issues/209)) ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* **mobile:** keep skin windows anchored and unify all cross-platform UI onto AlpacaTokens ([#340](https://github.com/mattijsf/alpaca/issues/340)) ([38dde82](https://github.com/mattijsf/alpaca/commit/38dde82d8955259ef3be9314ff691e9a984b824e))
+* modern skin windows are black where the skin draws nothing, and a stretched background reaches one pixel further, as in Winamp ([#194](https://github.com/mattijsf/alpaca/issues/194)) ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* modern skins that ask for Arial get the matching font on the phone too ([#180](https://github.com/mattijsf/alpaca/issues/180)) ([c6cd2c1](https://github.com/mattijsf/alpaca/commit/c6cd2c11807e24a6243e5a61487c9eb18efea026))
+* the core's JVM tests load the native library once ([#307](https://github.com/mattijsf/alpaca/issues/307)) ([11810af](https://github.com/mattijsf/alpaca/commit/11810af05e2c09c155d99e026ab2ad22e3b1abe9))
+* the phone's library starts right under the status bar ([#302](https://github.com/mattijsf/alpaca/issues/302)) ([62a03f2](https://github.com/mattijsf/alpaca/commit/62a03f26e4d2c9246c426352308fe896899fc7ce))
+* the skin's own visualizer rests while Milkdrop shows, as in Winamp ([#229](https://github.com/mattijsf/alpaca/issues/229)) ([e079af0](https://github.com/mattijsf/alpaca/commit/e079af045752724daf9d62789f3e27d26d233319))
+
+
+### Faster
+
+* songs a search finds on Android come in the library's order ([#289](https://github.com/mattijsf/alpaca/issues/289)) ([02de1a7](https://github.com/mattijsf/alpaca/commit/02de1a76cfae9733ee2cf548d64682ccb98b4be4))
+
 ## [0.17.0](https://github.com/mattijsf/andamp/compare/v0.16.0...v0.17.0) (2026-10-30)
 
 
