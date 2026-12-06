@@ -8,9 +8,11 @@
 
 #![warn(missing_docs)]
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 
+use alpaca_mobile::skin_host::{SkinHost, SkinPlaybackSnapshot};
 use alpaca_mobile::{Action, AlpacaMobile, MobileError};
 use thiserror::Error;
 
@@ -204,6 +206,132 @@ impl AlpacaMobileSession {
     pub fn sync_sources(&self) -> Result<bool, FfiError> {
         let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
         Ok(guard.sync_sources()?)
+    }
+}
+
+/// One rendered skin window returned by [`AlpacaSkinSession::step`].
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiSkinWindow {
+    /// Engine window identifier.
+    pub id: u32,
+    /// Left coordinate in layout pixels.
+    pub x: i32,
+    /// Top coordinate in layout pixels.
+    pub y: i32,
+    /// Width in layout pixels.
+    pub width: u32,
+    /// Height in layout pixels.
+    pub height: u32,
+    /// Monotonic generation counter; increments only when pixels change.
+    pub generation: u64,
+    /// Premultiplied BGRA8888 pixels (`width * height * 4`), present only when `generation` changed.
+    pub bgra: Option<Vec<u8>>,
+}
+
+/// Action emitted by a button or menu inside the Winamp skin.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiSkinAction {
+    /// Action name (e.g. `"play"`, `"pause"`, `"open_library"`, `"MAINMENU"`).
+    pub name: String,
+    /// Optional parameter string.
+    pub param: Option<String>,
+}
+
+/// Frame snapshot returned by [`AlpacaSkinSession::step`].
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiSkinStep {
+    /// Visible windows in bottom-to-top paint order.
+    pub windows: Vec<FfiSkinWindow>,
+    /// Milliseconds until the skin next needs a tick (`-1` when idle).
+    pub next_due_ms: i64,
+    /// Actions emitted since the last step.
+    pub actions: Vec<FfiSkinAction>,
+}
+
+/// Dedicated `walkit` skin engine session shared by iOS and Android shells.
+#[derive(uniffi::Object)]
+pub struct AlpacaSkinSession {
+    host: SkinHost,
+}
+
+#[uniffi::export]
+impl AlpacaSkinSession {
+    /// Starts a skin session using `data_dir` for bundled fallback fonts.
+    #[uniffi::constructor]
+    pub fn open(data_dir: &str) -> Self {
+        Self {
+            host: SkinHost::start(Path::new(data_dir)),
+        }
+    }
+
+    /// Updates the skin viewport in layout pixels.
+    pub fn set_viewport(&self, width: i32, height: i32) {
+        self.host.set_viewport(width, height);
+    }
+
+    /// Switches between `"classic"` and `"modern"` bundled skins.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Storage`] if the skin archive fails to load.
+    pub fn select_skin(&self, name: &str) -> Result<(), FfiError> {
+        self.host
+            .select_skin(name)
+            .map_err(|detail| FfiError::Storage { detail })
+    }
+
+    /// Sends a primary pointer press at layout coordinates `(x, y)`.
+    pub fn pointer_down(&self, x: i32, y: i32) {
+        self.host.pointer_down(x, y);
+    }
+
+    /// Sends a pointer move at layout coordinates `(x, y)`.
+    pub fn pointer_move(&self, x: i32, y: i32) {
+        self.host.pointer_move(x, y);
+    }
+
+    /// Sends a pointer release at layout coordinates `(x, y)`.
+    pub fn pointer_up(&self, x: i32, y: i32) {
+        self.host.pointer_up(x, y);
+    }
+
+    /// Updates playback info reflected on the skin (`status`: 0 stopped, 1 playing, 2 paused).
+    pub fn sync_playback(&self, title: String, position_ms: i32, length_ms: i32, status: u8) {
+        self.host.sync_playback(SkinPlaybackSnapshot {
+            title,
+            position_ms,
+            length_ms,
+            status,
+        });
+    }
+
+    /// Steps the skin engine and returns visible windows (only sending BGRA bytes when generation changed).
+    pub fn step(&self, known_ids: Vec<u32>, known_generations: Vec<u64>) -> FfiSkinStep {
+        let known: HashMap<u32, u64> = known_ids.into_iter().zip(known_generations).collect();
+        let res = self.host.step(known);
+        FfiSkinStep {
+            windows: res
+                .windows
+                .into_iter()
+                .map(|w| FfiSkinWindow {
+                    id: w.id,
+                    x: w.x,
+                    y: w.y,
+                    width: w.width,
+                    height: w.height,
+                    generation: w.generation,
+                    bgra: w.bgra,
+                })
+                .collect(),
+            next_due_ms: res.next_due_ms,
+            actions: res
+                .actions
+                .into_iter()
+                .map(|a| FfiSkinAction {
+                    name: a.name,
+                    param: a.param,
+                })
+                .collect(),
+        }
     }
 }
 

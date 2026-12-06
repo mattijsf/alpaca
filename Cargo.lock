@@ -128,12 +128,13 @@ version = "0.1.0"
 dependencies = [
  "alpaca-library",
  "alpaca-scratch",
+ "alpaca-skin",
  "alpaca-sources",
  "alpaca-sources-builtin",
  "rusqlite",
  "serde",
- "serde_json",
  "thiserror 2.0.21",
+ "walkit",
 ]
 
 [[package]]

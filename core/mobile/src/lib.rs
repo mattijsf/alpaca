@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 mod library;
+pub mod skin_host;
 mod sources;
 mod store;
 pub mod vm;

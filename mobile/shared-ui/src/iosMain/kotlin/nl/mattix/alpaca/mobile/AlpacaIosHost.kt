@@ -2,53 +2,38 @@
 
 package nl.mattix.alpaca.mobile
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import platform.UIKit.UIViewController
 
 /**
  * Raw JSON + bytes bridge implemented by the thin Swift shell (`IosCoreBridge.swift`),
- * forwarding directly to the UniFFI-generated `AlpacaMobileSession` in Rust.
+ * forwarding directly to the UniFFI-generated `AlpacaMobileSession` and `AlpacaSkinSession` in Rust.
  */
 interface IosMobileCoreCallbacks {
     fun dispatchJson(actionJson: String): IosDispatchPayload
@@ -85,6 +70,33 @@ interface IosMobileCoreCallbacks {
     ): String
 
     fun coverBytes(location: String): ByteArray?
+
+    fun skinSetViewport(
+        width: Int,
+        height: Int,
+    )
+
+    fun skinSelect(name: String)
+
+    fun skinPointerDown(
+        x: Int,
+        y: Int,
+    )
+
+    fun skinPointerMove(
+        x: Int,
+        y: Int,
+    )
+
+    fun skinPointerUp(
+        x: Int,
+        y: Int,
+    )
+
+    fun skinStep(
+        knownIds: List<Int>,
+        knownGenerations: List<Long>,
+    ): IosSkinStepPayload
 }
 
 /** Raw JSON bundle returned by [IosMobileCoreCallbacks.dispatchJson]. */
@@ -93,6 +105,30 @@ class IosDispatchPayload(
     val sourcesJson: String,
     val settingsJson: String,
     val effectsJson: String,
+)
+
+/** One rendered skin window passed from Swift (`AlpacaSkinSession`) into Compose. */
+class IosSkinWindowPayload(
+    val id: Int,
+    val x: Int,
+    val y: Int,
+    val width: Int,
+    val height: Int,
+    val generation: Long,
+    val bgra: ByteArray?,
+)
+
+/** Action emitted by a skin button or menu. */
+class IosSkinActionPayload(
+    val name: String,
+    val param: String?,
+)
+
+/** Frame snapshot returned by [IosMobileCoreCallbacks.skinStep]. */
+class IosSkinStepPayload(
+    val windows: List<IosSkinWindowPayload>,
+    val nextDueMs: Long,
+    val actions: List<IosSkinActionPayload>,
 )
 
 /** Observable playback state updated by the thin Swift `AVPlayer` / `MPNowPlayingInfoCenter` host. */
@@ -129,7 +165,7 @@ class IosPlaybackController(
 
 private class IosMobileBridge(
     private val callbacks: IosMobileCoreCallbacks,
-) : MobileCoreBridge {
+) : MobileCoreBridge, SkinBridge {
     override fun dispatch(action: MobileAction): DispatchSnapshot {
         val actionJson = MobileJson.encodeToString(MobileAction.serializer(), action)
         val raw = callbacks.dispatchJson(actionJson)
@@ -178,6 +214,51 @@ private class IosMobileBridge(
         MobileJson.decodeFromString(ListSerializer(TrackRowVm.serializer()), callbacks.tracksPageJson(offset, limit))
 
     override fun coverBytes(location: String): ByteArray? = callbacks.coverBytes(location)
+
+    override fun setViewport(
+        width: Int,
+        height: Int,
+    ) = callbacks.skinSetViewport(width, height)
+
+    override fun selectSkin(name: String) = callbacks.skinSelect(name)
+
+    override fun pointerDown(
+        x: Int,
+        y: Int,
+    ) = callbacks.skinPointerDown(x, y)
+
+    override fun pointerMove(
+        x: Int,
+        y: Int,
+    ) = callbacks.skinPointerMove(x, y)
+
+    override fun pointerUp(
+        x: Int,
+        y: Int,
+    ) = callbacks.skinPointerUp(x, y)
+
+    override fun step(
+        knownIds: List<Int>,
+        knownGenerations: List<Long>,
+    ): SkinStepVm {
+        val raw = callbacks.skinStep(knownIds, knownGenerations)
+        return SkinStepVm(
+            windows =
+                raw.windows.map { w ->
+                    SkinWindowVm(
+                        id = w.id,
+                        x = w.x,
+                        y = w.y,
+                        width = w.width,
+                        height = w.height,
+                        generation = w.generation,
+                        bgra = w.bgra,
+                    )
+                },
+            nextDueMs = raw.nextDueMs,
+            actions = raw.actions.map { a -> SkinActionVm(a.name, a.param) },
+        )
+    }
 }
 
 /**
@@ -201,6 +282,7 @@ fun makeAlpacaRootViewController(
             }
         AlpacaIosRootScreen(
             bridge = bridge,
+            skinBridge = bridge,
             coverLoader = coverLoader,
             playback = playback,
             onEffect = { effect ->
@@ -213,6 +295,7 @@ fun makeAlpacaRootViewController(
 @Composable
 private fun AlpacaIosRootScreen(
     bridge: MobileCoreBridge,
+    skinBridge: SkinBridge,
     coverLoader: CoverLoader,
     playback: IosPlaybackController,
     onEffect: (MobileEffect) -> Unit,
@@ -220,227 +303,97 @@ private fun AlpacaIosRootScreen(
     val dark = isSystemInDarkTheme()
     val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var libraryOpen by remember { mutableStateOf(false) }
+    var prefsOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var currentSkin by remember { mutableStateOf("classic") }
 
     AlpacaMobileTheme(darkTheme = dark) {
         val palette = LocalAlpacaPalette.current
         Box(modifier = Modifier.fillMaxSize().background(palette.window)) {
-            val hasNowPlaying = playback.title != null
-            AlpacaLibraryScreen(
-                bridge = bridge,
-                coverLoader = coverLoader,
-                darkTheme = dark,
-                revision = playback.revision,
-                playingLocation = playback.location,
-                playingActive = playback.active,
+            AlpacaSkinPlayerScreen(
+                skinBridge = skinBridge,
                 topPadding = topPad,
-                bottomPadding = bottomPad + if (hasNowPlaying) 76.dp else 0.dp,
-                onEffect = onEffect,
+                bottomPadding = bottomPad,
+                onAction = { action ->
+                    when (action.name.lowercase()) {
+                        "open_library", "ml", "library" -> libraryOpen = true
+                        "preferences", "prefs" -> prefsOpen = true
+                        "mainmenu", "menu" -> menuOpen = true
+                        "play", "pause" -> playback.togglePlayPause()
+                        "next" -> playback.nextTrack()
+                    }
+                },
             )
-            playback.title?.let { title ->
-                Box(
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp)
-                            .padding(bottom = bottomPad + 10.dp),
+
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = topPad + 8.dp, start = 12.dp),
+            ) {
+                AlpacaMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
                 ) {
-                    IosNowPlayingBar(
-                        title = title,
-                        artist = playback.artist.orEmpty(),
-                        active = playback.active,
-                        onTogglePlayPause = playback::togglePlayPause,
-                        onNext = playback::nextTrack,
+                    AlpacaMenuItem(
+                        text = "Media Library",
+                        onClick = {
+                            menuOpen = false
+                            libraryOpen = true
+                        },
+                    )
+                    AlpacaMenuItem(
+                        text = "Preferences",
+                        onClick = {
+                            menuOpen = false
+                            prefsOpen = true
+                        },
                     )
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun IosNowPlayingBar(
-    title: String,
-    artist: String,
-    active: Boolean,
-    onTogglePlayPause: () -> Unit,
-    onNext: () -> Unit,
-) {
-    val palette = LocalAlpacaPalette.current
-    val shape = RoundedCornerShape(AlpacaTokens.Radius.card)
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(palette.card)
-                .border(1.dp, palette.edge, shape)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        EqualizerBars(active = active, color = palette.accent)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = palette.text,
-                fontSize = AlpacaTokens.Type.rowTitle,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (artist.isNotBlank()) {
-                Text(
-                    text = artist,
-                    color = palette.dim,
-                    fontSize = AlpacaTokens.Type.caption,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            AnimatedVisibility(
+                visible = libraryOpen,
+                enter = slideInVertically { it / 3 } + fadeIn(),
+                exit = slideOutVertically { it / 3 } + fadeOut(),
+            ) {
+                AlpacaLibraryScreen(
+                    bridge = bridge,
+                    coverLoader = coverLoader,
+                    darkTheme = dark,
+                    revision = playback.revision,
+                    playingLocation = playback.location,
+                    playingActive = playback.active,
+                    topPadding = topPad,
+                    bottomPadding = bottomPad,
+                    onEffect = { effect ->
+                        if (effect is MobileEffect.CloseLibrary) {
+                            libraryOpen = false
+                        } else {
+                            onEffect(effect)
+                        }
+                    },
                 )
             }
-        }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier =
-                Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
-                    .background(palette.accent)
-                    .clickable(onClick = onTogglePlayPause),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = if (active) "❚❚" else "▶",
-                color = palette.onAccent,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Spacer(Modifier.width(6.dp))
-        Box(
-            modifier =
-                Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
-                    .background(palette.control)
-                    .clickable(onClick = onNext),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "⏭",
-                color = palette.text,
-                fontSize = 13.sp,
-            )
-        }
-    }
-}
 
-@Composable
-private fun IosSourcesScreen(
-    bridge: MobileCoreBridge,
-    topPad: androidx.compose.ui.unit.Dp,
-    bottomPad: androidx.compose.ui.unit.Dp,
-    onBack: () -> Unit,
-    onEffect: (MobileEffect) -> Unit,
-) {
-    val palette = LocalAlpacaPalette.current
-    val scope = rememberCoroutineScope()
-    var sources by remember(bridge) { mutableStateOf(bridge.sourcesVm()) }
-    var selectedId by remember { mutableStateOf<String?>(null) }
-
-    fun send(action: MobileAction) {
-        scope.launch {
-            val (nextSources, effects) =
-                withContext(Dispatchers.Default) {
-                    val result = bridge.dispatch(action)
-                    bridge.sourcesVm() to result.effects
-                }
-            sources = nextSources
-            effects.forEach(onEffect)
-        }
-    }
-
-    val selected = sources.added.firstOrNull { it.id == selectedId }
-    Column(modifier = Modifier.fillMaxSize().background(palette.window)) {
-        AlpacaPrefsTopBar(
-            title = selected?.name ?: "Music Sources",
-            deeper = true,
-            backDescription = "Back",
-            topPadding = topPad,
-            onBack = { if (selected != null) selectedId = null else onBack() },
-            onClose = onBack,
-        )
-        Column(
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = bottomPad + 24.dp),
-        ) {
-            if (selected != null) {
-                BuiltinSourceSettingsContent(
-                    signedIn = selected.signedIn,
-                    accountName = selected.accountName,
-                    fields = selected.signInFields,
-                    settings = selected.settings,
-                    busy = false,
-                    statusNote = null,
-                    error = null,
-                    onFormSignIn = { pairs ->
-                        send(
-                            MobileAction.SignInForm(
-                                id = selected.id,
-                                fields = pairs.map { (k, v) -> listOf(k, v) },
-                            ),
-                        )
+            AnimatedVisibility(
+                visible = prefsOpen,
+                enter = slideInVertically { it / 3 } + fadeIn(),
+                exit = slideOutVertically { it / 3 } + fadeOut(),
+            ) {
+                AlpacaPreferencesScreen(
+                    bridge = bridge,
+                    currentSkin = currentSkin,
+                    topPadding = topPad,
+                    bottomPadding = bottomPad,
+                    onSelectSkin = { name ->
+                        currentSkin = name
+                        skinBridge.selectSkin(name)
                     },
-                    onFlowSignInStart = {},
-                    onFlowSignInCancel = {},
-                    onSignOut = { send(MobileAction.SignOut(selected.id)) },
-                    onSetSetting = { key, value -> send(MobileAction.SetSourceSetting(selected.id, key, value)) },
-                    onRemove = {
-                        send(MobileAction.RemoveSource(selected.id))
-                        selectedId = null
-                    },
+                    onClose = { prefsOpen = false },
+                    onEffect = onEffect,
                 )
-            } else {
-                AlpacaPrefsSection("Configured")
-                if (sources.added.isEmpty()) {
-                    Text(
-                        text = "No music sources configured yet.",
-                        color = palette.dim,
-                        fontSize = AlpacaTokens.Type.rowSubtitle,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                } else {
-                    AlpacaPrefsGroup {
-                        sources.added.forEach { src ->
-                            AlpacaPrefsNavRow(
-                                title = src.name,
-                                summary = src.accountName ?: if (src.signedIn) "Signed in" else "Not signed in",
-                                tag = "ios.source.${src.id}",
-                                selected = false,
-                                onClick = { selectedId = src.id },
-                            )
-                        }
-                    }
-                }
-                if (sources.addable.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    AlpacaPrefsSection("Add a Source")
-                    AlpacaPrefsGroup {
-                        sources.addable.forEach { item ->
-                            AlpacaPrefsNavRow(
-                                title = item.name,
-                                summary = "",
-                                tag = "ios.add.${item.id}",
-                                selected = false,
-                                onClick = { send(MobileAction.AddSource(item.id)) },
-                            )
-                        }
-                    }
-                }
             }
         }
     }

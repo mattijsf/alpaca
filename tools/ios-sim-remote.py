@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """
-Low-latency web-based remote controller for the booted iOS Simulator.
+Low-latency (~30 FPS) web-based remote controller for the booted iOS Simulator.
 
-- Persistent `axe serve` process for ~15 ms tap/swipe/type/button latency
-  (no per-event process startup or CoreSimulator lookup).
-- Shared `axe stream-video --fps 30 --quality 50 --scale 0.35 --format raw`
-  producer + HTTP/1.1 keep-alive `/frame?after=<seq>` endpoint rendered onto a
-  `<canvas>` via `createImageBitmap`, guaranteeing zero frame-queue backlog.
+- Captures raw IOSurface BGRA frames via `axe stream-video --format bgra --fps 30`
+  and encodes to compact JPEGs (~20 KB) with `ffmpeg` SIMD MJPEG (~28-30 FPS,
+  2x faster than Apple ImageIO JPEG encoding).
+- Pushes frames and receives touch/swipe/type/button commands over a single
+  RFC-6455 WebSocket (`/ws`) with zero frame-queue backlog and `TCP_NODELAY`.
+- Feeds input into a persistent `axe serve` process for minimal touch latency.
 """
 
 import argparse
+import base64
+import hashlib
 import http.server
 import json
 import shlex
@@ -20,7 +23,9 @@ import struct
 import subprocess
 import threading
 import time
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
+
+WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
 def detect_booted_udid() -> str:
@@ -35,17 +40,22 @@ def detect_booted_udid() -> str:
     raise RuntimeError("No booted iOS Simulator found.")
 
 
-def get_display_size(udid: str) -> tuple[int, int, str]:
+def get_display_info(udid: str) -> tuple[int, int, int, str]:
     out = subprocess.check_output(
         ["axe", "--output", "json", "displays", "--udid", udid], text=True
     )
     res = json.loads(out)["data"]["result"]
     screen = res["activeScreen"]
-    return int(screen["width"]), int(screen["height"]), res.get("name", "iOS Simulator")
+    return (
+        int(screen["width"]),
+        int(screen["height"]),
+        int(screen.get("scale", 3)),
+        res.get("name", "iOS Simulator"),
+    )
 
 
 class AxeSession:
-    """Persistent `axe serve` subprocess for instant (~15 ms) HID input injection."""
+    """Persistent `axe serve` subprocess for instant HID input injection."""
 
     def __init__(self, udid: str):
         self.udid = udid
@@ -63,7 +73,6 @@ class AxeSession:
             bufsize=1,
         )
         assert self._proc.stdout is not None
-        # Consume initial ready line
         self._proc.stdout.readline()
 
     def send(self, command: str) -> None:
@@ -80,13 +89,17 @@ class AxeSession:
 
 
 class FrameHub:
-    """Single shared `axe stream-video` producer storing only the newest JPEG frame."""
+    """Captures raw BGRA at 30 FPS and encodes via ffmpeg SIMD MJPEG."""
 
-    def __init__(self, udid: str, fps: int = 30, quality: int = 50, scale: float = 0.35):
+    def __init__(self, udid: str, pt_w: int, pt_h: int, scale: int, fps: int = 30):
         self.udid = udid
+        self.crop_w = pt_w * scale
+        self.crop_h = pt_h * scale
+        # CoreSimulator IOSurface BGRA frames are 16-pixel aligned in both width and height
+        self.raw_w = (self.crop_w + 15) & ~15
+        self.raw_h = (self.crop_h + 15) & ~15
+        self.out_w = pt_w
         self.fps = fps
-        self.quality = quality
-        self.scale = scale
         self._cond = threading.Condition()
         self._frame: bytes | None = None
         self._seq = 0
@@ -96,7 +109,7 @@ class FrameHub:
 
     def _run(self) -> None:
         while not self._stop:
-            proc = subprocess.Popen(
+            axe = subprocess.Popen(
                 [
                     "axe",
                     "stream-video",
@@ -104,51 +117,128 @@ class FrameHub:
                     self.udid,
                     "--fps",
                     str(self.fps),
-                    "--quality",
-                    str(self.quality),
-                    "--scale",
-                    str(self.scale),
                     "--format",
-                    "raw",
+                    "bgra",
                 ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
             )
+            ff = subprocess.Popen(
+                [
+                    "ffmpeg",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "bgra",
+                    "-s",
+                    f"{self.raw_w}x{self.raw_h}",
+                    "-r",
+                    str(self.fps),
+                    "-i",
+                    "pipe:0",
+                    "-vf",
+                    f"crop={self.crop_w}:{self.crop_h}:0:0,scale={self.out_w}:-2",
+                    "-c:v",
+                    "mjpeg",
+                    "-q:v",
+                    "7",
+                    "-f",
+                    "image2pipe",
+                    "pipe:1",
+                ],
+                stdin=axe.stdout,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
             try:
-                assert proc.stdout is not None
+                assert ff.stdout is not None
+                buf = bytearray()
                 while not self._stop:
-                    hdr = proc.stdout.read(4)
-                    if len(hdr) < 4:
+                    chunk = ff.stdout.read(32768)
+                    if not chunk:
                         break
-                    (size,) = struct.unpack(">I", hdr)
-                    if size <= 0 or size > 20_000_000:
-                        break
-                    buf = bytearray()
-                    while len(buf) < size:
-                        chunk = proc.stdout.read(size - len(buf))
-                        if not chunk:
+                    buf.extend(chunk)
+                    while True:
+                        soi = buf.find(b"\xff\xd8")
+                        if soi < 0:
+                            buf.clear()
                             break
-                        buf.extend(chunk)
-                    if len(buf) != size:
-                        break
-                    with self._cond:
-                        self._frame = bytes(buf)
-                        self._seq += 1
-                        self._cond.notify_all()
+                        if soi > 0:
+                            del buf[:soi]
+                        eoi = buf.find(b"\xff\xd9", 2)
+                        if eoi < 0:
+                            break
+                        frame = bytes(buf[: eoi + 2])
+                        del buf[: eoi + 2]
+                        with self._cond:
+                            self._frame = frame
+                            self._seq += 1
+                            self._cond.notify_all()
             finally:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
+                for p in (ff, axe):
+                    p.terminate()
+                    try:
+                        p.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        p.kill()
             if not self._stop:
                 time.sleep(0.3)
 
-    def latest(self, after_seq: int, timeout: float = 1.5) -> tuple[int, bytes | None]:
+    def latest(self, after_seq: int, timeout: float = 1.0) -> tuple[int, bytes | None]:
         with self._cond:
             if self._seq <= after_seq:
                 self._cond.wait(timeout=timeout)
             return self._seq, self._frame
+
+
+def ws_send_frame(sock: socket.socket, opcode: int, payload: bytes) -> None:
+    n = len(payload)
+    if n < 126:
+        hdr = struct.pack("!BB", 0x80 | opcode, n)
+    elif n < 65536:
+        hdr = struct.pack("!BBH", 0x80 | opcode, 126, n)
+    else:
+        hdr = struct.pack("!BBQ", 0x80 | opcode, 127, n)
+    sock.sendall(hdr + payload)
+
+
+def recv_exact(sock: socket.socket, n: int) -> bytes | None:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            return None
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def ws_recv_frame(sock: socket.socket) -> tuple[int, bytes] | None:
+    hdr = recv_exact(sock, 2)
+    if not hdr:
+        return None
+    b1, b2 = hdr[0], hdr[1]
+    opcode = b1 & 0x0F
+    masked = (b2 & 0x80) != 0
+    length = b2 & 0x7F
+    if length == 126:
+        ext = recv_exact(sock, 2)
+        if not ext:
+            return None
+        (length,) = struct.unpack("!H", ext)
+    elif length == 127:
+        ext = recv_exact(sock, 8)
+        if not ext:
+            return None
+        (length,) = struct.unpack("!Q", ext)
+    mask = recv_exact(sock, 4) if masked else None
+    payload = recv_exact(sock, length)
+    if payload is None:
+        return None
+    if mask:
+        payload = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
+    return opcode, payload
 
 
 HTML_PAGE = """<!doctype html>
@@ -190,7 +280,7 @@ HTML_PAGE = """<!doctype html>
     position: fixed; width: 24px; height: 24px; border-radius: 50%;
     border: 2px solid #2563eb; background: rgba(37, 99, 235, 0.25);
     pointer-events: none; transform: translate(-50%, -50%) scale(0.5);
-    animation: pop 0.24s ease-out forwards;
+    animation: pop 0.22s ease-out forwards;
   }
   @keyframes pop { to { transform: translate(-50%, -50%) scale(1.4); opacity: 0; } }
   .controls {
@@ -216,7 +306,7 @@ HTML_PAGE = """<!doctype html>
 <body>
 <div class="app">
   <div class="topbar">
-    <div class="title"><span class="dot"></span><span id="devName">__DEV_NAME__</span></div>
+    <div class="title"><span class="dot"></span><span>__DEV_NAME__</span></div>
     <div id="status" style="color:#8b93a7">Connecting…</div>
   </div>
   <div class="stage">
@@ -226,13 +316,13 @@ HTML_PAGE = """<!doctype html>
     <form class="row" id="typeForm">
       <input id="typeInput" type="text" placeholder="Type text to iOS…" autocomplete="off" />
       <button type="submit" class="primary icon-btn">Send</button>
-      <button type="button" class="icon-btn" onclick="sendKey(42)">⌫</button>
-      <button type="button" class="icon-btn" onclick="sendKey(40)">↵</button>
+      <button type="button" class="icon-btn" onclick="wsSend({type:'key',code:42})">⌫</button>
+      <button type="button" class="icon-btn" onclick="wsSend({type:'key',code:40})">↵</button>
     </form>
     <div class="row">
-      <button onclick="sendAction('/button', {name:'home'})">Home</button>
-      <button onclick="sendAction('/appearance', {})">Dark / Light</button>
-      <button onclick="sendAction('/relaunch', {})">Relaunch Alpaca</button>
+      <button onclick="wsSend({type:'button',name:'home'})">Home</button>
+      <button onclick="wsSend({type:'appearance'})">Dark / Light</button>
+      <button onclick="wsSend({type:'relaunch'})">Relaunch Alpaca</button>
     </div>
   </div>
 </div>
@@ -243,40 +333,61 @@ const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d', { alpha: false });
 const statusEl = document.getElementById('status');
 
-let seq = 0;
+let ws = null;
+let decoding = false;
+let pendingBlob = null;
 let framesThisSec = 0;
 let lastFpsAt = performance.now();
 
-async function pumpFrames() {
-  while (true) {
-    try {
-      const res = await fetch('/frame?after=' + seq, { cache: 'no-store' });
-      if (res.status === 204) continue;
-      if (!res.ok) { await new Promise(r => setTimeout(r, 250)); continue; }
-      const nextSeq = Number(res.headers.get('X-Seq') || seq);
-      const blob = await res.blob();
-      const bmp = await createImageBitmap(blob);
-      if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
-        canvas.width = bmp.width;
-        canvas.height = bmp.height;
-      }
-      ctx.drawImage(bmp, 0, 0);
-      bmp.close();
-      seq = nextSeq;
-      framesThisSec++;
-      const now = performance.now();
-      if (now - lastFpsAt >= 1000) {
-        statusEl.textContent = framesThisSec + ' FPS';
-        framesThisSec = 0;
-        lastFpsAt = now;
-      }
-    } catch (e) {
-      statusEl.textContent = 'Reconnecting…';
-      await new Promise(r => setTimeout(r, 300));
+async function drawLatest() {
+  if (decoding || !pendingBlob) return;
+  decoding = true;
+  const blob = pendingBlob;
+  pendingBlob = null;
+  try {
+    const bmp = await createImageBitmap(blob);
+    if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+      canvas.width = bmp.width;
+      canvas.height = bmp.height;
     }
+    ctx.drawImage(bmp, 0, 0);
+    bmp.close();
+    framesThisSec++;
+    const now = performance.now();
+    if (now - lastFpsAt >= 1000) {
+      statusEl.textContent = framesThisSec + ' FPS · WS';
+      framesThisSec = 0;
+      lastFpsAt = now;
+    }
+  } finally {
+    decoding = false;
+    if (pendingBlob) drawLatest();
   }
 }
-pumpFrames();
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(proto + '//' + location.host + '/ws');
+  ws.binaryType = 'blob';
+  ws.onopen = () => { statusEl.textContent = 'Connected · WS'; };
+  ws.onmessage = (ev) => {
+    if (ev.data instanceof Blob) {
+      pendingBlob = ev.data;
+      drawLatest();
+    }
+  };
+  ws.onclose = () => {
+    statusEl.textContent = 'Reconnecting…';
+    setTimeout(connect, 400);
+  };
+}
+connect();
+
+function wsSend(msg) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(msg));
+  }
+}
 
 function toDeviceCoords(clientX, clientY) {
   const r = canvas.getBoundingClientRect();
@@ -291,18 +402,8 @@ function showRipple(x, y) {
   el.style.left = x + 'px';
   el.style.top = y + 'px';
   document.body.appendChild(el);
-  setTimeout(() => el.remove(), 260);
+  setTimeout(() => el.remove(), 240);
 }
-
-function sendAction(path, body) {
-  fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  }).catch(() => {});
-}
-
-function sendKey(code) { sendAction('/key', { code }); }
 
 let down = null;
 canvas.addEventListener('pointerdown', (e) => {
@@ -316,12 +417,12 @@ canvas.addEventListener('pointerup', (e) => {
   e.preventDefault();
   const upDev = toDeviceCoords(e.clientX, e.clientY);
   const dist = Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY);
-  const dt = Math.max(0.06, Math.min(1.0, (performance.now() - down.t) / 1000));
+  const dt = Math.max(0.05, Math.min(1.0, (performance.now() - down.t) / 1000));
   showRipple(e.clientX, e.clientY);
   if (dist < 10) {
-    sendAction('/tap', { x: upDev.x, y: upDev.y });
+    wsSend({ type: 'tap', x: upDev.x, y: upDev.y });
   } else {
-    sendAction('/swipe', { x1: down.dev.x, y1: down.dev.y, x2: upDev.x, y2: upDev.y, duration: Number(dt.toFixed(2)) });
+    wsSend({ type: 'swipe', x1: down.dev.x, y1: down.dev.y, x2: upDev.x, y2: upDev.y, duration: Number(dt.toFixed(2)) });
   }
   down = null;
 });
@@ -334,7 +435,7 @@ document.getElementById('typeForm').addEventListener('submit', (e) => {
   const text = inp.value;
   if (!text) return;
   inp.value = '';
-  sendAction('/type', { text });
+  wsSend({ type: 'type', text });
 });
 </script>
 </body>
@@ -359,6 +460,32 @@ def make_handler(
     )
     appearance_state = {"dark": True}
 
+    def handle_msg(msg: dict) -> None:
+        t = msg.get("type")
+        if t == "tap":
+            axe.send(f"tap -x {int(msg['x'])} -y {int(msg['y'])}")
+        elif t == "swipe":
+            axe.send(
+                f"swipe --start-x {int(msg['x1'])} --start-y {int(msg['y1'])} "
+                f"--end-x {int(msg['x2'])} --end-y {int(msg['y2'])} "
+                f"--duration {float(msg.get('duration', 0.18)):.2f}"
+            )
+        elif t == "type":
+            text = str(msg.get("text", ""))
+            if text:
+                axe.send(f"type {shlex.quote(text)}")
+        elif t == "key":
+            axe.send(f"key {int(msg['code'])}")
+        elif t == "button":
+            axe.send(f"button {shlex.quote(str(msg.get('name', 'home')))}")
+        elif t == "appearance":
+            appearance_state["dark"] = not appearance_state["dark"]
+            mode = "dark" if appearance_state["dark"] else "light"
+            subprocess.run(["xcrun", "simctl", "ui", udid, "appearance", mode], check=False)
+        elif t == "relaunch":
+            subprocess.run(["xcrun", "simctl", "terminate", udid, bundle_id], check=False)
+            subprocess.run(["xcrun", "simctl", "launch", udid, bundle_id], check=False)
+
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -374,6 +501,19 @@ def make_handler(
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if parsed.path == "/ws" and self.headers.get("Upgrade", "").lower() == "websocket":
+                key = self.headers.get("Sec-WebSocket-Key", "")
+                accept = base64.b64encode(hashlib.sha1((key + WS_MAGIC).encode("ascii")).digest()).decode("ascii")
+                resp = (
+                    "HTTP/1.1 101 Switching Protocols\r\n"
+                    "Upgrade: websocket\r\n"
+                    "Connection: Upgrade\r\n"
+                    f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+                ).encode("ascii")
+                self.connection.sendall(resp)
+                self._run_ws()
+                return
+
             if parsed.path in ("/", "/index.html"):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -382,65 +522,49 @@ def make_handler(
                 self.wfile.write(html_bytes)
                 return
 
-            if parsed.path == "/frame":
-                qs = parse_qs(parsed.query)
-                after = int(qs.get("after", ["0"])[0])
-                seq, frame = hub.latest(after, timeout=1.0)
-                if not frame or seq == after:
-                    self.send_response(204)
-                    self.send_header("Content-Length", "0")
-                    self.end_headers()
-                    return
-                self.send_response(200)
-                self.send_header("Content-Type", "image/jpeg")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("X-Seq", str(seq))
-                self.send_header("Content-Length", str(len(frame)))
-                self.end_headers()
-                self.wfile.write(frame)
-                return
-
             self.send_error(404)
 
-        def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length) if length > 0 else b"{}"
-            body = json.loads(raw.decode("utf-8") or "{}")
-            path = urlparse(self.path).path
+        def _run_ws(self) -> None:
+            sock = self.connection
+            send_lock = threading.Lock()
+            stop_evt = threading.Event()
 
-            if path == "/tap":
-                axe.send(f"tap -x {int(body['x'])} -y {int(body['y'])}")
-            elif path == "/swipe":
-                axe.send(
-                    f"swipe --start-x {int(body['x1'])} --start-y {int(body['y1'])} "
-                    f"--end-x {int(body['x2'])} --end-y {int(body['y2'])} "
-                    f"--duration {float(body.get('duration', 0.2)):.2f}"
-                )
-            elif path == "/type":
-                text = str(body.get("text", ""))
-                if text:
-                    axe.send(f"type {shlex.quote(text)}")
-            elif path == "/key":
-                axe.send(f"key {int(body['code'])}")
-            elif path == "/button":
-                axe.send(f"button {shlex.quote(str(body.get('name', 'home')))}")
-            elif path == "/appearance":
-                appearance_state["dark"] = not appearance_state["dark"]
-                mode = "dark" if appearance_state["dark"] else "light"
-                subprocess.run(["xcrun", "simctl", "ui", udid, "appearance", mode], check=False)
-            elif path == "/relaunch":
-                subprocess.run(["xcrun", "simctl", "terminate", udid, bundle_id], check=False)
-                subprocess.run(["xcrun", "simctl", "launch", udid, bundle_id], check=False)
-            else:
-                self.send_error(404)
-                return
+            def push_frames() -> None:
+                seq = 0
+                try:
+                    while not stop_evt.is_set():
+                        seq, frame = hub.latest(seq, timeout=1.0)
+                        if not frame:
+                            continue
+                        with send_lock:
+                            ws_send_frame(sock, 0x2, frame)
+                except OSError:
+                    stop_evt.set()
 
-            resp = b'{"ok":true}'
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(resp)))
-            self.end_headers()
-            self.wfile.write(resp)
+            pusher = threading.Thread(target=push_frames, daemon=True)
+            pusher.start()
+            try:
+                while not stop_evt.is_set():
+                    pkt = ws_recv_frame(sock)
+                    if pkt is None:
+                        break
+                    opcode, payload = pkt
+                    if opcode == 0x8:  # Close
+                        break
+                    if opcode == 0x9:  # Ping
+                        with send_lock:
+                            ws_send_frame(sock, 0xA, payload)
+                    elif opcode == 0x1:  # Text JSON command
+                        try:
+                            msg = json.loads(payload.decode("utf-8"))
+                            threading.Thread(target=handle_msg, args=(msg,), daemon=True).start()
+                        except Exception:
+                            pass
+            except OSError:
+                pass
+            finally:
+                stop_evt.set()
+                self.close_connection = True
 
     return Handler
 
@@ -451,23 +575,21 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Low-latency web remote controller for iOS Simulator")
+    parser = argparse.ArgumentParser(description="Low-latency WebSocket remote controller for iOS Simulator")
     parser.add_argument("--udid", help="Simulator UDID (defaults to first booted simulator)")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--fps", type=int, default=30)
-    parser.add_argument("--quality", type=int, default=50)
-    parser.add_argument("--scale", type=float, default=0.35)
     parser.add_argument("--bundle-id", default="nl.mattix.alpaca.ios")
     args = parser.parse_args()
 
     udid = args.udid or detect_booted_udid()
-    width, height, name = get_display_size(udid)
+    pt_w, pt_h, scale, name = get_display_info(udid)
     axe = AxeSession(udid)
-    hub = FrameHub(udid=udid, fps=args.fps, quality=args.quality, scale=args.scale)
-    handler = make_handler(udid, width, height, name, hub, axe, args.bundle_id)
+    hub = FrameHub(udid=udid, pt_w=pt_w, pt_h=pt_h, scale=scale, fps=args.fps)
+    handler = make_handler(udid, pt_w, pt_h, name, hub, axe, args.bundle_id)
     server = ThreadingHTTPServer((args.host, args.port), handler)
-    print(f"iOS Simulator Remote ({name}, {width}x{height}) listening on http://{args.host}:{args.port}", flush=True)
+    print(f"iOS Simulator Remote ({name}, {pt_w}x{pt_h}@{scale}x, WS+BGRA->ffmpeg) listening on http://{args.host}:{args.port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
