@@ -126,7 +126,9 @@ dependencies = [
 name = "alpaca-mobile"
 version = "0.1.0"
 dependencies = [
+ "alpaca-dsp",
  "alpaca-library",
+ "alpaca-player",
  "alpaca-scratch",
  "alpaca-skin",
  "alpaca-sources",

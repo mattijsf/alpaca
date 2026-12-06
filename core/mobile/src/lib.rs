@@ -11,6 +11,7 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod audio_out;
 mod library;
 pub mod skin_host;
 pub mod skin_museum;
@@ -404,6 +405,11 @@ impl AlpacaMobile {
     /// Resolves a remote `<scheme>:<id>` track address into an HTTP stream URL and headers.
     pub fn resolve_stream(&self, location: &str) -> Option<SourceStreamVm> {
         self.sources.resolve_stream(location)
+    }
+
+    /// Returns cloned handles to all configured built-in music sources for `alpaca-player`.
+    pub fn music_sources(&self) -> Vec<std::sync::Arc<dyn alpaca_sources::MusicSource>> {
+        self.sources.handles()
     }
 
     /// Syncs signed-in built-in music sources into the shared `music-index.db`.

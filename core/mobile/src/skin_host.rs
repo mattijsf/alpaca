@@ -1,24 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Cross-platform `walkit` Winamp skin host for mobile shells (iOS and Android).
+//! Cross-platform `walkit` Winamp skin + `alpaca-player` + `alpaca-dsp` host for mobile shells.
 //!
-//! Runs `alpaca_skin::Skin` on a dedicated single-thread worker (since `Skin` uses `Rc`
-//! internally) so `AlpacaMobileSession` remains `Send + Sync` with zero `unsafe` code.
-//! Ships both built-in skins (`walkit-classic.wsz` and `walkit-modern.wal`) and the
-//! Wasabi base assets embedded in the binary so thin mobile shells need no extra asset
-//! bundling.
+//! Runs `alpaca_skin::Skin` and `alpaca_player::Player` (including the 10-band EQ, 75-band FFT
+//! spectrum, waveform, VU meters, and 11 bundled Lua DSP effects in `alpaca_dsp::rack::Rack`)
+//! on a dedicated single-thread worker so `AlpacaSkinSession` remains `Send + Sync` with zero
+//! `unsafe` code.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
+use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
+use alpaca_dsp::lua::Kind as ParamKind;
+use alpaca_player::{Entry, Player, Status as PlayerStatus, EQ_PRESETS, REQUEST_OPEN_FILES};
 use alpaca_skin::fonts::Fonts;
 use alpaca_skin::Skin;
+use alpaca_sources::MusicSource;
+use serde::{Deserialize, Serialize};
 use walkit::files::MemoryFiles;
-use walkit::player::{Status, Track};
+use walkit::player::{Status as SkinStatus, Track};
+
+use crate::audio_out;
 
 const CLASSIC_SKIN_BYTES: &[u8] = include_bytes!("../../resources/skins/walkit-classic.wsz");
 const MODERN_SKIN_BYTES: &[u8] = include_bytes!("../../resources/skins/walkit-modern.wal");
@@ -69,6 +76,20 @@ const BUNDLED_FONTS: &[(&str, &[u8])] = &[
     ),
 ];
 
+const BUNDLED_EFFECTS: &[&str] = &[
+    include_str!("../../resources/plugins/preamp.lua"),
+    include_str!("../../resources/plugins/tone.lua"),
+    include_str!("../../resources/plugins/virtualbass.lua"),
+    include_str!("../../resources/plugins/width.lua"),
+    include_str!("../../resources/plugins/crossfeed.lua"),
+    include_str!("../../resources/plugins/reverb.lua"),
+    include_str!("../../resources/plugins/chorus.lua"),
+    include_str!("../../resources/plugins/flanger.lua"),
+    include_str!("../../resources/plugins/phaser.lua"),
+    include_str!("../../resources/plugins/leveler.lua"),
+    include_str!("../../resources/plugins/karaoke.lua"),
+];
+
 /// One rendered skin window returned across FFI.
 #[derive(Debug, Clone)]
 pub struct SkinWindowFrame {
@@ -91,10 +112,31 @@ pub struct SkinWindowFrame {
 /// Action requested by clicking a button inside the Winamp skin.
 #[derive(Debug, Clone)]
 pub struct SkinHostAction {
-    /// Action name (e.g. `"play"`, `"pause"`, `"stop"`, `"next"`, `"previous"`, `"eject"`, `"MAINMENU"`).
+    /// Action name (e.g. `"open_library"`, `"MAINMENU"`).
     pub name: String,
     /// Optional parameter string.
     pub param: Option<String>,
+}
+
+/// Live playback & audio-device snapshot returned with every [`SkinHost::step`].
+#[derive(Debug, Clone, Default)]
+pub struct SkinNowPlaying {
+    /// Active track location (file path or `<source>:<id>`), if any.
+    pub location: Option<String>,
+    /// Display title of the active track.
+    pub title: String,
+    /// Artist of the active track.
+    pub artist: String,
+    /// Elapsed position in milliseconds.
+    pub position_ms: i32,
+    /// Duration in milliseconds.
+    pub length_ms: i32,
+    /// Playback status (`0` stopped, `1` playing, `2` paused).
+    pub status: u8,
+    /// Whether the Rust audio device is currently running and expecting PCM pulls.
+    pub audio_running: bool,
+    /// Sample rate (Hz) requested by `alpaca-player` for the audio output device.
+    pub audio_sample_rate: u32,
 }
 
 /// Snapshot returned by [`SkinHost::step`].
@@ -106,235 +148,287 @@ pub struct SkinStepResult {
     pub next_due_ms: i64,
     /// Actions emitted by skin controls since the last step.
     pub actions: Vec<SkinHostAction>,
+    /// Live playback and audio-output snapshot from `alpaca-player`.
+    pub now_playing: SkinNowPlaying,
 }
 
-/// Playback state snapshot pushed from the shell into the skin engine.
-#[derive(Debug, Clone, Default)]
-pub struct SkinPlaybackSnapshot {
-    /// Current track title.
+/// One track queued into `alpaca-player` from Media Library.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkinQueueTrack {
+    /// File path or `<source>:<id>` location.
+    pub location: String,
+    /// Track title.
     pub title: String,
-    /// Elapsed position in milliseconds.
-    pub position_ms: i32,
-    /// Track duration in milliseconds.
-    pub length_ms: i32,
-    /// Playback status (`0` stopped, `1` playing, `2` paused).
-    pub status: u8,
-}
-
-/// One track row pushed into the skin's Playlist window.
-#[derive(Debug, Clone, Default)]
-pub struct SkinPlaylistTrack {
-    /// Display title shown in the Winamp Playlist Editor.
-    pub title: String,
-    /// Track duration in milliseconds (`<= 0` if unknown).
+    /// Track artist.
+    #[serde(default)]
+    pub artist: String,
+    /// Duration in milliseconds.
+    #[serde(default)]
     pub length_ms: i32,
 }
 
-#[derive(Default)]
-struct PlayerShared {
-    title: String,
-    position_ms: i32,
-    length_ms: i32,
-    status: u8,
-    volume: i32,
-    pan: i32,
-    shuffle: bool,
-    repeat: bool,
-    eq_enabled: bool,
-    eq_preamp: i32,
-    eq_bands: [i32; 10],
-    tracks: Vec<Track>,
-    track_index: i32,
-    playlist_version: u64,
-    pending: Vec<SkinHostAction>,
+/// One choice option inside a [`RackParamVm`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RackChoiceVm {
+    /// Display label.
+    pub label: String,
+    /// Numeric value.
+    pub value: f32,
 }
 
+/// One parameter control inside an effect in the DSP rack.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RackParamVm {
+    /// Parameter index within the effect.
+    pub index: usize,
+    /// Parameter identifier.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Control kind (`"number"`, `"toggle"`, `"choice"`).
+    pub kind: String,
+    /// Minimum value.
+    pub min: f32,
+    /// Maximum value.
+    pub max: f32,
+    /// Current value.
+    pub value: f32,
+    /// Formatted value readout (e.g. `"+3.0 dB"`, `"45%"`).
+    pub readout: String,
+    /// Named options when `kind == "choice"`.
+    pub choices: Vec<RackChoiceVm>,
+}
+
+/// One Lua DSP effect in the shared Effects Rack.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RackEffectVm {
+    /// Effect index in `player.rack`.
+    pub index: usize,
+    /// Unique plugin identifier.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Short description.
+    pub about: String,
+    /// Whether the effect is enabled.
+    pub on: bool,
+    /// Parameter controls.
+    pub params: Vec<RackParamVm>,
+}
+
+/// One named 10-band Winamp EQ preset.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EqPresetVm {
+    /// Preset index in `alpaca_player::EQ_PRESETS`.
+    pub index: usize,
+    /// Display name.
+    pub name: String,
+}
+
+/// Bridges `walkit::player::Player` directly to desktop's `alpaca_player::Player`.
 struct MobileSkinPlayer {
-    shared: Rc<RefCell<PlayerShared>>,
-}
-
-impl MobileSkinPlayer {
-    fn new(shared: Rc<RefCell<PlayerShared>>) -> Self {
-        Self { shared }
-    }
-
-    fn push(&self, name: &str, param: Option<String>) {
-        self.shared.borrow_mut().pending.push(SkinHostAction {
-            name: name.to_string(),
-            param,
-        });
-    }
+    player: Rc<RefCell<Player>>,
+    pending: Rc<RefCell<Vec<SkinHostAction>>>,
 }
 
 impl walkit::player::Player for MobileSkinPlayer {
-    fn status(&self) -> Status {
-        match self.shared.borrow().status {
-            1 => Status::Playing,
-            2 => Status::Paused,
-            _ => Status::Stopped,
+    fn status(&self) -> SkinStatus {
+        match self.player.borrow().status() {
+            PlayerStatus::Stopped => SkinStatus::Stopped,
+            PlayerStatus::Playing => SkinStatus::Playing,
+            PlayerStatus::Paused => SkinStatus::Paused,
         }
     }
 
     fn position_ms(&self) -> i32 {
-        self.shared.borrow().position_ms
+        self.player.borrow().position_ms()
     }
 
     fn length_ms(&self) -> i32 {
-        self.shared.borrow().length_ms
+        self.player.borrow().length_ms()
     }
 
     fn title(&self) -> String {
-        let s = self.shared.borrow();
-        if s.title.is_empty() {
-            "Alpaca".to_string()
-        } else {
-            s.title.clone()
+        let p = self.player.borrow();
+        if let Some(trouble) = p.trouble(Duration::from_secs(6)) {
+            return trouble;
         }
+        p.entry()
+            .map(|e| e.title.clone())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| "Alpaca".to_string())
     }
 
     fn bitrate_kbps(&self) -> i32 {
-        320
+        self.player
+            .borrow()
+            .entry()
+            .map_or(0, |e| e.info.bitrate_kbps)
     }
 
     fn sample_rate_khz(&self) -> i32 {
-        44
+        self.player
+            .borrow()
+            .entry()
+            .map_or(0, |e| (e.info.sample_rate / 1000) as i32)
     }
 
     fn channels(&self) -> i32 {
-        2
+        self.player
+            .borrow()
+            .entry()
+            .map_or(0, |e| e.info.channels as i32)
     }
 
     fn tags(&self) -> BTreeMap<String, String> {
-        BTreeMap::new()
+        self.player
+            .borrow()
+            .entry()
+            .map(|e| e.info.tags.clone())
+            .unwrap_or_default()
     }
 
     fn decoder_name(&self) -> String {
-        "MP3".to_string()
+        self.player
+            .borrow()
+            .entry()
+            .map(|e| e.info.codec.clone())
+            .unwrap_or_default()
     }
 
     fn volume(&self) -> i32 {
-        self.shared.borrow().volume
+        self.player.borrow().volume()
     }
 
     fn set_volume(&mut self, v: i32) {
-        self.shared.borrow_mut().volume = v.clamp(0, 255);
-        self.push("volume", Some(v.to_string()));
+        self.player.borrow_mut().set_volume(v);
     }
 
     fn shuffle(&self) -> bool {
-        self.shared.borrow().shuffle
+        self.player.borrow().shuffle()
     }
 
     fn set_shuffle(&mut self, on: bool) {
-        self.shared.borrow_mut().shuffle = on;
-        self.push("shuffle", Some(on.to_string()));
+        self.player.borrow_mut().set_shuffle(on);
     }
 
     fn repeat(&self) -> bool {
-        self.shared.borrow().repeat
+        self.player.borrow().repeat()
     }
 
     fn set_repeat(&mut self, on: bool) {
-        self.shared.borrow_mut().repeat = on;
-        self.push("repeat", Some(on.to_string()));
+        self.player.borrow_mut().set_repeat(on);
     }
 
     fn crossfade(&self) -> bool {
-        false
+        self.player.borrow().crossfade()
     }
 
-    fn set_crossfade(&mut self, _on: bool) {}
+    fn set_crossfade(&mut self, on: bool) {
+        self.player.borrow_mut().set_crossfade(on);
+    }
 
     fn eq_enabled(&self) -> bool {
-        self.shared.borrow().eq_enabled
+        self.player.borrow().eq_enabled()
     }
 
     fn set_eq_enabled(&mut self, on: bool) {
-        self.shared.borrow_mut().eq_enabled = on;
+        self.player.borrow_mut().set_eq_enabled(on);
     }
 
     fn eq_bands(&self) -> Vec<i32> {
-        self.shared.borrow().eq_bands.to_vec()
+        self.player.borrow().eq_bands().to_vec()
     }
 
     fn eq_preamp(&self) -> i32 {
-        self.shared.borrow().eq_preamp
+        self.player.borrow().eq_preamp()
     }
 
     fn set_eq_preamp(&mut self, v: i32) {
-        self.shared.borrow_mut().eq_preamp = v;
+        self.player.borrow_mut().set_eq_preamp(v);
     }
 
     fn pan(&self) -> i32 {
-        self.shared.borrow().pan
+        self.player.borrow().pan()
     }
 
     fn set_pan(&mut self, v: i32) {
-        self.shared.borrow_mut().pan = v.clamp(-127, 127);
+        self.player.borrow_mut().set_pan(v);
     }
 
     fn play(&mut self) {
-        self.push("play", None);
+        self.player.borrow_mut().play();
     }
 
     fn pause(&mut self) {
-        self.push("pause", None);
+        self.player.borrow_mut().pause();
     }
 
     fn stop(&mut self) {
-        self.push("stop", None);
+        self.player.borrow_mut().stop();
     }
 
     fn next(&mut self) {
-        self.push("next", None);
+        self.player.borrow_mut().next();
     }
 
     fn previous(&mut self) {
-        self.push("previous", None);
+        self.player.borrow_mut().previous();
     }
 
     fn eject(&mut self) {
-        self.push("open_library", None);
+        self.pending.borrow_mut().push(SkinHostAction {
+            name: "open_library".to_string(),
+            param: None,
+        });
     }
 
     fn seek_to(&mut self, ms: i32) {
-        self.push("seek", Some(ms.to_string()));
+        self.player.borrow_mut().seek_to(ms);
     }
 
     fn set_eq_band(&mut self, band: i32, value: i32) {
         if let Ok(idx) = usize::try_from(band) {
-            if idx < 10 {
-                self.shared.borrow_mut().eq_bands[idx] = value;
-            }
+            self.player.borrow_mut().set_eq_band(idx, value);
         }
     }
 
     fn tracks(&self) -> Vec<Track> {
-        self.shared.borrow().tracks.clone()
+        self.player
+            .borrow()
+            .entries()
+            .iter()
+            .map(|e| Track {
+                title: e.title.clone(),
+                length_ms: e.info.length_ms,
+            })
+            .collect()
     }
 
     fn playlist_version(&self) -> Option<u64> {
-        Some(self.shared.borrow().playlist_version)
+        Some(self.player.borrow().playlist_version())
     }
 
     fn track_index(&self) -> i32 {
-        self.shared.borrow().track_index
+        self.player.borrow().index() as i32
     }
 
     fn play_track(&mut self, index: i32) {
-        self.push("play_track", Some(index.to_string()));
+        if let Ok(idx) = usize::try_from(index) {
+            self.player.borrow_mut().play_index(idx);
+        }
     }
 
     fn spectrum(&self) -> Vec<f32> {
-        vec![0.0; 75]
+        self.player.borrow().spectrum()
     }
 
     fn waveform(&self) -> Vec<f32> {
-        vec![0.0; 75]
+        self.player.borrow().waveform()
     }
 
     fn vu(&self) -> (i32, i32) {
-        (0, 0)
+        self.player.borrow().vu()
     }
 }
 
@@ -344,18 +438,28 @@ enum Cmd {
     PointerDown(i32, i32),
     PointerMove(i32, i32),
     PointerUp(i32, i32),
-    SyncPlayback(SkinPlaybackSnapshot),
-    SyncPlaylist(Vec<Track>, i32),
+    SetSources(Vec<Arc<dyn MusicSource>>),
+    PlayTracks(Vec<SkinQueueTrack>, usize),
+    EnqueueTracks(Vec<SkinQueueTrack>),
+    TogglePlayPause,
+    Stop,
+    Next,
+    Previous,
+    RackVm(Sender<Vec<RackEffectVm>>),
+    SetEffectOn(usize, bool),
+    SetEffectParam(usize, usize, f32),
+    ResetEffect(usize),
+    ApplyEqPreset(Option<usize>),
     Step(HashMap<u32, u64>, Sender<SkinStepResult>),
 }
 
-/// Thread-safe handle to the background `walkit` skin worker.
+/// Thread-safe handle to the background `walkit` skin + `alpaca-player` + `alpaca-dsp` worker.
 pub struct SkinHost {
     tx: Sender<Cmd>,
 }
 
 impl SkinHost {
-    /// Starts the skin worker, restoring the last selected skin (defaulting to `walkit-classic.wsz`).
+    /// Starts the skin + player worker, restoring the last selected skin, player state, and DSP rack.
     ///
     /// # Panics
     /// Panics if the OS refuses to spawn the skin worker thread.
@@ -375,7 +479,7 @@ impl SkinHost {
         let _ = self.tx.send(Cmd::SetViewport(width, height));
     }
 
-    /// Switches between `"classic"` (`walkit-classic.wsz`) and `"modern"` (`walkit-modern.wal`).
+    /// Switches between `"classic"`, `"modern"`, or `"installed:<md5>"`.
     ///
     /// # Errors
     /// Returns an error string if the skin archive fails to load.
@@ -402,24 +506,83 @@ impl SkinHost {
         let _ = self.tx.send(Cmd::PointerUp(x, y));
     }
 
-    /// Updates the playback state reflected by the skin's title, time, and transport buttons.
-    pub fn sync_playback(&self, snap: SkinPlaybackSnapshot) {
-        let _ = self.tx.send(Cmd::SyncPlayback(snap));
+    /// Hands configured music source handles to `alpaca-player` for remote stream decoding.
+    pub fn set_sources(&self, sources: Vec<Arc<dyn MusicSource>>) {
+        let _ = self.tx.send(Cmd::SetSources(sources));
     }
 
-    /// Updates the active playlist queue and current track index shown in the Playlist window.
-    pub fn sync_playlist(&self, tracks: Vec<SkinPlaylistTrack>, current_index: i32) {
-        let mapped = tracks
-            .into_iter()
-            .map(|t| Track {
-                title: t.title,
-                length_ms: t.length_ms,
+    /// Replaces the playlist with `tracks` and starts playing at `start_index`.
+    pub fn play_tracks(&self, tracks: Vec<SkinQueueTrack>, start_index: usize) {
+        let _ = self.tx.send(Cmd::PlayTracks(tracks, start_index));
+    }
+
+    /// Appends `tracks` to the playlist (starting playback if currently stopped and empty).
+    pub fn enqueue_tracks(&self, tracks: Vec<SkinQueueTrack>) {
+        let _ = self.tx.send(Cmd::EnqueueTracks(tracks));
+    }
+
+    /// Toggles play/pause on `alpaca-player`.
+    pub fn toggle_play_pause(&self) {
+        let _ = self.tx.send(Cmd::TogglePlayPause);
+    }
+
+    /// Stops playback.
+    pub fn stop(&self) {
+        let _ = self.tx.send(Cmd::Stop);
+    }
+
+    /// Advances to the next track.
+    pub fn next_track(&self) {
+        let _ = self.tx.send(Cmd::Next);
+    }
+
+    /// Goes to the previous track.
+    pub fn previous_track(&self) {
+        let _ = self.tx.send(Cmd::Previous);
+    }
+
+    /// Returns the current Effects Rack view model (all 11 Lua DSP effects and their controls).
+    pub fn rack_vm(&self) -> Vec<RackEffectVm> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::RackVm(reply_tx));
+        reply_rx.recv().unwrap_or_default()
+    }
+
+    /// Enables or disables one effect in the DSP rack.
+    pub fn set_effect_on(&self, index: usize, on: bool) {
+        let _ = self.tx.send(Cmd::SetEffectOn(index, on));
+    }
+
+    /// Updates one parameter on an effect in the DSP rack.
+    pub fn set_effect_param(&self, effect_index: usize, param_index: usize, value: f32) {
+        let _ = self
+            .tx
+            .send(Cmd::SetEffectParam(effect_index, param_index, value));
+    }
+
+    /// Resets one effect in the DSP rack back to its defaults.
+    pub fn reset_effect(&self, effect_index: usize) {
+        let _ = self.tx.send(Cmd::ResetEffect(effect_index));
+    }
+
+    /// Returns the list of built-in 10-band Winamp EQ presets.
+    pub fn eq_presets() -> Vec<EqPresetVm> {
+        EQ_PRESETS
+            .iter()
+            .enumerate()
+            .map(|(index, (name, _, _))| EqPresetVm {
+                index,
+                name: (*name).to_string(),
             })
-            .collect();
-        let _ = self.tx.send(Cmd::SyncPlaylist(mapped, current_index));
+            .collect()
     }
 
-    /// Steps the skin engine and returns visible windows (with BGRA pixels only for changed generations).
+    /// Applies one of the built-in EQ presets (`None` resets to Flat).
+    pub fn apply_eq_preset(&self, index: Option<usize>) {
+        let _ = self.tx.send(Cmd::ApplyEqPreset(index));
+    }
+
+    /// Steps the player and skin engine, returning visible windows and live playback/audio state.
     pub fn step(&self, known_generations: HashMap<u32, u64>) -> SkinStepResult {
         let (reply_tx, reply_rx) = mpsc::channel();
         let _ = self.tx.send(Cmd::Step(known_generations, reply_tx));
@@ -427,6 +590,7 @@ impl SkinHost {
             windows: Vec::new(),
             next_due_ms: -1,
             actions: Vec::new(),
+            now_playing: SkinNowPlaying::default(),
         })
     }
 }
@@ -451,12 +615,79 @@ fn wasabi_files() -> MemoryFiles {
     mem
 }
 
+fn make_entry(track: &SkinQueueTrack) -> Entry {
+    let path = Path::new(&track.location);
+    if alpaca_sources::parts(path).is_some() {
+        Entry::of_source(path, &track.title, &track.artist, track.length_ms)
+    } else {
+        let shown = match (track.artist.is_empty(), track.title.is_empty()) {
+            (false, false) => format!("{} - {}", track.artist, track.title),
+            (true, false) => track.title.clone(),
+            _ => Entry::name_of(path),
+        };
+        Entry::unread(path, &shown, track.length_ms)
+    }
+}
+
+fn build_rack_vm(player: &Player) -> Vec<RackEffectVm> {
+    player
+        .rack
+        .effects()
+        .iter()
+        .enumerate()
+        .map(|(index, eff)| {
+            let params = eff
+                .plugin
+                .params
+                .iter()
+                .enumerate()
+                .map(|(p_idx, p)| {
+                    let val = eff.values.get(p_idx).copied().unwrap_or(p.default);
+                    let (kind, choices) = match &p.kind {
+                        ParamKind::Number => ("number".to_string(), Vec::new()),
+                        ParamKind::Toggle => ("toggle".to_string(), Vec::new()),
+                        ParamKind::Choice(opts) => (
+                            "choice".to_string(),
+                            opts.iter()
+                                .map(|(label, value)| RackChoiceVm {
+                                    label: label.clone(),
+                                    value: *value,
+                                })
+                                .collect(),
+                        ),
+                    };
+                    RackParamVm {
+                        index: p_idx,
+                        id: p.id.clone(),
+                        name: p.name.clone(),
+                        kind,
+                        min: p.min,
+                        max: p.max,
+                        value: val,
+                        readout: p.readout(val),
+                        choices,
+                    }
+                })
+                .collect();
+            RackEffectVm {
+                index,
+                id: eff.plugin.info.id.clone(),
+                name: eff.plugin.info.name.clone(),
+                about: eff.plugin.info.about.clone(),
+                on: eff.on,
+                params,
+            }
+        })
+        .collect()
+}
+
 fn open_skin(
     name: &str,
     data_dir: &Path,
     fonts: &Rc<Fonts>,
     viewport: (i32, i32),
-    shared: &Rc<RefCell<PlayerShared>>,
+    player: &Rc<RefCell<Player>>,
+    pending: &Rc<RefCell<Vec<SkinHostAction>>>,
 ) -> Result<Skin, String> {
     let (bytes, file_name): (Vec<u8>, String) = if let Some(md5) = name.strip_prefix("installed:") {
         let (path, fname) = crate::skin_museum::resolve_installed_archive(data_dir, md5)
@@ -473,7 +704,8 @@ fn open_skin(
     };
     let base = alpaca_skin::unzip(CLASSIC_SKIN_BYTES.to_vec()).ok();
     let wasabi = Some(wasabi_files());
-    let shared_clone = Rc::clone(shared);
+    let player_clone = Rc::clone(player);
+    let pending_clone = Rc::clone(pending);
     let mut skin = Skin::open(
         bytes,
         &file_name,
@@ -483,7 +715,12 @@ fn open_skin(
         None,
         viewport,
         None,
-        move |_clock| Box::new(MobileSkinPlayer::new(shared_clone)),
+        move |_clock| {
+            Box::new(MobileSkinPlayer {
+                player: player_clone,
+                pending: pending_clone,
+            })
+        },
     )?;
     // Mobile phone mode: docked stack (no free-floating draggable windows) + finger touch slop.
     let mut presentation = skin.runtime.presentation();
@@ -495,16 +732,155 @@ fn open_skin(
     Ok(skin)
 }
 
+fn save_audio_state(data_dir: &Path, player: &Player) {
+    let _ = std::fs::write(data_dir.join("player.state"), player.state());
+    let _ = std::fs::write(data_dir.join("effects.state"), player.rack.state());
+}
+
+fn snapshot_now_playing(player: &Player) -> SkinNowPlaying {
+    let (audio_running, audio_sample_rate) = audio_out::audio_state();
+    let status = match player.status() {
+        PlayerStatus::Stopped => 0,
+        PlayerStatus::Playing => 1,
+        PlayerStatus::Paused => 2,
+    };
+    let entry = player.entry();
+    let location = entry.map(|e| e.path.to_string_lossy().into_owned());
+    let title = entry
+        .map(|e| e.title.clone())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| "Alpaca".to_string());
+    let artist = entry
+        .and_then(|e| e.info.tags.get("artist").cloned())
+        .unwrap_or_default();
+    SkinNowPlaying {
+        location,
+        title,
+        artist,
+        position_ms: player.position_ms(),
+        length_ms: player.length_ms(),
+        status,
+        audio_running,
+        audio_sample_rate,
+    }
+}
+
+fn step_skin(
+    skin: Option<&mut Skin>,
+    player: &Rc<RefCell<Player>>,
+    pending: &Rc<RefCell<Vec<SkinHostAction>>>,
+    known: &HashMap<u32, u64>,
+) -> SkinStepResult {
+    {
+        let mut p = player.borrow_mut();
+        p.poll();
+        if (p.take_requests() & REQUEST_OPEN_FILES) != 0 {
+            pending.borrow_mut().push(SkinHostAction {
+                name: "open_library".to_string(),
+                param: None,
+            });
+        }
+    }
+    let now_playing = snapshot_now_playing(&player.borrow());
+    let Some(s) = skin else {
+        return SkinStepResult {
+            windows: Vec::new(),
+            next_due_ms: -1,
+            actions: Vec::new(),
+            now_playing,
+        };
+    };
+    s.step();
+    let mut actions: Vec<SkinHostAction> = s
+        .take_actions()
+        .into_iter()
+        .map(|a| SkinHostAction {
+            name: a.name,
+            param: a.param,
+        })
+        .collect();
+    actions.append(&mut pending.borrow_mut());
+    let windows = s
+        .windows()
+        .iter()
+        .map(|w| {
+            let changed = known.get(&w.id).copied() != Some(w.generation);
+            let bgra = if changed {
+                let mut out = Vec::with_capacity(w.canvas.pixels.len() * 4);
+                for &px in &w.canvas.pixels {
+                    out.extend_from_slice(&px.to_le_bytes());
+                }
+                Some(out)
+            } else {
+                None
+            };
+            SkinWindowFrame {
+                id: w.id,
+                x: w.rect.left,
+                y: w.rect.top,
+                width: w.canvas.w.max(0) as u32,
+                height: w.canvas.h.max(0) as u32,
+                generation: w.generation,
+                bgra,
+            }
+        })
+        .collect();
+    SkinStepResult {
+        windows,
+        next_due_ms: s.next_due_ms(),
+        actions,
+        now_playing,
+    }
+}
+
+fn init_player(data_dir: &Path) -> Rc<RefCell<Player>> {
+    let mut raw_player = Player::new(audio_out::open_pull_device);
+    for src in BUNDLED_EFFECTS {
+        let _ = raw_player.rack.add(src);
+    }
+    if let Ok(saved) = std::fs::read_to_string(data_dir.join("player.state")) {
+        raw_player.restore(&saved);
+    }
+    if let Ok(saved) = std::fs::read_to_string(data_dir.join("effects.state")) {
+        raw_player.rack.restore(&saved);
+    }
+    Rc::new(RefCell::new(raw_player))
+}
+
+fn apply_queue_tracks(
+    player: &Rc<RefCell<Player>>,
+    tracks: &[SkinQueueTrack],
+    start: Option<usize>,
+) {
+    let mut p = player.borrow_mut();
+    if let Some(start_index) = start {
+        p.clear();
+        for t in tracks {
+            p.add_entry(make_entry(t));
+        }
+        if !tracks.is_empty() {
+            p.play_index(start_index.min(tracks.len() - 1));
+        }
+    } else {
+        let was_empty = p.entries().is_empty();
+        for t in tracks {
+            p.add_entry(make_entry(t));
+        }
+        if was_empty && !tracks.is_empty() && p.status() == PlayerStatus::Stopped {
+            p.play_index(0);
+        }
+    }
+}
+
 fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
     let fonts = Rc::new(Fonts::stand_ins(fonts_dir));
-    let shared = Rc::new(RefCell::new(PlayerShared {
-        volume: 200,
-        ..PlayerShared::default()
-    }));
+    let player = init_player(data_dir);
+    let pending: Rc<RefCell<Vec<SkinHostAction>>> = Rc::new(RefCell::new(Vec::new()));
+
     let mut viewport = (275, 500);
     let initial = crate::skin_museum::load_active_skin_id(data_dir);
-    let mut skin = open_skin(&initial, data_dir, &fonts, viewport, &shared)
-        .or_else(|_| open_skin("classic", data_dir, &fonts, viewport, &shared))
+    let mut skin = open_skin(&initial, data_dir, &fonts, viewport, &player, &pending)
+        .or_else(|_| open_skin("classic", data_dir, &fonts, viewport, &player, &pending))
         .ok();
 
     while let Ok(cmd) = rx.recv() {
@@ -516,10 +892,11 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
                 }
             }
             Cmd::SelectSkin(name, reply) => {
-                let res = open_skin(&name, data_dir, &fonts, viewport, &shared).map(|next| {
-                    skin = Some(next);
-                    crate::skin_museum::save_active_skin_id(data_dir, &name);
-                });
+                let res =
+                    open_skin(&name, data_dir, &fonts, viewport, &player, &pending).map(|next| {
+                        skin = Some(next);
+                        crate::skin_museum::save_active_skin_id(data_dir, &name);
+                    });
                 let _ = reply.send(res);
             }
             Cmd::PointerDown(x, y) => {
@@ -539,79 +916,69 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
                     s.runtime.pointer_up(x, y);
                     s.refresh();
                 }
+                save_audio_state(data_dir, &player.borrow());
             }
-            Cmd::SyncPlayback(snap) => {
-                {
-                    let mut p = shared.borrow_mut();
-                    p.title = snap.title;
-                    p.position_ms = snap.position_ms;
-                    p.length_ms = snap.length_ms;
-                    p.status = snap.status;
-                }
-                if let Some(s) = skin.as_mut() {
-                    s.refresh();
-                }
+            Cmd::SetSources(sources) => player.borrow_mut().set_sources(sources),
+            Cmd::PlayTracks(tracks, start_index) => {
+                apply_queue_tracks(&player, &tracks, Some(start_index));
+                skin.as_mut().map(Skin::refresh);
             }
-            Cmd::SyncPlaylist(tracks, current_index) => {
+            Cmd::EnqueueTracks(tracks) => {
+                apply_queue_tracks(&player, &tracks, None);
+                skin.as_mut().map(Skin::refresh);
+            }
+            Cmd::TogglePlayPause => {
+                let mut p = player.borrow_mut();
+                if p.status() == PlayerStatus::Playing {
+                    p.pause();
+                } else {
+                    p.play();
+                }
+                drop(p);
+                skin.as_mut().map(Skin::refresh);
+            }
+            Cmd::Stop => {
+                player.borrow_mut().stop();
+                skin.as_mut().map(Skin::refresh);
+            }
+            Cmd::Next => {
+                player.borrow_mut().next();
+                skin.as_mut().map(Skin::refresh);
+            }
+            Cmd::Previous => {
+                player.borrow_mut().previous();
+                skin.as_mut().map(Skin::refresh);
+            }
+            Cmd::RackVm(reply) => {
+                let _ = reply.send(build_rack_vm(&player.borrow()));
+            }
+            Cmd::SetEffectOn(idx, on) => {
+                let mut p = player.borrow_mut();
+                p.rack.set_on(idx, on);
+                save_audio_state(data_dir, &p);
+            }
+            Cmd::SetEffectParam(eff_idx, param_idx, val) => {
+                let mut p = player.borrow_mut();
+                p.rack.set_value(eff_idx, param_idx, val);
+                save_audio_state(data_dir, &p);
+            }
+            Cmd::ResetEffect(eff_idx) => {
+                let mut p = player.borrow_mut();
+                p.rack.reset(eff_idx);
+                save_audio_state(data_dir, &p);
+            }
+            Cmd::ApplyEqPreset(idx) => {
                 {
-                    let mut p = shared.borrow_mut();
-                    p.tracks = tracks;
-                    p.track_index = current_index;
-                    p.playlist_version = p.playlist_version.wrapping_add(1);
+                    let mut p = player.borrow_mut();
+                    p.apply_eq_preset(idx);
+                    save_audio_state(data_dir, &p);
                 }
                 if let Some(s) = skin.as_mut() {
                     s.refresh();
                 }
             }
             Cmd::Step(known, reply) => {
-                let result = if let Some(s) = skin.as_mut() {
-                    s.step();
-                    let mut actions: Vec<SkinHostAction> = s
-                        .take_actions()
-                        .into_iter()
-                        .map(|a| SkinHostAction {
-                            name: a.name,
-                            param: a.param,
-                        })
-                        .collect();
-                    actions.append(&mut shared.borrow_mut().pending);
-                    let windows = s
-                        .windows()
-                        .iter()
-                        .map(|w| {
-                            let changed = known.get(&w.id).copied() != Some(w.generation);
-                            let bgra = if changed {
-                                let mut out = Vec::with_capacity(w.canvas.pixels.len() * 4);
-                                for &px in &w.canvas.pixels {
-                                    out.extend_from_slice(&px.to_le_bytes());
-                                }
-                                Some(out)
-                            } else {
-                                None
-                            };
-                            SkinWindowFrame {
-                                id: w.id,
-                                x: w.rect.left,
-                                y: w.rect.top,
-                                width: w.canvas.w.max(0) as u32,
-                                height: w.canvas.h.max(0) as u32,
-                                generation: w.generation,
-                                bgra,
-                            }
-                        })
-                        .collect();
-                    SkinStepResult {
-                        windows,
-                        next_due_ms: s.next_due_ms(),
-                        actions,
-                    }
-                } else {
-                    SkinStepResult {
-                        windows: Vec::new(),
-                        next_due_ms: -1,
-                        actions: Vec::new(),
-                    }
-                };
+                let result = step_skin(skin.as_mut(), &player, &pending, &known);
                 let _ = reply.send(result);
             }
         }

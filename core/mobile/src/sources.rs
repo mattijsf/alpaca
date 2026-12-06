@@ -248,6 +248,11 @@ impl SourceManager {
         Ok(done.read > 0 || done.gone > 0)
     }
 
+    /// Returns cloned handles to all added built-in music sources for `alpaca-player`.
+    pub(crate) fn handles(&self) -> Vec<Arc<dyn MusicSource>> {
+        self.added.iter().map(|e| Arc::clone(&e.source)).collect()
+    }
+
     /// Builds the serializable [`SourcesVm`] for Preferences -> Music Sources.
     pub(crate) fn vm(&self) -> SourcesVm {
         let addable = alpaca_sources_builtin::available()

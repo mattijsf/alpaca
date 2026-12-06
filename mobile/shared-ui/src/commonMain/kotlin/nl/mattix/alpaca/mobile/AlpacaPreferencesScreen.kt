@@ -37,6 +37,8 @@ private sealed interface PrefsRoute {
 
     data object OnlineSkins : PrefsRoute
 
+    data object Effects : PrefsRoute
+
     data object Sources : PrefsRoute
 
     data class SourceDetail(val id: String) : PrefsRoute
@@ -58,10 +60,14 @@ fun AlpacaPreferencesScreen(
     onEffect: (MobileEffect) -> Unit,
     modifier: Modifier = Modifier,
     onImportLocalMusic: (() -> Unit)? = null,
+    rackBridge: DspRackBridge? = null,
+    initialEffects: Boolean = false,
 ) {
     val palette = LocalAlpacaPalette.current
     val scope = rememberCoroutineScope()
-    var route by remember { mutableStateOf<PrefsRoute>(PrefsRoute.Root) }
+    var route by remember(initialEffects) {
+        mutableStateOf<PrefsRoute>(if (initialEffects && rackBridge != null) PrefsRoute.Effects else PrefsRoute.Root)
+    }
     var sources by remember(bridge) { mutableStateOf(bridge.sourcesVm()) }
     var settings by remember(bridge) { mutableStateOf(bridge.settingsVm()) }
     var installedSkins by remember(museumBridge) { mutableStateOf(museumBridge.installedSkins()) }
@@ -84,6 +90,7 @@ fun AlpacaPreferencesScreen(
             PrefsRoute.Root -> "Preferences"
             PrefsRoute.Skins -> "Skins"
             PrefsRoute.OnlineSkins -> "Online Skins Museum"
+            PrefsRoute.Effects -> "Effects & EQ"
             PrefsRoute.Sources -> "Music Sources"
             is PrefsRoute.SourceDetail -> sources.added.firstOrNull { it.id == r.id }?.name ?: "Music Source"
         }
@@ -96,7 +103,7 @@ fun AlpacaPreferencesScreen(
                     PrefsRoute.Root
                 }
 
-                PrefsRoute.Skins, PrefsRoute.Sources -> PrefsRoute.Root
+                PrefsRoute.Skins, PrefsRoute.Sources, PrefsRoute.Effects -> PrefsRoute.Root
                 PrefsRoute.OnlineSkins -> PrefsRoute.Skins
                 is PrefsRoute.SourceDetail -> PrefsRoute.Sources
             }
@@ -147,6 +154,11 @@ fun AlpacaPreferencesScreen(
                         onClose()
                     },
                 )
+            } else if (active == PrefsRoute.Effects && rackBridge != null) {
+                AlpacaRackScreen(
+                    rackBridge = rackBridge,
+                    bottomPadding = bottomPadding,
+                )
             } else {
                 Column(
                     modifier =
@@ -167,6 +179,15 @@ fun AlpacaPreferencesScreen(
                                     selected = false,
                                     onClick = { route = PrefsRoute.Skins },
                                 )
+                                if (rackBridge != null) {
+                                    AlpacaPrefsNavRow(
+                                        title = "Effects & EQ",
+                                        summary = "11 DSP effects & 10-band EQ presets",
+                                        tag = "prefs.open.effects",
+                                        selected = false,
+                                        onClick = { route = PrefsRoute.Effects },
+                                    )
+                                }
                             AlpacaPrefsNavRow(
                                 title = "Music Sources",
                                 summary =
@@ -251,7 +272,7 @@ fun AlpacaPreferencesScreen(
                         }
                     }
 
-                    PrefsRoute.OnlineSkins -> Unit
+                    PrefsRoute.OnlineSkins, PrefsRoute.Effects -> Unit
 
                     PrefsRoute.Sources -> {
                         AlpacaPrefsSection("Configured")

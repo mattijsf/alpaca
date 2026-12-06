@@ -30,6 +30,7 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
     private let documentsDir: URL
     private var pickerDelegate: LocalMusicPickerDelegate?
     var onLibraryUpdated: (@Sendable () -> Void)?
+    var onNowPlayingTick: ((FfiNowPlaying) -> Void)?
 
     override init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -45,6 +46,7 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
             fatalError("Failed to open AlpacaMobileSession: \(error)")
         }
         self.skinSession = AlpacaSkinSession.open(dataDir: dataDir.path)
+        self.skinSession.attachMobileSources(mobile: self.session)
         super.init()
     }
 
@@ -123,6 +125,7 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
     func dispatchJson(actionJson: String) -> IosDispatchPayload {
         do {
             let res = try session.dispatch(actionJson: actionJson)
+            skinSession.attachMobileSources(mobile: session)
             if actionJson.contains("\"sign_in_form\"") {
                 syncSourcesInBackground()
             }
@@ -146,14 +149,20 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         try? session.setPlaying(location: location, active: active)
     }
 
-    func syncSkinPlayback(title: String, positionMs: Int32, lengthMs: Int32, status: UInt8) {
-        skinSession.syncPlayback(title: title, positionMs: positionMs, lengthMs: lengthMs, status: status)
+    func playTracksJson(_ json: String, startIndex: UInt32) {
+        skinSession.attachMobileSources(mobile: session)
+        skinSession.playTracksJson(tracksJson: json, startIndex: startIndex)
     }
 
-    func syncSkinPlaylist(tracks: [(String, Int32)], currentIndex: Int32) {
-        let mapped = tracks.map { FfiSkinTrack(title: $0.0, lengthMs: $0.1) }
-        skinSession.syncPlaylist(tracks: mapped, currentIndex: currentIndex)
+    func enqueueTracksJson(_ json: String) {
+        skinSession.attachMobileSources(mobile: session)
+        skinSession.enqueueTracksJson(tracksJson: json)
     }
+
+    func togglePlayPause() { skinSession.togglePlayPause() }
+    func stopPlayback() { skinSession.stop() }
+    func nextTrack() { skinSession.nextTrack() }
+    func previousTrack() { skinSession.previousTrack() }
 
     func libraryVmJson() -> String {
         (try? session.libraryVmJson()) ?? "{}"
@@ -228,6 +237,7 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         let actions = step.actions.map { a in
             IosSkinActionPayload(name: a.name, param: a.param)
         }
+        onNowPlayingTick?(step.nowPlaying)
         return IosSkinStepPayload(windows: windows, nextDueMs: step.nextDueMs, actions: actions)
     }
 
@@ -252,6 +262,34 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
 
     func skinInstallMuseum(md5: String, filename: String, downloadUrl: String) -> String {
         (try? skinSession.installMuseumSkin(md5: md5, filename: filename, downloadUrl: downloadUrl)) ?? "{}"
+    }
+
+    func rackVmJson() -> String {
+        skinSession.rackVmJson()
+    }
+
+    func setEffectOn(index: Int32, on: Bool) {
+        skinSession.setEffectOn(index: UInt32(max(0, index)), on: on)
+    }
+
+    func setEffectParam(effectIndex: Int32, paramIndex: Int32, value: Float) {
+        skinSession.setEffectParam(
+            effectIndex: UInt32(max(0, effectIndex)),
+            paramIndex: UInt32(max(0, paramIndex)),
+            value: value
+        )
+    }
+
+    func resetEffect(effectIndex: Int32) {
+        skinSession.resetEffect(effectIndex: UInt32(max(0, effectIndex)))
+    }
+
+    func eqPresetsJson() -> String {
+        skinSession.eqPresetsJson()
+    }
+
+    func applyEqPreset(index_ index: Int32) {
+        skinSession.applyEqPreset(index: index < 0 ? nil : UInt32(index))
     }
 
     private static func toKotlinByteArray(_ data: Data) -> KotlinByteArray {

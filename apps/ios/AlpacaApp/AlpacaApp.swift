@@ -14,30 +14,44 @@ struct AlpacaApp: App {
 
     init() {
         let bridge = IosCoreBridge()
-        let player = IosAudioPlayer { [weak bridge] location in
-            bridge?.resolveStream(location: location)
-        }
-        let controller = IosPlaybackController(
-            onTogglePlayPause: { [weak player] in player?.togglePlayPause() },
-            onStop: { [weak player] in player?.stop() },
-            onNext: { [weak player] in player?.next() },
-            onPrevious: { [weak player] in player?.previous() },
-            onSeek: { [weak player] ms in player?.seek(toMs: ms.int32Value) },
-            onVolume: { [weak player] raw in player?.setVolume(raw.int32Value) },
-            onPlayTrack: { [weak player] idx in player?.playTrack(at: idx.int32Value) },
-            onShuffle: { [weak player] on in player?.setShuffle(on.boolValue) },
-            onRepeat: { [weak player] on in player?.setRepeat(on.boolValue) }
+        let player = IosAudioPlayer(
+            onPlayTracks: { [weak bridge] json, start in bridge?.playTracksJson(json, startIndex: start) },
+            onEnqueueTracks: { [weak bridge] json in bridge?.enqueueTracksJson(json) },
+            onTogglePlayPause: { [weak bridge] in bridge?.togglePlayPause() },
+            onStop: { [weak bridge] in bridge?.stopPlayback() },
+            onNext: { [weak bridge] in bridge?.nextTrack() },
+            onPrevious: { [weak bridge] in bridge?.previousTrack() }
         )
-        player.onStateChanged = { [weak controller] location, title, artist, active in
+        let controller = IosPlaybackController(
+            onTogglePlayPause: { [weak bridge] in bridge?.togglePlayPause() },
+            onStop: { [weak bridge] in bridge?.stopPlayback() },
+            onNext: { [weak bridge] in bridge?.nextTrack() },
+            onPrevious: { [weak bridge] in bridge?.previousTrack() },
+            onSeek: { _ in },
+            onVolume: { _ in },
+            onPlayTrack: { _ in },
+            onShuffle: { _ in },
+            onRepeat: { _ in }
+        )
+        bridge.onNowPlayingTick = { [weak player, weak controller] np in
+            let playing = np.status == 1
+            player?.syncFromCore(
+                running: np.audioRunning,
+                sampleRate: np.audioSampleRate,
+                title: np.title,
+                artist: np.artist,
+                positionMs: np.positionMs,
+                lengthMs: np.lengthMs,
+                playing: playing
+            )
             DispatchQueue.main.async {
-                controller?.updateNowPlaying(location: location, title: title, artist: artist, active: active)
+                controller?.updateNowPlaying(
+                    location: np.location,
+                    title: np.title,
+                    artist: np.artist,
+                    active: playing
+                )
             }
-        }
-        player.onSkinSync = { [weak bridge] title, posMs, lenMs, status in
-            bridge?.syncSkinPlayback(title: title, positionMs: posMs, lengthMs: lenMs, status: status)
-        }
-        player.onPlaylistSync = { [weak bridge] tracks, currentIndex in
-            bridge?.syncSkinPlaylist(tracks: tracks, currentIndex: currentIndex)
         }
         bridge.onLibraryUpdated = { [weak controller] in
             DispatchQueue.main.async {
