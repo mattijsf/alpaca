@@ -22,6 +22,7 @@ data class LibraryVm(
     @SerialName("item_count") val itemCount: Int = 0,
     @SerialName("playing_location") val playingLocation: String? = null,
     @SerialName("playing_active") val playingActive: Boolean = false,
+    val asking: Boolean = false,
 )
 
 @Serializable
@@ -62,6 +63,9 @@ enum class LibraryViewKind {
 
     @SerialName("folders_list")
     FoldersList,
+
+    @SerialName("playlists_list")
+    PlaylistsList,
 }
 
 @Serializable
@@ -79,6 +83,8 @@ data class AlbumRowVm(
     @SerialName("track_count") val trackCount: Long,
     @SerialName("cover_location") val coverLocation: String? = null,
     @SerialName("tint_seed") val tintSeed: String = "",
+    @SerialName("source_key") val sourceKey: String? = null,
+    @SerialName("remote_id") val remoteId: String? = null,
 )
 
 @Serializable
@@ -86,6 +92,8 @@ data class ArtistRowVm(
     val id: Long,
     val name: String,
     val subtitle: String,
+    @SerialName("source_key") val sourceKey: String? = null,
+    @SerialName("remote_id") val remoteId: String? = null,
 )
 
 @Serializable
@@ -93,6 +101,9 @@ data class GroupRowVm(
     val id: Long,
     val name: String,
     @SerialName("track_count") val trackCount: Long,
+    @SerialName("source_key") val sourceKey: String? = null,
+    @SerialName("remote_id") val remoteId: String? = null,
+    val subtitle: String? = null,
 )
 
 @Serializable
@@ -217,6 +228,35 @@ sealed interface MobileAction {
     @Serializable
     @SerialName("open_folder")
     data class OpenFolder(val id: Long, val name: String) : MobileAction
+
+    @Serializable
+    @SerialName("open_playlist")
+    data class OpenPlaylist(
+        @SerialName("source_key") val sourceKey: String,
+        val id: String,
+        val name: String,
+    ) : MobileAction
+
+    @Serializable
+    @SerialName("open_remote_artist")
+    data class OpenRemoteArtist(
+        @SerialName("source_key") val sourceKey: String,
+        val id: String,
+        val name: String,
+    ) : MobileAction
+
+    @Serializable
+    @SerialName("open_remote_album")
+    data class OpenRemoteAlbum(
+        @SerialName("source_key") val sourceKey: String,
+        val id: String,
+        val title: String,
+        val subtitle: String,
+    ) : MobileAction
+
+    @Serializable
+    @SerialName("poll_shelves")
+    data object PollShelves : MobileAction
 
     @Serializable
     @SerialName("back")

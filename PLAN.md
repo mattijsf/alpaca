@@ -981,6 +981,19 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-07, shipped M4 mobile shelves & shared-UI convergence: wired `alpaca-shelves` into
+  `core/mobile` (`tools/layers.txt`, `core/mobile/Cargo.toml`, `core/mobile/src/library.rs`,
+  `lib.rs`, `vm.rs`, `sources.rs`) so iOS and Android share Desktop's smart shelves (`Most Played`
+  and `History` scoped to `Scope::Played`, `Unplayed` to `Scope::Unplayed`, `Recent` to
+  `Sort::Added`) with automatic play-count recording on track playback (`set_playing` ->
+  `Index::played`), `FILES` local-device source switching, remote source **Playlists** (`Playlists`
+  chip + `Drill::Playlist`), and live remote source search (`Question::Search` merging remote
+  artists, albums, and tracks with `OpenRemoteArtist` / `OpenRemoteAlbum` drill-in); updated
+  `mobile/shared-ui` (`Models.kt`, `LibraryScreen.kt`) to render playlists, remote drill-in, and
+  demand-driven `PollShelves` polling; and converged Android's `CoreLibrary.kt`,
+  `CoreLibraryPlay.kt`, and `AndroidMobileBridge.kt` onto shared source-data storage, `source:`
+  URI normalization, and `MobileCoreBridge` sign-in flow methods.
+
 - 2026-12-07, shipped M3 desktop parity (macOS & Windows effects peak limiter & chain reordering,
   online Winamp Skin Museum browser, and Milkdrop starter packs & preset manager): added a
   lock-free stereo-linked `-1 dBFS` output peak limiter with live gain-reduction and clip telemetry

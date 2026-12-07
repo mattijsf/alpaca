@@ -21,13 +21,13 @@ import androidx.compose.ui.platform.LocalDensity
 import nl.mattix.alpaca.core.model.Transport
 import nl.mattix.alpaca.core.shared.ScreenTrack
 import nl.mattix.alpaca.mobile.AlpacaLibraryScreen
+import nl.mattix.alpaca.mobile.MobileAction
 import nl.mattix.alpaca.mobile.MobileEffect
 import nl.mattix.alpaca.state.BuiltinSourceRegistry
 import nl.mattix.alpaca.state.Libraries
 import nl.mattix.alpaca.state.LibraryAccess
 import nl.mattix.alpaca.state.WinampViewModel
 import nl.mattix.alpaca.ui.LibraryAccessHandle
-import java.io.File
 
 /**
  * Thin Android shell mounting the shared 120 Hz Compose Multiplatform [AlpacaLibraryScreen]
@@ -56,7 +56,7 @@ fun CoreLibrary(
     val bridge =
         remember {
             AndroidMobileBridge.open(
-                dataDir = File(app.filesDir, "mobile-core"),
+                dataDir = app.filesDir,
                 musicDb = Libraries.musicFile(app),
             )
         }
@@ -71,6 +71,22 @@ fun CoreLibrary(
     val addedSources = BuiltinSourceRegistry.added
     val sourceKey = addedSources.map { Triple(it.descriptor.id, it.accountName, it.looksSignedIn(app)) }
     LaunchedEffect(sourceKey) {
+        val wantedIds = addedSources.map { it.descriptor.id }.toSet()
+        runCatching {
+            val currentIds =
+                bridge
+                    .sourcesVm()
+                    .added
+                    .map { it.id }
+                    .toSet()
+            for (id in wantedIds - currentIds) {
+                bridge.dispatch(MobileAction.AddSource(id))
+            }
+            for (id in currentIds - wantedIds) {
+                bridge.dispatch(MobileAction.RemoveSource(id))
+            }
+            bridge.dispatch(MobileAction.PollShelves)
+        }
         if (addedSources.isNotEmpty()) {
             phone.markDirty()
             runCatching { phone.refresh() }

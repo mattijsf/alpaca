@@ -24,14 +24,15 @@ pub mod vm;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use alpaca_library::Index;
+use alpaca_shelves::Asks;
 use alpaca_sources::Step;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::library::{Drill, LibraryState};
+use crate::library::{normalize_location, Drill, LibraryState};
 use crate::sources::SourceManager;
 use crate::store::MobileStore;
 use crate::vm::{
@@ -96,6 +97,37 @@ pub enum Action {
         /// Folder name.
         name: String,
     },
+    /// Drill into a remote music source playlist.
+    OpenPlaylist {
+        /// Music source id.
+        source_key: String,
+        /// Remote playlist id.
+        id: String,
+        /// Playlist display name.
+        name: String,
+    },
+    /// Drill into a live-searched remote artist's albums.
+    OpenRemoteArtist {
+        /// Music source id.
+        source_key: String,
+        /// Remote artist id.
+        id: String,
+        /// Artist display name.
+        name: String,
+    },
+    /// Drill into a live-searched remote album's tracks.
+    OpenRemoteAlbum {
+        /// Music source id.
+        source_key: String,
+        /// Remote album id.
+        id: String,
+        /// Album title.
+        title: String,
+        /// Album subtitle.
+        subtitle: String,
+    },
+    /// Poll pending asynchronous `alpaca-shelves` responses (playlists and remote search).
+    PollShelves,
     /// Navigate one level back; emits [`Effect::CloseLibrary`] when already at root.
     Back,
     /// Jump straight back to the root view (long-press Back).
@@ -207,8 +239,10 @@ pub struct AlpacaMobile {
     store: MobileStore,
     sources: SourceManager,
     library: LibraryState,
+    asks: Asks,
     settings: SettingsVm,
     auth_flow: Arc<Mutex<AuthFlowState>>,
+    last_counted_location: Option<String>,
 }
 
 impl AlpacaMobile {
@@ -230,14 +264,18 @@ impl AlpacaMobile {
             let _ = store.set("dev_music_seeded", "1");
         }
         let settings = store.load_settings()?;
-        Ok(Self {
+        let mut mobile = Self {
             index,
             store,
             sources,
             library: LibraryState::default(),
+            asks: Asks::default(),
             settings,
             auth_flow: Arc::new(Mutex::new(AuthFlowState::default())),
-        })
+            last_counted_location: None,
+        };
+        mobile.refresh_shelves();
+        Ok(mobile)
     }
 
     /// Opens an in-memory mobile core for fast unit tests.
@@ -248,14 +286,25 @@ impl AlpacaMobile {
         let store = MobileStore::open(None)?;
         let sources = SourceManager::open(data_dir, &store)?;
         let settings = store.load_settings()?;
-        Ok(Self {
+        let mut mobile = Self {
             index,
             store,
             sources,
             library: LibraryState::default(),
+            asks: Asks::default(),
             settings,
             auth_flow: Arc::new(Mutex::new(AuthFlowState::default())),
-        })
+            last_counted_location: None,
+        };
+        mobile.refresh_shelves();
+        Ok(mobile)
+    }
+
+    fn refresh_shelves(&mut self) {
+        let signed_in = self.sources.signed_in_entries();
+        let signed_out = self.sources.signed_out_ids();
+        self.library
+            .refresh_shelves(&self.index, &mut self.asks, &signed_in, &signed_out);
     }
 
     /// Dispatches `action`, updates state/persistence, and returns any OS [`Effect`]s to execute.
@@ -265,10 +314,47 @@ impl AlpacaMobile {
     pub fn dispatch(&mut self, action: Action) -> Result<Vec<Effect>, MobileError> {
         let mut effects = Vec::new();
         match action {
-            Action::SelectChip { index } => {
-                self.library.active_chip = index;
-                self.library.stack.clear();
+            Action::AddSource { id } => {
+                self.asks.forget();
+                if self.sources.add(&id, &self.store)? {
+                    effects.push(Effect::SyncPhoneMedia);
+                }
             }
+            Action::RemoveSource { id } => {
+                self.asks.forget();
+                self.sources.remove(&id, &self.store)?;
+                effects.push(Effect::SyncPhoneMedia);
+            }
+            Action::SignInForm { id, fields } => {
+                self.asks.forget();
+                self.sources.sign_in_form(&id, &fields)?;
+                effects.push(Effect::SyncPhoneMedia);
+            }
+            Action::SignOut { id } => {
+                self.asks.forget();
+                self.sources.sign_out(&id)?;
+                effects.push(Effect::SyncPhoneMedia);
+            }
+            Action::SetSourceSetting {
+                id,
+                setting_id,
+                value,
+            } => {
+                self.sources.set_setting(&id, &setting_id, &value)?;
+            }
+            Action::SetSetting { key, value } => {
+                self.store.set(&key, &value)?;
+                self.settings = self.store.load_settings()?;
+            }
+            other => self.dispatch_library(other, &mut effects),
+        }
+        self.refresh_shelves();
+        Ok(effects)
+    }
+
+    fn dispatch_library(&mut self, action: Action, effects: &mut Vec<Effect>) {
+        match action {
+            Action::SelectChip { index } => self.library.select_chip_index(index),
             Action::SelectSource { key } => {
                 self.library.source_key = key;
                 self.library.stack.clear();
@@ -289,14 +375,47 @@ impl AlpacaMobile {
             Action::OpenFolder { id, name } => {
                 self.library.stack.push(Drill::Folder { id, name });
             }
+            Action::OpenPlaylist {
+                source_key,
+                id,
+                name,
+            } => {
+                self.library.stack.push(Drill::Playlist {
+                    source_key,
+                    id,
+                    name,
+                });
+            }
+            Action::OpenRemoteArtist {
+                source_key,
+                id,
+                name,
+            } => {
+                self.library.stack.push(Drill::RemoteArtist {
+                    source_key,
+                    id,
+                    name,
+                });
+            }
+            Action::OpenRemoteAlbum {
+                source_key,
+                id,
+                title,
+                subtitle,
+            } => {
+                self.library.stack.push(Drill::RemoteAlbum {
+                    source_key,
+                    id,
+                    title,
+                    subtitle,
+                });
+            }
             Action::Back => {
                 if self.library.stack.pop().is_none() {
                     effects.push(Effect::CloseLibrary);
                 }
             }
-            Action::ToRoot => {
-                self.library.stack.clear();
-            }
+            Action::ToRoot => self.library.stack.clear(),
             Action::SetSearchOpen { open } => {
                 self.library.search_open = open;
                 if !open {
@@ -335,47 +454,55 @@ impl AlpacaMobile {
                     effects.push(Effect::EnqueueTracks { tracks });
                 }
             }
-            Action::AddSource { id } => {
-                if self.sources.add(&id, &self.store)? {
-                    effects.push(Effect::SyncPhoneMedia);
-                }
-            }
-            Action::RemoveSource { id } => {
-                self.sources.remove(&id, &self.store)?;
-                effects.push(Effect::SyncPhoneMedia);
-            }
-            Action::SignInForm { id, fields } => {
-                self.sources.sign_in_form(&id, &fields)?;
-                effects.push(Effect::SyncPhoneMedia);
-            }
-            Action::SignOut { id } => {
-                self.sources.sign_out(&id)?;
-                effects.push(Effect::SyncPhoneMedia);
-            }
-            Action::SetSourceSetting {
-                id,
-                setting_id,
-                value,
-            } => {
-                self.sources.set_setting(&id, &setting_id, &value)?;
-            }
-            Action::SetSetting { key, value } => {
-                self.store.set(&key, &value)?;
-                self.settings = self.store.load_settings()?;
-            }
+            Action::PollShelves
+            | Action::AddSource { .. }
+            | Action::RemoveSource { .. }
+            | Action::SignInForm { .. }
+            | Action::SignOut { .. }
+            | Action::SetSourceSetting { .. }
+            | Action::SetSetting { .. } => {}
         }
-        Ok(effects)
     }
 
-    /// Updates the currently playing track highlight and equalizer animation state.
+    /// Updates the currently playing track highlight and equalizer animation state, and records
+    /// a play in SQLite (`Most Played`, `History`, `Unplayed`) when a new track starts playing.
     pub fn set_playing(&mut self, location: Option<String>, active: bool) {
-        self.library.playing_location = location.filter(|s| !s.is_empty()).map(|loc| {
-            match alpaca_sources::parts(Path::new(&loc)) {
-                Some((scheme, id)) => format!("{scheme}:{id}"),
-                None => loc,
+        let raw = location.filter(|s| !s.is_empty());
+        let normalized = raw.as_deref().map(normalize_location);
+        if active {
+            if let Some(ref norm) = normalized {
+                if self.last_counted_location.as_deref() != Some(norm.as_str()) {
+                    let recorded = self.record_play_raw(raw.as_deref().unwrap_or(norm), norm);
+                    if recorded {
+                        self.last_counted_location = Some(norm.clone());
+                    }
+                }
             }
-        });
+        } else if normalized.is_none() {
+            self.last_counted_location = None;
+        }
+        self.library.playing_location = normalized;
         self.library.playing_active = active;
+    }
+
+    /// Explicitly records a play for `location` in the SQLite library index.
+    pub fn record_play(&mut self, location: &str) -> bool {
+        let norm = normalize_location(location);
+        self.record_play_raw(location, &norm)
+    }
+
+    fn record_play_raw(&self, raw: &str, normalized: &str) -> bool {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(1, |d| d.as_secs() as i64);
+        if self
+            .index
+            .played(Path::new(normalized), now)
+            .unwrap_or(false)
+        {
+            return true;
+        }
+        raw != normalized && self.index.played(Path::new(raw), now).unwrap_or(false)
     }
 
     /// Returns the current [`LibraryVm`].
@@ -555,6 +682,8 @@ impl AlpacaMobile {
             if let Some(id) = snap.source_id.as_deref() {
                 self.sources.refresh_account(id);
             }
+            self.asks.forget();
+            self.refresh_shelves();
             snap.error = None;
         }
         snap
@@ -811,5 +940,227 @@ mod tests {
             .added
             .iter()
             .all(|s| s.id != alpaca_dev_synth::ID));
+    }
+
+    struct MockShelfSource;
+
+    impl alpaca_sources::MusicSource for MockShelfSource {
+        fn id(&self) -> &'static str {
+            "cloud"
+        }
+
+        fn name(&self) -> &'static str {
+            "Cloud Vault"
+        }
+
+        fn account(&self) -> alpaca_sources::Account {
+            alpaca_sources::Account::In("Tester".into())
+        }
+
+        fn ask(
+            &self,
+            question: &alpaca_sources::Question,
+            page: u32,
+        ) -> Result<alpaca_sources::Answer, String> {
+            use alpaca_sources::{Answer, Group, Kind, Question, Track};
+            if page > 0 {
+                return Ok(Answer::default());
+            }
+            match question {
+                Question::Playlists => Ok(Answer {
+                    groups: vec![Group {
+                        id: "pl-night".into(),
+                        name: "Night Drive".into(),
+                        detail: "Curated mix".into(),
+                        kind: Kind::Playlist,
+                    }],
+                    ..Answer::default()
+                }),
+                Question::Search(q) if q.to_lowercase().contains("nebula") => Ok(Answer {
+                    groups: vec![
+                        Group {
+                            id: "art-nebula".into(),
+                            name: "Nebula Echo".into(),
+                            kind: Kind::Artist,
+                            ..Group::default()
+                        },
+                        Group {
+                            id: "alb-nebula".into(),
+                            name: "Nebula Horizon".into(),
+                            detail: "Nebula Echo".into(),
+                            kind: Kind::Album,
+                        },
+                    ],
+                    tracks: vec![Track {
+                        id: "tr-nebula-1".into(),
+                        title: "Nebula Drift".into(),
+                        artist: "Nebula Echo".into(),
+                        album: "Nebula Horizon".into(),
+                        length_ms: 222_000,
+                        ..Track::default()
+                    }],
+                    ..Answer::default()
+                }),
+                Question::Albums(id) if id == "art-nebula" => Ok(Answer {
+                    groups: vec![Group {
+                        id: "alb-nebula".into(),
+                        name: "Nebula Horizon".into(),
+                        kind: Kind::Album,
+                        ..Group::default()
+                    }],
+                    ..Answer::default()
+                }),
+                Question::Tracks(id) if id == "pl-night" || id == "alb-nebula" => Ok(Answer {
+                    tracks: vec![Track {
+                        id: "tr-nebula-1".into(),
+                        title: "Nebula Drift".into(),
+                        artist: "Nebula Echo".into(),
+                        album: "Nebula Horizon".into(),
+                        length_ms: 222_000,
+                        ..Track::default()
+                    }],
+                    ..Answer::default()
+                }),
+                _ => Ok(Answer::default()),
+            }
+        }
+
+        fn audio(&self, _: &str, _: i32) -> Result<Box<dyn std::io::Read + Send>, String> {
+            Err("unused in test".into())
+        }
+    }
+
+    fn settle_shelves(mobile: &mut AlpacaMobile) {
+        for _ in 0..40 {
+            if !mobile.library_vm().asking {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            mobile.dispatch(Action::PollShelves).expect("poll shelves");
+        }
+        assert!(!mobile.library_vm().asking, "shelves should settle");
+    }
+
+    #[test]
+    fn smart_shelves_track_play_counts_and_filter_unplayed() {
+        let dir = alpaca_scratch::folder("mobile-smart-shelves");
+        let mut mobile = AlpacaMobile::in_memory(&dir, sample_index(false)).expect("open");
+
+        let chip_idx = |m: &AlpacaMobile, id: &str| {
+            m.library_vm()
+                .chips
+                .iter()
+                .position(|c| c.id == id)
+                .expect(id)
+        };
+
+        // Initially Most Played and History are empty, Unplayed has both tracks.
+        let most_played = chip_idx(&mobile, "most_played");
+        let history = chip_idx(&mobile, "history");
+        let unplayed = chip_idx(&mobile, "unplayed");
+
+        mobile
+            .dispatch(Action::SelectChip { index: most_played })
+            .unwrap();
+        assert_eq!(mobile.library_vm().item_count, 0);
+
+        mobile
+            .dispatch(Action::SelectChip { index: unplayed })
+            .unwrap();
+        assert_eq!(mobile.library_vm().item_count, 2);
+
+        // Playing track "content://media/2" ("Pip") records a play count once.
+        mobile.set_playing(Some("content://media/2".into()), true);
+        mobile.set_playing(Some("content://media/2".into()), false);
+        mobile.set_playing(Some("content://media/2".into()), true);
+
+        mobile
+            .dispatch(Action::SelectChip { index: most_played })
+            .unwrap();
+        let played_rows = mobile.tracks_page(0, 10);
+        assert_eq!(played_rows.len(), 1);
+        assert_eq!(played_rows[0].title, "Pip");
+
+        mobile
+            .dispatch(Action::SelectChip { index: history })
+            .unwrap();
+        assert_eq!(mobile.tracks_page(0, 10).len(), 1);
+
+        mobile
+            .dispatch(Action::SelectChip { index: unplayed })
+            .unwrap();
+        let unplayed_rows = mobile.tracks_page(0, 10);
+        assert_eq!(unplayed_rows.len(), 1);
+        assert_eq!(unplayed_rows[0].title, "Seed");
+    }
+
+    #[test]
+    fn source_playlists_and_live_remote_search_flow_through_alpaca_shelves() {
+        let dir = alpaca_scratch::folder("mobile-shelves-remote");
+        let mut mobile = AlpacaMobile::in_memory(&dir, sample_index(false)).expect("open");
+        mobile
+            .sources
+            .add_test_source("cloud", "Cloud Vault", Arc::new(MockShelfSource));
+        mobile.dispatch(Action::PollShelves).expect("refresh");
+
+        // Playlists chip appears when a signed-in remote source exists.
+        let pl_idx = mobile
+            .library_vm()
+            .chips
+            .iter()
+            .position(|c| c.id == "playlists")
+            .expect("playlists chip");
+        mobile
+            .dispatch(Action::SelectChip { index: pl_idx })
+            .unwrap();
+        settle_shelves(&mut mobile);
+        assert_eq!(mobile.library_vm().view, LibraryViewKind::PlaylistsList);
+        let playlists = mobile.groups_page(0, 10);
+        assert_eq!(playlists.len(), 1);
+        assert_eq!(playlists[0].name, "Night Drive");
+        assert_eq!(playlists[0].source_key.as_deref(), Some("cloud"));
+
+        // Drilling into a playlist loads its tracks and queues them cleanly.
+        mobile
+            .dispatch(Action::OpenPlaylist {
+                source_key: playlists[0].source_key.clone().unwrap(),
+                id: playlists[0].remote_id.clone().unwrap(),
+                name: playlists[0].name.clone(),
+            })
+            .unwrap();
+        settle_shelves(&mut mobile);
+        let tracks = mobile.tracks_page(0, 10);
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].title, "Nebula Drift");
+        assert_eq!(tracks[0].location, "source:cloud/tr-nebula-1");
+
+        // Live remote search on Albums / Artists finds remote items and drills into them.
+        mobile.dispatch(Action::ToRoot).unwrap();
+        mobile.dispatch(Action::SelectChip { index: 0 }).unwrap();
+        mobile
+            .dispatch(Action::SetSearchQuery {
+                query: "nebula".into(),
+            })
+            .unwrap();
+        settle_shelves(&mut mobile);
+        let albums = mobile.albums_page(0, 10);
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0].title, "Nebula Horizon");
+        assert_eq!(albums[0].source_key.as_deref(), Some("cloud"));
+
+        mobile
+            .dispatch(Action::OpenRemoteAlbum {
+                source_key: "cloud".into(),
+                id: albums[0].remote_id.clone().unwrap(),
+                title: albums[0].title.clone(),
+                subtitle: albums[0].subtitle.clone(),
+            })
+            .unwrap();
+        settle_shelves(&mut mobile);
+        let effects = mobile.dispatch(Action::PlayAll).unwrap();
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::PlayTracks { tracks, from: 0 }] if tracks.len() == 1 && tracks[0].title == "Nebula Drift"
+        ));
     }
 }

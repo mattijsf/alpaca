@@ -17,6 +17,7 @@ alpaca-dev-synth = { workspace = true, optional = true }
 alpaca-dsp = { workspace = true }
 alpaca-library = { workspace = true }
 alpaca-player = { workspace = true }
+alpaca-shelves = { workspace = true }
 alpaca-skin = { workspace = true }
 alpaca-sources = { workspace = true }
 alpaca-sources-builtin = { workspace = true }
