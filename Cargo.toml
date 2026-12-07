@@ -10,6 +10,7 @@ members = [
     "core/browse",
     "core/dev-synth",
     "core/dsp",
+    "core/i18n",
     "core/library",
     "core/milkdrop-shader",
     "core/mobile",
@@ -41,6 +42,7 @@ alpaca-audio = { path = "core/audio" }
 alpaca-browse = { path = "core/browse" }
 alpaca-dev-synth = { path = "core/dev-synth" }
 alpaca-dsp = { path = "core/dsp" }
+alpaca-i18n = { path = "core/i18n" }
 alpaca-library = { path = "core/library" }
 alpaca-milkdrop-shader = { path = "core/milkdrop-shader" }
 alpaca-mobile = { path = "core/mobile", default-features = false }

@@ -165,6 +165,9 @@ impl Shell {
             .copied()
             .unwrap_or(Area::new(0, 0, 1280, 800));
         let mut app = App::new(&self.args, &self.resources, (main.w, main.h));
+        if let Some(tag) = present::system_locale() {
+            app.set_system_locale(&tag);
+        }
         app.set_screens(&screens);
         // the app's windows are at the screen's pixels, dark or light as the system is
         let scale = event_loop

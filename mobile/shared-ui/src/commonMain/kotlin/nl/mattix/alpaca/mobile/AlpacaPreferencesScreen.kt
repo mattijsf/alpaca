@@ -66,6 +66,8 @@ private sealed interface PrefsRoute {
 
     data object Sources : PrefsRoute
 
+    data object Language : PrefsRoute
+
     data class SourceDetail(val id: String) : PrefsRoute
 }
 
@@ -106,8 +108,10 @@ fun AlpacaPreferencesScreen(
     onOpenMilkdropFullscreen: (() -> Unit)? = null,
     onMilkdropPreviewBoundsDp: (VisBoundsDp?) -> Unit = {},
     startPage: PrefsStartPage = PrefsStartPage.ROOT,
+    onLocaleChanged: ((String) -> Unit)? = null,
 ) {
     val palette = LocalAlpacaPalette.current
+    val s = LocalAlpacaStrings.current
     val scope = rememberCoroutineScope()
     var route by remember(startPage) {
         mutableStateOf<PrefsRoute>(
@@ -198,14 +202,15 @@ fun AlpacaPreferencesScreen(
 
     val title =
         when (val r = route) {
-            PrefsRoute.Root -> "Preferences"
-            PrefsRoute.Skins -> "Player & Skins"
-            PrefsRoute.OnlineSkins -> "Online Skins Museum"
-            PrefsRoute.Effects -> "Effects"
-            PrefsRoute.Milkdrop -> "Milkdrop"
-            PrefsRoute.Plugins -> "Plug-ins"
-            PrefsRoute.Sources -> "Add a Source"
-            is PrefsRoute.SourceDetail -> sources.added.firstOrNull { it.id == r.id }?.name ?: "Music Source"
+            PrefsRoute.Root -> s.prefsTitle
+            PrefsRoute.Skins -> s.prefsMobilePlayerAndSkins
+            PrefsRoute.OnlineSkins -> s.museumTitle
+            PrefsRoute.Effects -> s.prefsPageEffects
+            PrefsRoute.Milkdrop -> s.milkdropTitle
+            PrefsRoute.Plugins -> s.prefsMobilePlugins
+            PrefsRoute.Sources -> s.prefsMobileAddSource
+            PrefsRoute.Language -> s.langLabel
+            is PrefsRoute.SourceDetail -> sources.added.firstOrNull { it.id == r.id }?.name ?: s.prefsSectionMusicSources
         }
 
     fun goBack() {
@@ -220,7 +225,7 @@ fun AlpacaPreferencesScreen(
         route =
             when (route) {
                 PrefsRoute.Root -> PrefsRoute.Root
-                PrefsRoute.Skins, PrefsRoute.Sources, PrefsRoute.Effects, PrefsRoute.Milkdrop -> PrefsRoute.Root
+                PrefsRoute.Skins, PrefsRoute.Sources, PrefsRoute.Effects, PrefsRoute.Milkdrop, PrefsRoute.Language -> PrefsRoute.Root
                 PrefsRoute.Plugins -> if (rackBridge != null) PrefsRoute.Effects else PrefsRoute.Root
                 PrefsRoute.OnlineSkins -> PrefsRoute.Skins
                 is PrefsRoute.SourceDetail -> PrefsRoute.Root
@@ -315,11 +320,11 @@ fun AlpacaPreferencesScreen(
                     when (active) {
                         PrefsRoute.Root -> {
                             // Matches Android PreferencesScreen.kt: Music Sources come first!
-                            AlpacaPrefsSection("Music Sources")
+                            AlpacaPrefsSection(s.prefsSectionMusicSources)
                             AlpacaPrefsGroup {
                                 if (onImportLocalMusic != null) {
                                     AlpacaPrefsNavRow(
-                                        title = "This Phone",
+                                        title = s.prefsMobileThisPhone,
                                         summary = "Import audio files or folders from Files",
                                         tag = "prefs.import.local_music",
                                         selected = false,
@@ -329,7 +334,7 @@ fun AlpacaPreferencesScreen(
                                 sources.added.forEach { src ->
                                     AlpacaPrefsNavRow(
                                         title = src.name,
-                                        summary = src.accountName ?: if (src.signedIn) "Signed in" else "Not signed in",
+                                        summary = src.accountName ?: if (src.signedIn) s.sourceSignedIn else s.sourceSignIn,
                                         tag = "prefs.source.${src.id}",
                                         selected = false,
                                         onClick = { route = PrefsRoute.SourceDetail(src.id) },
@@ -337,7 +342,7 @@ fun AlpacaPreferencesScreen(
                                 }
                                 if (sources.addable.isNotEmpty()) {
                                     AlpacaPrefsNavRow(
-                                        title = "Add a Source",
+                                        title = s.prefsMobileAddSource,
                                         summary = sources.addable.joinToString(", ") { it.name },
                                         tag = "prefs.open.sources",
                                         selected = false,
@@ -347,11 +352,11 @@ fun AlpacaPreferencesScreen(
                             }
 
                             Spacer(Modifier.height(12.dp))
-                            AlpacaPrefsSection("Sound")
+                            AlpacaPrefsSection(s.prefsSectionSound)
                             AlpacaPrefsGroup {
                                 if (rackBridge != null) {
                                     AlpacaPrefsNavRow(
-                                        title = "Effects",
+                                        title = s.prefsPageEffects,
                                         summary =
                                             if (activeEffectsCount > 0) {
                                                 "$activeEffectsCount active · effect chain & peak limiter"
@@ -365,7 +370,7 @@ fun AlpacaPreferencesScreen(
                                 }
                                 if (toolsBridge != null) {
                                     AlpacaPrefsSwitchRow(
-                                        title = "Crossfade",
+                                        title = s.prefsMobileCrossfade,
                                         summary = "Smoothly blend between consecutive tracks",
                                         checked = crossfadeOn,
                                         tag = "prefs.crossfade",
@@ -377,7 +382,7 @@ fun AlpacaPreferencesScreen(
                                 }
                                 if (onImportLuaPlugin != null || toolsBridge != null) {
                                     AlpacaPrefsNavRow(
-                                        title = "Plug-ins",
+                                        title = s.prefsMobilePlugins,
                                         summary =
                                             if (userPlugins.isEmpty()) {
                                                 "Plug-ins you added, and adding more"
@@ -392,10 +397,10 @@ fun AlpacaPreferencesScreen(
                             }
 
                             Spacer(Modifier.height(12.dp))
-                            AlpacaPrefsSection("Look & feel")
+                            AlpacaPrefsSection(s.prefsSectionLookAndFeel)
                             AlpacaPrefsGroup {
                                 AlpacaPrefsNavRow(
-                                    title = "Player & Skins",
+                                    title = s.prefsMobilePlayerAndSkins,
                                     summary = activeSkinLabel,
                                     tag = "prefs.open.skins",
                                     selected = false,
@@ -403,7 +408,7 @@ fun AlpacaPreferencesScreen(
                                 )
                                 if (milkdropBridge != null) {
                                     AlpacaPrefsNavRow(
-                                        title = "Visualizer",
+                                        title = s.prefsPageVisualizer,
                                         summary = milkdropSummary,
                                         tag = "prefs.open.milkdrop",
                                         selected = false,
@@ -411,23 +416,65 @@ fun AlpacaPreferencesScreen(
                                     )
                                 }
                                 AlpacaPrefsSwitchRow(
-                                    title = "Shuffle",
+                                    title = s.menuShuffle,
                                     summary = "Play tracks in random order",
                                     checked = settings.shuffle,
                                     tag = "prefs.shuffle",
                                     onChange = { on -> send(MobileAction.SetSetting("shuffle", on.toString())) },
+                                )
+                                val currentLangLabel =
+                                    if (settings.locale.equals("system", ignoreCase = true) || settings.locale.isBlank()) {
+                                        s.langSystem
+                                    } else {
+                                        AlpacaLocale.fromTag(settings.locale).nativeName
+                                    }
+                                AlpacaPrefsNavRow(
+                                    title = s.langLabel,
+                                    summary = currentLangLabel,
+                                    tag = "prefs.open.language",
+                                    selected = false,
+                                    onClick = { route = PrefsRoute.Language },
                                 )
                             }
 
                             Spacer(Modifier.height(12.dp))
                             AlpacaPrefsGroup {
                                 AlpacaPrefsNavRow(
-                                    title = "About Alpaca",
+                                    title = s.menuAboutAlpaca,
                                     summary = "Version, license & shared Rust engine",
                                     tag = "prefs.open.about",
                                     selected = false,
                                     onClick = { aboutOpen = true },
                                 )
+                            }
+                        }
+
+                        PrefsRoute.Language -> {
+                            AlpacaPrefsSection(s.langLabel)
+                            AlpacaPrefsGroup {
+                                val pref = settings.locale.ifBlank { "system" }
+                                AlpacaPrefsRadioRow(
+                                    title = s.langSystem,
+                                    summary = AlpacaLocale.fromTag(systemLocaleTag()).nativeName,
+                                    selected = pref.equals("system", ignoreCase = true),
+                                    tag = "prefs.locale.system",
+                                    onSelect = {
+                                        send(MobileAction.SetSetting("locale", "system"))
+                                        onLocaleChanged?.invoke("system")
+                                    },
+                                )
+                                AlpacaLocale.entries.forEach { loc ->
+                                    AlpacaPrefsRadioRow(
+                                        title = loc.nativeName,
+                                        summary = loc.code,
+                                        selected = !pref.equals("system", ignoreCase = true) && AlpacaLocale.fromTag(pref) == loc,
+                                        tag = "prefs.locale.${loc.code}",
+                                        onSelect = {
+                                            send(MobileAction.SetSetting("locale", loc.code))
+                                            onLocaleChanged?.invoke(loc.code)
+                                        },
+                                    )
+                                }
                             }
                         }
 

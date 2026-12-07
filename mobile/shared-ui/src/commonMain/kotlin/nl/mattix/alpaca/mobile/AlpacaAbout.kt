@@ -65,7 +65,7 @@ fun AlpacaAboutBody(
     appName: String = "Alpaca",
     versionLine: String = "v0.1.0",
     blurb: String = "A music player in the spirit of Winamp, with Classic and Modern skins.",
-    closeLabel: String = "Close",
+    closeLabel: String = LocalAlpacaStrings.current.commonClose,
     onClose: () -> Unit,
     onOpenUrl: ((String) -> Unit)? = null,
     customPictures: List<IntArray>? = null,

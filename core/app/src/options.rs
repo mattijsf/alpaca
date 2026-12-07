@@ -88,6 +88,8 @@ pub struct Options {
     pub pref_presses: Vec<String>,
     /// `--key-window`: the skin's window, by the engine's id, the shell gives the keys to.
     pub key_window: Option<String>,
+    /// `--locale`: overrides the UI language (`en`, `de`, `fr`, `nl`, `zh-CN`, or `system`).
+    pub locale: Option<String>,
 }
 
 impl Options {
@@ -119,6 +121,7 @@ impl Options {
                 "--type" => options.typed = value(),
                 "--press-pref" => options.pref_presses.extend(value()),
                 "--key-window" => options.key_window = value(),
+                "--locale" => options.locale = value(),
                 "--bench" => options.bench = value(),
                 "--hidden" => options.hidden = true,
                 "--then-skin" => options.then_skin = value(),

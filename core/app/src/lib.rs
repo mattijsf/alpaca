@@ -213,6 +213,8 @@ pub struct App {
     rest: Option<tips::Rest>,
     /// How many tooltips were drawn.
     tips_drawn: u64,
+    /// OS locale tag supplied by the desktop shell (e.g. `"nl-NL"`, `"de-DE"`).
+    system_locale: Option<String>,
 }
 
 impl App {
@@ -319,6 +321,7 @@ impl App {
             accounts: accounts::Accounts::default(),
             rest: None,
             tips_drawn: 0,
+            system_locale: None,
             settings,
             options,
         };
@@ -345,6 +348,58 @@ impl App {
             app.switch_on(&id);
         }
         app
+    }
+
+    /// Supplies the host OS locale tag (e.g. `"nl-NL"`, `"de-DE"`), used when the listener's
+    /// language preference is `"system"`.
+    pub fn set_system_locale(&mut self, tag: &str) {
+        self.system_locale = Some(tag.to_string());
+        self.panels_stale = true;
+        if self.started {
+            self.request(Request::Menu);
+        }
+    }
+
+    /// Active UI locale resolved from `--locale`, persisted `"locale"` preference, and OS locale.
+    pub fn locale(&self) -> alpaca_i18n::Locale {
+        let pref = self
+            .options
+            .locale
+            .as_deref()
+            .or_else(|| self.settings.get("locale"));
+        alpaca_i18n::Locale::resolve(pref, self.system_locale.as_deref())
+    }
+
+    /// Raw persisted locale preference (`"system"` or an explicit BCP-47 locale code).
+    pub(crate) fn locale_preference(&self) -> &str {
+        self.options
+            .locale
+            .as_deref()
+            .or_else(|| self.settings.get("locale"))
+            .filter(|v| !v.is_empty())
+            .unwrap_or("system")
+    }
+
+    /// Persists the listener's chosen UI language (`"system"` or a locale code) and refreshes
+    /// menus and panels immediately.
+    pub fn set_locale_preference(&mut self, code: &str) {
+        let normalized = match code.trim() {
+            "" | "system" => "system",
+            other => alpaca_i18n::Locale::from_tag(other).code(),
+        };
+        self.settings.set("locale", Some(normalized));
+        self.panels_stale = true;
+        self.request(Request::Menu);
+    }
+
+    /// Looks up a static localized string for the active [`App::locale`].
+    pub(crate) fn tr(&self, key: alpaca_i18n::Key) -> &'static str {
+        alpaca_i18n::tr(self.locale(), key)
+    }
+
+    /// Formats a localized string containing `{0}` for the active [`App::locale`].
+    pub(crate) fn tr1(&self, key: alpaca_i18n::Key, arg0: &str) -> String {
+        alpaca_i18n::fmt1(self.locale(), key, arg0)
     }
 
     /// Wears the first skin. The playlist comes back at the second [`App::step`] after it, so

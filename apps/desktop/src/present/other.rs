@@ -397,3 +397,8 @@ pub(crate) fn hide(main: &Window) {
 pub(crate) fn about() {
     info("Alpaca", concat!("Version ", env!("CARGO_PKG_VERSION")));
 }
+
+/// Linux relies on `LC_ALL`, `LC_MESSAGES`, and `LANG`, checked by [`super::system_locale`].
+pub(crate) fn platform_locale() -> Option<String> {
+    None
+}

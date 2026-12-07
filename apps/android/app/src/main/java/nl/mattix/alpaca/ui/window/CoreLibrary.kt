@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,8 +22,12 @@ import androidx.compose.ui.platform.LocalDensity
 import nl.mattix.alpaca.core.model.Transport
 import nl.mattix.alpaca.core.shared.ScreenTrack
 import nl.mattix.alpaca.mobile.AlpacaLibraryScreen
+import nl.mattix.alpaca.mobile.AlpacaLocale
+import nl.mattix.alpaca.mobile.LocalAlpacaStrings
 import nl.mattix.alpaca.mobile.MobileAction
 import nl.mattix.alpaca.mobile.MobileEffect
+import nl.mattix.alpaca.mobile.alpacaStringsFor
+import nl.mattix.alpaca.mobile.systemLocaleTag
 import nl.mattix.alpaca.state.BuiltinSourceRegistry
 import nl.mattix.alpaca.state.Libraries
 import nl.mattix.alpaca.state.LibraryAccess
@@ -103,53 +108,56 @@ fun CoreLibrary(
     val navBottom = WindowInsets.navigationBars.getBottom(density)
     val bottomPadding = with(density) { (if (imeBottom > 0) imeBottom else navBottom).toDp() }
 
-    AlpacaLibraryScreen(
-        bridge = bridge,
-        coverLoader = coverLoader,
-        darkTheme = isSystemInDarkTheme(),
-        revision = revision,
-        playingLocation = vm.state.currentTrack?.uri,
-        playingActive = vm.state.transport == Transport.Playing,
-        topPadding = topPadding,
-        bottomPadding = bottomPadding,
-        backTrigger = backTrigger,
-        onEffect = { effect ->
-            when (effect) {
-                is MobileEffect.PlayTracks -> {
-                    val tracks =
-                        effect.tracks.map {
-                            ScreenTrack(
-                                location = it.location,
-                                title = it.title,
-                                artist = it.artist,
-                                lengthMs = it.lengthMs,
-                            )
-                        }
-                    vm.coreLibraryPlay.play(tracks, effect.from)
-                }
+    val strings = remember(systemLocaleTag()) { alpacaStringsFor(AlpacaLocale.fromTag(systemLocaleTag())) }
+    CompositionLocalProvider(LocalAlpacaStrings provides strings) {
+        AlpacaLibraryScreen(
+            bridge = bridge,
+            coverLoader = coverLoader,
+            darkTheme = isSystemInDarkTheme(),
+            revision = revision,
+            playingLocation = vm.state.currentTrack?.uri,
+            playingActive = vm.state.transport == Transport.Playing,
+            topPadding = topPadding,
+            bottomPadding = bottomPadding,
+            backTrigger = backTrigger,
+            onEffect = { effect ->
+                when (effect) {
+                    is MobileEffect.PlayTracks -> {
+                        val tracks =
+                            effect.tracks.map {
+                                ScreenTrack(
+                                    location = it.location,
+                                    title = it.title,
+                                    artist = it.artist,
+                                    lengthMs = it.lengthMs,
+                                )
+                            }
+                        vm.coreLibraryPlay.play(tracks, effect.from)
+                    }
 
-                is MobileEffect.EnqueueTracks -> {
-                    val tracks =
-                        effect.tracks.map {
-                            ScreenTrack(
-                                location = it.location,
-                                title = it.title,
-                                artist = it.artist,
-                                lengthMs = it.lengthMs,
-                            )
-                        }
-                    vm.coreLibraryPlay.enqueue(tracks)
-                }
+                    is MobileEffect.EnqueueTracks -> {
+                        val tracks =
+                            effect.tracks.map {
+                                ScreenTrack(
+                                    location = it.location,
+                                    title = it.title,
+                                    artist = it.artist,
+                                    lengthMs = it.lengthMs,
+                                )
+                            }
+                        vm.coreLibraryPlay.enqueue(tracks)
+                    }
 
-                MobileEffect.SyncPhoneMedia -> {
-                    phone.markDirty()
-                }
+                    MobileEffect.SyncPhoneMedia -> {
+                        phone.markDirty()
+                    }
 
-                MobileEffect.CloseLibrary -> {
-                    vm.state.libraryOpen = false
+                    MobileEffect.CloseLibrary -> {
+                        vm.state.libraryOpen = false
+                    }
                 }
-            }
-        },
-        modifier = modifier,
-    )
+            },
+            modifier = modifier,
+        )
+    }
 }

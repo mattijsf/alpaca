@@ -285,6 +285,16 @@
     <string name="prefs_updates_open">打开下载页面</string>
     <string name="prefs_updates_failed">无法检查新版本。</string>
     <string name="prefs_updates_retry">重试</string>
+    <string name="prefs_sources_add_builtin_title">添加内置音乐源</string>
+    <string name="prefs_sources_add_builtin_summary">连接到 Alpaca 内置的音乐服务器</string>
+    <string name="prefs_builtin_account_section">账户</string>
+    <string name="prefs_builtin_signed_in_as">已登录为 %1$s</string>
+    <string name="prefs_builtin_signed_in">已登录</string>
+    <string name="prefs_builtin_sign_in">登录</string>
+    <string name="prefs_builtin_signing_in">正在登录…</string>
+    <string name="prefs_builtin_sign_out">退出登录</string>
+    <string name="prefs_builtin_cancel">取消</string>
+    <string name="prefs_builtin_remove">移除音乐源</string>
 
     <!-- SupportPrefs.kt -->
     <string name="prefs_support_intro">Alpaca 免费且没有广告。如果您喜欢它，可以打赏。打赏不会解锁任何功能：无论是否打赏，Alpaca 的一切都保持免费。</string>

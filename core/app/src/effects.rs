@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::{App, Ask, Request};
 use alpaca_dsp::lua::{Param, Widget};
+use alpaca_i18n::{fmt1, tr, Key, Locale};
 use alpaca_ui::panel::{Kind, Page, Row};
 
 impl App {
@@ -128,59 +129,87 @@ const SLIDER_STEPS: i32 = 200;
 
 /// Formats the live peak limiter status line shared by Effects and Preferences.
 pub(super) fn peak_status_text(
+    locale: Locale,
     limiter_on: bool,
     holding_db: f32,
     clipped_recently: bool,
 ) -> String {
     if limiter_on {
         if holding_db < -0.1 {
-            format!("Limiting ({holding_db:.1} dB)")
+            fmt1(locale, Key::EffectsLimitingDb, &format!("{holding_db:.1}"))
         } else {
-            "Active (−1 dBFS ceiling)".into()
+            tr(locale, Key::EffectsActiveCeiling).into()
         }
     } else if clipped_recently {
-        "Clipping (> 0 dBFS)".into()
+        tr(locale, Key::EffectsClipping).into()
     } else {
-        "Off".into()
+        tr(locale, Key::CommonOff).into()
     }
 }
 
 impl App {
+    /// Output page with the peak limiter toggle and live status readout.
+    fn output_effect_page(
+        &self,
+        limiter_on: bool,
+        holding_db: f32,
+        clipped_recently: bool,
+    ) -> Page {
+        let locale = self.locale();
+        let mut limiter_row = row(
+            "limiter",
+            tr(locale, Key::PrefsEffectsPeakLimiter),
+            Kind::Toggle(limiter_on),
+        );
+        limiter_row.help = tr(locale, Key::EffectsPeakLimiterHelp).into();
+        Page {
+            title: tr(locale, Key::PrefsSectionOutput).into(),
+            lit: limiter_on,
+            rows: vec![
+                row(
+                    "",
+                    tr(locale, Key::EffectsPeakLimiterHeading),
+                    Kind::Heading,
+                ),
+                limiter_row,
+                row(
+                    "",
+                    tr(locale, Key::CommonStatus),
+                    Kind::Text(peak_status_text(
+                        locale,
+                        limiter_on,
+                        holding_db,
+                        clipped_recently,
+                    )),
+                ),
+            ],
+        }
+    }
+
     /// The rack as pages of rows, a page for each effect: whether it is on, its presets, its
     /// controls, chain order, who made it, and the plug-ins added or taken out, followed by an
     /// Output page for the peak limiter. With no effect there is one page to add the first from
     /// and the Output page.
     pub fn effect_pages(&self) -> Vec<Page> {
-        let add = || row("add", "Add Plug-in…", Kind::Action);
+        let locale = self.locale();
+        let add = || row("add", tr(locale, Key::EffectsAddPlugin), Kind::Action);
         let player = self.player.borrow();
         let effects = player.rack.effects();
         let (limiter_on, holding_db, clipped_recently) = player.rack.peak_reading();
-        let mut limiter_row = row(
-            "limiter",
-            "Peak limiter (−1 dBFS)",
-            Kind::Toggle(limiter_on),
-        );
-        limiter_row.help =
-            "Holds output peaks below −1 dBFS so boosts and effects never clip.".into();
-        let output_page = Page {
-            title: "Output".into(),
-            lit: limiter_on,
-            rows: vec![
-                row("", "Peak Limiter", Kind::Heading),
-                limiter_row,
-                row(
-                    "",
-                    "Status",
-                    Kind::Text(peak_status_text(limiter_on, holding_db, clipped_recently)),
-                ),
-            ],
-        };
+        let output_page = self.output_effect_page(limiter_on, holding_db, clipped_recently);
         if effects.is_empty() {
             return vec![
                 Page {
-                    title: "Effects".into(),
+                    title: tr(locale, Key::PrefsPageEffects).into(),
                     lit: false,
-                    rows: vec![row("", "Plug-ins", Kind::Text("None yet".into())), add()],
+                    rows: vec![
+                        row(
+                            "",
+                            tr(locale, Key::EffectsPlugins),
+                            Kind::Text(tr(locale, Key::CommonNoneYet).into()),
+                        ),
+                        add(),
+                    ],
                 },
                 output_page,
             ];
@@ -191,7 +220,11 @@ impl App {
             .enumerate()
             .map(|(index, effect)| {
                 let info = &effect.plugin.info;
-                let mut rows = vec![row("on", "On", Kind::Toggle(effect.on))];
+                let mut rows = vec![row(
+                    "on",
+                    tr(locale, Key::CommonOn),
+                    Kind::Toggle(effect.on),
+                )];
                 let presets = &effect.plugin.presets;
                 if !presets.is_empty() {
                     // the preset whose every value is where the controls stand
@@ -208,8 +241,13 @@ impl App {
                         .enumerate()
                         .map(|(i, preset)| (preset.name.clone(), i.to_string()))
                         .collect();
-                    let value = now.map_or("Custom".to_string(), |i| i.to_string());
-                    rows.push(row("preset", "Preset", Kind::Choice { value, options }));
+                    let value =
+                        now.map_or(tr(locale, Key::CommonCustom).to_string(), |i| i.to_string());
+                    rows.push(row(
+                        "preset",
+                        tr(locale, Key::EffectsPreset),
+                        Kind::Choice { value, options },
+                    ));
                 }
                 let (params, values) = (&effect.plugin.params, &effect.values);
                 if effect.plugin.ui.is_empty() {
@@ -221,7 +259,11 @@ impl App {
                     rows.push(row("", "", Kind::Heading));
                 }
                 if !effect.error.is_empty() {
-                    rows.push(row("", "Failed", Kind::Text(effect.error.clone())));
+                    rows.push(row(
+                        "",
+                        tr(locale, Key::CommonFailed),
+                        Kind::Text(effect.error.clone()),
+                    ));
                 }
                 let by = [info.author.as_str(), info.version.as_str()]
                     .into_iter()
@@ -229,20 +271,24 @@ impl App {
                     .collect::<Vec<_>>()
                     .join(", ");
                 if !by.is_empty() {
-                    rows.push(row("", "By", Kind::Text(by)));
+                    rows.push(row("", tr(locale, Key::CommonBy), Kind::Text(by)));
                 }
                 if count > 1 {
-                    let mut up = row("move.up", "Move Up", Kind::Action);
+                    let mut up = row("move.up", tr(locale, Key::EffectsMoveUp), Kind::Action);
                     up.off = index == 0;
-                    up.help = "Moves this effect earlier in the signal chain.".into();
-                    let mut down = row("move.down", "Move Down", Kind::Action);
+                    up.help = tr(locale, Key::EffectsMoveUpHelp).into();
+                    let mut down = row("move.down", tr(locale, Key::EffectsMoveDown), Kind::Action);
                     down.off = index + 1 >= count;
-                    down.help = "Moves this effect later in the signal chain.".into();
+                    down.help = tr(locale, Key::EffectsMoveDownHelp).into();
                     rows.push(up);
                     rows.push(down);
                 }
                 if self.own.contains(&info.id) {
-                    rows.push(row("remove", "Remove Plug-in", Kind::Action));
+                    rows.push(row(
+                        "remove",
+                        tr(locale, Key::EffectsRemovePlugin),
+                        Kind::Action,
+                    ));
                 }
                 rows.push(add());
                 Page {

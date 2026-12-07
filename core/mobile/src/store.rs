@@ -122,6 +122,14 @@ impl MobileStore {
         if let Some(v) = self.get("repeat")? {
             settings.repeat = v;
         }
+        if let Some(v) = self.get("locale")? {
+            let trimmed = v.trim();
+            settings.locale = if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("system") {
+                "system".into()
+            } else {
+                alpaca_i18n::Locale::from_tag(trimmed).code().into()
+            };
+        }
         Ok(settings)
     }
 }

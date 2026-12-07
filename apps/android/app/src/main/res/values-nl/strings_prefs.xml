@@ -288,6 +288,16 @@
     <string name="prefs_updates_open">Downloadpagina openen</string>
     <string name="prefs_updates_failed">Zoeken naar een nieuwere versie is niet gelukt.</string>
     <string name="prefs_updates_retry">Opnieuw proberen</string>
+    <string name="prefs_sources_add_builtin_title">Ingebouwde bron toevoegen</string>
+    <string name="prefs_sources_add_builtin_summary">Verbinden met een muziekserver in Alpaca</string>
+    <string name="prefs_builtin_account_section">Account</string>
+    <string name="prefs_builtin_signed_in_as">Aangemeld als %1$s</string>
+    <string name="prefs_builtin_signed_in">Aangemeld</string>
+    <string name="prefs_builtin_sign_in">Aanmelden</string>
+    <string name="prefs_builtin_signing_in">Aanmelden…</string>
+    <string name="prefs_builtin_sign_out">Afmelden</string>
+    <string name="prefs_builtin_cancel">Annuleren</string>
+    <string name="prefs_builtin_remove">Bron verwijderen</string>
 
     <!-- SupportPrefs.kt -->
     <string name="prefs_support_intro">Alpaca is gratis en heeft geen advertenties. Als je er plezier van hebt, kun je een fooi geven. Een fooi ontgrendelt niets: alles in Alpaca blijft gratis, met of zonder.</string>
