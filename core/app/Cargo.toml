@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 walkit = { workspace = true }
+alpaca-dev-synth = { workspace = true, optional = true }
 alpaca-dsp = { workspace = true }
 alpaca-sources = { workspace = true }
 alpaca-sources-builtin = { workspace = true }
@@ -34,5 +35,8 @@ insta = "1"
 workspace = true
 
 [features]
+default = ["dev-music"]
+# Built-in procedural synthesizer music source for development/testing; omit on prod builds.
+dev-music = ["dep:alpaca-dev-synth"]
 # the portable audio device on a Mac too, to build, run and measure it there
 portable-output = ["alpaca-audio/portable-output"]

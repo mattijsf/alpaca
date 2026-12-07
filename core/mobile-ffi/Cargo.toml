@@ -10,6 +10,11 @@ rust-version.workspace = true
 [lib]
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+default = ["dev-music"]
+# Built-in procedural synthesizer music source for development/testing; omit on prod builds.
+dev-music = ["alpaca-mobile/dev-music"]
+
 [dependencies]
 alpaca-milkdrop-shader = { workspace = true }
 alpaca-mobile = { workspace = true }

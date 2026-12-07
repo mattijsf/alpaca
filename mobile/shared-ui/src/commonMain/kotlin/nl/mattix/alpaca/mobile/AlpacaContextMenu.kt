@@ -566,22 +566,73 @@ private fun buildPlaybackSubmenuItems(
         },
     )
 
-/** Builds the Equalizer `PRESETS` button popup menu anchored at [anchorPx]. */
+/** Callbacks for the Equalizer `PRESETS` cascading menu, matching Android's `EqOps.presetsMenu`. */
+interface EqPresetsMenuActions {
+    fun openLoadPreset()
+
+    fun loadAutoPreset()
+
+    fun loadDefaultPreset()
+
+    fun openSavePreset()
+
+    fun openSaveAutoPreset()
+
+    fun saveDefaultPreset()
+
+    fun openDeletePresets()
+
+    fun openDeleteAutoPresets()
+}
+
+/**
+ * Builds the Equalizer `PRESETS` button popup menu (`Load` / `Save` / `Delete`, per the Winamp 2.x
+ * manual and Android's `EqOps.presetsMenu`), anchored at [anchorPx].
+ */
 fun buildEqPresetsMenu(
-    presets: List<EqPresetVm>,
+    state: EqPresetMenuStateVm,
     anchorPx: IntOffset,
-    onApply: (Int?) -> Unit,
+    actions: EqPresetsMenuActions,
 ): AlpacaPopupMenu =
     AlpacaPopupMenu(
-        title = "EQ Presets",
+        title = "Presets",
         items =
-            buildList {
-                add(AlpacaMenuNode.Action("Flat (Reset)") { onApply(null) })
-                add(AlpacaMenuNode.Divider)
-                presets.forEach { preset ->
-                    add(AlpacaMenuNode.Action(preset.name) { onApply(preset.index) })
-                }
-            },
+            listOf(
+                AlpacaMenuNode.Submenu(
+                    label = "Load",
+                    items =
+                        listOf(
+                            AlpacaMenuNode.Action("Preset…", onClick = actions::openLoadPreset),
+                            AlpacaMenuNode.Action(
+                                label = "Auto-load preset",
+                                enabled = state.hasCurrentAuto,
+                                onClick = actions::loadAutoPreset,
+                            ),
+                            AlpacaMenuNode.Action("Default", onClick = actions::loadDefaultPreset),
+                        ),
+                ),
+                AlpacaMenuNode.Submenu(
+                    label = "Save",
+                    items =
+                        listOf(
+                            AlpacaMenuNode.Action("Preset…", onClick = actions::openSavePreset),
+                            AlpacaMenuNode.Action(
+                                label = "Auto-load preset",
+                                enabled = state.currentTrackKey != null,
+                                onClick = actions::openSaveAutoPreset,
+                            ),
+                            AlpacaMenuNode.Action("Default", onClick = actions::saveDefaultPreset),
+                        ),
+                ),
+                AlpacaMenuNode.Submenu(
+                    label = "Delete",
+                    items =
+                        listOf(
+                            AlpacaMenuNode.Action("Preset…", onClick = actions::openDeletePresets),
+                            AlpacaMenuNode.Action("Auto-load preset…", onClick = actions::openDeleteAutoPresets),
+                        ),
+                ),
+            ),
         anchorPx = anchorPx,
     )
 

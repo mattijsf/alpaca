@@ -168,7 +168,7 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         do {
             let res = try session.dispatch(actionJson: actionJson)
             skinSession.attachMobileSources(mobile: session)
-            if actionJson.contains("\"sign_in_form\"") {
+            if actionJson.contains("\"sign_in_form\"") || res.effectsJson.contains("\"sync_phone_media\"") {
                 syncSourcesInBackground()
             }
             return IosDispatchPayload(
@@ -383,6 +383,14 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
 
     func applyEqPreset(index_ index: Int32) {
         skinSession.applyEqPreset(index: index < 0 ? nil : UInt32(index))
+    }
+
+    func eqPresetMenuStateJson() -> String {
+        skinSession.eqPresetMenuStateJson()
+    }
+
+    func eqPresetAction(action: String, payload: String) {
+        skinSession.eqPresetAction(action: action, payload: payload)
     }
 
     func playUrl(url: String, title: String?) {

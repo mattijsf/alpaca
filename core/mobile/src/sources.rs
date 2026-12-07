@@ -26,6 +26,50 @@ pub(crate) struct OpenSource {
     pub(crate) account_name: Option<String>,
 }
 
+/// Descriptor for a built-in or dev-bundled music source.
+enum SourceCatalogEntry {
+    Builtin(alpaca_sources_builtin::Builtin),
+    #[cfg(feature = "dev-music")]
+    DevSynth,
+}
+
+impl SourceCatalogEntry {
+    fn id(&self) -> &'static str {
+        match self {
+            Self::Builtin(b) => b.id,
+            #[cfg(feature = "dev-music")]
+            Self::DevSynth => alpaca_dev_synth::ID,
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Builtin(b) => b.name,
+            #[cfg(feature = "dev-music")]
+            Self::DevSynth => alpaca_dev_synth::NAME,
+        }
+    }
+
+    fn open(&self, dir: &Path) -> Arc<dyn MusicSource> {
+        match self {
+            Self::Builtin(b) => b.open(dir),
+            #[cfg(feature = "dev-music")]
+            Self::DevSynth => alpaca_dev_synth::DevSynthSource::open(),
+        }
+    }
+}
+
+fn available_sources() -> Vec<SourceCatalogEntry> {
+    #[allow(unused_mut)]
+    let mut entries: Vec<SourceCatalogEntry> = alpaca_sources_builtin::available()
+        .into_iter()
+        .map(SourceCatalogEntry::Builtin)
+        .collect();
+    #[cfg(feature = "dev-music")]
+    entries.push(SourceCatalogEntry::DevSynth);
+    entries
+}
+
 /// Manages all built-in music sources added by the listener, backed by `data_dir/source-data/<id>`.
 pub(crate) struct SourceManager {
     data_dir: PathBuf,
@@ -36,11 +80,11 @@ impl SourceManager {
     /// Restores every previously added built-in source listed in `store`.
     pub(crate) fn open(data_dir: &Path, store: &MobileStore) -> Result<Self, MobileError> {
         let saved = store.added_sources()?;
-        let available = alpaca_sources_builtin::available();
+        let available = available_sources();
         let mut added = Vec::new();
         for id in saved {
-            if let Some(desc) = available.iter().find(|b| b.id == id) {
-                if let Ok(opened) = Self::open_one(data_dir, desc.id, desc.name) {
+            if let Some(desc) = available.iter().find(|b| b.id() == id) {
+                if let Ok(opened) = Self::open_one(data_dir, desc) {
                     added.push(opened);
                 }
             }
@@ -51,18 +95,14 @@ impl SourceManager {
         })
     }
 
-    fn open_one(data_dir: &Path, id: &str, name: &str) -> Result<OpenSource, MobileError> {
-        let dir = data_dir.join("source-data").join(id);
+    fn open_one(data_dir: &Path, desc: &SourceCatalogEntry) -> Result<OpenSource, MobileError> {
+        let dir = data_dir.join("source-data").join(desc.id());
         std::fs::create_dir_all(&dir).map_err(|e| MobileError::Storage(e.to_string()))?;
-        let builtin = alpaca_sources_builtin::available()
-            .into_iter()
-            .find(|b| b.id == id)
-            .ok_or_else(|| MobileError::Source(format!("unknown source: {id}")))?;
-        let source = builtin.open(&dir);
+        let source = desc.open(&dir);
         let (signed_in, account_name) = account_state(source.as_ref());
         Ok(OpenSource {
-            id: id.to_string(),
-            name: name.to_string(),
+            id: desc.id().to_string(),
+            name: desc.name().to_string(),
             source,
             signed_in,
             account_name,
@@ -70,18 +110,22 @@ impl SourceManager {
     }
 
     /// Adds a built-in source by `id` and persists the addition.
-    pub(crate) fn add(&mut self, id: &str, store: &MobileStore) -> Result<(), MobileError> {
-        if self.added.iter().any(|s| s.id == id) {
-            return Ok(());
+    ///
+    /// Returns `true` when the newly added source is immediately signed in (e.g. accountless
+    /// sources) so the caller can trigger a library sync right away.
+    pub(crate) fn add(&mut self, id: &str, store: &MobileStore) -> Result<bool, MobileError> {
+        if let Some(existing) = self.added.iter().find(|s| s.id == id) {
+            return Ok(existing.signed_in);
         }
-        let desc = alpaca_sources_builtin::available()
+        let desc = available_sources()
             .into_iter()
-            .find(|b| b.id == id)
+            .find(|b| b.id() == id)
             .ok_or_else(|| MobileError::Source(format!("unknown source: {id}")))?;
-        let opened = Self::open_one(&self.data_dir, desc.id, desc.name)?;
+        let opened = Self::open_one(&self.data_dir, &desc)?;
+        let ready = opened.signed_in;
         store.add_source(id)?;
         self.added.push(opened);
-        Ok(())
+        Ok(ready)
     }
 
     /// Removes an added built-in source, signing it out and dropping its persisted entry.
@@ -147,24 +191,28 @@ impl SourceManager {
         Ok(())
     }
 
-    /// Fetches raw cover image bytes for a `<scheme>:<id>` track or album address.
+    /// Fetches raw cover image bytes for a `<scheme>:<id>` or `source:<scheme>/<id>` address.
     pub(crate) fn cover_bytes(&self, location: &str) -> Option<Vec<u8>> {
-        let (scheme, item_id) = location.split_once(':')?;
+        let (scheme, item_id) = parse_source_location(location)?;
         let entry = self
             .added
             .iter()
-            .find(|s| s.id.eq_ignore_ascii_case(scheme))?;
-        entry.source.picture(item_id).ok().filter(|b| !b.is_empty())
+            .find(|s| s.id.eq_ignore_ascii_case(&scheme))?;
+        entry
+            .source
+            .picture(&item_id)
+            .ok()
+            .filter(|b| !b.is_empty())
     }
 
     /// Resolves a `<scheme>:<id>` track location into a streamable HTTP URL and headers.
     pub(crate) fn resolve_stream(&self, location: &str) -> Option<SourceStreamVm> {
-        let (scheme, item_id) = location.split_once(':')?;
+        let (scheme, item_id) = parse_source_location(location)?;
         let entry = self
             .added
             .iter()
-            .find(|s| s.id.eq_ignore_ascii_case(scheme))?;
-        let sound = entry.source.sound(item_id, 0).ok()?;
+            .find(|s| s.id.eq_ignore_ascii_case(&scheme))?;
+        let sound = entry.source.sound(&item_id, 0).ok()?;
         let alpaca_sources::Sound::Stream(addr) = sound else {
             return None;
         };
@@ -255,12 +303,12 @@ impl SourceManager {
 
     /// Builds the serializable [`SourcesVm`] for Preferences -> Music Sources.
     pub(crate) fn vm(&self) -> SourcesVm {
-        let addable = alpaca_sources_builtin::available()
+        let addable = available_sources()
             .into_iter()
-            .filter(|desc| !self.added.iter().any(|a| a.id == desc.id))
+            .filter(|desc| !self.added.iter().any(|a| a.id == desc.id()))
             .map(|desc| SourceDescriptorVm {
-                id: desc.id.to_string(),
-                name: desc.name.to_string(),
+                id: desc.id().to_string(),
+                name: desc.name().to_string(),
             })
             .collect();
         let added = self
@@ -298,6 +346,14 @@ impl SourceManager {
             .collect();
         SourcesVm { addable, added }
     }
+}
+
+fn parse_source_location(location: &str) -> Option<(String, String)> {
+    if let Some((scheme, id)) = alpaca_sources::parts(Path::new(location)) {
+        return Some((scheme, id));
+    }
+    let (scheme, item_id) = location.split_once(':')?;
+    Some((scheme.to_string(), item_id.to_string()))
 }
 
 fn account_state(source: &dyn MusicSource) -> (bool, Option<String>) {

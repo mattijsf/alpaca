@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 pub mod audio_out;
+pub mod eq_presets;
 mod library;
 pub mod milkdrop;
 pub mod skin_host;
@@ -200,7 +201,15 @@ impl AlpacaMobile {
         let index = Index::open(music_db_path).map_err(MobileError::Storage)?;
         let _ = index.set_patience(PATIENCE);
         let store = MobileStore::open(Some(&data_dir.join("mobile-state.db")))?;
+        #[cfg(feature = "dev-music")]
+        let mut sources = SourceManager::open(data_dir, &store)?;
+        #[cfg(not(feature = "dev-music"))]
         let sources = SourceManager::open(data_dir, &store)?;
+        #[cfg(feature = "dev-music")]
+        if store.get("dev_music_seeded")?.is_none() {
+            let _ = sources.add(alpaca_dev_synth::ID, &store);
+            let _ = store.set("dev_music_seeded", "1");
+        }
         let settings = store.load_settings()?;
         Ok(Self {
             index,
@@ -306,7 +315,9 @@ impl AlpacaMobile {
                 }
             }
             Action::AddSource { id } => {
-                self.sources.add(&id, &self.store)?;
+                if self.sources.add(&id, &self.store)? {
+                    effects.push(Effect::SyncPhoneMedia);
+                }
             }
             Action::RemoveSource { id } => {
                 self.sources.remove(&id, &self.store)?;
@@ -337,7 +348,12 @@ impl AlpacaMobile {
 
     /// Updates the currently playing track highlight and equalizer animation state.
     pub fn set_playing(&mut self, location: Option<String>, active: bool) {
-        self.library.playing_location = location.filter(|s| !s.is_empty());
+        self.library.playing_location = location.filter(|s| !s.is_empty()).map(|loc| {
+            match alpaca_sources::parts(Path::new(&loc)) {
+                Some((scheme, id)) => format!("{scheme}:{id}"),
+                None => loc,
+            }
+        });
         self.library.playing_active = active;
     }
 
@@ -631,5 +647,44 @@ mod tests {
             .expect("remove source");
         assert_eq!(effects, vec![Effect::SyncPhoneMedia]);
         assert!(mobile.sources_vm().added.is_empty());
+    }
+
+    #[cfg(feature = "dev-music")]
+    #[test]
+    fn dev_music_auto_seeds_on_open_and_stays_removed_after_removal() {
+        let dir = alpaca_scratch::folder("mobile-dev-music");
+        let db = dir.join("music.db");
+        {
+            let mut mobile = AlpacaMobile::open(&dir, &db).expect("open");
+            assert!(mobile
+                .sources_vm()
+                .added
+                .iter()
+                .any(|s| s.id == alpaca_dev_synth::ID && s.signed_in));
+            assert!(mobile.sync_sources().expect("sync"));
+            let albums = mobile.albums_page(0, 20);
+            assert_eq!(albums.len(), 5);
+            let cover = mobile
+                .cover_bytes("synth:sw-midnight-freeway")
+                .expect("synth cover");
+            assert_eq!(&cover[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
+            let cover_uri = mobile
+                .cover_bytes("source:synth/sw-midnight-freeway")
+                .expect("source uri cover");
+            assert_eq!(cover, cover_uri);
+
+            mobile
+                .dispatch(Action::RemoveSource {
+                    id: alpaca_dev_synth::ID.into(),
+                })
+                .expect("remove dev source");
+        }
+        // Reopening must respect user removal and not re-seed.
+        let reopened = AlpacaMobile::open(&dir, &db).expect("reopen");
+        assert!(reopened
+            .sources_vm()
+            .added
+            .iter()
+            .all(|s| s.id != alpaca_dev_synth::ID));
     }
 }

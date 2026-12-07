@@ -8,6 +8,7 @@ members = [
     "core/app",
     "core/audio",
     "core/browse",
+    "core/dev-synth",
     "core/dsp",
     "core/library",
     "core/milkdrop-shader",
@@ -35,13 +36,14 @@ rust-version = "1.89"
 # 0.10.6 for now, for the gen window's grip (walkit#47), until 0.10.7 is tagged.
 walkit = { git = "https://github.com/mattijsf/walkit", rev = "abdd91237817fd5b65520f7b31805564ca7a204c", features = ["truetype"] }
 alpaca-android = { path = "core/android" }
-alpaca-app = { path = "core/app" }
+alpaca-app = { path = "core/app", default-features = false }
 alpaca-audio = { path = "core/audio" }
 alpaca-browse = { path = "core/browse" }
+alpaca-dev-synth = { path = "core/dev-synth" }
 alpaca-dsp = { path = "core/dsp" }
 alpaca-library = { path = "core/library" }
 alpaca-milkdrop-shader = { path = "core/milkdrop-shader" }
-alpaca-mobile = { path = "core/mobile" }
+alpaca-mobile = { path = "core/mobile", default-features = false }
 alpaca-player = { path = "core/player" }
 alpaca-scratch = { path = "core/scratch" }
 alpaca-shelves = { path = "core/shelves" }

@@ -27,6 +27,49 @@ pub(super) struct SourceChoice {
     pub(super) addable: bool,
 }
 
+enum BuiltinEntry {
+    Builtin(alpaca_sources_builtin::Builtin),
+    #[cfg(feature = "dev-music")]
+    DevSynth,
+}
+
+impl BuiltinEntry {
+    fn id(&self) -> &'static str {
+        match self {
+            Self::Builtin(b) => b.id,
+            #[cfg(feature = "dev-music")]
+            Self::DevSynth => alpaca_dev_synth::ID,
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Builtin(b) => b.name,
+            #[cfg(feature = "dev-music")]
+            Self::DevSynth => alpaca_dev_synth::NAME,
+        }
+    }
+
+    fn open(&self, dir: &Path) -> Arc<dyn MusicSource> {
+        match self {
+            Self::Builtin(b) => b.open(dir),
+            #[cfg(feature = "dev-music")]
+            Self::DevSynth => alpaca_dev_synth::DevSynthSource::open(),
+        }
+    }
+}
+
+fn available_builtins() -> Vec<BuiltinEntry> {
+    #[allow(unused_mut)]
+    let mut entries: Vec<BuiltinEntry> = alpaca_sources_builtin::available()
+        .into_iter()
+        .map(BuiltinEntry::Builtin)
+        .collect();
+    #[cfg(feature = "dev-music")]
+    entries.push(BuiltinEntry::DevSynth);
+    entries
+}
+
 impl App {
     /// Where the listener's music sources are kept: in the app's folder, a folder for each.
     pub fn sources_folder(&self) -> Option<PathBuf> {
@@ -63,9 +106,7 @@ impl App {
 
     /// Whether `id` is a built-in source in this build.
     pub(super) fn is_builtin_source(id: &str) -> bool {
-        alpaca_sources_builtin::available()
-            .iter()
-            .any(|b| b.id == id)
+        available_builtins().iter().any(|b| b.id() == id)
     }
 
     /// Finds the music sources in the listener's folder and opens any built-in sources the
@@ -83,11 +124,11 @@ impl App {
             found = sources::find(&folder, kept.as_deref());
         }
         let added = self.added_builtins();
-        for builtin in alpaca_sources_builtin::available() {
-            let wanted = added.iter().any(|id| id == builtin.id);
-            let exists = found.iter().any(|s| s.id() == builtin.id);
+        for builtin in available_builtins() {
+            let wanted = added.iter().any(|id| id == builtin.id());
+            let exists = found.iter().any(|s| s.id() == builtin.id());
             if wanted && !exists {
-                let data = self.source_data_folder(builtin.id);
+                let data = self.source_data_folder(builtin.id());
                 found.push(builtin.open(&data));
             }
         }
@@ -99,10 +140,7 @@ impl App {
     /// Adds the built-in source `id` to the active sources and remembers it in settings.
     /// Returns true if the source was added.
     pub fn add_builtin_source(&mut self, id: &str) -> bool {
-        let Some(builtin) = alpaca_sources_builtin::available()
-            .into_iter()
-            .find(|b| b.id == id)
-        else {
+        let Some(builtin) = available_builtins().into_iter().find(|b| b.id() == id) else {
             return false;
         };
         let mut added = self.added_builtins();
@@ -115,9 +153,9 @@ impl App {
             .borrow()
             .sources()
             .iter()
-            .any(|s| s.id() == builtin.id);
+            .any(|s| s.id() == builtin.id());
         if !already {
-            let data = self.source_data_folder(builtin.id);
+            let data = self.source_data_folder(builtin.id());
             let opened = builtin.open(&data);
             let mut sources = self.player.borrow().sources().to_vec();
             sources.push(opened);
@@ -201,11 +239,11 @@ impl App {
             found = sources::find(&folder, kept.as_deref());
         }
         let added = self.added_builtins();
-        for builtin in alpaca_sources_builtin::available() {
-            let wanted = added.iter().any(|id| id == builtin.id);
-            let exists = found.iter().any(|s| s.id() == builtin.id);
+        for builtin in available_builtins() {
+            let wanted = added.iter().any(|id| id == builtin.id());
+            let exists = found.iter().any(|s| s.id() == builtin.id());
             if wanted && !exists {
-                let data = self.source_data_folder(builtin.id);
+                let data = self.source_data_folder(builtin.id());
                 found.push(builtin.open(&data));
             }
         }
@@ -292,11 +330,11 @@ impl App {
     pub(super) fn source_choices(&self) -> Vec<SourceChoice> {
         let active = self.player.borrow().sources().to_vec();
         let mut choices = Vec::new();
-        for builtin in alpaca_sources_builtin::available() {
-            let added = active.iter().any(|s| s.id() == builtin.id);
+        for builtin in available_builtins() {
+            let added = active.iter().any(|s| s.id() == builtin.id());
             choices.push(SourceChoice {
-                id: builtin.id.to_string(),
-                name: builtin.name.to_string(),
+                id: builtin.id().to_string(),
+                name: builtin.name().to_string(),
                 aside: if added { "added" } else { "built in" }.to_string(),
                 addable: !added,
             });

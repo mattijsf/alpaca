@@ -6,11 +6,12 @@
 //! Uses `try_lock` on the audio callback side so the realtime OS audio thread never blocks on
 //! device open/close transitions.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use alpaca_player::device::{Device, Fill};
+use alpaca_player::output::Shared;
 
 /// Output peak limiter ceiling: -1 dBFS (`10^(-1/20)`).
 const CEILING: f32 = 0.891_250_9;
@@ -30,49 +31,20 @@ static LIMITER_ON: AtomicBool = AtomicBool::new(false);
 static HOLDING_DB_BITS: AtomicU32 = AtomicU32::new(0);
 static CLIPPED_AT_MS: AtomicU64 = AtomicU64::new(0);
 
-const VIS_RING_CAP: usize = 8192;
+static VIS_SHARED: OnceLock<Mutex<Option<Arc<Shared>>>> = OnceLock::new();
+static VIS_CURSOR: AtomicUsize = AtomicUsize::new(0);
 
-struct VisRing {
-    buf: Vec<f32>,
-    write: usize,
-    read: usize,
+fn vis_shared_slot() -> &'static Mutex<Option<Arc<Shared>>> {
+    VIS_SHARED.get_or_init(|| Mutex::new(None))
 }
 
-impl VisRing {
-    fn new() -> Self {
-        Self {
-            buf: vec![0.0; VIS_RING_CAP],
-            write: 0,
-            read: 0,
-        }
+/// Registers `alpaca-player`'s shared pre-volume audio tap so Milkdrop and other visualizer
+/// plugins always run on full track output (post-EQ/DSP, independent of the main volume slider).
+pub fn set_vis_shared(shared: Arc<Shared>) {
+    if let Ok(mut guard) = vis_shared_slot().lock() {
+        *guard = Some(shared);
     }
-
-    fn push(&mut self, samples: &[f32]) {
-        for &s in samples {
-            let next = (self.write + 1) % VIS_RING_CAP;
-            if next == self.read {
-                self.read = (self.read + 1) % VIS_RING_CAP;
-            }
-            self.buf[self.write] = s;
-            self.write = next;
-        }
-    }
-
-    fn drain(&mut self, out: &mut [f32]) -> usize {
-        let mut n = 0usize;
-        while n < out.len() && self.read != self.write {
-            out[n] = self.buf[self.read];
-            self.read = (self.read + 1) % VIS_RING_CAP;
-            n += 1;
-        }
-        n
-    }
-}
-
-static VIS_RING: OnceLock<Mutex<VisRing>> = OnceLock::new();
-
-fn vis_ring() -> &'static Mutex<VisRing> {
-    VIS_RING.get_or_init(|| Mutex::new(VisRing::new()))
+    VIS_CURSOR.store(0, Ordering::Relaxed);
 }
 
 fn slot() -> &'static Mutex<Option<ActiveFill>> {
@@ -169,13 +141,25 @@ pub fn peak_reading() -> (bool, f32, bool) {
     (on, if on { holding_db } else { 0.0 }, clipped_recently)
 }
 
-/// Drains recently rendered interleaved stereo `f32` samples for the Milkdrop visualizer.
+/// Drains pre-volume interleaved stereo `f32` samples for Milkdrop and visualizer plugins.
+///
+/// Reads directly from `alpaca-player`'s lock-free pre-volume tap so turning the main window
+/// volume down never starves visualizers.
 pub fn drain_vis_pcm(out: &mut [f32]) -> usize {
-    if let Ok(mut guard) = vis_ring().try_lock() {
-        guard.drain(out)
-    } else {
-        0
+    if !RUNNING.load(Ordering::Acquire) {
+        return 0;
     }
+    let shared = vis_shared_slot().try_lock().ok().and_then(|g| g.clone());
+    let Some(shared) = shared else {
+        return 0;
+    };
+    if !shared.playing.load(Ordering::Relaxed) {
+        return 0;
+    }
+    let mut cursor = VIS_CURSOR.load(Ordering::Relaxed);
+    let n = shared.tap.since_stereo(&mut cursor, out);
+    VIS_CURSOR.store(cursor, Ordering::Relaxed);
+    n
 }
 
 /// Realtime-safe pull callback invoked by the OS audio render thread to fill interleaved stereo
@@ -189,9 +173,6 @@ pub fn fill_pcm(out: &mut [f32]) -> usize {
         if let Some(active) = guard.as_mut() {
             (active.fill)(out);
             apply_output_stage(out, &mut active.gain);
-            if let Ok(mut vr) = vis_ring().try_lock() {
-                vr.push(out);
-            }
             return out.len();
         }
     }

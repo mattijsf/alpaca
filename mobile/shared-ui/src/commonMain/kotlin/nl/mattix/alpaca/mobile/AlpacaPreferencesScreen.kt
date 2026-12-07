@@ -10,6 +10,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -170,7 +171,8 @@ fun AlpacaPreferencesScreen(
             else -> installedSkins.firstOrNull { it.id == currentSkin }?.name ?: "Custom Skin"
         }
 
-    Column(modifier = modifier.fillMaxSize().background(palette.window)) {
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize().background(palette.window)) {
         AlpacaPrefsTopBar(
             title = title,
             deeper = route != PrefsRoute.Root,
@@ -697,11 +699,13 @@ fun AlpacaPreferencesScreen(
                     color = palette.dim,
                     fontSize = AlpacaTokens.Type.rowSubtitle,
                 )
+                }
             }
         }
-    }
 
-    if (aboutOpen) {
-        AlpacaAboutDialog(onDismiss = { aboutOpen = false })
+        AlpacaAboutOverlay(
+            visible = aboutOpen,
+            onDismiss = { aboutOpen = false },
+        )
     }
 }
