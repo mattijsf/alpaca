@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -226,6 +227,30 @@ interface IosMobileCoreCallbacks {
     fun importSkinFile()
 
     fun importLuaPlugin()
+
+    fun milkdropStateJson(): String
+
+    fun milkdropSelectPreset(path: String): String
+
+    fun milkdropNextPreset(): String
+
+    fun milkdropPreviousPreset(): String
+
+    fun milkdropSelectPack(packName: String?): String
+
+    fun milkdropSelectFavorites(): String
+
+    fun milkdropToggleFavorite(path: String): String
+
+    fun milkdropSetShuffle(on: Boolean): String
+
+    fun milkdropSetLocked(locked: Boolean): String
+
+    fun milkdropSetAutoCycleSeconds(seconds: Int): String
+
+    fun milkdropDeletePack(name: String): String
+
+    fun importMilkdropPack()
 }
 
 /** Raw JSON bundle returned by [IosMobileCoreCallbacks.dispatchJson]. */
@@ -253,11 +278,20 @@ class IosSkinActionPayload(
     val param: String?,
 )
 
+/** Embedded visualizer slot rectangle passed from Swift into Compose. */
+class IosSkinVisAreaPayload(
+    val x: Int,
+    val y: Int,
+    val width: Int,
+    val height: Int,
+)
+
 /** Frame snapshot returned by [IosMobileCoreCallbacks.skinStep]. */
 class IosSkinStepPayload(
     val windows: List<IosSkinWindowPayload>,
     val nextDueMs: Long,
     val actions: List<IosSkinActionPayload>,
+    val visArea: IosSkinVisAreaPayload? = null,
 )
 
 /** Observable playback state updated by the thin Swift host from Rust `alpaca-player`. */
@@ -277,6 +311,8 @@ class IosPlaybackController(
     var artist by mutableStateOf<String?>(null)
     var active by mutableStateOf(false)
     var revision by mutableIntStateOf(0)
+    var milkdropRevision by mutableIntStateOf(0)
+    var milkdropPresetsRequest by mutableIntStateOf(0)
 
     fun updateNowPlaying(
         location: String?,
@@ -294,6 +330,14 @@ class IosPlaybackController(
         revision += 1
     }
 
+    fun bumpMilkdropRevision() {
+        milkdropRevision += 1
+    }
+
+    fun requestOpenMilkdropPresets() {
+        milkdropPresetsRequest += 1
+    }
+
     internal fun togglePlayPause() = onTogglePlayPause()
 
     internal fun stop() = onStop()
@@ -305,7 +349,8 @@ class IosPlaybackController(
 
 private class IosMobileBridge(
     private val callbacks: IosMobileCoreCallbacks,
-) : MobileCoreBridge, SkinBridge, SkinMuseumBridge, DspRackBridge, PlayerToolsBridge {
+    private val onMilkdropJsonChanged: (String) -> Unit,
+) : MobileCoreBridge, SkinBridge, SkinMuseumBridge, DspRackBridge, PlayerToolsBridge, MilkdropBridge {
     override fun dispatch(action: MobileAction): DispatchSnapshot {
         val actionJson = MobileJson.encodeToString(MobileAction.serializer(), action)
         val raw = callbacks.dispatchJson(actionJson)
@@ -397,6 +442,7 @@ private class IosMobileBridge(
                 },
             nextDueMs = raw.nextDueMs,
             actions = raw.actions.map { a -> SkinActionVm(a.name, a.param) },
+            visArea = raw.visArea?.let { v -> SkinVisAreaVm(v.x, v.y, v.width, v.height) },
         )
     }
 
@@ -524,6 +570,37 @@ private class IosMobileBridge(
 
     fun menuState(): SkinMenuStateVm =
         MobileJson.decodeFromString(SkinMenuStateVm.serializer(), callbacks.menuStateJson())
+
+    private fun decodeMilkdrop(json: String): MilkdropStateVm {
+        onMilkdropJsonChanged(json)
+        return MobileJson.decodeFromString(MilkdropStateVm.serializer(), json)
+    }
+
+    override fun state(): MilkdropStateVm =
+        MobileJson.decodeFromString(MilkdropStateVm.serializer(), callbacks.milkdropStateJson())
+
+    override fun selectPreset(path: String): MilkdropStateVm = decodeMilkdrop(callbacks.milkdropSelectPreset(path))
+
+    override fun nextPreset(): MilkdropStateVm = decodeMilkdrop(callbacks.milkdropNextPreset())
+
+    override fun previousPreset(): MilkdropStateVm = decodeMilkdrop(callbacks.milkdropPreviousPreset())
+
+    override fun selectPack(packName: String?): MilkdropStateVm = decodeMilkdrop(callbacks.milkdropSelectPack(packName))
+
+    override fun selectFavorites(): MilkdropStateVm = decodeMilkdrop(callbacks.milkdropSelectFavorites())
+
+    override fun toggleFavorite(path: String): MilkdropStateVm = decodeMilkdrop(callbacks.milkdropToggleFavorite(path))
+
+    override fun setShuffle(on: Boolean): MilkdropStateVm = decodeMilkdrop(callbacks.milkdropSetShuffle(on))
+
+    override fun setLocked(locked: Boolean): MilkdropStateVm = decodeMilkdrop(callbacks.milkdropSetLocked(locked))
+
+    override fun setAutoCycleSeconds(seconds: Int): MilkdropStateVm =
+        decodeMilkdrop(callbacks.milkdropSetAutoCycleSeconds(seconds))
+
+    override fun deletePack(name: String): MilkdropStateVm = decodeMilkdrop(callbacks.milkdropDeletePack(name))
+
+    override fun importPack() = callbacks.importMilkdropPack()
 }
 
 /**
@@ -535,9 +612,11 @@ fun makeAlpacaRootViewController(
     playback: IosPlaybackController,
     onEffectJson: (String) -> Unit,
     onOpenMilkdrop: () -> Unit,
+    onVisSurfaceChanged: (Float, Float, Float, Float, Boolean) -> Unit,
+    onMilkdropStateJson: (String) -> Unit,
 ): UIViewController =
     ComposeUIViewController {
-        val bridge = remember(callbacks) { IosMobileBridge(callbacks) }
+        val bridge = remember(callbacks) { IosMobileBridge(callbacks, onMilkdropStateJson) }
         val coverLoader =
             remember(bridge) {
                 CoverLoader { location, _ ->
@@ -556,6 +635,7 @@ fun makeAlpacaRootViewController(
                 onEffectJson(json)
             },
             onOpenMilkdrop = onOpenMilkdrop,
+            onVisSurfaceChanged = onVisSurfaceChanged,
         )
     }
 
@@ -567,6 +647,7 @@ private fun AlpacaIosRootScreen(
     playback: IosPlaybackController,
     onEffect: (MobileEffect) -> Unit,
     onOpenMilkdrop: () -> Unit,
+    onVisSurfaceChanged: (Float, Float, Float, Float, Boolean) -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
     val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -580,6 +661,35 @@ private fun AlpacaIosRootScreen(
     var trackInfoDialog by remember { mutableStateOf(false) }
     var aboutDialog by remember { mutableStateOf(false) }
     var currentSkin by remember(bridge, playback.revision) { mutableStateOf(bridge.activeSkinId()) }
+    var skinVisBounds by remember { mutableStateOf<VisBoundsDp?>(null) }
+    var prefsVisBounds by remember { mutableStateOf<VisBoundsDp?>(null) }
+
+    LaunchedEffect(playback.milkdropPresetsRequest) {
+        if (playback.milkdropPresetsRequest > 0) {
+            prefsStartPage = PrefsStartPage.MILKDROP
+            prefsOpen = true
+        }
+    }
+
+    val skinVisVisible =
+        !libraryOpen && !prefsOpen && activeMenu == null && !openUrlDialog && !bookmarksDialog && !trackInfoDialog && !aboutDialog
+    LaunchedEffect(prefsOpen, prefsVisBounds, skinVisVisible, skinVisBounds) {
+        when {
+            prefsOpen && prefsVisBounds != null -> {
+                val b = prefsVisBounds!!
+                onVisSurfaceChanged(b.x, b.y, b.width, b.height, false)
+            }
+
+            skinVisVisible && skinVisBounds != null -> {
+                val b = skinVisBounds!!
+                onVisSurfaceChanged(b.x, b.y, b.width, b.height, true)
+            }
+
+            else -> {
+                onVisSurfaceChanged(0f, 0f, 0f, 0f, false)
+            }
+        }
+    }
 
     val menuActions =
         remember(bridge, callbacks, playback) {
@@ -642,7 +752,14 @@ private fun AlpacaIosRootScreen(
 
                 override fun setVisMode(mode: String) = callbacks.setVisMode(mode)
 
+                override fun toggleMilkdropWindow() = callbacks.toggleWindow("avs")
+
                 override fun openMilkdrop() = onOpenMilkdrop()
+
+                override fun openMilkdropPresets() {
+                    prefsStartPage = PrefsStartPage.MILKDROP
+                    prefsOpen = true
+                }
 
                 override fun setRepeat(on: Boolean) = callbacks.setRepeat(on)
 
@@ -716,6 +833,7 @@ private fun AlpacaIosRootScreen(
                 skinBridge = bridge,
                 topPadding = topPad,
                 bottomPadding = bottomPad,
+                onVisBoundsDp = { bounds -> skinVisBounds = bounds },
                 onAction = { action, anchorPx ->
                     val name = action.name.uppercase()
                     when (name) {
@@ -812,6 +930,10 @@ private fun AlpacaIosRootScreen(
                     onImportLuaPlugin = callbacks::importLuaPlugin,
                     rackBridge = bridge,
                     toolsBridge = bridge,
+                    milkdropBridge = bridge,
+                    milkdropRevision = playback.milkdropRevision,
+                    onOpenMilkdropFullscreen = onOpenMilkdrop,
+                    onMilkdropPreviewBoundsDp = { bounds -> prefsVisBounds = bounds },
                     startPage = prefsStartPage,
                 )
             }

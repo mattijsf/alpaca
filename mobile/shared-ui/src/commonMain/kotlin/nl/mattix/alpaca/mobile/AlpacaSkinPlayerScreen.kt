@@ -49,11 +49,28 @@ data class SkinActionVm(
     val param: String?,
 )
 
+/** Embedded visualizer slot rectangle in screen dp coordinates. */
+data class VisBoundsDp(
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float,
+)
+
+/** Embedded visualizer slot rectangle in skin layout coordinates. */
+data class SkinVisAreaVm(
+    val x: Int,
+    val y: Int,
+    val width: Int,
+    val height: Int,
+)
+
 /** Snapshot returned by [SkinBridge.step]. */
 data class SkinStepVm(
     val windows: List<SkinWindowVm>,
     val nextDueMs: Long,
     val actions: List<SkinActionVm>,
+    val visArea: SkinVisAreaVm? = null,
 )
 
 /** Platform-neutral bridge to Rust `AlpacaSkinSession` (UniFFI on Android and iOS). */
@@ -111,10 +128,12 @@ fun AlpacaSkinPlayerScreen(
     bottomPadding: Dp,
     onAction: (SkinActionVm, IntOffset) -> Unit,
     modifier: Modifier = Modifier,
+    onVisBoundsDp: (VisBoundsDp?) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val cache = remember(skinBridge) { LinkedHashMap<Int, CachedWindow>() }
     var windows by remember(skinBridge) { mutableStateOf<List<CachedWindow>>(emptyList()) }
+    var visArea by remember(skinBridge) { mutableStateOf<SkinVisAreaVm?>(null) }
     var pulse by remember(skinBridge) { mutableIntStateOf(0) }
     var lastTouchPx by remember { mutableStateOf(IntOffset(24, 120)) }
 
@@ -142,6 +161,7 @@ fun AlpacaSkinPlayerScreen(
             }
         }
         windows = nextList
+        visArea = res.visArea
         res.actions.forEach { action -> onAction(action, lastTouchPx) }
         return res.nextDueMs
     }
@@ -193,6 +213,21 @@ fun AlpacaSkinPlayerScreen(
             }
         val originX = (availW - contentW * scale) / 2f - minX * scale
         val originY = topPx - minY * scale
+
+        LaunchedEffect(visArea, originX, originY, scale, density) {
+            val v = visArea
+            if (v != null && v.width > 0 && v.height > 0) {
+                with(density) {
+                    val xDp = (originX + v.x * scale).toDp().value
+                    val yDp = (originY + v.y * scale).toDp().value
+                    val wDp = (v.width * scale).toDp().value
+                    val hDp = (v.height * scale).toDp().value
+                    onVisBoundsDp(VisBoundsDp(xDp, yDp, wDp, hDp))
+                }
+            } else {
+                onVisBoundsDp(null)
+            }
+        }
 
         LaunchedEffect(availW, availH) {
             val fitScale = (availW / 275f).coerceAtLeast(1f)

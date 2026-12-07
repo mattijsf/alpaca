@@ -342,6 +342,19 @@ pub struct FfiNowPlaying {
     pub audio_sample_rate: u32,
 }
 
+/// Embedded visualizer rectangle in skin layout coordinates when the skin's Milkdrop window is open.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiSkinVisArea {
+    /// Left coordinate in layout pixels.
+    pub x: i32,
+    /// Top coordinate in layout pixels.
+    pub y: i32,
+    /// Width in layout pixels.
+    pub width: i32,
+    /// Height in layout pixels.
+    pub height: i32,
+}
+
 /// Frame snapshot returned by [`AlpacaSkinSession::step`].
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiSkinStep {
@@ -353,6 +366,8 @@ pub struct FfiSkinStep {
     pub actions: Vec<FfiSkinAction>,
     /// Live playback and audio-output state from `alpaca-player`.
     pub now_playing: FfiNowPlaying,
+    /// Embedded visualizer surface rectangle when the skin's visualizer window is open.
+    pub vis_area: Option<FfiSkinVisArea>,
 }
 
 /// Dedicated `walkit` skin engine session shared by iOS and Android shells.
@@ -360,6 +375,7 @@ pub struct FfiSkinStep {
 pub struct AlpacaSkinSession {
     data_dir: PathBuf,
     host: SkinHost,
+    milkdrop: Mutex<alpaca_mobile::milkdrop::MilkdropStore>,
 }
 
 #[uniffi::export]
@@ -368,8 +384,10 @@ impl AlpacaSkinSession {
     #[uniffi::constructor]
     pub fn open(data_dir: &str) -> Self {
         let dir = PathBuf::from(data_dir);
+        let milkdrop = Mutex::new(alpaca_mobile::milkdrop::MilkdropStore::open(&dir));
         Self {
             host: SkinHost::start(&dir),
+            milkdrop,
             data_dir: dir,
         }
     }
@@ -747,6 +765,139 @@ impl AlpacaSkinSession {
         self.host.play_index(index as usize);
     }
 
+    /// Returns the current Milkdrop preset catalog, active preset, favorites, and settings as JSON.
+    pub fn milkdrop_state_json(&self) -> String {
+        let guard = self
+            .milkdrop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.vm()).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Selects a `.milk` preset by filesystem path and returns the updated Milkdrop state JSON.
+    pub fn milkdrop_select_preset(&self, path: &str) -> String {
+        let mut guard = self
+            .milkdrop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.select_preset(path)).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Advances to the next Milkdrop preset and returns the updated state JSON.
+    pub fn milkdrop_next_preset(&self) -> String {
+        let mut guard = self
+            .milkdrop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.next_preset()).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Steps back to the previous Milkdrop preset and returns the updated state JSON.
+    pub fn milkdrop_previous_preset(&self) -> String {
+        let mut guard = self
+            .milkdrop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.previous_preset()).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Selects a Milkdrop pack by name (`None` for Built-in Idle) and returns updated state JSON.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn milkdrop_select_pack(&self, pack_name: Option<String>) -> String {
+        let mut guard = self
+            .milkdrop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.select_pack(pack_name)).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Selects the starred Favorites Milkdrop source and returns updated state JSON.
+    pub fn milkdrop_select_favorites(&self) -> String {
+        let mut guard = self
+            .milkdrop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.select_favorites()).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Stars or unstars a Milkdrop preset by path and returns updated state JSON.
+    pub fn milkdrop_toggle_favorite(&self, path: &str) -> String {
+        let mut guard = self
+            .milkdrop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.toggle_favorite(path)).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Enables or disables Milkdrop preset shuffle and returns updated state JSON.
+    pub fn milkdrop_set_shuffle(&self, on: bool) -> String {
+        let mut guard = self
+            .milkdrop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.set_shuffle(on)).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Locks or unlocks Milkdrop automatic preset cycling and returns updated state JSON.
+    pub fn milkdrop_set_locked(&self, locked: bool) -> String {
+        let mut guard = self
+            .milkdrop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.set_locked(locked)).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Updates Milkdrop auto-cycle interval in seconds and returns updated state JSON.
+    pub fn milkdrop_set_auto_cycle_seconds(&self, seconds: u32) -> String {
+        let mut guard = self
+            .milkdrop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.set_auto_cycle_seconds(seconds))
+            .unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Imports a local `.zip` preset pack or `.milk` file and returns updated Milkdrop state JSON.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Storage`] if reading or extracting the file fails.
+    pub fn milkdrop_import_file(&self, path: &str) -> Result<String, FfiError> {
+        let src = Path::new(path);
+        let bytes = std::fs::read(src).map_err(|e| FfiError::Storage {
+            detail: e.to_string(),
+        })?;
+        let file_name = src
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("presets");
+        let mut guard = self
+            .milkdrop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let vm = if src
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("milk"))
+        {
+            guard.import_milk_file(file_name, &bytes)
+        } else {
+            guard.import_zip(file_name, &bytes)
+        }
+        .map_err(|detail| FfiError::Storage { detail })?;
+        serde_json::to_string(&vm).map_err(|e| FfiError::Serialization {
+            detail: e.to_string(),
+        })
+    }
+
+    /// Deletes an installed Milkdrop preset pack by name and returns updated state JSON.
+    pub fn milkdrop_delete_pack(&self, name: &str) -> String {
+        let mut guard = self
+            .milkdrop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.delete_pack(name)).unwrap_or_else(|_| "{}".to_string())
+    }
+
     /// Steps the skin engine and returns visible windows (only sending BGRA bytes when generation changed).
     pub fn step(&self, known_ids: Vec<u32>, known_generations: Vec<u64>) -> FfiSkinStep {
         let known: HashMap<u32, u64> = known_ids.into_iter().zip(known_generations).collect();
@@ -784,6 +935,12 @@ impl AlpacaSkinSession {
                 audio_running: res.now_playing.audio_running,
                 audio_sample_rate: res.now_playing.audio_sample_rate,
             },
+            vis_area: res.vis_area.map(|v| FfiSkinVisArea {
+                x: v.x,
+                y: v.y,
+                width: v.width,
+                height: v.height,
+            }),
         }
     }
 }

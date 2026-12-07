@@ -39,6 +39,7 @@ data class SkinMenuStateVm(
     val classic: Boolean = true,
     @SerialName("pl_open") val plOpen: Boolean = true,
     @SerialName("eq_open") val eqOpen: Boolean = true,
+    @SerialName("vis_open") val visOpen: Boolean = false,
     val repeat: Boolean = false,
     val shuffle: Boolean = false,
     val crossfade: Boolean = false,
@@ -258,7 +259,11 @@ interface MainMenuActions {
 
     fun setVisMode(mode: String)
 
+    fun toggleMilkdropWindow() {}
+
     fun openMilkdrop() {}
+
+    fun openMilkdropPresets() {}
 
     fun setRepeat(on: Boolean)
 
@@ -400,8 +405,17 @@ fun buildVisSubmenuItems(
         ),
         AlpacaMenuNode.Divider,
         AlpacaMenuNode.Action(
-            label = "Milkdrop",
+            label = "Milkdrop Window",
+            checked = state.visOpen,
+            onClick = actions::toggleMilkdropWindow,
+        ),
+        AlpacaMenuNode.Action(
+            label = "Milkdrop Fullscreen",
             onClick = actions::openMilkdrop,
+        ),
+        AlpacaMenuNode.Action(
+            label = "Milkdrop Presets…",
+            onClick = actions::openMilkdropPresets,
         ),
     )
 

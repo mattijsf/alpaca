@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ enum class PrefsStartPage {
     EFFECTS,
     ONLINE_SKINS,
     SKINS,
+    MILKDROP,
 }
 
 private sealed interface PrefsRoute {
@@ -53,6 +55,8 @@ private sealed interface PrefsRoute {
     data object OnlineSkins : PrefsRoute
 
     data object Effects : PrefsRoute
+
+    data object Milkdrop : PrefsRoute
 
     data object Plugins : PrefsRoute
 
@@ -82,6 +86,10 @@ fun AlpacaPreferencesScreen(
     onImportLuaPlugin: (() -> Unit)? = null,
     rackBridge: DspRackBridge? = null,
     toolsBridge: PlayerToolsBridge? = null,
+    milkdropBridge: MilkdropBridge? = null,
+    milkdropRevision: Int = 0,
+    onOpenMilkdropFullscreen: (() -> Unit)? = null,
+    onMilkdropPreviewBoundsDp: (VisBoundsDp?) -> Unit = {},
     startPage: PrefsStartPage = PrefsStartPage.ROOT,
 ) {
     val palette = LocalAlpacaPalette.current
@@ -92,6 +100,7 @@ fun AlpacaPreferencesScreen(
                 PrefsStartPage.EFFECTS -> if (rackBridge != null) PrefsRoute.Effects else PrefsRoute.Root
                 PrefsStartPage.ONLINE_SKINS -> PrefsRoute.OnlineSkins
                 PrefsStartPage.SKINS -> PrefsRoute.Skins
+                PrefsStartPage.MILKDROP -> if (milkdropBridge != null) PrefsRoute.Milkdrop else PrefsRoute.Root
                 PrefsStartPage.ROOT -> PrefsRoute.Root
             },
         )
@@ -129,6 +138,7 @@ fun AlpacaPreferencesScreen(
             PrefsRoute.Skins -> "Player & Skins"
             PrefsRoute.OnlineSkins -> "Online Skins Museum"
             PrefsRoute.Effects -> "Effects"
+            PrefsRoute.Milkdrop -> "Milkdrop"
             PrefsRoute.Plugins -> "Plug-ins"
             PrefsRoute.Sources -> "Add a Source"
             is PrefsRoute.SourceDetail -> sources.added.firstOrNull { it.id == r.id }?.name ?: "Music Source"
@@ -137,7 +147,8 @@ fun AlpacaPreferencesScreen(
     fun goBack() {
         val leavingDirect =
             (startPage == PrefsStartPage.ONLINE_SKINS && route == PrefsRoute.OnlineSkins) ||
-                (startPage == PrefsStartPage.EFFECTS && route == PrefsRoute.Effects)
+                (startPage == PrefsStartPage.EFFECTS && route == PrefsRoute.Effects) ||
+                (startPage == PrefsStartPage.MILKDROP && route == PrefsRoute.Milkdrop)
         if (leavingDirect || route == PrefsRoute.Root) {
             onClose()
             return
@@ -145,7 +156,7 @@ fun AlpacaPreferencesScreen(
         route =
             when (route) {
                 PrefsRoute.Root -> PrefsRoute.Root
-                PrefsRoute.Skins, PrefsRoute.Sources, PrefsRoute.Effects -> PrefsRoute.Root
+                PrefsRoute.Skins, PrefsRoute.Sources, PrefsRoute.Effects, PrefsRoute.Milkdrop -> PrefsRoute.Root
                 PrefsRoute.Plugins -> if (rackBridge != null) PrefsRoute.Effects else PrefsRoute.Root
                 PrefsRoute.OnlineSkins -> PrefsRoute.Skins
                 is PrefsRoute.SourceDetail -> PrefsRoute.Root
@@ -212,6 +223,20 @@ fun AlpacaPreferencesScreen(
                     rackBridge = rackBridge,
                     bottomPadding = bottomPadding,
                     onManagePlugins = { route = PrefsRoute.Plugins },
+                )
+            } else if (active == PrefsRoute.Milkdrop && milkdropBridge != null) {
+                DisposableEffect(Unit) {
+                    onDispose { onMilkdropPreviewBoundsDp(null) }
+                }
+                AlpacaMilkdropScreen(
+                    bridge = milkdropBridge,
+                    topPadding = 0.dp,
+                    bottomPadding = bottomPadding,
+                    onClose = ::goBack,
+                    showTopBar = false,
+                    revision = milkdropRevision,
+                    onOpenFullscreen = onOpenMilkdropFullscreen,
+                    onPreviewBoundsDp = { x, y, w, h -> onMilkdropPreviewBoundsDp(VisBoundsDp(x, y, w, h)) },
                 )
             } else {
                 Column(
@@ -311,6 +336,26 @@ fun AlpacaPreferencesScreen(
                                     selected = false,
                                     onClick = { route = PrefsRoute.Skins },
                                 )
+                                if (milkdropBridge != null) {
+                                    val mdSummary =
+                                        remember(milkdropBridge, milkdropRevision, route) {
+                                            val st = milkdropBridge.state()
+                                            val source =
+                                                when {
+                                                    st.favoritesOn -> "Favorites (${st.favoriteCount})"
+                                                    st.activePack != null -> "${st.activePack} (${st.presets.size})"
+                                                    else -> "Built-in Idle"
+                                                }
+                                            "Milkdrop · $source"
+                                        }
+                                    AlpacaPrefsNavRow(
+                                        title = "Visualizer",
+                                        summary = mdSummary,
+                                        tag = "prefs.open.milkdrop",
+                                        selected = false,
+                                        onClick = { route = PrefsRoute.Milkdrop },
+                                    )
+                                }
                                 AlpacaPrefsSwitchRow(
                                     title = "Shuffle",
                                     summary = "Play tracks in random order",
@@ -627,7 +672,7 @@ fun AlpacaPreferencesScreen(
                             }
                         }
 
-                        PrefsRoute.OnlineSkins, PrefsRoute.Effects -> Unit
+                        PrefsRoute.OnlineSkins, PrefsRoute.Effects, PrefsRoute.Milkdrop -> Unit
                     }
                 }
             }

@@ -11,7 +11,7 @@ struct AlpacaApp: App {
     private let core: IosCoreBridge
     private let audio: IosAudioPlayer
     private let playbackController: IosPlaybackController
-    @State private var milkdropOpen = false
+    @StateObject private var milkdropModel = AlpacaMilkdropModel()
 
     init() {
         let bridge = IosCoreBridge()
@@ -81,17 +81,32 @@ struct AlpacaApp: App {
                         audio.handleEffectJson(json)
                     },
                     onOpenMilkdrop: {
-                        milkdropOpen = true
+                        milkdropModel.fullscreen = true
+                    },
+                    onVisSurfaceChanged: { x, y, w, h, inSkin in
+                        milkdropModel.updateEmbeddedSurface(
+                            rect: CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h)),
+                            inSkin: inSkin
+                        )
+                    },
+                    onMilkdropStateJson: { json in
+                        milkdropModel.applyJson(json)
                     }
                 )
                 .ignoresSafeArea()
 
-                if milkdropOpen {
-                    AlpacaMilkdropOverlay(onClose: {
-                        milkdropOpen = false
-                    })
-                    .transition(.opacity)
+                AlpacaMilkdropLayer(model: milkdropModel)
                     .zIndex(10)
+            }
+            .onAppear {
+                milkdropModel.attach(core: core) { [playbackController] in
+                    playbackController.requestOpenMilkdropPresets()
+                }
+                core.onMilkdropUpdated = { [weak playbackController, weak milkdropModel] json in
+                    DispatchQueue.main.async {
+                        milkdropModel?.applyJson(json)
+                        playbackController?.bumpMilkdropRevision()
+                    }
                 }
             }
             .preferredColorScheme(.dark)
@@ -107,13 +122,19 @@ private struct AlpacaComposeRootView: UIViewControllerRepresentable {
     let playback: IosPlaybackController
     let onEffectJson: (String) -> Void
     let onOpenMilkdrop: () -> Void
+    let onVisSurfaceChanged: (Float, Float, Float, Float, Bool) -> Void
+    let onMilkdropStateJson: (String) -> Void
 
     func makeUIViewController(context: Context) -> UIViewController {
         AlpacaIosHostKt.makeAlpacaRootViewController(
             callbacks: core,
             playback: playback,
             onEffectJson: onEffectJson,
-            onOpenMilkdrop: onOpenMilkdrop
+            onOpenMilkdrop: onOpenMilkdrop,
+            onVisSurfaceChanged: { x, y, w, h, inSkin in
+                onVisSurfaceChanged(x.floatValue, y.floatValue, w.floatValue, h.floatValue, inSkin.boolValue)
+            },
+            onMilkdropStateJson: onMilkdropStateJson
         )
     }
 

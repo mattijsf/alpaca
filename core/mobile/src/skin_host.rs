@@ -140,6 +140,19 @@ pub struct SkinNowPlaying {
     pub audio_sample_rate: u32,
 }
 
+/// Visualizer slot rectangle in skin layout coordinates when the skin's Milkdrop window is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SkinVisArea {
+    /// Left coordinate in layout pixels (matching [`SkinWindowFrame::x`]).
+    pub x: i32,
+    /// Top coordinate in layout pixels (matching [`SkinWindowFrame::y`]).
+    pub y: i32,
+    /// Width in layout pixels.
+    pub width: i32,
+    /// Height in layout pixels.
+    pub height: i32,
+}
+
 /// Snapshot returned by [`SkinHost::step`].
 #[derive(Debug, Clone)]
 pub struct SkinStepResult {
@@ -151,6 +164,8 @@ pub struct SkinStepResult {
     pub actions: Vec<SkinHostAction>,
     /// Live playback and audio-output snapshot from `alpaca-player`.
     pub now_playing: SkinNowPlaying,
+    /// Embedded visualizer surface rectangle when the skin's visualizer window is open.
+    pub vis_area: Option<SkinVisArea>,
 }
 
 /// One track queued into `alpaca-player` from Media Library.
@@ -345,6 +360,8 @@ pub struct SkinMenuStateVm {
     pub pl_open: bool,
     /// Whether the classic Equalizer window is open.
     pub eq_open: bool,
+    /// Whether the skin's embedded visualizer (Milkdrop) window is open.
+    pub vis_open: bool,
     /// Whether Repeat is enabled.
     pub repeat: bool,
     /// Whether Shuffle is enabled.
@@ -971,6 +988,7 @@ impl SkinHost {
             next_due_ms: -1,
             actions: Vec::new(),
             now_playing: SkinNowPlaying::default(),
+            vis_area: None,
         })
     }
 }
@@ -1259,6 +1277,7 @@ fn step_skin(
             next_due_ms: -1,
             actions: Vec::new(),
             now_playing,
+            vis_area: None,
         };
     };
     s.step();
@@ -1271,7 +1290,7 @@ fn step_skin(
         })
         .collect();
     actions.append(&mut pending.borrow_mut());
-    let windows = s
+    let windows: Vec<SkinWindowFrame> = s
         .windows()
         .iter()
         .map(|w| {
@@ -1296,11 +1315,23 @@ fn step_skin(
             }
         })
         .collect();
+    let vis_area = s.vis_area().and_then(|(win_id, rect)| {
+        windows
+            .iter()
+            .find(|w| w.id == win_id)
+            .map(|w| SkinVisArea {
+                x: w.x + rect.left,
+                y: w.y + rect.top,
+                width: rect.width.max(0),
+                height: rect.height.max(0),
+            })
+    });
     SkinStepResult {
         windows,
         next_due_ms: s.next_due_ms(),
         actions,
         now_playing,
+        vis_area,
     }
 }
 
@@ -1490,17 +1521,20 @@ fn apply_queue_tracks(
 }
 
 fn build_menu_state(skin: Option<&mut Skin>, player: &Player) -> SkinMenuStateVm {
-    let (classic, pl_open, eq_open, time_remaining, vis_mode, color_themes, active_theme) =
+    let (classic, pl_open, eq_open, vis_open, time_remaining, vis_mode, color_themes, active_theme) =
         if let Some(s) = skin {
             let mode = match s.runtime.classic_vis_mode() {
                 VisMode::Scope => "scope",
                 VisMode::Off => "off",
                 VisMode::Analyzer => "analyzer",
             };
+            let vis_open = s.vis_area().is_some()
+                || s.window_shown(alpaca_skin::VIS_CONTAINER).unwrap_or(false);
             (
                 s.classic,
                 s.window_shown("pledit").unwrap_or(false),
                 s.window_shown("equalizer").unwrap_or(false),
+                vis_open,
                 s.runtime.classic_time_remaining(),
                 mode.to_string(),
                 s.runtime.color_themes().clone(),
@@ -1512,6 +1546,7 @@ fn build_menu_state(skin: Option<&mut Skin>, player: &Player) -> SkinMenuStateVm
                 true,
                 true,
                 false,
+                false,
                 "analyzer".to_string(),
                 Vec::new(),
                 None,
@@ -1521,6 +1556,7 @@ fn build_menu_state(skin: Option<&mut Skin>, player: &Player) -> SkinMenuStateVm
         classic,
         pl_open,
         eq_open,
+        vis_open,
         repeat: player.repeat(),
         shuffle: player.shuffle(),
         crossfade: player.crossfade(),
@@ -1846,7 +1882,13 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
             }
             Cmd::ToggleWindow(container) => {
                 if let Some(s) = skin.as_mut() {
-                    s.toggle_window(&container);
+                    if container == alpaca_skin::VIS_CONTAINER {
+                        let shown = s.vis_area().is_some()
+                            || s.window_shown(alpaca_skin::VIS_CONTAINER).unwrap_or(false);
+                        s.show_vis_window(!shown);
+                    } else {
+                        s.toggle_window(&container);
+                    }
                     apply_mobile_presentation(s, viewport, &prefs);
                     s.refresh();
                 }

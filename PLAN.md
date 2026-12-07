@@ -981,6 +981,16 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-07, shipped Milkdrop preset management, shared preset/settings UI, and the embedded
+  skin visualizer window (Milestone 2): added `core/mobile/src/milkdrop.rs` (`MilkdropStore`)
+  with a bundled 6-preset `Alpaca Starter` pack, `.zip`/`.milk` import with texture directory
+  discovery, favorites, shuffle, lock, and auto-cycle persistence; exposed `vis_area` / `vis_open`
+  from `core/mobile/src/skin_host.rs` and `core/mobile-ffi`; built shared `AlpacaMilkdropScreen.kt`
+  (live preview, Now Showing transport bar, search, source chips, favorites, pack import/settings);
+  wired the single Metal `MTKView` seamlessly across the Winamp `gen.bmp` Milkdrop window, the
+  preset picker preview, and the fullscreen HUD in `apps/ios`; and visually verified all three
+  modes on iOS Simulator.
+
 - 2026-12-06, built native Apple Metal Milkdrop rendering (Milestone 1) on top of unmodified
   `third_party/projectm` 4.1.8: added leaf crate `core/milkdrop-shader` (`naga 29`) compiling
   GLSL 330/ES 3.00 shaders (including HLSL-transpiled warp/comp shaders, blur passes, motion
