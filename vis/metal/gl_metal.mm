@@ -4,6 +4,7 @@
 // Translates GLSL programs to MSL via Rust `naga` (alpaca_milkdrop_compile_glsl) and renders
 // directly into Metal textures / CAMetalLayer drawables with zero deprecated OpenGL calls.
 
+#include <TargetConditionals.h>
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
@@ -17,9 +18,22 @@
 #include <unordered_map>
 #include <vector>
 
+#if TARGET_OS_IPHONE
 extern "C" {
 char* alpaca_milkdrop_compile_glsl(const char* vert_glsl, const char* frag_glsl);
 void alpaca_milkdrop_free_string(char* ptr);
+}
+#endif
+
+static AlpacaGlslCompileFn g_customCompileFn = nullptr;
+static AlpacaGlslFreeFn g_customFreeFn = nullptr;
+
+extern "C" void alpaca_metal_set_glsl_compiler(
+    AlpacaGlslCompileFn compile_fn,
+    AlpacaGlslFreeFn free_fn
+) {
+    g_customCompileFn = compile_fn;
+    g_customFreeFn = free_fn;
 }
 
 namespace {
@@ -1273,13 +1287,28 @@ void glLinkProgram(GLuint program) {
         return;
     }
 
-    char* rawJson = alpaca_milkdrop_compile_glsl(vit->second.source.c_str(), fit->second.source.c_str());
+    char* rawJson = nullptr;
+    if (g_customCompileFn && g_customFreeFn) {
+        rawJson = g_customCompileFn(vit->second.source.c_str(), fit->second.source.c_str());
+    }
+#if TARGET_OS_IPHONE
+    else {
+        rawJson = alpaca_milkdrop_compile_glsl(vit->second.source.c_str(), fit->second.source.c_str());
+    }
+#endif
     if (!rawJson) {
         prog.infoLog = "alpaca_milkdrop_compile_glsl returned null";
         return;
     }
     NSData* jsonData = [NSData dataWithBytes:rawJson length:strlen(rawJson)];
-    alpaca_milkdrop_free_string(rawJson);
+    if (g_customCompileFn && g_customFreeFn) {
+        g_customFreeFn(rawJson);
+    }
+#if TARGET_OS_IPHONE
+    else {
+        alpaca_milkdrop_free_string(rawJson);
+    }
+#endif
 
     NSError* parseErr = nil;
     NSDictionary* root = [NSJSONSerialization JSONObjectWithData:jsonData options:0 error:&parseErr];
@@ -1417,7 +1446,11 @@ void glTexImage2D(GLenum target, GLint /*level*/, GLint internalformat, GLsizei 
                                                                                    height:static_cast<NSUInteger>(height)
                                                                                 mipmapped:NO];
     desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+#if TARGET_OS_IPHONE
     desc.storageMode = MTLStorageModeShared;
+#else
+    desc.storageMode = ctx.device.hasUnifiedMemory ? MTLStorageModeShared : MTLStorageModeManaged;
+#endif
 
     id<MTLTexture> tex = [ctx.device newTextureWithDescriptor:desc];
     size_t bpp = bytesPerPixel(fmt);
@@ -1474,7 +1507,11 @@ void glTexImage3D(GLenum target, GLint /*level*/, GLint internalformat, GLsizei 
     desc.height = static_cast<NSUInteger>(height);
     desc.depth = static_cast<NSUInteger>(depth);
     desc.usage = MTLTextureUsageShaderRead;
+#if TARGET_OS_IPHONE
     desc.storageMode = MTLStorageModeShared;
+#else
+    desc.storageMode = ctx.device.hasUnifiedMemory ? MTLStorageModeShared : MTLStorageModeManaged;
+#endif
 
     id<MTLTexture> tex = [ctx.device newTextureWithDescriptor:desc];
     size_t bpp = bytesPerPixel(fmt);
@@ -1686,5 +1723,13 @@ void glViewport(GLint x, GLint y, GLsizei width, GLsizei height) {
     ctx.vpW = width;
     ctx.vpH = height;
 }
+
+GLenum glGetError(void) {
+    return 0;
+}
+
+void glPixelStorei(GLenum /*pname*/, GLint /*param*/) {}
+
+void glReadPixels(GLint /*x*/, GLint /*y*/, GLsizei /*width*/, GLsizei /*height*/, GLenum /*format*/, GLenum /*type*/, void* /*data*/) {}
 
 } // extern "C"

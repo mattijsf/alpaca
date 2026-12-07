@@ -981,6 +981,16 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-07, switched macOS desktop Milkdrop onto our shared Apple Metal backend (Milestone 3),
+  dropping deprecated macOS OpenGL (`glutin`, `glutin-winit`, `NSOpenGL`, `OpenGL.framework`)
+  completely from both `alpaca-desktop` and `vis/lib/libprojectM-4.dylib`: added
+  `vis/metal/macos_canvas.mm` (`CAMetalLayer` host + `--dump` blit readback), registered
+  `alpaca-milkdrop-shader` dynamically via `alpaca_metal_set_glsl_compiler`, updated
+  `vis/build-projectm.sh` to build shared `libprojectM-4.dylib` linked against `Metal.framework`,
+  added `apps/desktop/src/milkdrop/metal.rs`, and verified live HLSL + idle preset rendering and
+  `--bench 5 --show-vis` (5.5% CPU, 1.10 ms/frame at 30 fps, 54 MB — down from 12.8% CPU,
+  3.5 ms/frame, 68 MB on deprecated OpenGL).
+
 - 2026-12-07, shipped Milkdrop preset management, shared preset/settings UI, and the embedded
   skin visualizer window (Milestone 2): added `core/mobile/src/milkdrop.rs` (`MilkdropStore`)
   with a bundled 6-preset `Alpaca Starter` pack, `.zip`/`.milk` import with texture directory
