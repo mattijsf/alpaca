@@ -103,5 +103,9 @@ chmod +x "$work/cc" "$work/ar"
 upper="$(echo "$arch" | tr '[:lower:]' '[:upper:]')"
 export "CC_${arch}_pc_windows_gnullvm=$work/cc" "AR_${arch}_pc_windows_gnullvm=$work/ar"
 export "CARGO_TARGET_${upper}_PC_WINDOWS_GNULLVM_LINKER=$work/cc"
-cargo build --release -p alpaca-desktop --target "$target"
+extra_flags=()
+if [ "${PROD:-0}" = "1" ]; then
+    extra_flags=(--no-default-features)
+fi
+cargo build --release -p alpaca-desktop --target "$target" ${extra_flags[@]+"${extra_flags[@]}"}
 echo "$(pwd)/target/$target/release/alpaca.exe"

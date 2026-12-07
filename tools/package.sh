@@ -40,6 +40,7 @@ case "${1:-}" in
         host="$(rustc -vV | sed -n 's/^host: //p')"
         "$(rustc --print sysroot)/lib/rustlib/$host/bin/rust-objcopy" --strip-debug "$stage/alpaca.exe"
         cp -R core/resources "$stage/resources"
+        cp apps/desktop/windows/install.ps1 apps/desktop/windows/uninstall.ps1 "$stage/"
         if [ -d "vis/lib/windows-$name" ]; then
             cp "vis/lib/windows-$name"/*.dll "$stage/"
         fi

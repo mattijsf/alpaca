@@ -13,6 +13,9 @@
 #[allow(unsafe_code)]
 mod windows;
 #[cfg(windows)]
+#[allow(unsafe_code)]
+mod windows_ipc;
+#[cfg(windows)]
 pub(crate) use self::windows::*;
 
 #[cfg(target_os = "macos")]

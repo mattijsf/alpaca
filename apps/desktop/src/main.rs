@@ -24,6 +24,9 @@ use winit::event_loop::EventLoop;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if present::handoff(&args) {
+        return;
+    }
     present::prepare();
     let event_loop = match event_loop() {
         Ok(event_loop) => event_loop,

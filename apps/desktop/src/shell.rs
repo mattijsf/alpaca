@@ -608,7 +608,13 @@ impl ApplicationHandler<Wake> for Shell {
             Wake::Command(id) => app.guarded((), |app| app.command(id)),
             Wake::Opened => {
                 let files = present::take_opened();
-                app.guarded((), |app| app.open(&files));
+                if !files.is_empty() {
+                    app.guarded((), |app| app.open(&files));
+                }
+                if let Some(main) = self.main() {
+                    main.window.set_minimized(false);
+                    present::give_keys(&main.window);
+                }
             }
             Wake::Media(key) => app.guarded((), |app| app.media_key(key)),
             Wake::Cycle(back) => self.cycle(back),

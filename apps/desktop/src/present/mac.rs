@@ -624,10 +624,15 @@ const CORE_EVENTS: u32 = u32::from_be_bytes(*b"aevt");
 const OPEN_DOCUMENTS: u32 = u32::from_be_bytes(*b"odoc");
 const DIRECT_OBJECT: u32 = u32::from_be_bytes(*b"----");
 
+/// Single-instance handoff: `AppKit` already routes file opens to the running app.
+pub(crate) fn handoff(_args: &[String]) -> bool {
+    false
+}
+
 /// Has the system hand over the files it asks the app to open, at the start and later, and
 /// calls `opened` each time some came ([`take_opened`] gives them). To be called before the
 /// event loop runs, so that a start with files is not missed.
-pub(crate) fn accept_files(opened: Box<dyn Fn()>) {
+pub(crate) fn accept_files(opened: Box<dyn Fn() + Send>) {
     ON_OPENED.set(Some(opened));
     let target: Retained<OpenTarget> =
         unsafe { msg_send![main_thread().alloc::<OpenTarget>(), init] };
