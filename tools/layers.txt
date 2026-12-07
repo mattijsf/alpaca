@@ -10,6 +10,7 @@
 #             off: no thread, file, process, clock, device or network of their own.
 
 [uses]
+alpaca-dev-synth:
 alpaca-dsp:
 alpaca-tags:
 alpaca-library:
@@ -20,10 +21,10 @@ alpaca-player: alpaca-dsp alpaca-tags
 alpaca-audio: alpaca-player
 alpaca-ui:
 alpaca-skin:
-alpaca-app: alpaca-dsp alpaca-library alpaca-shelves alpaca-browse alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
+alpaca-app: alpaca-dev-synth alpaca-dsp alpaca-library alpaca-shelves alpaca-browse alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
 alpaca-desktop: alpaca-app alpaca-player alpaca-milkdrop-shader
 alpaca-android: alpaca-browse alpaca-library alpaca-shelves alpaca-ui
-alpaca-mobile: alpaca-dsp alpaca-library alpaca-player alpaca-skin alpaca-tags
+alpaca-mobile: alpaca-dev-synth alpaca-dsp alpaca-library alpaca-player alpaca-skin alpaca-tags
 alpaca-mobile-ffi: alpaca-mobile alpaca-milkdrop-shader
 alpaca-uniffi-bindgen:
 # for tests only: every crate may name it under its dev-dependencies

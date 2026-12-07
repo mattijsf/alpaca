@@ -1016,15 +1016,30 @@ fn wasabi_files() -> MemoryFiles {
 fn make_entry(track: &SkinQueueTrack) -> Entry {
     let path = Path::new(&track.location);
     if alpaca_sources::parts(path).is_some() {
-        Entry::of_source(path, &track.title, &track.artist, track.length_ms)
-    } else {
-        let shown = match (track.artist.is_empty(), track.title.is_empty()) {
-            (false, false) => format!("{} - {}", track.artist, track.title),
-            (true, false) => track.title.clone(),
-            _ => Entry::name_of(path),
-        };
-        Entry::unread(path, &shown, track.length_ms)
+        return Entry::of_source(path, &track.title, &track.artist, track.length_ms);
     }
+    if let Some((scheme, item_id)) = track.location.split_once(':') {
+        let is_music_source = !scheme.is_empty()
+            && !item_id.is_empty()
+            && !item_id.starts_with("//")
+            && !matches!(
+                scheme.to_ascii_lowercase().as_str(),
+                "http" | "https" | "file" | "content" | "source"
+            )
+            && scheme
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        if is_music_source {
+            let addr = alpaca_sources::address(scheme, item_id);
+            return Entry::of_source(&addr, &track.title, &track.artist, track.length_ms);
+        }
+    }
+    let shown = match (track.artist.is_empty(), track.title.is_empty()) {
+        (false, false) => format!("{} - {}", track.artist, track.title),
+        (true, false) => track.title.clone(),
+        _ => Entry::name_of(path),
+    };
+    Entry::unread(path, &shown, track.length_ms)
 }
 
 const PINNED_INPUT_ID: &str = "nl.mattix.andamp.preamp";

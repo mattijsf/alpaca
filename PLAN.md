@@ -981,6 +981,17 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-07, added `core/dev-synth` (`alpaca-dev-synth`), a zero-asset pure-Rust procedural
+  synthesizer music source gated behind the `dev-music` Cargo feature (omitted from production
+  builds via `--no-default-features`, `./tools/build-ios.sh --prod`, or Gradle `-Pprod=true`):
+  14 multi-section stereo tracks across 5 albums/genres (Synthwave, Lo-Fi, Chiptune, Electronic,
+  Ambient) rendered live at 44.1 kHz with analog pads, FM electric piano, plucks, resonant bass,
+  8-bit PWM/triangle, drum machine, tempo-synced stereo ping-pong delay, and procedural 128×128
+  PNG covers; auto-seeded once on first mobile dev launch (`AlpacaMobile::open`) and removable/
+  re-addable in Preferences; fixed `SkinHost::make_entry` to normalize `<scheme>:<id>` library
+  tracks for `alpaca-player` and fixed `IosAudioPlayer` to connect `AVAudioSourceNode` with
+  non-interleaved float32 stereo (`interleaved: false`), verified live on the iOS Simulator.
+
 - 2026-12-07, added directional forward/backward slide + fade transitions and smooth spring
   size-morphing (`AnimatedContent` + `SizeTransform`) to shared `AlpacaContextMenuPopup` in
   `mobile/shared-ui` so cascading context submenus animate cleanly on both iOS and Android.

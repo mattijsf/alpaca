@@ -11,6 +11,11 @@ rust-version.workspace = true
 name = "alpaca"
 path = "src/main.rs"
 
+[features]
+default = ["dev-music"]
+# Built-in procedural synthesizer music source for development/testing; omit on prod builds.
+dev-music = ["alpaca-app/dev-music"]
+
 [dependencies]
 alpaca-app = { workspace = true }
 # the status the shell reads while no window is in sight

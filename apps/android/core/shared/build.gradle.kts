@@ -51,6 +51,7 @@ val crates =
     listOf(
         "core/android",
         "core/browse",
+        "core/dev-synth",
         "core/library",
         "core/mobile",
         "core/mobile-ffi",
@@ -58,6 +59,8 @@ val crates =
         "core/ui",
         "tools/uniffi-bindgen",
     )
+val prodBuild = providers.gradleProperty("prod").map { it.equals("true", ignoreCase = true) }.getOrElse(false)
+val mobileFfiFeatureArgs = if (prodBuild) listOf("--no-default-features") else emptyList()
 
 fun Exec.fromTheWorkspace() {
     workingDir = repo
@@ -102,6 +105,7 @@ val cargoBuild =
         // another NDK or another set of ABIs is another library
         inputs.property("ndk", ndk)
         inputs.property("abis", abis)
+        inputs.property("prodBuild", prodBuild)
         commandLine(
             listOf(cargo, "ndk") + abis.flatMap { listOf("-t", it) } +
                 listOf(
@@ -113,7 +117,7 @@ val cargoBuild =
                     "-p",
                     "alpaca-mobile-ffi",
                     "--release",
-                ),
+                ) + mobileFfiFeatureArgs,
         )
     }
 
@@ -138,7 +142,8 @@ val cargoBuildMobileFfiHost =
         description = "Builds alpaca-mobile-ffi for the host so UniFFI can inspect its metadata."
         fromTheWorkspace()
         outputs.file(repo.resolve("target/debug/libalpaca_mobile_ffi.$hostExtension"))
-        commandLine(cargo, "build", "-p", "alpaca-mobile-ffi")
+        inputs.property("prodBuild", prodBuild)
+        commandLine(listOf(cargo, "build", "-p", "alpaca-mobile-ffi") + mobileFfiFeatureArgs)
     }
 
 val generateMobileUniFFI =

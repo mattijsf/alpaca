@@ -168,7 +168,7 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         do {
             let res = try session.dispatch(actionJson: actionJson)
             skinSession.attachMobileSources(mobile: session)
-            if actionJson.contains("\"sign_in_form\"") {
+            if actionJson.contains("\"sign_in_form\"") || res.effectsJson.contains("\"sync_phone_media\"") {
                 syncSourcesInBackground()
             }
             return IosDispatchPayload(

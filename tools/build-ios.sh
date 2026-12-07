@@ -11,22 +11,32 @@ FW_DIR="$IOS_DIR/Frameworks"
 HEADERS_DIR="$GEN_DIR/Headers"
 
 SIM_ONLY=0
-if [[ "${1:-}" == "--sim-only" ]]; then
-    SIM_ONLY=1
+PROD=0
+for arg in "$@"; do
+    case "$arg" in
+        --sim-only) SIM_ONLY=1 ;;
+        --prod) PROD=1 ;;
+    esac
+done
+
+CARGO_FEATURE_ARGS=()
+if [[ "$PROD" -eq 1 ]]; then
+    CARGO_FEATURE_ARGS=(--no-default-features)
 fi
 
 mkdir -p "$GEN_DIR" "$HEADERS_DIR" "$FW_DIR"
 
 # 1. Ensure required Rust iOS targets are installed
-if ! rustup target list --installed | grep -q "^aarch64-apple-ios-sim$"; then
+INSTALLED_TARGETS="$(rustup target list --installed)"
+if ! grep -q "^aarch64-apple-ios-sim$" <<<"$INSTALLED_TARGETS"; then
     rustup target add aarch64-apple-ios-sim
 fi
-if [[ "$SIM_ONLY" -eq 0 ]] && ! rustup target list --installed | grep -q "^aarch64-apple-ios$"; then
+if [[ "$SIM_ONLY" -eq 0 ]] && ! grep -q "^aarch64-apple-ios$" <<<"$INSTALLED_TARGETS"; then
     rustup target add aarch64-apple-ios
 fi
 
 # 2. Build host dylib and generate Swift UniFFI bindings
-(cd "$ROOT_DIR" && cargo build -p alpaca-mobile-ffi)
+(cd "$ROOT_DIR" && cargo build -p alpaca-mobile-ffi ${CARGO_FEATURE_ARGS[@]+"${CARGO_FEATURE_ARGS[@]}"})
 HOST_LIB="$ROOT_DIR/target/debug/libalpaca_mobile_ffi.dylib"
 
 (cd "$ROOT_DIR" && cargo run -p alpaca-uniffi-bindgen -- generate \
@@ -35,7 +45,7 @@ HOST_LIB="$ROOT_DIR/target/debug/libalpaca_mobile_ffi.dylib"
     --out-dir "$GEN_DIR")
 
 # 3. Build iOS Rust static library and package AlpacaMobileFFI.xcframework
-(cd "$ROOT_DIR" && cargo build --release --target aarch64-apple-ios-sim -p alpaca-mobile-ffi)
+(cd "$ROOT_DIR" && cargo build --release --target aarch64-apple-ios-sim -p alpaca-mobile-ffi ${CARGO_FEATURE_ARGS[@]+"${CARGO_FEATURE_ARGS[@]}"})
 SIM_LIB="$ROOT_DIR/target/aarch64-apple-ios-sim/release/libalpaca_mobile_ffi.a"
 
 rm -rf "${HEADERS_DIR:?}"/*
@@ -49,7 +59,7 @@ if [[ "$SIM_ONLY" -eq 1 ]]; then
         -library "$SIM_LIB" -headers "$HEADERS_DIR" \
         -output "$FW_DIR/AlpacaMobileFFI.xcframework"
 else
-    (cd "$ROOT_DIR" && cargo build --release --target aarch64-apple-ios -p alpaca-mobile-ffi)
+    (cd "$ROOT_DIR" && cargo build --release --target aarch64-apple-ios -p alpaca-mobile-ffi ${CARGO_FEATURE_ARGS[@]+"${CARGO_FEATURE_ARGS[@]}"})
     DEV_LIB="$ROOT_DIR/target/aarch64-apple-ios/release/libalpaca_mobile_ffi.a"
     xcodebuild -create-xcframework \
         -library "$SIM_LIB" -headers "$HEADERS_DIR" \

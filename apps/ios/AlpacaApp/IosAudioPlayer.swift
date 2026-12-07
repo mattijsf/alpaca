@@ -35,6 +35,8 @@ private struct EffectTrack: Codable {
 final class IosAudioPlayer: @unchecked Sendable {
     private let engine = AVAudioEngine()
     private var sourceNode: AVAudioSourceNode?
+    private let scratchCapacity = 8192
+    private let audioScratch: UnsafeMutablePointer<Float>
     private var currentSampleRate: Double = 0
     private var isEngineRunning: Bool = false
     private var lastPlaying: Bool = false
@@ -68,6 +70,7 @@ final class IosAudioPlayer: @unchecked Sendable {
         onSeekToMs: @escaping (Int32) -> Void,
         coverBytesProvider: @escaping (String) -> Data?
     ) {
+        self.audioScratch = UnsafeMutablePointer<Float>.allocate(capacity: 8192)
         self.onPlayTracks = onPlayTracks
         self.onEnqueueTracks = onEnqueueTracks
         self.onTogglePlayPause = onTogglePlayPause
@@ -85,6 +88,8 @@ final class IosAudioPlayer: @unchecked Sendable {
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+        engine.stop()
+        audioScratch.deallocate()
     }
 
     func handleEffectJson(_ json: String) {
@@ -189,14 +194,30 @@ final class IosAudioPlayer: @unchecked Sendable {
             commonFormat: .pcmFormatFloat32,
             sampleRate: sampleRate,
             channels: 2,
-            interleaved: true
+            interleaved: false
         ) else { return }
 
+        // Pre-allocated scratch buffer owned by self (no heap allocation on CoreAudio render thread).
+        let scratchCap = scratchCapacity
+        let scratch = audioScratch
         let node = AVAudioSourceNode(format: format) { _, _, frameCount, audioBufferList -> OSStatus in
             let buffers = UnsafeMutableAudioBufferListPointer(audioBufferList)
-            if let buf = buffers.first, let mData = buf.mData {
-                let samples = mData.assumingMemoryBound(to: Float.self)
-                _ = alpaca_mobile_audio_fill(samples, frameCount * 2)
+            let frames = Int(frameCount)
+            guard buffers.count >= 2,
+                  let leftData = buffers[0].mData?.assumingMemoryBound(to: Float.self),
+                  let rightData = buffers[1].mData?.assumingMemoryBound(to: Float.self)
+            else { return noErr }
+
+            var done = 0
+            let maxChunkFrames = scratchCap / 2
+            while done < frames {
+                let chunk = min(frames - done, maxChunkFrames)
+                _ = alpaca_mobile_audio_fill(scratch, UInt32(chunk * 2))
+                for i in 0..<chunk {
+                    leftData[done + i] = scratch[i * 2]
+                    rightData[done + i] = scratch[i * 2 + 1]
+                }
+                done += chunk
             }
             return noErr
         }
