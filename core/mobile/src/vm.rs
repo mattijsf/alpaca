@@ -31,6 +31,9 @@ pub struct LibraryVm {
     pub playing_location: Option<String>,
     /// Whether playback is actively running (animates the 3-bar playing equalizer).
     pub playing_active: bool,
+    /// Whether remote music sources are currently answering a playlists or search request.
+    #[serde(default)]
+    pub asking: bool,
 }
 
 /// Top-left source switcher pill and dropdown options (shown only when 2+ sources exist).
@@ -78,6 +81,8 @@ pub enum LibraryViewKind {
     GenresList,
     /// Vertical folder list (Folders chip).
     FoldersList,
+    /// Vertical remote source playlist list (Playlists chip).
+    PlaylistsList,
 }
 
 /// Editorial split header displayed above an album's tracks.
@@ -106,6 +111,12 @@ pub struct AlbumRowVm {
     pub cover_location: Option<String>,
     /// Deterministic tint seed for placeholder cover art.
     pub tint_seed: String,
+    /// Optional music source id for a live remote album not yet stored in SQLite.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_key: Option<String>,
+    /// Optional remote album id within `source_key`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_id: Option<String>,
 }
 
 /// One artist item returned by [`crate::AlpacaMobile::artists_page`].
@@ -117,17 +128,32 @@ pub struct ArtistRowVm {
     pub name: String,
     /// Subtitle (album & track count).
     pub subtitle: String,
+    /// Optional music source id for a live remote artist not yet stored in SQLite.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_key: Option<String>,
+    /// Optional remote artist id within `source_key`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_id: Option<String>,
 }
 
-/// One genre or folder item returned by [`crate::AlpacaMobile::groups_page`].
+/// One genre, folder, or remote playlist item returned by [`crate::AlpacaMobile::groups_page`].
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GroupRowVm {
     /// Stable group id in the index.
     pub id: i64,
     /// Display name.
     pub name: String,
-    /// Track count.
+    /// Track count (`0` when unknown for a remote playlist).
     pub track_count: i64,
+    /// Optional music source id when this row represents a remote source playlist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_key: Option<String>,
+    /// Optional remote playlist id within `source_key`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_id: Option<String>,
+    /// Optional secondary label (e.g. source display name for playlists).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
 }
 
 /// One track item returned by [`crate::AlpacaMobile::tracks_page`].

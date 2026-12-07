@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -88,7 +89,7 @@ private fun MobileCoreBridge.loadSnapshot(
         LibraryViewKind.ArtistsList ->
             LibraryPageSnapshot(vm = vm, epoch = epoch, artists = artistsPage(0, PAGE_SIZE))
 
-        LibraryViewKind.GenresList, LibraryViewKind.FoldersList ->
+        LibraryViewKind.GenresList, LibraryViewKind.FoldersList, LibraryViewKind.PlaylistsList ->
             LibraryPageSnapshot(vm = vm, epoch = epoch, groups = groupsPage(0, PAGE_SIZE))
 
         LibraryViewKind.TracksList ->
@@ -171,6 +172,22 @@ fun AlpacaLibraryScreen(
     }
 
     val vm = snapshot?.vm ?: LibraryVm(title = "Media Library", atRoot = true)
+
+    LaunchedEffect(bridge, vm.asking) {
+        if (!vm.asking) return@LaunchedEffect
+        while (true) {
+            delay(200L)
+            val nextSnap =
+                withContext(Dispatchers.Default) {
+                    val result = bridge.dispatch(MobileAction.PollShelves)
+                    val nextEpoch = epochCounter + 1
+                    bridge.loadSnapshot(result.library, nextEpoch)
+                }
+            epochCounter = nextSnap.epoch
+            snapshot = nextSnap
+            if (!nextSnap.vm.asking) break
+        }
+    }
 
     Column(
         modifier =
@@ -261,11 +278,21 @@ fun AlpacaLibraryScreen(
                         coverCache = coverCache,
                         palette = palette,
                         bottomPadding = bottomPadding,
+                        asking = pageVm.asking,
                         onOpenAlbum = { album ->
-                            send(
-                                MobileAction.OpenAlbum(album.id, album.title, album.subtitle),
-                                dir = 1,
-                            )
+                            val sk = album.sourceKey
+                            val rid = album.remoteId
+                            if (sk != null && rid != null) {
+                                send(
+                                    MobileAction.OpenRemoteAlbum(sk, rid, album.title, album.subtitle),
+                                    dir = 1,
+                                )
+                            } else {
+                                send(
+                                    MobileAction.OpenAlbum(album.id, album.title, album.subtitle),
+                                    dir = 1,
+                                )
+                            }
                         },
                     )
 
@@ -278,11 +305,21 @@ fun AlpacaLibraryScreen(
                         coverCache = coverCache,
                         palette = palette,
                         bottomPadding = bottomPadding,
+                        asking = pageVm.asking,
                         onOpenAlbum = { album ->
-                            send(
-                                MobileAction.OpenAlbum(album.id, album.title, album.subtitle),
-                                dir = 1,
-                            )
+                            val sk = album.sourceKey
+                            val rid = album.remoteId
+                            if (sk != null && rid != null) {
+                                send(
+                                    MobileAction.OpenRemoteAlbum(sk, rid, album.title, album.subtitle),
+                                    dir = 1,
+                                )
+                            } else {
+                                send(
+                                    MobileAction.OpenAlbum(album.id, album.title, album.subtitle),
+                                    dir = 1,
+                                )
+                            }
                         },
                     )
 
@@ -294,8 +331,15 @@ fun AlpacaLibraryScreen(
                         initialPage = pageSnap.artists,
                         palette = palette,
                         bottomPadding = bottomPadding,
+                        asking = pageVm.asking,
                         onOpenArtist = { artist ->
-                            send(MobileAction.OpenArtist(artist.id, artist.name), dir = 1)
+                            val sk = artist.sourceKey
+                            val rid = artist.remoteId
+                            if (sk != null && rid != null) {
+                                send(MobileAction.OpenRemoteArtist(sk, rid, artist.name), dir = 1)
+                            } else {
+                                send(MobileAction.OpenArtist(artist.id, artist.name), dir = 1)
+                            }
                         },
                     )
 
@@ -307,6 +351,7 @@ fun AlpacaLibraryScreen(
                         initialPage = pageSnap.groups,
                         palette = palette,
                         bottomPadding = bottomPadding,
+                        asking = pageVm.asking,
                         onOpenGroup = { group ->
                             send(MobileAction.OpenGenre(group.id, group.name), dir = 1)
                         },
@@ -320,8 +365,25 @@ fun AlpacaLibraryScreen(
                         initialPage = pageSnap.groups,
                         palette = palette,
                         bottomPadding = bottomPadding,
+                        asking = pageVm.asking,
                         onOpenGroup = { group ->
                             send(MobileAction.OpenFolder(group.id, group.name), dir = 1)
+                        },
+                    )
+
+                LibraryViewKind.PlaylistsList ->
+                    GroupsListContent(
+                        bridge = bridge,
+                        itemCount = pageVm.itemCount,
+                        epoch = pageSnap.epoch,
+                        initialPage = pageSnap.groups,
+                        palette = palette,
+                        bottomPadding = bottomPadding,
+                        asking = pageVm.asking,
+                        onOpenGroup = { group ->
+                            val sk = group.sourceKey ?: return@GroupsListContent
+                            val rid = group.remoteId ?: return@GroupsListContent
+                            send(MobileAction.OpenPlaylist(sk, rid, group.name), dir = 1)
                         },
                     )
 
@@ -336,6 +398,7 @@ fun AlpacaLibraryScreen(
                         coverCache = coverCache,
                         palette = palette,
                         bottomPadding = bottomPadding,
+                        asking = pageVm.asking,
                         onPlayAll = { send(MobileAction.PlayAll, dir = 0) },
                         onEnqueueAll = { send(MobileAction.EnqueueAll, dir = 0) },
                         onPlayTrack = { idx -> send(MobileAction.PlayTrack(idx), dir = 0) },
@@ -669,11 +732,12 @@ private fun AlbumsGridContent(
     coverCache: CoverCache,
     palette: AlpacaPalette,
     bottomPadding: Dp,
+    asking: Boolean,
     onOpenAlbum: (AlbumRowVm) -> Unit,
 ) {
     val itemAt = rememberPagedItems(epoch, initialPage) { offset, limit -> bridge.albumsPage(offset, limit) }
     if (itemCount == 0) {
-        EmptyState(palette)
+        EmptyState(palette, asking = asking)
         return
     }
     LazyVerticalGrid(
@@ -768,11 +832,12 @@ private fun AlbumsListContent(
     coverCache: CoverCache,
     palette: AlpacaPalette,
     bottomPadding: Dp,
+    asking: Boolean,
     onOpenAlbum: (AlbumRowVm) -> Unit,
 ) {
     val itemAt = rememberPagedItems(epoch, initialPage) { offset, limit -> bridge.albumsPage(offset, limit) }
     if (itemCount == 0) {
-        EmptyState(palette)
+        EmptyState(palette, asking = asking)
         return
     }
     LazyColumn(
@@ -833,11 +898,12 @@ private fun ArtistsListContent(
     initialPage: List<ArtistRowVm>,
     palette: AlpacaPalette,
     bottomPadding: Dp,
+    asking: Boolean,
     onOpenArtist: (ArtistRowVm) -> Unit,
 ) {
     val itemAt = rememberPagedItems(epoch, initialPage) { offset, limit -> bridge.artistsPage(offset, limit) }
     if (itemCount == 0) {
-        EmptyState(palette)
+        EmptyState(palette, asking = asking)
         return
     }
     LazyColumn(
@@ -892,11 +958,12 @@ private fun GroupsListContent(
     initialPage: List<GroupRowVm>,
     palette: AlpacaPalette,
     bottomPadding: Dp,
+    asking: Boolean,
     onOpenGroup: (GroupRowVm) -> Unit,
 ) {
     val itemAt = rememberPagedItems(epoch, initialPage) { offset, limit -> bridge.groupsPage(offset, limit) }
     if (itemCount == 0) {
-        EmptyState(palette)
+        EmptyState(palette, asking = asking)
         return
     }
     LazyColumn(
@@ -916,23 +983,37 @@ private fun GroupsListContent(
                         ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = group.name,
-                    color = palette.text,
-                    fontSize = AlpacaTokens.Type.rowTitle,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = "${group.trackCount}",
-                    color = palette.dim,
-                    fontSize = AlpacaTokens.Type.rowSubtitle,
-                    lineHeight = 18.sp,
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = group.name,
+                        color = palette.text,
+                        fontSize = AlpacaTokens.Type.rowTitle,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val subtitle = group.subtitle
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            color = palette.dim,
+                            fontSize = AlpacaTokens.Type.rowSubtitle,
+                            lineHeight = 18.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (group.trackCount > 0) {
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "${group.trackCount}",
+                        color = palette.dim,
+                        fontSize = AlpacaTokens.Type.rowSubtitle,
+                        lineHeight = 18.sp,
+                    )
+                }
             }
             HorizontalDivider(
                 color = palette.edge.copy(alpha = 0.45f),
@@ -953,6 +1034,7 @@ private fun TracksListContent(
     coverCache: CoverCache,
     palette: AlpacaPalette,
     bottomPadding: Dp,
+    asking: Boolean,
     onPlayAll: () -> Unit,
     onEnqueueAll: () -> Unit,
     onPlayTrack: (Int) -> Unit,
@@ -960,7 +1042,7 @@ private fun TracksListContent(
 ) {
     val itemAt = rememberPagedItems(epoch, initialPage) { offset, limit -> bridge.tracksPage(offset, limit) }
     if (itemCount == 0 && albumHeader == null) {
-        EmptyState(palette)
+        EmptyState(palette, asking = asking)
         return
     }
     LazyColumn(
@@ -1217,13 +1299,16 @@ private fun TrackRow(
 }
 
 @Composable
-private fun EmptyState(palette: AlpacaPalette) {
+private fun EmptyState(
+    palette: AlpacaPalette,
+    asking: Boolean = false,
+) {
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = "No items found",
+            text = if (asking) "Loading from sources…" else "No items found",
             color = palette.dim,
             fontSize = AlpacaTokens.Type.rowTitle,
         )

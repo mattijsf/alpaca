@@ -301,12 +301,41 @@ impl SourceManager {
         self.added.iter().map(|e| Arc::clone(&e.source)).collect()
     }
 
+    /// Returns `(id, name, handle)` for every currently signed-in music source.
+    pub(crate) fn signed_in_entries(&self) -> Vec<(String, String, Arc<dyn MusicSource>)> {
+        self.added
+            .iter()
+            .filter(|e| e.signed_in)
+            .map(|e| (e.id.clone(), e.name.clone(), Arc::clone(&e.source)))
+            .collect()
+    }
+
+    /// Returns the ids of added sources that are currently signed out.
+    pub(crate) fn signed_out_ids(&self) -> Vec<String> {
+        self.added
+            .iter()
+            .filter(|e| !e.signed_in)
+            .map(|e| e.id.clone())
+            .collect()
+    }
+
     /// Returns a cloned handle to added built-in source `id`, if present.
     pub(crate) fn source_handle(&self, id: &str) -> Option<Arc<dyn MusicSource>> {
         self.added
             .iter()
             .find(|e| e.id == id)
             .map(|e| Arc::clone(&e.source))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn add_test_source(&mut self, id: &str, name: &str, source: Arc<dyn MusicSource>) {
+        self.added.push(OpenSource {
+            id: id.to_string(),
+            name: name.to_string(),
+            source,
+            signed_in: true,
+            account_name: Some("Tester".to_string()),
+        });
     }
 
     /// Refreshes cached signed-in / account name state for source `id` after an async sign-in flow.

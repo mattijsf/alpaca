@@ -20,16 +20,28 @@ class CoreLibraryPlay internal constructor(
     fun enqueue(tracks: List<ScreenTrack>) = facade.enqueue(tracks.map(::trackOf))
 
     private fun trackOf(track: ScreenTrack): Track {
-        val extra = BuiltinSourceRegistry.added.firstOrNull { track.location.startsWith("${it.scheme}:") }
+        val loc = normalizeSourceLocation(track.location)
+        val extra = BuiltinSourceRegistry.added.firstOrNull { loc.startsWith("${it.scheme}:") }
         if (extra != null) {
             return Track(
-                id = track.location,
+                id = loc,
                 artist = track.artist,
                 title = track.title,
                 durationMs = track.lengthMs.toLong(),
-                uri = track.location,
+                uri = loc,
             )
         }
         return PhoneRows.track(track.location, track.artist, track.title, track.lengthMs)
+    }
+}
+
+internal fun normalizeSourceLocation(location: String): String {
+    if (!location.startsWith("source:")) return location
+    val rest = location.removePrefix("source:")
+    val slash = rest.indexOf('/')
+    return if (slash > 0 && slash < rest.lastIndex) {
+        "${rest.substring(0, slash)}:${rest.substring(slash + 1)}"
+    } else {
+        location
     }
 }

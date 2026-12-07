@@ -149,6 +149,7 @@ dependencies = [
  "alpaca-library",
  "alpaca-player",
  "alpaca-scratch",
+ "alpaca-shelves",
  "alpaca-skin",
  "alpaca-sources",
  "alpaca-sources-builtin",

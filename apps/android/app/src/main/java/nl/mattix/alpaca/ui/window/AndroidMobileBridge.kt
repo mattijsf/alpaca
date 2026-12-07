@@ -22,6 +22,7 @@ import nl.mattix.alpaca.mobile.MobileCoreBridge
 import nl.mattix.alpaca.mobile.MobileEffect
 import nl.mattix.alpaca.mobile.MobileJson
 import nl.mattix.alpaca.mobile.SettingsVm
+import nl.mattix.alpaca.mobile.SourceAuthFlowVm
 import nl.mattix.alpaca.mobile.SourcesVm
 import nl.mattix.alpaca.mobile.TrackRowVm
 import nl.mattix.alpaca.state.BuiltinSourceRegistry
@@ -79,6 +80,16 @@ class AndroidMobileBridge(
 
     override fun coverBytes(location: String): ByteArray? = session.coverBytes(location)
 
+    override fun startSourceSignIn(id: String) {
+        session.startSourceSignIn(id)
+    }
+
+    override fun pollSourceSignIn(): SourceAuthFlowVm = MobileJson.decodeFromString(session.pollSourceSignInJson())
+
+    override fun cancelSourceSignIn() {
+        session.cancelSourceSignIn()
+    }
+
     override fun close() {
         session.close()
     }
@@ -105,10 +116,13 @@ fun androidCoverLoader(
     val app = context.applicationContext
     val resolver = app.contentResolver
     return CoverLoader { location, sizePx ->
-        val extra = BuiltinSourceRegistry.added.firstOrNull { location.startsWith("${it.scheme}:") }
+        val norm =
+            nl.mattix.alpaca.state
+                .normalizeSourceLocation(location)
+        val extra = BuiltinSourceRegistry.added.firstOrNull { norm.startsWith("${it.scheme}:") }
         if (extra != null) {
-            val id = location.removePrefix("${extra.scheme}:")
-            val bytes = extra.cover(id) ?: bridge.coverBytes(location)
+            val id = norm.removePrefix("${extra.scheme}:")
+            val bytes = extra.cover(id) ?: bridge.coverBytes(norm)
             return@CoverLoader bytes?.let { decodeSampledBitmap(it, sizePx) }
         }
         val uri = Uri.parse(location)
