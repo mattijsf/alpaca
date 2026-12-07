@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -129,6 +130,22 @@ fun AlpacaPreferencesScreen(
     var milkdropSummary by remember(milkdropBridge) { mutableStateOf("Milkdrop") }
     var confirmingRemovePlugin by remember { mutableStateOf<UserPluginVm?>(null) }
     var aboutOpen by remember { mutableStateOf(false) }
+    var authFlow by remember(bridge) { mutableStateOf(SourceAuthFlowVm()) }
+
+    LaunchedEffect(bridge, authFlow.busy, authFlow.sourceId) {
+        if (!authFlow.busy) return@LaunchedEffect
+        while (true) {
+            delay(350L)
+            val next = withContext(Dispatchers.Default) { bridge.pollSourceSignIn() }
+            next.openUrl?.let { url -> bridge.openExternalUrl(url) }
+            authFlow = next
+            if (next.completed) {
+                sources = withContext(Dispatchers.Default) { bridge.sourcesVm() }
+                break
+            }
+            if (!next.busy) break
+        }
+    }
 
     // Load preferences state asynchronously so opening Preferences animates cleanly on Frame 1
     // without blocking the main thread on sequential FFI/JSON calls.
@@ -681,14 +698,15 @@ fun AlpacaPreferencesScreen(
                         is PrefsRoute.SourceDetail -> {
                             val src = sources.added.firstOrNull { it.id == active.id }
                             if (src != null) {
+                                val matchingFlow = authFlow.takeIf { it.sourceId == src.id }
                                 BuiltinSourceSettingsContent(
                                     signedIn = src.signedIn,
                                     accountName = src.accountName,
                                     fields = src.signInFields,
                                     settings = src.settings,
-                                    busy = false,
-                                    statusNote = null,
-                                    error = null,
+                                    busy = matchingFlow?.busy == true,
+                                    statusNote = matchingFlow?.statusNote,
+                                    error = matchingFlow?.error,
                                     onFormSignIn = { pairs ->
                                         send(
                                             MobileAction.SignInForm(
@@ -697,11 +715,29 @@ fun AlpacaPreferencesScreen(
                                             ),
                                         )
                                     },
-                                    onFlowSignInStart = {},
-                                    onFlowSignInCancel = {},
-                                    onSignOut = { send(MobileAction.SignOut(src.id)) },
+                                    onFlowSignInStart = {
+                                        authFlow = SourceAuthFlowVm(sourceId = src.id, busy = true)
+                                        scope.launch {
+                                            withContext(Dispatchers.Default) {
+                                                bridge.startSourceSignIn(src.id)
+                                            }
+                                        }
+                                    },
+                                    onFlowSignInCancel = {
+                                        scope.launch {
+                                            withContext(Dispatchers.Default) {
+                                                bridge.cancelSourceSignIn()
+                                            }
+                                            authFlow = SourceAuthFlowVm()
+                                        }
+                                    },
+                                    onSignOut = {
+                                        authFlow = SourceAuthFlowVm()
+                                        send(MobileAction.SignOut(src.id))
+                                    },
                                     onSetSetting = { key, value -> send(MobileAction.SetSourceSetting(src.id, key, value)) },
                                     onRemove = {
+                                        authFlow = SourceAuthFlowVm()
                                         send(MobileAction.RemoveSource(src.id))
                                         route = PrefsRoute.Root
                                     },

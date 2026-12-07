@@ -643,6 +643,201 @@ fun AlpacaPresetPickerDialog(
     }
 }
 
+/** One entry in the active Winamp playlist, shown in [AlpacaJumpToFileDialog]. */
+@Serializable
+data class PlaylistEntryVm(
+    val index: Int = 0,
+    val title: String = "",
+    val duration: String = "",
+)
+
+/**
+ * Winamp "Jump to File" (`J`) search dialog: live substring filter over the active playlist
+ * entries; tapping a row jumps straight to that track.
+ */
+@Composable
+fun AlpacaJumpToFileDialog(
+    entries: List<PlaylistEntryVm>,
+    currentIndex: Int,
+    onJump: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalAlpacaPalette.current
+    var query by remember { mutableStateOf("") }
+    val filtered =
+        remember(entries, query) {
+            val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            if (words.isEmpty()) {
+                entries
+            } else {
+                entries.filter { row ->
+                    val hay = row.title.lowercase()
+                    words.all { it in hay }
+                }
+            }
+        }
+
+    Dialog(onDismissRequest = onDismiss) {
+        AlpacaDialogCard(
+            title = "Jump to File",
+            modifier = Modifier.testTag("dialog.jump_to_file"),
+            actions = {
+                AlpacaSecondaryButton(text = "Close", onClick = onDismiss)
+            },
+        ) {
+            AlpacaTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = "",
+                placeholder = "Search playlist…",
+                inputTag = "dialog.jump_to_file.search",
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+            if (filtered.isEmpty()) {
+                Text(
+                    text = if (entries.isEmpty()) "Playlist is empty." else "No matching tracks.",
+                    color = palette.dim,
+                    fontSize = AlpacaTokens.Type.rowSubtitle,
+                    modifier = Modifier.padding(vertical = 10.dp),
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.heightIn(max = 320.dp),
+                ) {
+                    items(filtered, key = { it.index }) { entry ->
+                        val active = entry.index == currentIndex
+                        val shape = RoundedCornerShape(AlpacaTokens.Radius.row)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(shape)
+                                    .background(if (active) palette.accentSoft else palette.control, shape)
+                                    .border(
+                                        1.dp,
+                                        if (active) palette.accent.copy(alpha = 0.65f) else palette.edge.copy(alpha = 0.5f),
+                                        shape,
+                                    )
+                                    .clickable {
+                                        onJump(entry.index)
+                                        onDismiss()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = "${entry.index + 1}.",
+                                color = palette.dim,
+                                fontSize = AlpacaTokens.Type.caption,
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                            Text(
+                                text = entry.title.ifBlank { "Track ${entry.index + 1}" },
+                                color = if (active) palette.accent else palette.text,
+                                fontSize = AlpacaTokens.Type.rowTitle,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (entry.duration.isNotBlank()) {
+                                Text(
+                                    text = entry.duration,
+                                    color = palette.dim,
+                                    fontSize = AlpacaTokens.Type.caption,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Winamp "Jump to Time" (`Ctrl+J`) dialog: parses `m:ss`, `h:mm:ss`, or plain seconds and seeks
+ * the active track.
+ */
+@Composable
+fun AlpacaJumpToTimeDialog(
+    durationMs: Int,
+    onJumpMs: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalAlpacaPalette.current
+    var input by remember { mutableStateOf("") }
+    val parsedMs = remember(input) { parseJumpTimeMs(input) }
+    val lengthLabel =
+        if (durationMs > 0) {
+            val s = durationMs / 1000
+            "Track length: ${s / 60}:${(s % 60).toString().padStart(2, '0')}"
+        } else {
+            "Enter time as mm:ss or seconds"
+        }
+
+    Dialog(onDismissRequest = onDismiss) {
+        AlpacaDialogCard(
+            title = "Jump to Time",
+            modifier = Modifier.testTag("dialog.jump_to_time"),
+            actions = {
+                AlpacaSecondaryButton(text = "Cancel", onClick = onDismiss)
+                Spacer(Modifier.width(8.dp))
+                AlpacaPrimaryButton(
+                    text = "Jump",
+                    enabled = parsedMs != null,
+                    onClick = {
+                        parsedMs?.let { target ->
+                            onJumpMs(target)
+                            onDismiss()
+                        }
+                    },
+                    modifier = Modifier.testTag("dialog.jump_to_time.confirm"),
+                )
+            },
+        ) {
+            Text(
+                text = lengthLabel,
+                color = palette.dim,
+                fontSize = AlpacaTokens.Type.rowSubtitle,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+            AlpacaTextField(
+                value = input,
+                onValueChange = { input = it },
+                label = "Time (e.g. 1:30)",
+                placeholder = "0:00",
+                inputTag = "dialog.jump_to_time.input",
+            )
+        }
+    }
+}
+
+private fun parseJumpTimeMs(raw: String): Int? {
+    val t = raw.trim()
+    if (t.isEmpty()) return null
+    val parts = t.split(":")
+    return when (parts.size) {
+        1 -> parts[0].toIntOrNull()?.takeIf { it >= 0 }?.times(1000)
+        2 -> {
+            val m = parts[0].toIntOrNull() ?: return null
+            val s = parts[1].toIntOrNull() ?: return null
+            if (m < 0 || s < 0 || s >= 60) null else (m * 60 + s) * 1000
+        }
+
+        3 -> {
+            val h = parts[0].toIntOrNull() ?: return null
+            val m = parts[1].toIntOrNull() ?: return null
+            val s = parts[2].toIntOrNull() ?: return null
+            if (h < 0 || m < 0 || m >= 60 || s < 0 || s >= 60) null else (h * 3600 + m * 60 + s) * 1000
+        }
+
+        else -> null
+    }
+}
+
 /** Single-field name prompt dialog matching Android's `NamePromptDialog` (Save EQ Preset). */
 @Composable
 fun AlpacaNamePromptDialog(

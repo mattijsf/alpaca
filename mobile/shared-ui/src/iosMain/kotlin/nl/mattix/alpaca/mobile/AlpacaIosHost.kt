@@ -15,8 +15,11 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -283,6 +287,20 @@ interface IosMobileCoreCallbacks {
     fun milkdropDeletePack(name: String): String
 
     fun importMilkdropPack()
+
+    fun startSourceSignIn(id: String)
+
+    fun pollSourceSignInJson(): String
+
+    fun cancelSourceSignIn()
+
+    fun openExternalUrl(url: String)
+
+    fun importPlaylistFile()
+
+    fun exportPlaylistFile()
+
+    fun playlistEntriesJson(): String
 }
 
 /** Raw JSON bundle returned by [IosMobileCoreCallbacks.dispatchJson]. */
@@ -377,6 +395,8 @@ class IosPlaybackController(
     internal fun nextTrack() = onNext()
 
     internal fun previousTrack() = onPrevious()
+
+    internal fun seek(ms: Int) = onSeek(ms)
 }
 
 private class IosMobileBridge(
@@ -431,6 +451,15 @@ private class IosMobileBridge(
         MobileJson.decodeFromString(ListSerializer(TrackRowVm.serializer()), callbacks.tracksPageJson(offset, limit))
 
     override fun coverBytes(location: String): ByteArray? = callbacks.coverBytes(location)?.toByteArrayFast()
+
+    override fun startSourceSignIn(id: String) = callbacks.startSourceSignIn(id)
+
+    override fun pollSourceSignIn(): SourceAuthFlowVm =
+        MobileJson.decodeFromString(SourceAuthFlowVm.serializer(), callbacks.pollSourceSignInJson())
+
+    override fun cancelSourceSignIn() = callbacks.cancelSourceSignIn()
+
+    override fun openExternalUrl(url: String) = callbacks.openExternalUrl(url)
 
     override fun setViewport(
         width: Int,
@@ -702,8 +731,12 @@ private fun AlpacaIosRootScreen(
     onVisSurfaceChanged: (Float, Float, Float, Float, Boolean) -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
+    val layoutDir = LocalLayoutDirection.current
+    val safePads = WindowInsets.safeDrawing.asPaddingValues()
     val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val leftPad = safePads.calculateStartPadding(layoutDir)
+    val rightPad = safePads.calculateEndPadding(layoutDir)
     var libraryOpen by remember { mutableStateOf(false) }
     var prefsOpen by remember { mutableStateOf(false) }
     var prefsStartPage by remember { mutableStateOf(PrefsStartPage.ROOT) }
@@ -712,6 +745,8 @@ private fun AlpacaIosRootScreen(
     var bookmarksDialog by remember { mutableStateOf(false) }
     var trackInfoDialog by remember { mutableStateOf(false) }
     var aboutDialog by remember { mutableStateOf(false) }
+    var jumpToFileDialog by remember { mutableStateOf(false) }
+    var jumpToTimeDialog by remember { mutableStateOf(false) }
     var eqPresetPicker by remember { mutableStateOf<AlpacaPresetPickerSpec?>(null) }
     var eqNamePrompt by remember { mutableStateOf<AlpacaNamePromptSpec?>(null) }
     var currentSkin by remember(bridge, playback.revision) { mutableStateOf(bridge.activeSkinId()) }
@@ -836,6 +871,14 @@ private fun AlpacaIosRootScreen(
 
                 override fun playIndex(index: Int) = callbacks.playIndex(index)
 
+                override fun openJumpToFile() {
+                    jumpToFileDialog = true
+                }
+
+                override fun openJumpToTime() {
+                    jumpToTimeDialog = true
+                }
+
                 override fun openAbout() {
                     aboutDialog = true
                 }
@@ -866,6 +909,8 @@ private fun AlpacaIosRootScreen(
         when (pick.lowercase()) {
             "add_file", "add_dir" -> callbacks.importLocalMusic()
             "add_url" -> openUrlDialog = true
+            "list_load" -> callbacks.importPlaylistFile()
+            "list_save" -> callbacks.exportPlaylistFile()
             "remove_all", "list_new" -> bridge.playlistAction("clear")
             "remove_misc" -> bridge.playlistAction("remove_duplicates")
             "sort" -> {
@@ -900,6 +945,8 @@ private fun AlpacaIosRootScreen(
                 skinBridge = bridge,
                 topPadding = topPad,
                 bottomPadding = bottomPad,
+                leftPadding = leftPad,
+                rightPadding = rightPad,
                 paused = overlayOpen,
                 hidden = skinCovered,
                 onVisBoundsDp = { bounds -> skinVisBounds = bounds },
@@ -1148,6 +1195,30 @@ private fun AlpacaIosRootScreen(
                 AlpacaNamePromptDialog(
                     spec = prompt,
                     onDismiss = { eqNamePrompt = null },
+                )
+            }
+            if (jumpToFileDialog) {
+                val entries =
+                    remember(jumpToFileDialog) {
+                        MobileJson.decodeFromString(
+                            ListSerializer(PlaylistEntryVm.serializer()),
+                            callbacks.playlistEntriesJson(),
+                        )
+                    }
+                val menuState = remember(jumpToFileDialog) { bridge.menuState() }
+                AlpacaJumpToFileDialog(
+                    entries = entries,
+                    currentIndex = menuState.currentIndex,
+                    onJump = { idx -> callbacks.playIndex(idx) },
+                    onDismiss = { jumpToFileDialog = false },
+                )
+            }
+            if (jumpToTimeDialog) {
+                val info = remember(playback.location) { bridge.currentTrackInfo() }
+                AlpacaJumpToTimeDialog(
+                    durationMs = info?.lengthMs ?: 0,
+                    onJumpMs = { ms -> playback.seek(ms) },
+                    onDismiss = { jumpToTimeDialog = false },
                 )
             }
             AlpacaAboutOverlay(

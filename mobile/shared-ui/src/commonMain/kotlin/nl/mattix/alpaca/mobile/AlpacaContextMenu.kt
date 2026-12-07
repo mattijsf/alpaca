@@ -326,6 +326,10 @@ interface MainMenuActions {
 
     fun playIndex(index: Int)
 
+    fun openJumpToFile() {}
+
+    fun openJumpToTime() {}
+
     fun openAbout()
 }
 
@@ -559,6 +563,9 @@ private fun buildPlaybackSubmenuItems(
         AlpacaMenuNode.Divider,
         AlpacaMenuNode.Action("Back 5 seconds", enabled = state.hasTrack) { actions.seekBySeconds(-5) },
         AlpacaMenuNode.Action("Fwd 5 seconds", enabled = state.hasTrack) { actions.seekBySeconds(5) },
+        AlpacaMenuNode.Divider,
+        AlpacaMenuNode.Action("Jump to file…", enabled = state.trackCount > 0, onClick = actions::openJumpToFile),
+        AlpacaMenuNode.Action("Jump to time…", enabled = state.hasTrack, onClick = actions::openJumpToTime),
         AlpacaMenuNode.Divider,
         AlpacaMenuNode.Action("Start of list", enabled = state.trackCount > 0) { actions.playIndex(0) },
         AlpacaMenuNode.Action("10 tracks back", enabled = state.trackCount > 0) {

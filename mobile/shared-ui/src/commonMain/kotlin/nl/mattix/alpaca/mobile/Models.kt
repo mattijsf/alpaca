@@ -180,6 +180,17 @@ data class SettingsVm(
     val repeat: String = "off",
 )
 
+/** Live state of an asynchronous browser/PIN sign-in flow for a built-in music source. */
+@Serializable
+data class SourceAuthFlowVm(
+    @SerialName("source_id") val sourceId: String? = null,
+    val busy: Boolean = false,
+    @SerialName("open_url") val openUrl: String? = null,
+    @SerialName("status_note") val statusNote: String? = null,
+    val error: String? = null,
+    val completed: Boolean = false,
+)
+
 /** Actions sent from shared UI into `core/mobile`. */
 @Serializable
 sealed interface MobileAction {
