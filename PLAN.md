@@ -981,6 +981,10 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-07, added directional forward/backward slide + fade transitions and smooth spring
+  size-morphing (`AnimatedContent` + `SizeTransform`) to shared `AlpacaContextMenuPopup` in
+  `mobile/shared-ui` so cascading context submenus animate cleanly on both iOS and Android.
+
 - 2026-12-07, switched macOS desktop Milkdrop onto our shared Apple Metal backend (Milestone 3),
   dropping deprecated macOS OpenGL (`glutin`, `glutin-winit`, `NSOpenGL`, `OpenGL.framework`)
   completely from both `alpaca-desktop` and `vis/lib/libprojectM-4.dylib`: added
