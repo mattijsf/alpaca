@@ -234,11 +234,11 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         (try? session.tracksPageJson(offset: UInt32(max(0, offset)), limit: UInt32(max(0, limit)))) ?? "[]"
     }
 
-    func coverBytes(location: String) -> KotlinByteArray? {
+    func coverBytes(location: String) -> Data? {
         guard let data = try? session.coverBytes(location: location), !data.isEmpty else {
             return nil
         }
-        return Self.toKotlinByteArray(data)
+        return data
     }
 
     func skinSetViewport(width: Int32, height: Int32) {
@@ -273,7 +273,7 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
                 width: Int32(w.width),
                 height: Int32(w.height),
                 generation: Int64(bitPattern: w.generation),
-                bgra: w.bgra.map(Self.toKotlinByteArray)
+                bgra: w.bgra
             )
         }
         let actions = step.actions.map { a in
@@ -309,11 +309,11 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         )) ?? "{\"total\":0,\"offset\":0,\"more\":false,\"items\":[]}"
     }
 
-    func skinMuseumThumbnail(md5: String, url: String) -> KotlinByteArray? {
+    func skinMuseumThumbnail(md5: String, url: String) -> Data? {
         guard let data = try? skinSession.museumThumbnail(md5: md5, url: url), !data.isEmpty else {
             return nil
         }
-        return Self.toKotlinByteArray(data)
+        return data
     }
 
     func skinInstallMuseum(md5: String, filename: String, downloadUrl: String) -> String {
@@ -599,16 +599,5 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         let json = skinSession.milkdropDeletePack(name: name)
         onMilkdropUpdated?(json)
         return json
-    }
-
-    private static func toKotlinByteArray(_ data: Data) -> KotlinByteArray {
-        let array = KotlinByteArray(size: Int32(data.count))
-        data.withUnsafeBytes { raw in
-            let ptr = raw.bindMemory(to: Int8.self)
-            for i in 0..<ptr.count {
-                array.set(index: Int32(i), value: ptr[i])
-            }
-        }
-        return array
     }
 }

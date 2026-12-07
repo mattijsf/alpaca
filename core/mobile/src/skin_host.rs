@@ -1202,9 +1202,10 @@ fn save_player_prefs(data_dir: &Path, prefs: &PlayerPrefsVm) {
 fn apply_mobile_presentation(skin: &mut Skin, viewport: (i32, i32), prefs: &PlayerPrefsVm) {
     let mut presentation = skin.runtime.presentation();
     presentation.free_windows = false;
-    presentation.stretch_last = true;
+    // Keep stretch_last off so Playlist and Milkdrop (`gen.bmp`) resize grips stay live on mobile.
+    presentation.stretch_last = false;
     presentation.touch = true;
-    presentation.touch_slop = if prefs.tap_assist { 6 } else { 0 };
+    presentation.touch_slop = if prefs.tap_assist { 12 } else { 8 };
     presentation.skin_list_font = prefs.skin_list_font;
     presentation.list_row_extra = match prefs.row_height.as_str() {
         "classic" => 0,
@@ -2114,5 +2115,94 @@ fn handle_eq_preset_action(
             false
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unique_test_dir(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "alpaca_skin_host_{tag}_{}_{}",
+            std::process::id(),
+            nanos
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn playlist_and_milkdrop_windows_are_resizable_via_corner_grip() {
+        let dir = unique_test_dir("resize");
+        let host = SkinHost::start(&dir);
+        host.set_viewport(275, 580);
+        host.select_skin("classic").expect("select classic skin");
+
+        let step0 = host.step(HashMap::new());
+        let pledit0 = step0
+            .windows
+            .iter()
+            .max_by_key(|w| w.y)
+            .expect("classic playlist window");
+        let start_h = pledit0.height;
+        let grip_x = pledit0.x + pledit0.width as i32 - 8;
+        let grip_y = pledit0.y + pledit0.height as i32 - 8;
+
+        host.pointer_down(grip_x, grip_y);
+        host.pointer_move(grip_x, grip_y + 90);
+        host.pointer_up(grip_x, grip_y + 90);
+
+        let step1 = host.step(HashMap::new());
+        let pledit1 = step1
+            .windows
+            .iter()
+            .find(|w| w.id == pledit0.id)
+            .expect("playlist after resize");
+        assert!(
+            pledit1.height > start_h,
+            "expected playlist height to grow from {start_h}, got {}",
+            pledit1.height
+        );
+
+        // Open embedded Milkdrop (`avs` / `gen.bmp`) window and resize it taller via its corner grip.
+        host.toggle_window("avs");
+        let step2 = host.step(HashMap::new());
+        let vis0 = step2.vis_area.expect("embedded milkdrop vis_area");
+        let avs0 = step2
+            .windows
+            .iter()
+            .find(|w| w.y <= vis0.y && w.y + w.height as i32 >= vis0.y + vis0.height)
+            .expect("milkdrop window");
+        let avs_h0 = avs0.height;
+        let avs_gx = avs0.x + avs0.width as i32 - 8;
+        let avs_gy = avs0.y + avs0.height as i32 - 8;
+
+        host.pointer_down(avs_gx, avs_gy);
+        host.pointer_move(avs_gx, avs_gy - 60);
+        host.pointer_up(avs_gx, avs_gy - 60);
+
+        let step3 = host.step(HashMap::new());
+        let avs1 = step3
+            .windows
+            .iter()
+            .find(|w| w.id == avs0.id)
+            .expect("milkdrop after resize");
+        let vis1 = step3
+            .vis_area
+            .expect("embedded milkdrop vis_area after resize");
+        assert!(
+            avs1.height < avs_h0 && vis1.height < vis0.height,
+            "expected milkdrop window and vis_area to shrink: win {avs_h0}->{}, vis {}->{}",
+            avs1.height,
+            vis0.height,
+            vis1.height
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -41,6 +41,14 @@ final class IosAudioPlayer: @unchecked Sendable {
     private var isEngineRunning: Bool = false
     private var lastPlaying: Bool = false
     private var wasPlayingBeforeInterruption: Bool = false
+    private var lastNpLocation: String?
+    private var lastNpTitle: String = ""
+    private var lastNpArtist: String = ""
+    private var lastNpLengthMs: Int32 = -1
+    private var lastNpPlaying: Bool = false
+    private var lastNpHasArtwork: Bool = false
+    private var lastNpPositionMs: Int32 = 0
+    private var lastNpUpdateTime: TimeInterval = 0
 
     private let artQueue = DispatchQueue(label: "nl.mattix.alpaca.lockscreen-art", qos: .utility)
     private let artLock = NSLock()
@@ -140,6 +148,30 @@ final class IosAudioPlayer: @unchecked Sendable {
         }
 
         let artwork = resolveArtwork(for: location)
+        let hasArt = artwork != nil
+        let now = ProcessInfo.processInfo.systemUptime
+        let elapsedSincePush = now - lastNpUpdateTime
+        let expectedPos = lastNpPlaying ? lastNpPositionMs + Int32(elapsedSincePush * 1000.0) : lastNpPositionMs
+        let metadataChanged =
+            location != lastNpLocation ||
+            title != lastNpTitle ||
+            artist != lastNpArtist ||
+            lengthMs != lastNpLengthMs ||
+            playing != lastNpPlaying ||
+            hasArt != lastNpHasArtwork
+        let seekJumped = abs(positionMs - expectedPos) > 1500
+        guard metadataChanged || seekJumped || elapsedSincePush >= 5.0 else {
+            return
+        }
+        lastNpLocation = location
+        lastNpTitle = title
+        lastNpArtist = artist
+        lastNpLengthMs = lengthMs
+        lastNpPlaying = playing
+        lastNpHasArtwork = hasArt
+        lastNpPositionMs = positionMs
+        lastNpUpdateTime = now
+
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: title,
             MPMediaItemPropertyArtist: artist,

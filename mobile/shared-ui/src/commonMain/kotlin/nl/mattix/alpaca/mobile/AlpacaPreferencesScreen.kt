@@ -23,7 +23,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,6 +68,16 @@ private sealed interface PrefsRoute {
     data class SourceDetail(val id: String) : PrefsRoute
 }
 
+private data class PrefsSnapshot(
+    val sources: SourcesVm,
+    val settings: SettingsVm,
+    val installedSkins: List<InstalledSkinVm>,
+    val crossfadeOn: Boolean,
+    val playerPrefs: PlayerPrefsVm,
+    val userPlugins: List<UserPluginVm>,
+    val activeEffectsCount: Int,
+)
+
 /**
  * Shared 120 Hz Preferences screen in `commonMain`, matching Android's `PreferencesScreen.kt`
  * hierarchy: Music Sources first (Local Music + configured sources + add), Sound (Effects & EQ,
@@ -106,19 +118,39 @@ fun AlpacaPreferencesScreen(
             },
         )
     }
-    var sources by remember(bridge) { mutableStateOf(bridge.sourcesVm()) }
-    var settings by remember(bridge) { mutableStateOf(bridge.settingsVm()) }
-    var installedSkins by remember(museumBridge) { mutableStateOf(museumBridge.installedSkins()) }
-    var crossfadeOn by remember(toolsBridge) { mutableStateOf(toolsBridge?.crossfade() ?: false) }
-    var playerPrefs by remember(toolsBridge) { mutableStateOf(toolsBridge?.playerPrefs() ?: PlayerPrefsVm()) }
-    var userPlugins by remember(toolsBridge, route) { mutableStateOf(toolsBridge?.userPlugins().orEmpty()) }
+    var sources by remember(bridge) { mutableStateOf(SourcesVm()) }
+    var settings by remember(bridge) { mutableStateOf(SettingsVm()) }
+    var installedSkins by remember(museumBridge) { mutableStateOf(emptyList<InstalledSkinVm>()) }
+    var crossfadeOn by remember(toolsBridge) { mutableStateOf(false) }
+    var playerPrefs by remember(toolsBridge) { mutableStateOf(PlayerPrefsVm()) }
+    var userPlugins by remember(toolsBridge) { mutableStateOf(emptyList<UserPluginVm>()) }
+    var activeEffectsCount by remember(rackBridge) { mutableIntStateOf(0) }
     var confirmingRemovePlugin by remember { mutableStateOf<UserPluginVm?>(null) }
     var aboutOpen by remember { mutableStateOf(false) }
 
-    val activeEffectsCount =
-        remember(rackBridge, route) {
-            rackBridge?.rackEffects()?.count { it.on } ?: 0
-        }
+    // Load preferences state asynchronously so opening Preferences animates cleanly on Frame 1
+    // without blocking the main thread on 7 sequential FFI/JSON calls.
+    LaunchedEffect(bridge, museumBridge, toolsBridge, rackBridge, route) {
+        val loaded =
+            withContext(Dispatchers.Default) {
+                PrefsSnapshot(
+                    sources = bridge.sourcesVm(),
+                    settings = bridge.settingsVm(),
+                    installedSkins = museumBridge.installedSkins(),
+                    crossfadeOn = toolsBridge?.crossfade() ?: false,
+                    playerPrefs = toolsBridge?.playerPrefs() ?: PlayerPrefsVm(),
+                    userPlugins = toolsBridge?.userPlugins().orEmpty(),
+                    activeEffectsCount = rackBridge?.rackEffects()?.count { it.on } ?: 0,
+                )
+            }
+        sources = loaded.sources
+        settings = loaded.settings
+        installedSkins = loaded.installedSkins
+        crossfadeOn = loaded.crossfadeOn
+        playerPrefs = loaded.playerPrefs
+        userPlugins = loaded.userPlugins
+        activeEffectsCount = loaded.activeEffectsCount
+    }
 
     fun send(action: MobileAction) {
         scope.launch {

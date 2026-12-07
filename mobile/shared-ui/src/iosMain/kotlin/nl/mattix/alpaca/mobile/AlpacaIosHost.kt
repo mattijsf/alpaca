@@ -3,6 +3,9 @@
 package nl.mattix.alpaca.mobile
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -26,11 +29,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.window.ComposeUIViewController
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
+import platform.Foundation.NSData
 import platform.UIKit.UIViewController
+import platform.posix.memcpy
+
+@OptIn(ExperimentalForeignApi::class)
+private fun NSData.toByteArrayFast(): ByteArray {
+    val len = length.toInt()
+    if (len <= 0) return ByteArray(0)
+    val out = ByteArray(len)
+    val src = bytes ?: return out
+    out.usePinned { pinned ->
+        memcpy(pinned.addressOf(0), src, length)
+    }
+    return out
+}
 
 /**
  * Raw JSON + bytes bridge implemented by the thin Swift shell (`IosCoreBridge.swift`),
@@ -70,7 +90,7 @@ interface IosMobileCoreCallbacks {
         limit: Int,
     ): String
 
-    fun coverBytes(location: String): ByteArray?
+    fun coverBytes(location: String): NSData?
 
     fun skinSetViewport(
         width: Int,
@@ -113,7 +133,7 @@ interface IosMobileCoreCallbacks {
     fun skinMuseumThumbnail(
         md5: String,
         url: String,
-    ): ByteArray?
+    ): NSData?
 
     fun skinInstallMuseum(
         md5: String,
@@ -277,7 +297,7 @@ class IosSkinWindowPayload(
     val width: Int,
     val height: Int,
     val generation: Long,
-    val bgra: ByteArray?,
+    val bgra: NSData?,
 )
 
 /** Action emitted by a skin button or menu. */
@@ -406,7 +426,7 @@ private class IosMobileBridge(
     ): List<TrackRowVm> =
         MobileJson.decodeFromString(ListSerializer(TrackRowVm.serializer()), callbacks.tracksPageJson(offset, limit))
 
-    override fun coverBytes(location: String): ByteArray? = callbacks.coverBytes(location)
+    override fun coverBytes(location: String): ByteArray? = callbacks.coverBytes(location)?.toByteArrayFast()
 
     override fun setViewport(
         width: Int,
@@ -445,7 +465,7 @@ private class IosMobileBridge(
                         width = w.width,
                         height = w.height,
                         generation = w.generation,
-                        bgra = w.bgra,
+                        bgra = w.bgra?.toByteArrayFast(),
                     )
                 },
             nextDueMs = raw.nextDueMs,
@@ -473,7 +493,7 @@ private class IosMobileBridge(
     override fun museumThumbnail(
         md5: String,
         url: String,
-    ): ByteArray? = callbacks.skinMuseumThumbnail(md5, url)
+    ): ByteArray? = callbacks.skinMuseumThumbnail(md5, url)?.toByteArrayFast()
 
     override fun installMuseumSkin(
         md5: String,
@@ -854,6 +874,7 @@ private fun AlpacaIosRootScreen(
                 skinBridge = bridge,
                 topPadding = topPad,
                 bottomPadding = bottomPad,
+                paused = libraryOpen || prefsOpen,
                 onVisBoundsDp = { bounds -> skinVisBounds = bounds },
                 onAction = { action, anchorPx ->
                     val name = action.name.uppercase()
@@ -1000,10 +1021,23 @@ private fun AlpacaIosRootScreen(
         }
 
         AlpacaMobileTheme(darkTheme = systemDark) {
+            val sheetEnter =
+                slideInVertically(
+                    animationSpec =
+                        spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                ) { it / 4 } + fadeIn(tween(180))
+            val sheetExit =
+                slideOutVertically(
+                    animationSpec = tween(200),
+                ) { it / 4 } + fadeOut(tween(150))
+
             AnimatedVisibility(
                 visible = libraryOpen,
-                enter = slideInVertically { it / 3 } + fadeIn(),
-                exit = slideOutVertically { it / 3 } + fadeOut(),
+                enter = sheetEnter,
+                exit = sheetExit,
             ) {
                 AlpacaLibraryScreen(
                     bridge = bridge,
@@ -1026,8 +1060,8 @@ private fun AlpacaIosRootScreen(
 
             AnimatedVisibility(
                 visible = prefsOpen,
-                enter = slideInVertically { it / 3 } + fadeIn(),
-                exit = slideOutVertically { it / 3 } + fadeOut(),
+                enter = sheetEnter,
+                exit = sheetExit,
             ) {
                 AlpacaPreferencesScreen(
                     bridge = bridge,
