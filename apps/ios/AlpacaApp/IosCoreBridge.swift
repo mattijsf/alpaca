@@ -291,6 +291,11 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         )
     }
 
+    func skinPollNowPlaying() {
+        let np = skinSession.pollNowPlaying()
+        onNowPlayingTick?(np)
+    }
+
     func skinActiveId() -> String {
         skinSession.activeSkinId()
     }

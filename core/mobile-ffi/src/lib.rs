@@ -955,6 +955,21 @@ impl AlpacaSkinSession {
             }),
         }
     }
+
+    /// Polls playback and audio-engine state without stepping the skin or allocating BGRA buffers.
+    pub fn poll_now_playing(&self) -> FfiNowPlaying {
+        let np = self.host.poll_now_playing();
+        FfiNowPlaying {
+            location: np.location,
+            title: np.title,
+            artist: np.artist,
+            position_ms: np.position_ms,
+            length_ms: np.length_ms,
+            status: np.status,
+            audio_running: np.audio_running,
+            audio_sample_rate: np.audio_sample_rate,
+        }
+    }
 }
 
 fn to_json<T: serde::Serialize>(value: &T) -> Result<String, FfiError> {

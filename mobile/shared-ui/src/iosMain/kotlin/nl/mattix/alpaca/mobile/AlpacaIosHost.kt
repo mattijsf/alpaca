@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntOffset
@@ -33,6 +34,7 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -118,6 +120,8 @@ interface IosMobileCoreCallbacks {
         knownIds: List<Int>,
         knownGenerations: List<Long>,
     ): IosSkinStepPayload
+
+    fun skinPollNowPlaying()
 
     fun skinActiveId(): String
 
@@ -474,6 +478,8 @@ private class IosMobileBridge(
         )
     }
 
+    override fun pollNowPlaying() = callbacks.skinPollNowPlaying()
+
     override fun activeSkinId(): String = callbacks.skinActiveId()
 
     override fun installedSkins(): List<InstalledSkinVm> =
@@ -645,6 +651,7 @@ private class IosMobileBridge(
  * Entry point called by `apps/ios` (`AlpacaApp.swift`) to mount Alpaca's shared 120 Hz Metal
  * Compose Multiplatform UI inside a SwiftUI `UIViewControllerRepresentable`.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 fun makeAlpacaRootViewController(
     callbacks: IosMobileCoreCallbacks,
     playback: IosPlaybackController,
@@ -653,7 +660,14 @@ fun makeAlpacaRootViewController(
     onVisSurfaceChanged: (Float, Float, Float, Float, Boolean) -> Unit,
     onMilkdropStateJson: (String) -> Unit,
 ): UIViewController =
-    ComposeUIViewController {
+    ComposeUIViewController(
+        configure = {
+            // Offload Skia Metal command encoding & drawable submission to the dedicated render
+            // thread so touch tracking, scrolling, and animations stay responsive on Main Thread.
+            parallelRendering = true
+            opaque = true
+        },
+    ) {
         val bridge = remember(callbacks) { IosMobileBridge(callbacks, onMilkdropStateJson) }
         val coverLoader =
             remember(bridge) {
@@ -866,6 +880,18 @@ private fun AlpacaIosRootScreen(
         }
     }
 
+    val overlayOpen = libraryOpen || prefsOpen
+    var skinCovered by remember { mutableStateOf(overlayOpen) }
+    LaunchedEffect(overlayOpen) {
+        if (overlayOpen) {
+            // Wait for the overlay spring enter transition to settle before skipping skin Canvas draws.
+            delay(280L)
+            skinCovered = true
+        } else {
+            skinCovered = false
+        }
+    }
+
     // Use dark chrome over the Winamp player canvas (matching Android's Winamp menus),
     // and respect system dark/light theme inside Preferences & Media Library.
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
@@ -874,7 +900,8 @@ private fun AlpacaIosRootScreen(
                 skinBridge = bridge,
                 topPadding = topPad,
                 bottomPadding = bottomPad,
-                paused = libraryOpen || prefsOpen,
+                paused = overlayOpen,
+                hidden = skinCovered,
                 onVisBoundsDp = { bounds -> skinVisBounds = bounds },
                 onAction = { action, anchorPx ->
                     val name = action.name.uppercase()

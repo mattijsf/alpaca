@@ -103,6 +103,9 @@ interface SkinBridge {
         knownIds: List<Int>,
         knownGenerations: List<Long>,
     ): SkinStepVm
+
+    /** Lightweight playback-only poll used while full-screen overlays cover the skin. */
+    fun pollNowPlaying() {}
 }
 
 private data class CachedWindow(
@@ -131,6 +134,7 @@ fun AlpacaSkinPlayerScreen(
     onAction: (SkinActionVm, IntOffset) -> Unit,
     modifier: Modifier = Modifier,
     paused: Boolean = false,
+    hidden: Boolean = false,
     onVisBoundsDp: (VisBoundsDp?) -> Unit = {},
 ) {
     val density = LocalDensity.current
@@ -172,18 +176,12 @@ fun AlpacaSkinPlayerScreen(
     LaunchedEffect(skinBridge, pulse, paused) {
         if (paused) {
             // Let the overlay enter animation finish completely without touching the skin or Skia,
-            // then poll core lightly at ~3 Hz (skipping BGRA decode & Canvas updates) so track
-            // transitions and playback started from Media Library keep the audio engine synced.
+            // then poll playback state only at 2 Hz (zero walkit stepping, zero BGRA buffers) so
+            // track transitions and playback started from Media Library keep the audio engine synced.
             delay(350L)
             while (true) {
-                val knownIds = ArrayList<Int>(cache.size)
-                val knownGens = ArrayList<Long>(cache.size)
-                cache.forEach { (id, win) ->
-                    knownIds.add(id)
-                    knownGens.add(win.generation)
-                }
-                skinBridge.step(knownIds, knownGens)
-                delay(300L)
+                skinBridge.pollNowPlaying()
+                delay(500L)
             }
         }
         while (true) {
@@ -293,18 +291,20 @@ fun AlpacaSkinPlayerScreen(
                         }
                     },
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                for (w in windows) {
-                    val dstX = (originX + w.x * scale).roundToInt()
-                    val dstY = (originY + w.y * scale).roundToInt()
-                    val dstW = (w.width * scale).roundToInt().coerceAtLeast(1)
-                    val dstH = (w.height * scale).roundToInt().coerceAtLeast(1)
-                    drawImage(
-                        image = w.bitmap,
-                        dstOffset = IntOffset(dstX, dstY),
-                        dstSize = IntSize(dstW, dstH),
-                        filterQuality = FilterQuality.None,
-                    )
+            if (!hidden) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    for (w in windows) {
+                        val dstX = (originX + w.x * scale).roundToInt()
+                        val dstY = (originY + w.y * scale).roundToInt()
+                        val dstW = (w.width * scale).roundToInt().coerceAtLeast(1)
+                        val dstH = (w.height * scale).roundToInt().coerceAtLeast(1)
+                        drawImage(
+                            image = w.bitmap,
+                            dstOffset = IntOffset(dstX, dstY),
+                            dstSize = IntSize(dstW, dstH),
+                            filterQuality = FilterQuality.None,
+                        )
+                    }
                 }
             }
         }
