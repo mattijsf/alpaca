@@ -2,8 +2,20 @@
 
 package nl.mattix.alpaca.mobile
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -114,47 +126,76 @@ fun AlpacaContextMenuPopup(
             },
         ) {
             val palette = LocalAlpacaPalette.current
-            val open = path.lastOrNull()
-            if (open != null) {
-                ContextMenuRow(
-                    label = open.label,
-                    leading = "‹",
-                    emphasized = true,
-                    onClick = { path = path.dropLast(1) },
-                )
-                HorizontalDivider(color = palette.edge.copy(alpha = 0.6f))
-            }
-            val items = open?.items ?: menu.items
-            items.forEach { item ->
-                when (item) {
-                    is AlpacaMenuNode.Action -> {
+            AnimatedContent(
+                targetState = path,
+                contentKey = { stack -> stack.joinToString("/") { it.label } },
+                transitionSpec = {
+                    val forward = targetState.size >= initialState.size
+                    val enter =
+                        slideInHorizontally(
+                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> if (forward) (fullWidth * 0.45f).toInt() else -(fullWidth * 0.30f).toInt() },
+                        ) + fadeIn(animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing))
+                    val exit =
+                        slideOutHorizontally(
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> if (forward) -(fullWidth * 0.30f).toInt() else (fullWidth * 0.45f).toInt() },
+                        ) + fadeOut(animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing))
+                    (enter togetherWith exit).using(
+                        SizeTransform(clip = true) { _, _ ->
+                            spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            )
+                        },
+                    )
+                },
+                label = "contextMenuSubmenu",
+            ) { stack ->
+                val open = stack.lastOrNull()
+                Column(modifier = Modifier.widthIn(min = 190.dp)) {
+                    if (open != null) {
                         ContextMenuRow(
-                            label = item.label,
-                            enabled = item.enabled,
-                            leading = if (item.checked) "\u2713" else null,
-                            checked = item.checked,
-                            leadingContent = item.leadingContent,
-                            onClick = {
-                                item.onClick()
-                                onDismiss()
-                            },
+                            label = open.label,
+                            leading = "‹",
+                            emphasized = true,
+                            onClick = { path = path.dropLast(1) },
                         )
+                        HorizontalDivider(color = palette.edge.copy(alpha = 0.6f))
                     }
+                    val items = open?.items ?: menu.items
+                    items.forEach { item ->
+                        when (item) {
+                            is AlpacaMenuNode.Action -> {
+                                ContextMenuRow(
+                                    label = item.label,
+                                    enabled = item.enabled,
+                                    leading = if (item.checked) "\u2713" else null,
+                                    checked = item.checked,
+                                    leadingContent = item.leadingContent,
+                                    onClick = {
+                                        item.onClick()
+                                        onDismiss()
+                                    },
+                                )
+                            }
 
-                    is AlpacaMenuNode.Submenu -> {
-                        ContextMenuRow(
-                            label = item.label,
-                            enabled = item.enabled,
-                            trailing = "›",
-                            onClick = { path = path + item },
-                        )
-                    }
+                            is AlpacaMenuNode.Submenu -> {
+                                ContextMenuRow(
+                                    label = item.label,
+                                    enabled = item.enabled,
+                                    trailing = "›",
+                                    onClick = { path = path + item },
+                                )
+                            }
 
-                    AlpacaMenuNode.Divider -> {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 4.dp),
-                            color = palette.edge.copy(alpha = 0.6f),
-                        )
+                            AlpacaMenuNode.Divider -> {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                    color = palette.edge.copy(alpha = 0.6f),
+                                )
+                            }
+                        }
                     }
                 }
             }
