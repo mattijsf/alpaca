@@ -981,6 +981,18 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-07, shipped M1 iOS daily-driver parity: enabled portrait/landscape/iPad orientations in
+  `apps/ios/project.yml`, 2-column landscape phone layout & iPad free-windows presentation in
+  `core/mobile/src/skin_host.rs` and `AlpacaSkinPlayerScreen.kt` (with horizontal safe-area insets);
+  added persistent security-scoped music folder bookmarks in `IosCoreBridge.swift` so picked folders
+  are restored and scanned across restarts without copying files; wired asynchronous browser/PIN
+  OAuth sign-in (`start_source_sign_in`, `poll_source_sign_in`, `cancel_source_sign_in`) across
+  `core/mobile`, `core/mobile-ffi`, `IosCoreBridge.swift`, and `AlpacaPreferencesScreen.kt`; added
+  M3U/M3U8/PLS playlist import & export (`load_playlist_file`, `save_playlist_file`, plus Open-In
+  handling), Winamp `Jump to File…` and `Jump to Time…` dialogs (`AlpacaJumpToFileDialog`,
+  `AlpacaJumpToTimeDialog`), and automatic per-track EQ auto-load (`maybe_apply_auto_eq`) on track
+  change.
+
 - 2026-12-07, profiled fast scrolling on Preferences on physical iPhone SE (3rd gen) via `xctrace`
   Animation Hitches & Time Profiler and cut Main Thread CPU load by 57.4% (793 -> 338 samples
   over a 4.5 s fast-scroll sweep at locked 60 FPS with 0 hitches): enabled `parallelRendering = true`

@@ -22,9 +22,12 @@ mod store;
 pub mod vm;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use alpaca_library::Index;
+use alpaca_sources::Step;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -32,8 +35,8 @@ use crate::library::{Drill, LibraryState};
 use crate::sources::SourceManager;
 use crate::store::MobileStore;
 use crate::vm::{
-    AlbumRowVm, ArtistRowVm, GroupRowVm, LibraryVm, PlayTrackVm, SettingsVm, SourceStreamVm,
-    SourcesVm, TrackRowVm,
+    AlbumRowVm, ArtistRowVm, GroupRowVm, LibraryVm, PlayTrackVm, SettingsVm, SourceAuthFlowVm,
+    SourceStreamVm, SourcesVm, TrackRowVm,
 };
 
 const PATIENCE: Duration = Duration::from_millis(100);
@@ -183,6 +186,21 @@ pub enum Effect {
     CloseLibrary,
 }
 
+/// Shared state of an in-flight asynchronous browser/PIN source sign-in.
+struct AuthFlowState {
+    vm: SourceAuthFlowVm,
+    stop: Arc<AtomicBool>,
+}
+
+impl Default for AuthFlowState {
+    fn default() -> Self {
+        Self {
+            vm: SourceAuthFlowVm::default(),
+            stop: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
+
 /// Unidirectional mobile core session owning library state, source lifecycle, and settings.
 pub struct AlpacaMobile {
     index: Index,
@@ -190,6 +208,7 @@ pub struct AlpacaMobile {
     sources: SourceManager,
     library: LibraryState,
     settings: SettingsVm,
+    auth_flow: Arc<Mutex<AuthFlowState>>,
 }
 
 impl AlpacaMobile {
@@ -217,6 +236,7 @@ impl AlpacaMobile {
             sources,
             library: LibraryState::default(),
             settings,
+            auth_flow: Arc::new(Mutex::new(AuthFlowState::default())),
         })
     }
 
@@ -234,6 +254,7 @@ impl AlpacaMobile {
             sources,
             library: LibraryState::default(),
             settings,
+            auth_flow: Arc::new(Mutex::new(AuthFlowState::default())),
         })
     }
 
@@ -444,6 +465,110 @@ impl AlpacaMobile {
     /// Returns [`MobileError::Storage`] if writing to the index fails.
     pub fn sync_library(&self, local_folders: &[std::path::PathBuf]) -> Result<bool, MobileError> {
         self.sources.sync_into_index(&self.index, local_folders)
+    }
+
+    /// Starts an asynchronous browser/PIN sign-in flow for added built-in source `id`.
+    ///
+    /// # Errors
+    /// Returns [`MobileError::Source`] if `id` is not currently added.
+    pub fn start_source_sign_in(&self, id: &str) -> Result<(), MobileError> {
+        let source = self
+            .sources
+            .source_handle(id)
+            .ok_or_else(|| MobileError::Source(format!("source not added: {id}")))?;
+        let stop = Arc::new(AtomicBool::new(false));
+        {
+            let mut guard = self
+                .auth_flow
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.stop.store(true, Ordering::Relaxed);
+            guard.stop = Arc::clone(&stop);
+            guard.vm = SourceAuthFlowVm {
+                source_id: Some(id.to_string()),
+                busy: true,
+                open_url: None,
+                status_note: None,
+                error: None,
+                completed: false,
+            };
+        }
+        let flow = Arc::clone(&self.auth_flow);
+        let stop_bg = Arc::clone(&stop);
+        let _ = std::thread::Builder::new()
+            .name(format!("alpaca-auth-{id}"))
+            .spawn(move || {
+                let res = source.sign_in(&stop_bg, &mut |step| {
+                    let mut guard = flow
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    if !Arc::ptr_eq(&guard.stop, &stop_bg) {
+                        return;
+                    }
+                    match step {
+                        Step::Open(url) => {
+                            let lower = url.to_ascii_lowercase();
+                            if lower.starts_with("https://") || lower.starts_with("http://") {
+                                guard.vm.open_url = Some(url);
+                            }
+                        }
+                        Step::Say(msg) => {
+                            guard.vm.status_note = Some(msg);
+                        }
+                    }
+                });
+                let mut guard = flow
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if !Arc::ptr_eq(&guard.stop, &stop_bg) {
+                    return;
+                }
+                guard.vm.busy = false;
+                match res {
+                    Ok(()) => guard.vm.completed = true,
+                    Err(err) => {
+                        if !stop_bg.load(Ordering::Relaxed) {
+                            guard.vm.error = Some(err);
+                        }
+                    }
+                }
+            });
+        Ok(())
+    }
+
+    /// Polls the current browser/PIN sign-in flow, consuming any one-shot `open_url` and
+    /// refreshing cached account state when sign-in completes.
+    pub fn poll_source_sign_in(&mut self) -> SourceAuthFlowVm {
+        let mut snap = {
+            let mut guard = self
+                .auth_flow
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let out = guard.vm.clone();
+            guard.vm.open_url = None;
+            if guard.vm.completed {
+                guard.vm.completed = false;
+            }
+            out
+        };
+        if snap.completed {
+            if let Some(id) = snap.source_id.as_deref() {
+                self.sources.refresh_account(id);
+            }
+            snap.error = None;
+        }
+        snap
+    }
+
+    /// Cancels any active browser/PIN sign-in flow.
+    pub fn cancel_source_sign_in(&self) {
+        let mut guard = self
+            .auth_flow
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.stop.store(true, Ordering::Relaxed);
+        guard.vm.busy = false;
+        guard.vm.open_url = None;
     }
 }
 

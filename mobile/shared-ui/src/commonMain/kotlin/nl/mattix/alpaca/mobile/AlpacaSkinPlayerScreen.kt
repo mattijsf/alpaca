@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.floor
 import kotlin.math.max
@@ -133,6 +134,8 @@ fun AlpacaSkinPlayerScreen(
     bottomPadding: Dp,
     onAction: (SkinActionVm, IntOffset) -> Unit,
     modifier: Modifier = Modifier,
+    leftPadding: Dp = 0.dp,
+    rightPadding: Dp = 0.dp,
     paused: Boolean = false,
     hidden: Boolean = false,
     onVisBoundsDp: (VisBoundsDp?) -> Unit = {},
@@ -195,14 +198,19 @@ fun AlpacaSkinPlayerScreen(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize().background(Color.Black)) {
-        val availW = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val leftPx = with(density) { leftPadding.toPx() }
+        val rightPx = with(density) { rightPadding.toPx() }
         val topPx = with(density) { topPadding.toPx() }
         val bottomPx = with(density) { bottomPadding.toPx() }
+        val availW = (with(density) { maxWidth.toPx() } - leftPx - rightPx).coerceAtLeast(1f)
         val availH = (with(density) { maxHeight.toPx() } - topPx - bottomPx).coerceAtLeast(1f)
+        val minSideDp = min(maxWidth.value, maxHeight.value)
+        val isTablet = minSideDp >= 600f
+        val isLandscapePhone = !isTablet && availW > availH
 
         val (minX, minY, contentW, contentH) =
             if (windows.isEmpty()) {
-                Quad(0, 0, 275, 348)
+                if (isLandscapePhone) Quad(0, 0, 550, 232) else Quad(0, 0, 275, 348)
             } else {
                 var x0 = Int.MAX_VALUE
                 var y0 = Int.MAX_VALUE
@@ -217,17 +225,29 @@ fun AlpacaSkinPlayerScreen(
                 Quad(x0, y0, max(1, x1 - x0), max(1, y1 - y0))
             }
 
-        // Fill phone width edge-to-edge; walkit stretches the Playlist to fill availH cleanly
-        // so Main + EQ + Playlist sit from top safe area down to the bottom gesture bar.
-        val widthScale = (availW / contentW.toFloat()).coerceAtLeast(1f)
+        val widthScale = (availW / contentW.toFloat()).coerceAtLeast(0.5f)
         val scale =
-            if (contentH * widthScale > availH + 2f) {
+            if (isTablet) {
+                (availW / 600f).coerceIn(1.25f, 2.5f)
+            } else if (contentH * widthScale > availH + 2f) {
                 (availH / contentH.toFloat()).coerceAtLeast(0.5f)
             } else {
                 widthScale
             }
-        val originX = (availW - contentW * scale) / 2f - minX * scale
-        val originY = topPx - minY * scale
+        val originX =
+            if (isTablet) {
+                leftPx
+            } else {
+                leftPx + (availW - contentW * scale) / 2f - minX * scale
+            }
+        val originY =
+            if (isTablet) {
+                topPx
+            } else if (isLandscapePhone) {
+                topPx + ((availH - contentH * scale) / 2f).coerceAtLeast(0f) - minY * scale
+            } else {
+                topPx - minY * scale
+            }
 
         LaunchedEffect(visArea, originX, originY, scale, density) {
             val v = visArea
@@ -244,10 +264,21 @@ fun AlpacaSkinPlayerScreen(
             }
         }
 
-        LaunchedEffect(availW, availH) {
-            val fitScale = (availW / 275f).coerceAtLeast(1f)
-            val vpH = max(348, floor(availH / fitScale).toInt())
-            skinBridge.setViewport(275, vpH)
+        LaunchedEffect(availW, availH, isTablet, isLandscapePhone) {
+            if (isTablet) {
+                val fitScale = (availW / 600f).coerceIn(1.25f, 2.5f)
+                val vpW = max(550, floor(availW / fitScale).toInt())
+                val vpH = max(360, floor(availH / fitScale).toInt())
+                skinBridge.setViewport(vpW, vpH)
+            } else if (isLandscapePhone) {
+                val fitScale = (availW / 550f).coerceAtLeast(0.5f)
+                val vpH = max(232, floor(availH / fitScale).toInt())
+                skinBridge.setViewport(550, vpH)
+            } else {
+                val fitScale = (availW / 275f).coerceAtLeast(1f)
+                val vpH = max(348, floor(availH / fitScale).toInt())
+                skinBridge.setViewport(275, vpH)
+            }
             pulse++
         }
 

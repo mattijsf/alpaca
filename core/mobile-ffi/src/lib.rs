@@ -224,6 +224,31 @@ impl AlpacaMobileSession {
             .collect();
         Ok(guard.sync_library(&paths)?)
     }
+
+    /// Starts an asynchronous browser/PIN sign-in flow for added source `id`.
+    ///
+    /// # Errors
+    /// Returns [`FfiError`] if the lock is poisoned or `id` is not added.
+    pub fn start_source_sign_in(&self, id: &str) -> Result<(), FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        Ok(guard.start_source_sign_in(id)?)
+    }
+
+    /// Polls the current browser/PIN sign-in flow as JSON (`SourceAuthFlowVm`).
+    ///
+    /// # Errors
+    /// Returns [`FfiError`] if the lock is poisoned or serialization fails.
+    pub fn poll_source_sign_in_json(&self) -> Result<String, FfiError> {
+        let mut guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        to_json(&guard.poll_source_sign_in())
+    }
+
+    /// Cancels any active browser/PIN sign-in flow.
+    pub fn cancel_source_sign_in(&self) {
+        if let Ok(guard) = self.inner.lock() {
+            guard.cancel_source_sign_in();
+        }
+    }
 }
 
 /// One rendered skin window returned by [`AlpacaSkinSession::step`].
@@ -969,6 +994,33 @@ impl AlpacaSkinSession {
             audio_running: np.audio_running,
             audio_sample_rate: np.audio_sample_rate,
         }
+    }
+
+    /// Loads an `.m3u`, `.m3u8`, or `.pls` playlist file and starts playing from track 0.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Source`] if the playlist file cannot be read.
+    pub fn load_playlist_file(&self, path: &str) -> Result<u32, FfiError> {
+        let added = self
+            .host
+            .load_playlist_file(Path::new(path))
+            .map_err(|detail| FfiError::Source { detail })?;
+        Ok(u32::try_from(added).unwrap_or(u32::MAX))
+    }
+
+    /// Saves the active playlist as an `.m3u8` file at `path`.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Storage`] if writing the file fails.
+    pub fn save_playlist_file(&self, path: &str) -> Result<(), FfiError> {
+        self.host
+            .save_playlist_file(Path::new(path))
+            .map_err(|detail| FfiError::Storage { detail })
+    }
+
+    /// Returns the active playlist entries serialized as JSON (`Vec<PlaylistEntryVm>`).
+    pub fn playlist_entries_json(&self) -> String {
+        serde_json::to_string(&self.host.playlist_entries()).unwrap_or_else(|_| "[]".to_string())
     }
 }
 

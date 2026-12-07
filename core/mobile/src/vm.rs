@@ -278,3 +278,20 @@ impl Default for SettingsVm {
         }
     }
 }
+
+/// Live state of an asynchronous browser/PIN sign-in flow for a built-in music source.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SourceAuthFlowVm {
+    /// Identifier of the source currently signing in, if any.
+    pub source_id: Option<String>,
+    /// Whether the sign-in flow is actively running in the background.
+    pub busy: bool,
+    /// One-shot `https://` or `http://` URL to open in the OS browser.
+    pub open_url: Option<String>,
+    /// Human-readable status note or PIN code emitted by the source.
+    pub status_note: Option<String>,
+    /// Error message if sign-in failed.
+    pub error: Option<String>,
+    /// `true` once the flow completed successfully (cleared after one poll).
+    pub completed: bool,
+}

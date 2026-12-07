@@ -28,7 +28,10 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
     private let session: AlpacaMobileSession
     private let skinSession: AlpacaSkinSession
     private let documentsDir: URL
+    private let bookmarksLock = NSLock()
+    private var activeFolderUrls: [URL] = []
     private var pickerDelegate: LocalMusicPickerDelegate?
+    private static let folderBookmarksKey = "alpaca.music_folder_bookmarks"
     var onLibraryUpdated: (@Sendable () -> Void)?
     var onMilkdropUpdated: (@Sendable (String) -> Void)?
     var onNowPlayingTick: ((FfiNowPlaying) -> Void)?
@@ -49,10 +52,89 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         self.skinSession = AlpacaSkinSession.open(dataDir: dataDir.path)
         self.skinSession.attachMobileSources(mobile: self.session)
         super.init()
+        restoreMusicFolderBookmarks()
+    }
+
+    deinit {
+        bookmarksLock.lock()
+        let urls = activeFolderUrls
+        activeFolderUrls.removeAll()
+        bookmarksLock.unlock()
+        for url in urls {
+            url.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    private func restoreMusicFolderBookmarks() {
+        let stored = UserDefaults.standard.array(forKey: Self.folderBookmarksKey) as? [Data] ?? []
+        var refreshed: [Data] = []
+        var resolved: [URL] = []
+        var seenPaths = Set<String>()
+        for data in stored {
+            var stale = false
+            guard let url = try? URL(
+                resolvingBookmarkData: data,
+                options: [],
+                relativeTo: nil,
+                bookmarkDataIsStale: &stale
+            ) else { continue }
+            guard url.startAccessingSecurityScopedResource() else { continue }
+            let path = url.standardizedFileURL.path
+            guard seenPaths.insert(path).inserted else {
+                url.stopAccessingSecurityScopedResource()
+                continue
+            }
+            resolved.append(url)
+            if stale, let fresh = try? url.bookmarkData(
+                options: .minimalBookmark,
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            ) {
+                refreshed.append(fresh)
+            } else {
+                refreshed.append(data)
+            }
+        }
+        if refreshed.count != stored.count {
+            UserDefaults.standard.set(refreshed, forKey: Self.folderBookmarksKey)
+        }
+        bookmarksLock.lock()
+        activeFolderUrls = resolved
+        bookmarksLock.unlock()
+    }
+
+    private func persistMusicFolderBookmark(_ url: URL) -> Bool {
+        guard url.startAccessingSecurityScopedResource() else { return false }
+        let stdPath = url.standardizedFileURL.path
+        bookmarksLock.lock()
+        if activeFolderUrls.contains(where: { $0.standardizedFileURL.path == stdPath }) {
+            bookmarksLock.unlock()
+            url.stopAccessingSecurityScopedResource()
+            return true
+        }
+        bookmarksLock.unlock()
+        guard let data = try? url.bookmarkData(
+            options: .minimalBookmark,
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        ) else {
+            url.stopAccessingSecurityScopedResource()
+            return false
+        }
+        var stored = UserDefaults.standard.array(forKey: Self.folderBookmarksKey) as? [Data] ?? []
+        stored.append(data)
+        UserDefaults.standard.set(stored, forKey: Self.folderBookmarksKey)
+        bookmarksLock.lock()
+        activeFolderUrls.append(url)
+        bookmarksLock.unlock()
+        return true
     }
 
     func syncSourcesInBackground() {
-        let folders = [documentsDir.path]
+        bookmarksLock.lock()
+        let bookmarked = activeFolderUrls.map(\.path)
+        bookmarksLock.unlock()
+        let folders = [documentsDir.path] + bookmarked
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             if (try? self.session.syncLibrary(localFolders: folders)) == true {
@@ -136,9 +218,19 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
             let fm = FileManager.default
             try? fm.createDirectory(at: destRoot, withIntermediateDirectories: true)
             for url in urls {
+                var isDir: ObjCBool = false
                 let accessed = url.startAccessingSecurityScopedResource()
+                let exists = fm.fileExists(atPath: url.path, isDirectory: &isDir)
+                if accessed { url.stopAccessingSecurityScopedResource() }
+                if url.hasDirectoryPath || (exists && isDir.boolValue) {
+                    // Persist a security-scoped folder bookmark instead of duplicating audio files.
+                    if self.persistMusicFolderBookmark(url) {
+                        continue
+                    }
+                }
+                let fileAccess = url.startAccessingSecurityScopedResource()
                 defer {
-                    if accessed { url.stopAccessingSecurityScopedResource() }
+                    if fileAccess { url.stopAccessingSecurityScopedResource() }
                 }
                 let target = destRoot.appendingPathComponent(url.lastPathComponent)
                 if fm.fileExists(atPath: target.path) {
@@ -521,9 +613,11 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
             _ = try? skinSession.importLuaPluginFile(path: url.path)
             onLibraryUpdated?()
         case "milk":
-            if let json = try? skinSession.milkdropImportFile(path: url.path) {
-                onMilkdropUpdated?(json)
+            if let letJson = try? skinSession.milkdropImportFile(path: url.path) {
+                onMilkdropUpdated?(letJson)
             }
+        case "m3u", "m3u8", "pls":
+            _ = try? skinSession.loadPlaylistFile(path: url.path)
         default:
             let musicDir = documentsDir.appendingPathComponent("Music", isDirectory: true)
             try? FileManager.default.createDirectory(at: musicDir, withIntermediateDirectories: true)
@@ -604,5 +698,69 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         let json = skinSession.milkdropDeletePack(name: name)
         onMilkdropUpdated?(json)
         return json
+    }
+
+    func startSourceSignIn(id: String) {
+        try? session.startSourceSignIn(id: id)
+    }
+
+    func pollSourceSignInJson() -> String {
+        let json = (try? session.pollSourceSignInJson()) ?? "{}"
+        if json.contains("\"completed\":true") {
+            skinSession.attachMobileSources(mobile: session)
+            syncSourcesInBackground()
+        }
+        return json
+    }
+
+    func cancelSourceSignIn() {
+        session.cancelSourceSignIn()
+    }
+
+    func openExternalUrl(url: String) {
+        guard let parsed = URL(string: url),
+              let scheme = parsed.scheme?.lowercased(),
+              scheme == "https" || scheme == "http"
+        else { return }
+        DispatchQueue.main.async {
+            UIApplication.shared.open(parsed)
+        }
+    }
+
+    func importPlaylistFile() {
+        presentDocumentPicker(types: [.m3uPlaylist, .item], multiple: false) { [weak self] urls in
+            guard let self, let url = urls.first else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                _ = try? self.skinSession.loadPlaylistFile(path: url.path)
+            }
+        }
+    }
+
+    func exportPlaylistFile() {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Alpaca.m3u8")
+        guard (try? skinSession.savePlaylistFile(path: tmp.path)) != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let delegate = LocalMusicPickerDelegate(onPick: { _ in })
+            self.pickerDelegate = delegate
+            let picker = UIDocumentPickerViewController(forExporting: [tmp], asCopy: true)
+            picker.delegate = delegate
+            guard let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive }),
+                let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController
+            else { return }
+            var top = root
+            while let presented = top.presentedViewController {
+                top = presented
+            }
+            top.present(picker, animated: true)
+        }
+    }
+
+    func playlistEntriesJson() -> String {
+        skinSession.playlistEntriesJson()
     }
 }

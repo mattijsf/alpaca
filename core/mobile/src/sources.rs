@@ -301,6 +301,23 @@ impl SourceManager {
         self.added.iter().map(|e| Arc::clone(&e.source)).collect()
     }
 
+    /// Returns a cloned handle to added built-in source `id`, if present.
+    pub(crate) fn source_handle(&self, id: &str) -> Option<Arc<dyn MusicSource>> {
+        self.added
+            .iter()
+            .find(|e| e.id == id)
+            .map(|e| Arc::clone(&e.source))
+    }
+
+    /// Refreshes cached signed-in / account name state for source `id` after an async sign-in flow.
+    pub(crate) fn refresh_account(&mut self, id: &str) {
+        if let Some(entry) = self.added.iter_mut().find(|e| e.id == id) {
+            let (signed_in, account_name) = account_state(entry.source.as_ref());
+            entry.signed_in = signed_in;
+            entry.account_name = account_name;
+        }
+    }
+
     /// Builds the serializable [`SourcesVm`] for Preferences -> Music Sources.
     pub(crate) fn vm(&self) -> SourcesVm {
         let addable = available_sources()

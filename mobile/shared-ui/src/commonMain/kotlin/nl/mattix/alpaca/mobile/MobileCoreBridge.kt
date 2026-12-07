@@ -53,6 +53,18 @@ interface MobileCoreBridge {
     ): List<TrackRowVm>
 
     fun coverBytes(location: String): ByteArray?
+
+    /** Starts an asynchronous browser/PIN sign-in flow for source [id]. */
+    fun startSourceSignIn(id: String) {}
+
+    /** Polls the current browser/PIN sign-in flow state. */
+    fun pollSourceSignIn(): SourceAuthFlowVm = SourceAuthFlowVm()
+
+    /** Cancels any active browser/PIN sign-in flow. */
+    fun cancelSourceSignIn() {}
+
+    /** Opens an external `https://` or `http://` sign-in URL in the OS browser. */
+    fun openExternalUrl(url: String) {}
 }
 
 /**

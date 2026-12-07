@@ -343,6 +343,17 @@ pub struct UserPluginVm {
     pub about: String,
 }
 
+/// One row in the current Winamp playlist, used by the Jump-to-file dialog.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlaylistEntryVm {
+    /// Zero-based playlist index.
+    pub index: usize,
+    /// Track display title.
+    pub title: String,
+    /// Formatted duration (`"m:ss"` or empty if unknown).
+    pub duration: String,
+}
+
 /// One named 10-band Winamp EQ preset.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EqPresetVm {
@@ -671,6 +682,9 @@ enum Cmd {
     PlayIndex(usize),
     Step(HashMap<u32, u64>, Sender<SkinStepResult>),
     PollNowPlaying(Sender<SkinNowPlaying>),
+    LoadPlaylistFile(PathBuf, Sender<Result<usize, String>>),
+    SavePlaylistFile(PathBuf, Sender<Result<(), String>>),
+    PlaylistEntries(Sender<Vec<PlaylistEntryVm>>),
 }
 
 /// Thread-safe handle to the background `walkit` skin + `alpaca-player` + `alpaca-dsp` worker.
@@ -1029,6 +1043,41 @@ impl SkinHost {
         let _ = self.tx.send(Cmd::PollNowPlaying(reply_tx));
         reply_rx.recv().unwrap_or_default()
     }
+
+    /// Replaces the playlist with entries parsed from an `.m3u`, `.m3u8`, or `.pls` file.
+    ///
+    /// # Errors
+    /// Returns an error string if the playlist file cannot be read or the worker stopped.
+    pub fn load_playlist_file(&self, path: &Path) -> Result<usize, String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self
+            .tx
+            .send(Cmd::LoadPlaylistFile(path.to_path_buf(), reply_tx));
+        reply_rx
+            .recv()
+            .unwrap_or_else(|_| Err("skin worker stopped".to_string()))
+    }
+
+    /// Exports the current playlist as an `.m3u8` file at `path`.
+    ///
+    /// # Errors
+    /// Returns an error string if writing fails or the worker stopped.
+    pub fn save_playlist_file(&self, path: &Path) -> Result<(), String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self
+            .tx
+            .send(Cmd::SavePlaylistFile(path.to_path_buf(), reply_tx));
+        reply_rx
+            .recv()
+            .unwrap_or_else(|_| Err("skin worker stopped".to_string()))
+    }
+
+    /// Returns the current playlist rows for the Jump-to-file dialog.
+    pub fn playlist_entries(&self) -> Vec<PlaylistEntryVm> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::PlaylistEntries(reply_tx));
+        reply_rx.recv().unwrap_or_default()
+    }
 }
 
 fn ensure_fonts_dir(data_dir: &Path) -> PathBuf {
@@ -1209,7 +1258,13 @@ fn save_player_prefs(data_dir: &Path, prefs: &PlayerPrefsVm) {
 
 fn apply_mobile_presentation(skin: &mut Skin, viewport: (i32, i32), prefs: &PlayerPrefsVm) {
     let mut presentation = skin.runtime.presentation();
-    presentation.free_windows = false;
+    let tablet_free = viewport.0 >= 550 && viewport.1 >= 360;
+    let landscape_two_col = !tablet_free && viewport.0 > viewport.1 && viewport.0 >= 500;
+    let free = tablet_free || (landscape_two_col && skin.classic);
+    let was_free = presentation.free_windows;
+    presentation.free_windows = free;
+    presentation.columns = if landscape_two_col && !free { 2 } else { 1 };
+    presentation.column_width = if landscape_two_col && !free { 275 } else { 0 };
     // Keep stretch_last off so Playlist and Milkdrop (`gen.bmp`) resize grips stay live on mobile.
     presentation.stretch_last = false;
     presentation.touch = true;
@@ -1224,6 +1279,23 @@ fn apply_mobile_presentation(skin: &mut Skin, viewport: (i32, i32), prefs: &Play
     presentation.viewport = viewport;
     skin.runtime.set_presentation(&presentation);
     skin.set_viewport(viewport.0, viewport.1);
+    if free && !was_free && skin.classic {
+        // Place classic windows in a clean 2-column Winamp arrangement (Main + EQ on the left,
+        // Playlist and Milkdrop docked to the right at x = 275).
+        let ids = skin.runtime.window_ids();
+        let mut left_y = 0;
+        let mut right_y = 0;
+        for (idx, id) in ids.into_iter().enumerate() {
+            let h = skin.runtime.window_size(id).1;
+            if idx < 2 {
+                skin.place_window(id.0, 0, left_y);
+                left_y += h;
+            } else {
+                skin.place_window(id.0, 275, right_y);
+                right_y += h;
+            }
+        }
+    }
 }
 
 fn open_skin(
@@ -1714,6 +1786,20 @@ fn handle_audio_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> 
             let _ = reply.send(snapshot_now_playing(&player.borrow()));
             false
         }
+        Cmd::LoadPlaylistFile(path, reply) => {
+            let res = load_playlist_from_file(player, &path);
+            let ok = res.is_ok();
+            let _ = reply.send(res);
+            ok
+        }
+        Cmd::SavePlaylistFile(path, reply) => {
+            let _ = reply.send(player.borrow().save_list(&path));
+            false
+        }
+        Cmd::PlaylistEntries(reply) => {
+            let _ = reply.send(build_playlist_entries(&player.borrow()));
+            false
+        }
         other => handle_rack_and_settings_cmd(data_dir, player, other),
     }
 }
@@ -1898,6 +1984,7 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
     .ok();
 
     let mut taps = TapTracker::default();
+    let mut last_auto_eq_key: Option<String> = None;
 
     while let Ok(cmd) = rx.recv() {
         match cmd {
@@ -1978,23 +2065,18 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
                     s.refresh();
                 }
             }
-            Cmd::SetVisMode(mode) => {
-                if let Some(s) = skin.as_mut() {
-                    let m = match mode.as_str() {
-                        "scope" => VisMode::Scope,
-                        "off" => VisMode::Off,
-                        _ => VisMode::Analyzer,
-                    };
-                    s.runtime.set_classic_vis_mode(m);
-                    s.refresh();
-                }
-            }
+            Cmd::SetVisMode(mode) => set_skin_vis_mode(skin.as_mut(), &mode),
             Cmd::Step(known, reply) => {
                 let result = step_skin(skin.as_mut(), &player, &pending, &known);
+                if maybe_apply_auto_eq(data_dir, &player, &mut last_auto_eq_key) {
+                    skin.as_mut().map(Skin::refresh);
+                }
                 let _ = reply.send(result);
             }
             other => {
-                if handle_audio_cmd(data_dir, &player, other) {
+                if handle_audio_cmd(data_dir, &player, other)
+                    | maybe_apply_auto_eq(data_dir, &player, &mut last_auto_eq_key)
+                {
                     skin.as_mut().map(Skin::refresh);
                 }
             }
@@ -2056,6 +2138,72 @@ fn apply_eq_curve(player: &mut Player, preamp: i32, bands: [i32; 10]) {
         player.set_eq_band(idx, value);
     }
     player.set_eq_preamp(preamp);
+}
+
+fn set_skin_vis_mode(skin: Option<&mut Skin>, mode: &str) {
+    if let Some(s) = skin {
+        let m = match mode {
+            "scope" => VisMode::Scope,
+            "off" => VisMode::Off,
+            _ => VisMode::Analyzer,
+        };
+        s.runtime.set_classic_vis_mode(m);
+        s.refresh();
+    }
+}
+
+fn maybe_apply_auto_eq(
+    data_dir: &Path,
+    player: &Rc<RefCell<Player>>,
+    last_key: &mut Option<String>,
+) -> bool {
+    let (key, _) = current_track_identity(&player.borrow());
+    if key == *last_key {
+        return false;
+    }
+    last_key.clone_from(&key);
+    let Some(track_key) = key else {
+        return false;
+    };
+    let store = EqPresetStore::open(data_dir);
+    let Some(preset) = store.auto_for(&track_key).cloned() else {
+        return false;
+    };
+    let mut p = player.borrow_mut();
+    apply_eq_curve(&mut p, preset.preamp, preset.bands);
+    save_audio_state(data_dir, &p);
+    true
+}
+
+fn load_playlist_from_file(player: &Rc<RefCell<Player>>, path: &Path) -> Result<usize, String> {
+    let mut p = player.borrow_mut();
+    p.clear();
+    let added = p.add_list(path)?;
+    if added > 0 {
+        p.play_index(0);
+    }
+    Ok(added)
+}
+
+fn build_playlist_entries(player: &Player) -> Vec<PlaylistEntryVm> {
+    player
+        .entries()
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let secs = entry.info.length_ms / 1000;
+            let duration = if secs > 0 {
+                format!("{}:{:02}", secs / 60, secs % 60)
+            } else {
+                String::new()
+            };
+            PlaylistEntryVm {
+                index,
+                title: entry.title.clone(),
+                duration,
+            }
+        })
+        .collect()
 }
 
 fn handle_eq_preset_action(
@@ -2215,6 +2363,52 @@ mod tests {
             vis0.height,
             vis1.height
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn landscape_uses_two_columns_and_playlist_m3u_roundtrips() {
+        let dir = unique_test_dir("landscape_m3u");
+        let host = SkinHost::start(&dir);
+        host.select_skin("classic").expect("select classic skin");
+        host.set_viewport(550, 260);
+        let step = host.step(HashMap::new());
+        let has_right_column = step.windows.iter().any(|w| w.x >= 275);
+        assert!(
+            has_right_column,
+            "expected 2-column landscape layout with a window at x >= 275, got: {:?}",
+            step.windows
+                .iter()
+                .map(|w| (w.id, w.x, w.y, w.width, w.height))
+                .collect::<Vec<_>>()
+        );
+
+        let tracks = vec![
+            SkinQueueTrack {
+                location: "https://example.invalid/one.mp3".to_string(),
+                title: "First Song".to_string(),
+                artist: "Artist A".to_string(),
+                length_ms: 125_000,
+            },
+            SkinQueueTrack {
+                location: "https://example.invalid/two.mp3".to_string(),
+                title: "Second Song".to_string(),
+                artist: "Artist B".to_string(),
+                length_ms: 210_000,
+            },
+        ];
+        host.play_tracks(tracks, 0);
+        let entries = host.playlist_entries();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].duration, "2:05");
+        assert_eq!(entries[1].duration, "3:30");
+
+        let m3u = dir.join("export.m3u8");
+        host.save_playlist_file(&m3u).expect("save m3u8");
+        let loaded = host.load_playlist_file(&m3u).expect("load m3u8");
+        assert_eq!(loaded, 2);
+        assert_eq!(host.playlist_entries().len(), 2);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
