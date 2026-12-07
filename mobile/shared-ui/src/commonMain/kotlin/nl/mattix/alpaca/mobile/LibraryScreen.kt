@@ -120,9 +120,7 @@ fun AlpacaLibraryScreen(
     val scope = rememberCoroutineScope()
 
     var epochCounter by remember(bridge) { mutableIntStateOf(0) }
-    var snapshot by remember(bridge) {
-        mutableStateOf(bridge.loadSnapshot(bridge.libraryVm(), epoch = 0))
-    }
+    var snapshot by remember(bridge) { mutableStateOf<LibraryPageSnapshot?>(null) }
     var transitionDirection by remember { mutableIntStateOf(1) }
 
     fun send(
@@ -172,7 +170,7 @@ fun AlpacaLibraryScreen(
         }
     }
 
-    val vm = snapshot.vm
+    val vm = snapshot?.vm ?: LibraryVm(title = "Media Library", atRoot = true)
 
     Column(
         modifier =
@@ -221,8 +219,12 @@ fun AlpacaLibraryScreen(
             }
         }
 
+        val loadedSnapshot = snapshot
+        if (loadedSnapshot == null) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth())
+        } else {
         AnimatedContent(
-            targetState = snapshot,
+            targetState = loadedSnapshot,
             contentKey = { snap ->
                 Triple(
                     snap.vm.view,
@@ -340,6 +342,7 @@ fun AlpacaLibraryScreen(
                         onEnqueueTrack = { idx -> send(MobileAction.EnqueueTrack(idx), dir = 0) },
                     )
             }
+        }
         }
     }
 }

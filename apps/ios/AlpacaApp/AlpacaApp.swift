@@ -38,6 +38,11 @@ struct AlpacaApp: App {
             onShuffle: { [weak bridge] on in bridge?.setShuffle(on: on.boolValue) },
             onRepeat: { [weak bridge] on in bridge?.setRepeat(on: on.boolValue) }
         )
+        var lastControllerLoc: String?
+        var lastControllerTitle = ""
+        var lastControllerArtist = ""
+        var lastControllerPlaying = false
+        var hasSentControllerState = false
         bridge.onNowPlayingTick = { [weak player, weak controller] np in
             let playing = np.status == 1
             player?.syncFromCore(
@@ -50,13 +55,25 @@ struct AlpacaApp: App {
                 lengthMs: np.lengthMs,
                 playing: playing
             )
-            DispatchQueue.main.async {
-                controller?.updateNowPlaying(
-                    location: np.location,
-                    title: np.title,
-                    artist: np.artist,
-                    active: playing
-                )
+            if !hasSentControllerState ||
+                np.location != lastControllerLoc ||
+                np.title != lastControllerTitle ||
+                np.artist != lastControllerArtist ||
+                playing != lastControllerPlaying
+            {
+                hasSentControllerState = true
+                lastControllerLoc = np.location
+                lastControllerTitle = np.title
+                lastControllerArtist = np.artist
+                lastControllerPlaying = playing
+                DispatchQueue.main.async {
+                    controller?.updateNowPlaying(
+                        location: np.location,
+                        title: np.title,
+                        artist: np.artist,
+                        active: playing
+                    )
+                }
             }
         }
         bridge.onLibraryUpdated = { [weak controller] in

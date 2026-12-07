@@ -981,6 +981,21 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-07, enabled live Playlist & Milkdrop window resizing and eliminated iOS animation
+  hitches: set `presentation.stretch_last = false` and enlarged grip touch slop in
+  `core/mobile/src/skin_host.rs` so `walkit` keeps both classic Playlist (`pledit`) and Milkdrop
+  (`avs` / `gen.bmp`) resize grips live; added a 24 pt bottom-right corner pass-through notch
+  (`EmbeddedMilkdropHitShape`) on the embedded Milkdrop SwiftUI overlay so corner drags reach
+  `walkit` cleanly; latched drag transform (`dragScale`/`dragOriginX`/`dragOriginY`) across
+  `pointerInput` in `AlpacaSkinPlayerScreen.kt` so resize gestures are never canceled mid-drag;
+  replaced the byte-by-byte `toKotlinByteArray` loop in `IosCoreBridge.swift` with zero-loop
+  `NSData` + `platform.posix.memcpy` in `AlpacaIosHost.kt`; throttled `MPNowPlayingInfoCenter`
+  and `IosPlaybackController` updates to state/metadata changes; synchronized skin polling with
+  display VSync (`withFrameMillis`) and paused BGRA decoding during full-screen Library /
+  Preferences transitions; moved initial Library and Preferences FFI reads off Frame 1 onto
+  `Dispatchers.Default`; and upgraded `MTKView.preferredFramesPerSecond` to follow the display's
+  maximum refresh rate (up to 120 Hz ProMotion).
+
 - 2026-12-07, added double-tap detection (`450 ms`, `12` layout-px slop, monotonic touch ID) in
   `core/mobile/src/skin_host.rs` forwarding `s.runtime.double_tap(x, y, touch)` to `walkit` so
   double-tapping a Playlist Editor row starts playing that track (and double-tapping a title bar

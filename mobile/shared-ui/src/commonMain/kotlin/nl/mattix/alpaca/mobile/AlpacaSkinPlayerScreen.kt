@@ -15,7 +15,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -128,6 +130,7 @@ fun AlpacaSkinPlayerScreen(
     bottomPadding: Dp,
     onAction: (SkinActionVm, IntOffset) -> Unit,
     modifier: Modifier = Modifier,
+    paused: Boolean = false,
     onVisBoundsDp: (VisBoundsDp?) -> Unit = {},
 ) {
     val density = LocalDensity.current
@@ -166,16 +169,30 @@ fun AlpacaSkinPlayerScreen(
         return res.nextDueMs
     }
 
-    LaunchedEffect(skinBridge, pulse) {
+    LaunchedEffect(skinBridge, pulse, paused) {
+        if (paused) {
+            // Let the overlay enter animation finish completely without touching the skin or Skia,
+            // then poll core lightly at ~3 Hz (skipping BGRA decode & Canvas updates) so track
+            // transitions and playback started from Media Library keep the audio engine synced.
+            delay(350L)
+            while (true) {
+                val knownIds = ArrayList<Int>(cache.size)
+                val knownGens = ArrayList<Long>(cache.size)
+                cache.forEach { (id, win) ->
+                    knownIds.add(id)
+                    knownGens.add(win.generation)
+                }
+                skinBridge.step(knownIds, knownGens)
+                delay(300L)
+            }
+        }
         while (true) {
             val due = pollOnce()
-            val waitMs =
-                when {
-                    due < 0L -> 250L
-                    due == 0L -> 16L
-                    else -> min(due, 250L)
-                }
-            delay(waitMs)
+            when {
+                due < 0L -> delay(250L)
+                due <= 16L -> withFrameMillis {}
+                else -> delay(min(due, 250L))
+            }
         }
     }
 
@@ -236,16 +253,23 @@ fun AlpacaSkinPlayerScreen(
             pulse++
         }
 
+        val latestScale by rememberUpdatedState(scale)
+        val latestOriginX by rememberUpdatedState(originX)
+        val latestOriginY by rememberUpdatedState(originY)
+
         Box(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .pointerInput(skinBridge, scale, originX, originY) {
+                    .pointerInput(skinBridge) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            val dragScale = latestScale
+                            val dragOriginX = latestOriginX
+                            val dragOriginY = latestOriginY
                             lastTouchPx = IntOffset(down.position.x.roundToInt(), down.position.y.roundToInt())
-                            val downX = ((down.position.x - originX) / scale).roundToInt()
-                            val downY = ((down.position.y - originY) / scale).roundToInt()
+                            val downX = ((down.position.x - dragOriginX) / dragScale).roundToInt()
+                            val downY = ((down.position.y - dragOriginY) / dragScale).roundToInt()
                             skinBridge.pointerDown(downX, downY)
                             pollOnce()
                             var lastX = downX
@@ -253,8 +277,8 @@ fun AlpacaSkinPlayerScreen(
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull() ?: break
-                                lastX = ((change.position.x - originX) / scale).roundToInt()
-                                lastY = ((change.position.y - originY) / scale).roundToInt()
+                                lastX = ((change.position.x - dragOriginX) / dragScale).roundToInt()
+                                lastY = ((change.position.y - dragOriginY) / dragScale).roundToInt()
                                 if (event.type == PointerEventType.Move) {
                                     skinBridge.pointerMove(lastX, lastY)
                                     pollOnce()

@@ -126,6 +126,25 @@ final class AlpacaMilkdropModel: ObservableObject {
     }
 }
 
+/// Cuts out a bottom-right corner hit-test notch so touches on the Winamp `gen.bmp` resize grip
+/// pass straight through the embedded Milkdrop Metal surface to `walkit`.
+private struct EmbeddedMilkdropHitShape: Shape {
+    let notch: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let cut = min(notch, min(rect.width, rect.height) * 0.4)
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - cut))
+        p.addLine(to: CGPoint(x: rect.maxX - cut, y: rect.maxY - cut))
+        p.addLine(to: CGPoint(x: rect.maxX - cut, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        p.closeSubpath()
+        return p
+    }
+}
+
 /// Hosts the single native Metal `MTKView` Milkdrop renderer seamlessly across:
 /// 1. Fullscreen Milkdrop (with HUD controls + Presets drawer button),
 /// 2. Live preview banner inside `AlpacaMilkdropScreen`, and
@@ -248,20 +267,23 @@ struct AlpacaMilkdropLayer: View {
                     textureDirs: model.state.currentTextureDirs,
                     locked: model.state.locked
                 )
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2) {
-                    if model.embeddedInSkin {
-                        model.fullscreen = true
+                .allowsHitTesting(false)
+
+                Color.clear
+                    .contentShape(EmbeddedMilkdropHitShape(notch: model.embeddedInSkin ? 24 : 0))
+                    .onTapGesture(count: 2) {
+                        if model.embeddedInSkin {
+                            model.fullscreen = true
+                        }
                     }
-                }
-                .onTapGesture(count: 1) {
-                    model.nextPreset()
-                }
-                .onLongPressGesture {
-                    if model.embeddedInSkin {
-                        model.openPresets()
+                    .onTapGesture(count: 1) {
+                        model.nextPreset()
                     }
-                }
+                    .onLongPressGesture {
+                        if model.embeddedInSkin {
+                            model.openPresets()
+                        }
+                    }
 
                 if !model.embeddedInSkin {
                     Button {
@@ -329,7 +351,7 @@ private struct AlpacaMilkdropMetalView: UIViewRepresentable {
         view.device = device
         view.colorPixelFormat = .bgra8Unorm
         view.framebufferOnly = false
-        view.preferredFramesPerSecond = 60
+        view.preferredFramesPerSecond = max(60, UIScreen.main.maximumFramesPerSecond)
         view.isPaused = false
         view.enableSetNeedsDisplay = false
         view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
