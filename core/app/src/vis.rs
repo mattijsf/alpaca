@@ -64,6 +64,28 @@ impl Presets {
         self.index = 0;
     }
 
+    /// Replaces the preset list with explicit `files` (such as starred favorites), sorted by
+    /// name, and makes the first current.
+    pub fn set_files(&mut self, mut files: Vec<PathBuf>) {
+        files.sort_by(|a, b| by_name(&a.to_string_lossy(), &b.to_string_lossy()));
+        self.files = files;
+        self.index = 0;
+    }
+
+    /// Every loaded preset file in order.
+    pub fn files(&self) -> &[PathBuf] {
+        &self.files
+    }
+
+    /// Makes the preset at `path` current when present. True when found.
+    pub fn select_path(&mut self, path: &Path) -> bool {
+        let Some(pos) = self.files.iter().position(|p| p == path) else {
+            return false;
+        };
+        self.index = pos;
+        true
+    }
+
     /// How many presets there are.
     pub fn len(&self) -> usize {
         self.files.len()

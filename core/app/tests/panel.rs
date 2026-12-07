@@ -406,10 +406,24 @@ fn the_effects_are_pages_of_the_rack() {
     let requests = app.take_requests();
     assert!(requests.is_empty(), "the plug-in is taken: {requests:?}");
     let pages = app.effect_pages();
-    let added = pages.len() - 1;
+    assert_eq!(pages.last().map(|p| p.title.as_str()), Some("Output"));
+    let added = pages.len() - 2;
     assert_eq!(pages[added].title, "Test Gain");
     let ids: Vec<&str> = pages[added].rows.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(ids, ["on", "preset", "p.0", "p.1", "", "remove", "add"]);
+    assert_eq!(
+        ids,
+        [
+            "on",
+            "preset",
+            "p.0",
+            "p.1",
+            "",
+            "move.up",
+            "move.down",
+            "remove",
+            "add"
+        ]
+    );
     assert!(
         matches!(&pages[added].rows[1].kind, Kind::Choice { value, options }
         if value == "Custom" && options.len() == 2)
@@ -427,7 +441,7 @@ fn the_effects_are_pages_of_the_rack() {
     app.set_effect_row(added, "p.1", "1");
     assert_eq!(app.player.borrow().rack.effects()[added].values[1], 1.0);
     app.set_effect_row(added, "remove", "");
-    assert_eq!(app.effect_pages().len(), added);
+    assert_eq!(app.effect_pages().len(), added + 1);
 
     // what is not a plug-in is said so
     std::fs::write(&file, "return 5").unwrap();
@@ -436,6 +450,31 @@ fn the_effects_are_pages_of_the_rack() {
         app.take_requests().as_slice(),
         [Request::Error(_)]
     ));
+}
+
+#[test]
+fn peak_limiter_and_effect_reordering_work_from_the_effects_window() {
+    let mut app = start("effects-order-limiter");
+    app.command(command::EFFECTS);
+    app.step();
+    let pages = app.effect_pages();
+    assert_eq!(pages.last().map(|p| p.title.as_str()), Some("Output"));
+    let second_title = pages[1].title.clone();
+    let first_title = pages[0].title.clone();
+
+    app.set_effect_row(1, "move.up", "");
+    assert_eq!(app.effect_pages()[0].title, second_title);
+    assert_eq!(app.effect_pages()[1].title, first_title);
+
+    app.set_effect_row(0, "move.down", "");
+    assert_eq!(app.effect_pages()[0].title, first_title);
+    assert_eq!(app.effect_pages()[1].title, second_title);
+
+    let output_idx = app.effect_pages().len() - 1;
+    assert!(!app.effect_pages()[output_idx].lit);
+    app.set_effect_row(output_idx, "limiter", "1");
+    assert!(app.player.borrow().rack.limiter_on());
+    assert!(app.effect_pages()[output_idx].lit);
 }
 
 #[test]
@@ -506,7 +545,7 @@ fn a_plug_ins_layout_decides_its_rows() {
     app.step();
     app.step();
     app.command(command::EFFECTS);
-    let added = app.effect_pages().len();
+    let added = app.effect_pages().len() - 1;
     // a plug-in with a layout shows as it asks: a title over each group, the switch of a
     // group first in it, and what it switches dim until it is on
     let shaped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dsp/tests/plugins/shaped.lua");

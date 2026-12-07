@@ -132,6 +132,12 @@ pub mod command {
     pub const JUMP_TO_TIME: i32 = 82;
     /// Show the skins in a list, to look through and wear one.
     pub const SKIN_BROWSER: i32 = 83;
+    /// Browse and download skins from the online Winamp Skin Museum.
+    pub const SKIN_MUSEUM: i32 = 90;
+    /// Browse and select Milkdrop presets in a searchable list.
+    pub const MILKDROP_PRESETS: i32 = 91;
+    /// Import a Milkdrop preset pack (`.zip`) or standalone `.milk` file.
+    pub const IMPORT_PRESET_PACK: i32 = 92;
     /// Bookmark the first selected entry, or the song that plays.
     pub const BOOKMARK_ADD: i32 = 84;
     /// Show the bookmarks in a list, to play one or take one out.
@@ -237,6 +243,8 @@ pub enum Ask {
     Skin,
     /// A folder of Milkdrop presets.
     Presets,
+    /// A `.zip` preset pack or standalone `.milk` preset file to import.
+    PresetPack,
     /// Where to write the playlist as a web page.
     SaveHtml,
     /// An effect plug-in, to add to the rack.
@@ -248,7 +256,7 @@ pub enum Ask {
 }
 
 impl Ask {
-    const ALL: [(Ask, &'static str); 11] = [
+    const ALL: [(Ask, &'static str); 12] = [
         (Ask::OpenSongs, "open_songs"),
         (Ask::AddSongs, "add_songs"),
         (Ask::AddFolders, "add_folders"),
@@ -256,6 +264,7 @@ impl Ask {
         (Ask::SaveList, "save_list"),
         (Ask::Skin, "skin"),
         (Ask::Presets, "presets"),
+        (Ask::PresetPack, "preset_pack"),
         (Ask::SaveHtml, "save_html"),
         (Ask::Plugin, "plugin"),
         (Ask::SourcePlugin, "source_plugin"),
@@ -334,6 +343,13 @@ impl Ask {
                 false,
                 &[],
                 "A folder of Milkdrop presets (.milk files)",
+            ),
+            Ask::PresetPack => open(
+                true,
+                false,
+                false,
+                &["zip", "milk"],
+                "Import Milkdrop Preset Pack (.zip or .milk)",
             ),
             Ask::SaveList => Picker::Save {
                 ending: "m3u8",

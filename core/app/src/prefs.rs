@@ -240,6 +240,7 @@ impl App {
         vec![
             heading("Skin"),
             choice("skin", "Skin", &worn, &skin_options),
+            action("skin.museum", "Browse Skin Museum…"),
             action("skin.open", "Open Skin File…"),
             action("skins.reveal", "Show Skins Folder"),
             heading("Windows"),
@@ -278,7 +279,7 @@ impl App {
             VisMode::Scope => "scope",
             VisMode::Off => "off",
         };
-        vec![
+        let mut rows = vec![
             heading("In a classic skin"),
             choice(
                 "vis.mode",
@@ -317,12 +318,68 @@ impl App {
                 },
                 &[("Dots", "dots"), ("Lines", "lines"), ("Solid", "solid")],
             ),
+        ];
+        rows.extend(self.milkdrop_rows());
+        rows
+    }
+
+    /// The Milkdrop window's preset packs, browser, favorites, and rendering settings.
+    fn milkdrop_rows(&self) -> Vec<Row> {
+        let source = self.milkdrop_source_id();
+        let packs = self.milkdrop_packs();
+        let favorites = self.milkdrop_favorites();
+        let mut source_options: Vec<(String, String)> = packs
+            .iter()
+            .map(|p| {
+                (
+                    format!("{} ({})", p.name, p.count),
+                    format!("pack:{}", p.name),
+                )
+            })
+            .collect();
+        if !favorites.is_empty() {
+            source_options.push((
+                format!("Favorites ({})", favorites.len()),
+                "favorites".into(),
+            ));
+        }
+        if self.presets_folder().is_some() {
+            source_options.push(("Custom folder".into(), "custom".into()));
+        }
+        let source_refs: Vec<(&str, &str)> = source_options
+            .iter()
+            .map(|(label, val)| (label.as_str(), val.as_str()))
+            .collect();
+        let current_preset = self.presets.current();
+        let current_fav = current_preset.is_some_and(|p| self.is_favorite_preset(p));
+        let mut fav_row = action(
+            "milk.favorite",
+            if current_fav {
+                "Unfavorite Current Preset"
+            } else {
+                "Favorite Current Preset"
+            },
+        );
+        fav_row.off = current_preset.is_none();
+        let removable_pack = source
+            .strip_prefix("pack:")
+            .is_some_and(|name| packs.iter().any(|p| p.name == name && !p.built_in));
+        let mut rows = vec![
             heading("Milkdrop window"),
             toggle(
                 "milk.open",
                 "Show the Visualizer window",
                 self.milkdrop_shown(),
             ),
+            choice("milk.source", "Preset source", &source, &source_refs),
+            action("milk.browse", "Browse Presets…"),
+            action("milk.import", "Import Preset Pack…"),
+            fav_row,
+        ];
+        if removable_pack {
+            rows.push(action("milk.delete_pack", "Remove Selected Pack"));
+        }
+        rows.extend([
             text(
                 "Presets folder",
                 &folder(self.presets_folder()).unwrap_or_else(|| "None chosen".into()),
@@ -352,12 +409,19 @@ impl App {
                 },
                 &[("Fine", "fine"), ("Coarse, costs less", "coarse")],
             ),
-        ]
+        ]);
+        rows
     }
 
-    /// The way to the Effects window and to the listener's own plug-ins.
+    /// The way to the Effects window, the output peak limiter, and the listener's own plug-ins.
     fn effects_rows(&self) -> Vec<Row> {
+        let (limiter_on, holding_db, clipped_recently) = self.player.borrow().rack.peak_reading();
+        let status = super::effects::peak_status_text(limiter_on, holding_db, clipped_recently);
         vec![
+            heading("Output"),
+            toggle("effects.limiter", "Peak limiter (−1 dBFS)", limiter_on),
+            text("Limiter status", &status),
+            heading("Effects rack"),
             action("effects.open", "Show Effects…"),
             text(
                 "Your plug-ins",
@@ -424,6 +488,7 @@ impl App {
                     self.wear(&file);
                 }
             }
+            "skin.museum" => self.command(command::SKIN_MUSEUM),
             "skin.open" => self.command(command::OPEN_SKIN),
             "double" => self.set_zoom(if on { 2 } else { 1 }),
             "ontop" => self.set_on_top(on),
@@ -458,6 +523,11 @@ impl App {
                     self.command(command::MILKDROP_WINDOW);
                 }
             }
+            "milk.source" => self.set_milkdrop_source(value),
+            "milk.browse" => self.command(command::MILKDROP_PRESETS),
+            "milk.import" => self.command(command::IMPORT_PRESET_PACK),
+            "milk.favorite" => self.toggle_favorite_current_preset(),
+            "milk.delete_pack" => self.delete_selected_milkdrop_pack(),
             "milk.choose" => self.request(Request::Ask(Ask::Presets)),
             "milk.stay" => {
                 if let Ok(seconds) = value.parse::<f64>() {
@@ -471,6 +541,11 @@ impl App {
             "milk.mesh" => self
                 .settings
                 .set(id, Some(if value == "coarse" { "coarse" } else { "fine" })),
+            "effects.limiter" => {
+                self.load_effects();
+                self.player.borrow_mut().rack.set_limiter_on(on);
+                self.keep_effects();
+            }
             "effects.open" => self.show_effects(),
             "plugins.reveal" => {
                 if let Some(folder) = self.plugins_folder() {

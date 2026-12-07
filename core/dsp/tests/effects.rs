@@ -335,6 +335,51 @@ fn the_rack_is_left_and_put_back_and_a_control_reads_as_the_reference_says() {
     assert_eq!(leveler.plugin.params[0].readout(0.0), "OFF");
 }
 
+#[test]
+fn peak_limiter_holds_loud_peaks_and_state_keeps_chain_order() {
+    use alpaca_dsp::rack::Rack;
+    let mut rack = Rack::default();
+    add_folder(&mut rack, &folder("../resources/plugins"));
+    let mut voice = rack.connect(44_100);
+
+    // Off: hot samples pass through untouched but trigger the clip indicator.
+    let mut loud = vec![1.8f32; 2 * 512];
+    voice.run(&mut loud);
+    assert_eq!(loud[0], 1.8);
+    let (on, holding_db, clipped) = rack.peak_reading();
+    assert!(!on);
+    assert_eq!(holding_db, 0.0);
+    assert!(clipped);
+
+    // On: stereo-linked limiter holds peaks under -1 dBFS (~0.8913) and reports attenuation.
+    rack.set_limiter_on(true);
+    let mut hot = vec![2.0f32; 2 * 512];
+    voice.run(&mut hot);
+    assert!(
+        hot.iter().all(|s| s.abs() <= 0.892),
+        "peaks held under -1 dBFS: max={}",
+        hot.iter().copied().fold(0.0f32, f32::max)
+    );
+    let (on, holding_db, _) = rack.peak_reading();
+    assert!(on);
+    assert!(holding_db < -6.0, "expected >6 dB reduction: {holding_db}");
+
+    // Reordering effects and peak limiter switch round-trip through state()/restore().
+    let second_id = rack.effects()[1].plugin.info.id.clone();
+    let first_id = rack.effects()[0].plugin.info.id.clone();
+    rack.move_effect(1, 0);
+    assert_eq!(rack.effects()[0].plugin.info.id, second_id);
+    assert_eq!(rack.effects()[1].plugin.info.id, first_id);
+    let saved = rack.state();
+
+    let mut restored = Rack::default();
+    add_folder(&mut restored, &folder("../resources/plugins"));
+    restored.restore(&saved);
+    assert!(restored.limiter_on());
+    assert_eq!(restored.effects()[0].plugin.info.id, second_id);
+    assert_eq!(restored.effects()[1].plugin.info.id, first_id);
+}
+
 /// A plug-in that uses every primitive but the feedback pair, with a filter that follows an
 /// oscillator and a delay line read 20 and 25.5 frames back; `BODY` is one channel's output.
 const EVERY_PRIMITIVE: &str = r#"plugin { id = "t.every", name = "Every", version = "1" }

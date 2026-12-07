@@ -9,6 +9,9 @@
 //! allocated or freed there. Switching an effect fades it in or out over the dry signal, so a
 //! switch never clicks.
 
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::Arc;
+
 use crate::graph::Engine;
 use crate::lua::{Kind, Plugin};
 
@@ -18,6 +21,31 @@ const FADE_MS: f32 = 20.0;
 const COMMANDS: usize = 1024;
 /// Samples run through an effect at once, left and right in turn: 256 frames.
 const PART: usize = 512;
+/// Output peak limiter ceiling: -1 dBFS (`10^(-1/20)`).
+const LIMITER_CEILING: f32 = 0.891_250_9;
+/// Line prefix storing the output peak limiter switch in [`Rack::state`].
+const LIMITER_LINE: &str = "#limiter";
+
+/// Lock-free peak-limiter state and live telemetry shared between [`Rack`] and [`RackVoice`].
+struct LimiterShared {
+    on: AtomicBool,
+    holding_db_bits: AtomicU32,
+    sample_rate: AtomicU32,
+    frames_processed: AtomicU64,
+    clipped_at_frame: AtomicU64,
+}
+
+impl Default for LimiterShared {
+    fn default() -> Self {
+        Self {
+            on: AtomicBool::new(false),
+            holding_db_bits: AtomicU32::new(0.0f32.to_bits()),
+            sample_rate: AtomicU32::new(44_100),
+            frames_processed: AtomicU64::new(0),
+            clipped_at_frame: AtomicU64::new(0),
+        }
+    }
+}
 
 /// One effect in the rack.
 #[derive(Debug, Clone)]
@@ -70,6 +98,9 @@ pub struct RackVoice {
     commands: rtrb::Consumer<Command>,
     done: rtrb::Producer<Box<Chain>>,
     chain: Option<Box<Chain>>,
+    limiter: Arc<LimiterShared>,
+    limiter_gain: f32,
+    sample_rate: u32,
 }
 
 impl RackVoice {
@@ -81,6 +112,9 @@ impl RackVoice {
             commands,
             done,
             chain: None,
+            limiter: Arc::new(LimiterShared::default()),
+            limiter_gain: 1.0,
+            sample_rate: 44_100,
         }
     }
 
@@ -119,41 +153,46 @@ impl RackVoice {
                 }
             }
         }
-        let Some(chain) = &mut self.chain else {
-            return;
-        };
-        let fade = chain.fade;
-        for stage in &mut chain.stages {
-            if !stage.on && stage.mix == 0.0 {
-                continue;
-            }
-            let target = if stage.on { 1.0 } else { 0.0 };
-            for part in samples.chunks_mut(PART) {
-                let even = part.len() / 2 * 2;
-                let part = &mut part[..even];
-                if stage.mix == 1.0 && target == 1.0 {
-                    stage.engine.run(part);
+        if let Some(chain) = &mut self.chain {
+            let fade = chain.fade;
+            for stage in &mut chain.stages {
+                if !stage.on && stage.mix == 0.0 {
                     continue;
                 }
-                // fading: what came in is mixed with what the effect made, frame by frame
-                let mut dry = [0.0f32; PART];
-                dry[..part.len()].copy_from_slice(part);
-                stage.engine.run(part);
-                for (frame, dry) in part.chunks_exact_mut(2).zip(dry.chunks_exact(2)) {
-                    if stage.mix != target {
-                        stage.mix = if stage.on {
-                            (stage.mix + fade).min(1.0)
-                        } else {
-                            (stage.mix - fade).max(0.0)
-                        };
+                let target = if stage.on { 1.0 } else { 0.0 };
+                for part in samples.chunks_mut(PART) {
+                    let even = part.len() / 2 * 2;
+                    let part = &mut part[..even];
+                    if stage.mix == 1.0 && target == 1.0 {
+                        stage.engine.run(part);
+                        continue;
                     }
-                    if stage.mix < 1.0 {
-                        frame[0] = dry[0] + (frame[0] - dry[0]) * stage.mix;
-                        frame[1] = dry[1] + (frame[1] - dry[1]) * stage.mix;
+                    // fading: what came in is mixed with what the effect made, frame by frame
+                    let mut dry = [0.0f32; PART];
+                    dry[..part.len()].copy_from_slice(part);
+                    stage.engine.run(part);
+                    for (frame, dry) in part.chunks_exact_mut(2).zip(dry.chunks_exact(2)) {
+                        if stage.mix != target {
+                            stage.mix = if stage.on {
+                                (stage.mix + fade).min(1.0)
+                            } else {
+                                (stage.mix - fade).max(0.0)
+                            };
+                        }
+                        if stage.mix < 1.0 {
+                            frame[0] = dry[0] + (frame[0] - dry[0]) * stage.mix;
+                            frame[1] = dry[1] + (frame[1] - dry[1]) * stage.mix;
+                        }
                     }
                 }
             }
         }
+        apply_output_limiter(
+            samples,
+            &mut self.limiter_gain,
+            self.sample_rate,
+            &self.limiter,
+        );
     }
 
     fn stage(&mut self, effect: usize) -> Option<&mut Stage> {
@@ -177,6 +216,7 @@ struct Link {
 pub struct Rack {
     effects: Vec<Effect>,
     link: Option<Link>,
+    limiter: Arc<LimiterShared>,
     /// Set when a change did not fit in the ring: the audio thread's chain is behind, and a
     /// new one is built as soon as there is room.
     behind: bool,
@@ -186,6 +226,35 @@ impl Rack {
     /// The effects, in the order the audio passes through them.
     pub fn effects(&self) -> &[Effect] {
         &self.effects
+    }
+
+    /// Whether the output peak limiter (-1 dBFS ceiling) is enabled.
+    pub fn limiter_on(&self) -> bool {
+        self.limiter.on.load(Ordering::Acquire)
+    }
+
+    /// Enables or disables the output peak limiter (-1 dBFS ceiling).
+    pub fn set_limiter_on(&mut self, on: bool) {
+        self.limiter.on.store(on, Ordering::Release);
+        if !on {
+            self.limiter
+                .holding_db_bits
+                .store(0.0f32.to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    /// Returns `(limiter_on, holding_db, clipped_recently)` for the live output readout.
+    ///
+    /// `holding_db` is `<= 0.0` (gain reduction in dB while limiting), and `clipped_recently`
+    /// is true when any output sample exceeded full scale within the last 2 seconds.
+    pub fn peak_reading(&self) -> (bool, f32, bool) {
+        let on = self.limiter.on.load(Ordering::Acquire);
+        let holding_db = f32::from_bits(self.limiter.holding_db_bits.load(Ordering::Relaxed));
+        let sr = u64::from(self.limiter.sample_rate.load(Ordering::Relaxed).max(8_000));
+        let frames = self.limiter.frames_processed.load(Ordering::Relaxed);
+        let clipped_at = self.limiter.clipped_at_frame.load(Ordering::Relaxed);
+        let clipped_recently = clipped_at > 0 && frames.saturating_sub(clipped_at) < sr * 2;
+        (on, if on { holding_db } else { 0.0 }, clipped_recently)
     }
 
     /// Adds a plug-in from its source, off and at its defaults; its place in the rack. A
@@ -224,10 +293,12 @@ impl Rack {
         Ok(at)
     }
 
-    /// Which effects are on and where their controls stand, as text for the next run: a line
-    /// for each effect, its id, 1 or 0 for on, and its controls as `id=value`, with tabs between.
+    /// Which effects are on, in what order they sit, where their controls stand, and whether
+    /// the output peak limiter is on, as text for the next run: a line for each effect, its id,
+    /// 1 or 0 for on, and its controls as `id=value`, with tabs between.
     pub fn state(&self) -> String {
-        self.effects
+        let mut out: String = self
+            .effects
             .iter()
             .map(|effect| {
                 let values: Vec<String> = effect
@@ -244,20 +315,43 @@ impl Rack {
                     values.join("\t")
                 )
             })
-            .collect()
+            .collect();
+        if self.limiter_on() {
+            out.push_str(&format!("{LIMITER_LINE}\t1\n"));
+        }
+        out
     }
 
-    /// Puts back what [`Rack::state`] gave, for the effects that are in the rack: a control
-    /// the text does not name stays where it is, and one the plug-in no longer has is ignored.
+    /// Puts back what [`Rack::state`] gave, for the effects that are in the rack: restores
+    /// their chain order, which ones are on, where their controls stand, and the output peak
+    /// limiter. A control the text does not name stays where it is, and one the plug-in no
+    /// longer has is ignored.
     pub fn restore(&mut self, state: &str) {
+        let mut target_pos = 0usize;
+        let mut reordered = false;
         for line in state.lines() {
             let mut parts = line.split('\t');
             let (Some(id), Some(on)) = (parts.next(), parts.next()) else {
                 continue;
             };
-            let Some(index) = self.effects.iter().position(|e| e.plugin.info.id == id) else {
+            if id == LIMITER_LINE {
+                self.set_limiter_on(on == "1");
+                continue;
+            }
+            let Some(found) = self.effects[target_pos..]
+                .iter()
+                .position(|e| e.plugin.info.id == id)
+                .map(|rel| target_pos + rel)
+            else {
                 continue;
             };
+            if found != target_pos {
+                let effect = self.effects.remove(found);
+                self.effects.insert(target_pos, effect);
+                reordered = true;
+            }
+            let index = target_pos;
+            target_pos += 1;
             for part in parts {
                 let Some((param, value)) = part.split_once('=') else {
                     continue;
@@ -273,6 +367,9 @@ impl Rack {
             }
             self.send(Command::Settle { effect: index });
             self.set_on(index, on == "1");
+        }
+        if reordered {
+            self.rebuild();
         }
     }
 
@@ -386,6 +483,9 @@ impl Rack {
             commands: incoming,
             done,
             chain: None,
+            limiter: Arc::clone(&self.limiter),
+            limiter_gain: 1.0,
+            sample_rate: sample_rate.max(8_000),
         }
     }
 
@@ -440,5 +540,71 @@ impl Rack {
                 self.behind = true;
             }
         }
+    }
+}
+
+/// Applies the optional stereo-linked -1 dBFS output peak limiter and updates peak telemetry.
+fn apply_output_limiter(
+    samples: &mut [f32],
+    gain: &mut f32,
+    sample_rate: u32,
+    shared: &LimiterShared,
+) {
+    let limiter = shared.on.load(Ordering::Relaxed);
+    let sr = sample_rate.max(8_000) as f32;
+    let release = (-1.0 / (0.060 * sr)).exp();
+    let mut min_gain = 1.0f32;
+    let mut clipped = false;
+
+    for frame in samples.chunks_exact_mut(2) {
+        let peak = frame[0].abs().max(frame[1].abs());
+        if limiter {
+            let target = if peak > LIMITER_CEILING {
+                LIMITER_CEILING / peak
+            } else {
+                1.0
+            };
+            if target < *gain {
+                *gain = target;
+            } else {
+                *gain = 1.0 - release * (1.0 - *gain);
+            }
+            if *gain < min_gain {
+                min_gain = *gain;
+            }
+            frame[0] *= *gain;
+            frame[1] *= *gain;
+            if frame[0].abs() > 1.0 || frame[1].abs() > 1.0 {
+                clipped = true;
+                frame[0] = frame[0].clamp(-1.0, 1.0);
+                frame[1] = frame[1].clamp(-1.0, 1.0);
+            }
+        } else {
+            *gain = 1.0;
+            if peak > 1.0 {
+                clipped = true;
+            }
+        }
+    }
+
+    let holding_db = if limiter && min_gain < 0.999 {
+        20.0 * min_gain.log10()
+    } else {
+        0.0
+    };
+    shared
+        .holding_db_bits
+        .store(holding_db.to_bits(), Ordering::Relaxed);
+    shared
+        .sample_rate
+        .store(sample_rate.max(8_000), Ordering::Relaxed);
+    let now_frame = shared
+        .frames_processed
+        .fetch_add((samples.len() / 2) as u64, Ordering::Relaxed)
+        + (samples.len() / 2) as u64;
+    if clipped {
+        shared
+            .clipped_at_frame
+            .store(now_frame.max(1), Ordering::Relaxed);
     }
 }

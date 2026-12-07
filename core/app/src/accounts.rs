@@ -67,6 +67,24 @@ pub(super) enum News {
     UpdateCheck(Result<Option<String>, String>),
     /// An app version check against `alpaca.fm/update.json` finished.
     AppUpdate(super::update::Status),
+    /// A Winamp Skin Museum browse or search request finished.
+    MuseumPage {
+        /// Monotonic request sequence so stale responses are ignored.
+        seq: u64,
+        /// Whether items append to the current list instead of replacing it.
+        append: bool,
+        /// Query string that produced this page.
+        query: String,
+        /// Fetched page or error text.
+        result: Result<super::skin_museum::MuseumPage, String>,
+    },
+    /// A Winamp Skin Museum `.wsz` download finished.
+    MuseumInstalled {
+        /// Display name of the skin.
+        name: String,
+        /// Saved path in the desktop Skins folder, or error text.
+        result: Result<std::path::PathBuf, String>,
+    },
     /// The source broke while it was asked: nothing is known of how it ended.
     Broke,
 }
@@ -517,39 +535,47 @@ impl App {
                         }
                     }
                 }
-                News::Installed(done) => match done {
-                    Ok(installed) => {
-                        let note = match installed.tag {
-                            Some(tag) => format!("Installed {} ({tag})", installed.name),
-                            None => format!("Installed {}", installed.name),
-                        };
-                        self.accounts.install_note = Some(note);
-                        self.reload_sources();
-                        self.signed(None);
-                    }
-                    Err(why) => {
-                        self.accounts.install_note = Some(why);
-                    }
-                },
-                News::UpdateCheck(done) => match done {
-                    Ok(Some(tag)) => {
-                        self.accounts
-                            .said
-                            .insert(id, format!("Update available: {tag}"));
-                    }
-                    Ok(None) => {
-                        self.accounts.said.insert(id, "Up to date".into());
-                    }
-                    Err(why) => {
-                        self.accounts.said.insert(id, why);
-                    }
-                },
-                News::AppUpdate(status) => {
-                    self.accounts.app_update = status;
+                News::Installed(done) => self.finish_plugin_install(done),
+                News::UpdateCheck(done) => self.finish_update_check(id, done),
+                News::AppUpdate(status) => self.accounts.app_update = status,
+                News::MuseumPage {
+                    seq,
+                    append,
+                    query,
+                    result,
+                } => self.finish_museum_page(seq, append, query, result),
+                News::MuseumInstalled { name, result } => {
+                    self.finish_museum_install(&name, result);
                 }
             }
             self.accounts.busy = self.accounts.busy.saturating_sub(1);
         }
+    }
+
+    fn finish_plugin_install(&mut self, done: Result<super::install::Installed, String>) {
+        match done {
+            Ok(installed) => {
+                let note = match installed.tag {
+                    Some(tag) => format!("Installed {} ({tag})", installed.name),
+                    None => format!("Installed {}", installed.name),
+                };
+                self.accounts.install_note = Some(note);
+                self.reload_sources();
+                self.signed(None);
+            }
+            Err(why) => {
+                self.accounts.install_note = Some(why);
+            }
+        }
+    }
+
+    fn finish_update_check(&mut self, id: String, done: Result<Option<String>, String>) {
+        let text = match done {
+            Ok(Some(tag)) => format!("Update available: {tag}"),
+            Ok(None) => "Up to date".into(),
+            Err(why) => why,
+        };
+        self.accounts.said.insert(id, text);
     }
 
     /// Somebody signed in to a source, or out of the source `left`: what the library's

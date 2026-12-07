@@ -31,9 +31,10 @@ impl App {
             TIME_REMAINING, VISUALIZER, VIS_ANALYZER, VIS_OFF, VIS_SCOPE,
         };
         use super::command::{
-            BACK_5, BOOKMARKS_EDIT, BOOKMARK_ADD, END_OF_LIST, EQUALIZER, FORWARD_5, JUMP_TO_FILE,
-            JUMP_TO_TIME, LIBRARY, PLAYLIST_EDITOR, SKIN_BROWSER, START_OF_LIST,
-            STOP_AFTER_CURRENT, STOP_FADE, TIME_TOGGLE, TRACKS_BACK, TRACKS_FORWARD,
+            BACK_5, BOOKMARKS_EDIT, BOOKMARK_ADD, END_OF_LIST, EQUALIZER, FORWARD_5,
+            IMPORT_PRESET_PACK, JUMP_TO_FILE, JUMP_TO_TIME, LIBRARY, MILKDROP_PRESETS,
+            PLAYLIST_EDITOR, SKIN_BROWSER, SKIN_MUSEUM, START_OF_LIST, STOP_AFTER_CURRENT,
+            STOP_FADE, TIME_TOGGLE, TRACKS_BACK, TRACKS_FORWARD,
         };
         let skins = SKIN..SKIN + super::command::SKINS as i32;
         let sources =
@@ -54,6 +55,9 @@ impl App {
             JUMP_TO_FILE => self.ask(Asked::JumpToFile),
             JUMP_TO_TIME => self.ask(Asked::JumpToTime),
             SKIN_BROWSER => self.ask(Asked::Skin),
+            SKIN_MUSEUM => self.ask(Asked::SkinMuseum),
+            MILKDROP_PRESETS => self.ask(Asked::MilkdropPresets),
+            IMPORT_PRESET_PACK => self.request(Request::Ask(Ask::PresetPack)),
             BOOKMARK_ADD => self.bookmark_current(),
             BOOKMARKS_EDIT => self.ask(Asked::Bookmarks),
             OPEN_SKIN => self.request(Request::Ask(Ask::Skin)),
@@ -300,7 +304,11 @@ impl App {
             Ask::LibraryFolders => self.add_library_folders(answer),
             Ask::Presets => {
                 self.settings.set("presets", Some(first));
+                self.settings.set("milk.source", Some("custom"));
                 self.presets_picked(Path::new(first));
+            }
+            Ask::PresetPack => {
+                self.import_milkdrop_pack(Path::new(first));
             }
         }
     }

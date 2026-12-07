@@ -981,6 +981,20 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-07, shipped M3 desktop parity (macOS & Windows effects peak limiter & chain reordering,
+  online Winamp Skin Museum browser, and Milkdrop starter packs & preset manager): added a
+  lock-free stereo-linked `-1 dBFS` output peak limiter with live gain-reduction and clip telemetry
+  to `alpaca-dsp` (`Rack`/`RackVoice`), preserving both effect order and limiter state across
+  `Rack::state`/`Rack::restore`; added an Output peak-limiter page and Move Up / Move Down
+  reordering controls to the desktop Effects window and Preferences (`core/app/src/effects.rs`,
+  `prefs.rs`); added an off-main-thread Winamp Skin Museum browser (`core/app/src/skin_museum.rs`,
+  `dialogs.rs`, Skins menu, Preferences > Look) supporting live search, golden-ratio catalog
+  shuffle, pagination, and one-click `.wsz` download + immediate skin wear into `Skins/`; and
+  added managed Milkdrop preset packs (`core/app/src/milkdrop_packs.rs`, `visualizer.rs`,
+  `dialogs.rs`) that auto-seed the 6 built-in Alpaca Starter presets out-of-the-box, import `.zip`
+  preset packs (with zip-slip protection) and standalone `.milk` files, star favorites (`f` /
+  `Ctrl+F`), and browse presets in a searchable dialog.
+
 - 2026-12-07, shipped M2 Windows parity (single-instance file forwarding, installer, and file
   associations): added per-user local named-pipe IPC (`apps/desktop/src/present/windows_ipc.rs`)
   so double-clicking associated audio, playlist, skin, Milkdrop, or Lua plugin files forwards paths
