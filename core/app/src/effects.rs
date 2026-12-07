@@ -126,24 +126,70 @@ impl App {
 /// How many places a slider of the Effects window has between a control's least and most.
 const SLIDER_STEPS: i32 = 200;
 
+/// Formats the live peak limiter status line shared by Effects and Preferences.
+pub(super) fn peak_status_text(
+    limiter_on: bool,
+    holding_db: f32,
+    clipped_recently: bool,
+) -> String {
+    if limiter_on {
+        if holding_db < -0.1 {
+            format!("Limiting ({holding_db:.1} dB)")
+        } else {
+            "Active (−1 dBFS ceiling)".into()
+        }
+    } else if clipped_recently {
+        "Clipping (> 0 dBFS)".into()
+    } else {
+        "Off".into()
+    }
+}
+
 impl App {
     /// The rack as pages of rows, a page for each effect: whether it is on, its presets, its
-    /// controls, who made it, and the plug-ins added or taken out. With no effect there is
-    /// one page to add the first from.
+    /// controls, chain order, who made it, and the plug-ins added or taken out, followed by an
+    /// Output page for the peak limiter. With no effect there is one page to add the first from
+    /// and the Output page.
     pub fn effect_pages(&self) -> Vec<Page> {
         let add = || row("add", "Add Plug-in…", Kind::Action);
         let player = self.player.borrow();
         let effects = player.rack.effects();
+        let (limiter_on, holding_db, clipped_recently) = player.rack.peak_reading();
+        let mut limiter_row = row(
+            "limiter",
+            "Peak limiter (−1 dBFS)",
+            Kind::Toggle(limiter_on),
+        );
+        limiter_row.help =
+            "Holds output peaks below −1 dBFS so boosts and effects never clip.".into();
+        let output_page = Page {
+            title: "Output".into(),
+            lit: limiter_on,
+            rows: vec![
+                row("", "Peak Limiter", Kind::Heading),
+                limiter_row,
+                row(
+                    "",
+                    "Status",
+                    Kind::Text(peak_status_text(limiter_on, holding_db, clipped_recently)),
+                ),
+            ],
+        };
         if effects.is_empty() {
-            return vec![Page {
-                title: "Effects".into(),
-                lit: false,
-                rows: vec![row("", "Plug-ins", Kind::Text("None yet".into())), add()],
-            }];
+            return vec![
+                Page {
+                    title: "Effects".into(),
+                    lit: false,
+                    rows: vec![row("", "Plug-ins", Kind::Text("None yet".into())), add()],
+                },
+                output_page,
+            ];
         }
-        effects
+        let count = effects.len();
+        let mut pages: Vec<Page> = effects
             .iter()
-            .map(|effect| {
+            .enumerate()
+            .map(|(index, effect)| {
                 let info = &effect.plugin.info;
                 let mut rows = vec![row("on", "On", Kind::Toggle(effect.on))];
                 let presets = &effect.plugin.presets;
@@ -185,6 +231,16 @@ impl App {
                 if !by.is_empty() {
                     rows.push(row("", "By", Kind::Text(by)));
                 }
+                if count > 1 {
+                    let mut up = row("move.up", "Move Up", Kind::Action);
+                    up.off = index == 0;
+                    up.help = "Moves this effect earlier in the signal chain.".into();
+                    let mut down = row("move.down", "Move Down", Kind::Action);
+                    down.off = index + 1 >= count;
+                    down.help = "Moves this effect later in the signal chain.".into();
+                    rows.push(up);
+                    rows.push(down);
+                }
                 if self.own.contains(&info.id) {
                     rows.push(row("remove", "Remove Plug-in", Kind::Action));
                 }
@@ -195,7 +251,9 @@ impl App {
                     rows,
                 }
             })
-            .collect()
+            .collect();
+        pages.push(output_page);
+        pages
     }
 
     /// Sets the row `id` of the Effects' page `effect`, an effect by its place in the rack,
@@ -204,6 +262,45 @@ impl App {
         match id {
             "add" => self.request(Request::Ask(Ask::Plugin)),
             "remove" => self.remove_plugin(effect),
+            "limiter" => {
+                self.load_effects();
+                self.player.borrow_mut().rack.set_limiter_on(value == "1");
+                self.keep_effects();
+            }
+            "move.up" => {
+                let target = effect.checked_sub(1);
+                if let Some(target) = target {
+                    let moved = {
+                        let mut player = self.player.borrow_mut();
+                        if effect < player.rack.effects().len() {
+                            player.rack.move_effect(effect, target);
+                            true
+                        } else {
+                            false
+                        }
+                    };
+                    if moved {
+                        self.keep_effects();
+                        self.show_effect_page(target);
+                    }
+                }
+            }
+            "move.down" => {
+                let target = effect + 1;
+                let moved = {
+                    let mut player = self.player.borrow_mut();
+                    if target < player.rack.effects().len() {
+                        player.rack.move_effect(effect, target);
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if moved {
+                    self.keep_effects();
+                    self.show_effect_page(target);
+                }
+            }
             "on" => self.player.borrow_mut().rack.set_on(effect, value == "1"),
             "preset" => {
                 if let Ok(preset) = value.parse() {

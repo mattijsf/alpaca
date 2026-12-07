@@ -287,6 +287,7 @@ impl App {
         m.end();
         m.sub("Skins");
         m.item(command::SKIN_BROWSER, "Skin Browser…", "", false);
+        m.item(command::SKIN_MUSEUM, "Skin Museum…", "", false);
         m.separator();
         self.skin_items(m);
         m.end();
@@ -370,6 +371,7 @@ impl App {
         m.sub("Skins");
         m.item(command::OPEN_SKIN, "Load skin...", "", false);
         m.item(command::SKIN_BROWSER, "Skin browser...", "alt+s", false);
+        m.item(command::SKIN_MUSEUM, "Skin museum...", "", false);
         m.separator();
         self.skin_items(m);
         m.end();
@@ -448,6 +450,7 @@ impl App {
         m.sub("Skins");
         m.item(command::OPEN_SKIN, "Load skin...", "", false);
         m.item(command::SKIN_BROWSER, "Skin browser...", "alt+s", false);
+        m.item(command::SKIN_MUSEUM, "Skin museum...", "", false);
         m.separator();
         self.skin_items(m);
         m.end();
@@ -619,6 +622,18 @@ impl App {
             "Random Presets",
             "",
             self.vis_random(),
+        );
+        m.item(
+            command::MILKDROP_PRESETS,
+            "Browse Milkdrop presets...",
+            "",
+            false,
+        );
+        m.item(
+            command::IMPORT_PRESET_PACK,
+            "Import preset pack...",
+            "",
+            false,
         );
         m.item(
             command::CHOOSE_PRESETS,
