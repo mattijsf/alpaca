@@ -981,6 +981,16 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-07, shipped M2 Windows parity (single-instance file forwarding, installer, and file
+  associations): added per-user local named-pipe IPC (`apps/desktop/src/present/windows_ipc.rs`)
+  so double-clicking associated audio, playlist, skin, Milkdrop, or Lua plugin files forwards paths
+  to the running `alpaca.exe` instance and focuses its window (while bypassing `--dump`/`--bench`
+  CLI runs); added Inno Setup installer (`apps/desktop/windows/alpaca.iss`) and zero-dependency
+  PowerShell installer/uninstaller (`apps/desktop/windows/install.ps1`, `uninstall.ps1`) bundled by
+  `tools/package.sh windows`, registering Start Menu shortcuts, App Paths, Default Apps capabilities,
+  and `.mp3`/`.flac`/`.ogg`/`.wav`/`.m4a`/`.aac`/`.opus`/`.m3u`/`.m3u8`/`.pls`/`.wsz`/`.wal`/`.milk`/`.lua`
+  file associations; and added `PROD=1` (`--no-default-features`) support to `tools/build-windows.sh`.
+
 - 2026-12-07, shipped M1 iOS daily-driver parity: enabled portrait/landscape/iPad orientations in
   `apps/ios/project.yml`, 2-column landscape phone layout & iPad free-windows presentation in
   `core/mobile/src/skin_host.rs` and `AlpacaSkinPlayerScreen.kt` (with horizontal safe-area insets);

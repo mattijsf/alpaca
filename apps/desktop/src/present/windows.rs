@@ -67,13 +67,21 @@ pub(crate) fn size(w: i32, h: i32) -> Size {
 /// What is set before the app starts: nothing here.
 pub(crate) fn prepare() {}
 
-/// Files the system asks a running app to open: on this system they come on the command
-/// line of a new start.
-pub(crate) fn accept_files(_opened: Box<dyn Fn()>) {}
+/// If another Alpaca instance is already running for this user, forwards `args` over a local
+/// named pipe and returns `true` so this process exits immediately.
+pub(crate) fn handoff(args: &[String]) -> bool {
+    super::windows_ipc::handoff(args)
+}
 
-/// The files the system asked the app to open since the last call: none here.
+/// Starts listening on the single-instance named pipe so Explorer file opens reach the running
+/// Alpaca instance.
+pub(crate) fn accept_files(opened: Box<dyn Fn() + Send>) {
+    super::windows_ipc::accept_files(opened);
+}
+
+/// The files forwarded from another Alpaca instance since the last call.
 pub(crate) fn take_opened() -> Vec<String> {
-    Vec::new()
+    super::windows_ipc::take_opened()
 }
 
 /// The menu bar: this system has none for the player, whose menus are popups.
