@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alpaca_dsp::lua::{Kind as ParamKind, Widget as UiWidget};
 use alpaca_player::{Entry, Player, Status as PlayerStatus, EQ_PRESETS, REQUEST_OPEN_FILES};
@@ -1883,6 +1883,8 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
     })
     .ok();
 
+    let mut taps = TapTracker::default();
+
     while let Ok(cmd) = rx.recv() {
         match cmd {
             Cmd::SetViewport(w, h) => {
@@ -1912,8 +1914,12 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
                 }
             }
             Cmd::PointerDown(x, y) => {
+                let (touch, is_double) = taps.press(x, y);
                 if let Some(s) = skin.as_mut() {
-                    s.runtime.pointer_down(x, y, 1);
+                    s.runtime.pointer_down(x, y, touch);
+                    if is_double {
+                        s.runtime.double_tap(x, y, touch);
+                    }
                     s.refresh();
                 }
             }
@@ -1979,6 +1985,29 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
                 }
             }
         }
+    }
+}
+
+#[derive(Default)]
+struct TapTracker {
+    touch_seq: i32,
+    last_press: Option<(Instant, i32, i32)>,
+}
+
+impl TapTracker {
+    const WINDOW: Duration = Duration::from_millis(450);
+    const SLOP: i32 = 12;
+
+    fn press(&mut self, x: i32, y: i32) -> (i32, bool) {
+        self.touch_seq = self.touch_seq.wrapping_add(1);
+        let now = Instant::now();
+        let is_double = self.last_press.is_some_and(|(when, px, py)| {
+            now.saturating_duration_since(when) <= Self::WINDOW
+                && (px - x).abs() <= Self::SLOP
+                && (py - y).abs() <= Self::SLOP
+        });
+        self.last_press = if is_double { None } else { Some((now, x, y)) };
+        (self.touch_seq, is_double)
     }
 }
 
