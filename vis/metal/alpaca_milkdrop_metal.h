@@ -10,6 +10,14 @@
 extern "C" {
 #endif
 
+/// Callback signature matching `alpaca_milkdrop_compile_glsl` / `alpaca_milkdrop_free_string`.
+typedef char* (*AlpacaGlslCompileFn)(const char* vert_glsl, const char* frag_glsl);
+typedef void (*AlpacaGlslFreeFn)(char* ptr);
+
+/// Registers the GLSL-to-MSL compiler callback used by `glLinkProgram` (used on macOS where
+/// `libprojectM-4.dylib` is dynamically loaded by `apps/desktop`).
+void alpaca_metal_set_glsl_compiler(AlpacaGlslCompileFn compile_fn, AlpacaGlslFreeFn free_fn);
+
 /// Initializes the Metal GL-67 context with an `id<MTLDevice>` (bridged as `void*`).
 void alpaca_metal_set_device(void* mtl_device);
 

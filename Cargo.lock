@@ -84,6 +84,7 @@ name = "alpaca-desktop"
 version = "0.1.0"
 dependencies = [
  "alpaca-app",
+ "alpaca-milkdrop-shader",
  "alpaca-player",
  "block2 0.6.2",
  "glutin",
@@ -98,6 +99,7 @@ dependencies = [
  "objc2-io-surface",
  "objc2-media-player",
  "objc2-quartz-core 0.3.2",
+ "serde_json",
  "softbuffer",
  "souvlaki",
  "windows-sys 0.59.0",
