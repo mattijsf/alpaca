@@ -981,6 +981,11 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-07, added double-tap detection (`450 ms`, `12` layout-px slop, monotonic touch ID) in
+  `core/mobile/src/skin_host.rs` forwarding `s.runtime.double_tap(x, y, touch)` to `walkit` so
+  double-tapping a Playlist Editor row starts playing that track (and double-tapping a title bar
+  shades/unshades the window), verified live on the iOS Simulator.
+
 - 2026-12-07, fixed mobile visualizer volume independence, About screen transitions, EQ Presets
   Android parity, and `SettingValueVm` JSON decoding: upgraded `alpaca-player`'s lock-free
   pre-volume `Tap` to stereo (`since_stereo`) and switched `core/mobile/src/audio_out.rs` to
