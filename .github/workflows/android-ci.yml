@@ -2,7 +2,7 @@ name: Android CI
 
 # Manual-only to keep Actions minutes near zero — the lefthook pre-push gate
 # runs the same checks locally on every push. Trigger occasionally via the
-# Actions tab ("Run workflow") or: gh workflow run ci.yml
+# Actions tab ("Run workflow") or: gh workflow run android-ci.yml
 on:
   workflow_dispatch:
 

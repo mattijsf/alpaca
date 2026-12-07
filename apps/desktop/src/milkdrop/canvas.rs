@@ -27,6 +27,10 @@ use crate::present;
 
 /// The OpenGL version the engine needs at least.
 const NEEDED: (u32, u32) = (3, 3);
+/// `GL_VENDOR`.
+const VENDOR: u32 = 0x1F00;
+/// `GL_RENDERER`.
+const RENDERER: u32 = 0x1F01;
 /// `GL_VERSION`.
 const VERSION: u32 = 0x1F02;
 /// `GL_BGRA`: blue first, which read as one number is `0xAARRGGBB`.
@@ -83,9 +87,13 @@ impl Canvas {
             ))))
             .with_profile(GlProfile::Core)
             .build(Some(handle));
-        // the window the handle names is alive, and outlives the context: see the fields
-        let context =
-            unsafe { config.display().create_context(&config, &wanted) }.map_err(|e| wrong(&e))?;
+        let fallback = ContextAttributesBuilder::new().build(Some(handle));
+        // The window the handle names is alive and outlives the context (see field order).
+        // Try OpenGL 3.3 Core first; fall back to default context creation on drivers that
+        // reject explicit Core profile requests, then verify GL_VERSION >= 3.3 below.
+        let context = unsafe { config.display().create_context(&config, &wanted) }
+            .or_else(|_| unsafe { config.display().create_context(&config, &fallback) })
+            .map_err(|e| with_platform_hint(&wrong(&e)))?;
         let surface = surface(&window, &config)?;
         let context = context.make_current(&surface).map_err(|e| wrong(&e))?;
         let canvas = Canvas {
@@ -97,11 +105,16 @@ impl Canvas {
         canvas.settle();
         match canvas.version() {
             Some(version) if version >= NEEDED => Ok(canvas),
-            Some((major, minor)) => Err(format!(
-                "this system's OpenGL is version {major}.{minor}, and Milkdrop needs {}.{}",
-                NEEDED.0, NEEDED.1
-            )),
-            None => Err("this system's OpenGL does not say which version it is".into()),
+            Some((major, minor)) => Err(with_platform_hint(&format!(
+                "this system's OpenGL is version {major}.{minor}{} and Milkdrop needs {}.{}",
+                canvas.driver_tag(),
+                NEEDED.0,
+                NEEDED.1
+            ))),
+            None => Err(with_platform_hint(&format!(
+                "this system's OpenGL{} does not say which version it is",
+                canvas.driver_tag()
+            ))),
         }
     }
 
@@ -137,9 +150,8 @@ impl Canvas {
         self.fit();
     }
 
-    /// The version of OpenGL the context has, which can be older than the one asked for
-    /// where a system has no driver for its graphics card: major and minor.
-    fn version(&self) -> Option<(u32, u32)> {
+    /// Reads an OpenGL info string (`GL_VENDOR`, `GL_RENDERER`, `GL_VERSION`).
+    fn gl_string(&self, name: u32) -> Option<String> {
         let get = self.config.display().get_proc_address(c"glGetString");
         if get.is_null() {
             return None;
@@ -147,15 +159,31 @@ impl Canvas {
         // the address is OpenGL's function of that name, which gives text that stays
         let text = unsafe {
             let get: GetString = std::mem::transmute(get);
-            let text = get(VERSION);
+            let text = get(name);
             if text.is_null() {
                 return None;
             }
-            CStr::from_ptr(text).to_string_lossy()
+            CStr::from_ptr(text).to_string_lossy().into_owned()
         };
-        // "4.1 Metal - 89.4", "1.1.0", "3.3.0 NVIDIA 550.54"
-        let mut numbers = text.split(['.', ' ']).map(str::parse::<u32>);
-        Some((numbers.next()?.ok()?, numbers.next()?.ok()?))
+        let trimmed = text.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    }
+
+    /// Short parenthesized driver identifier (`" (Vendor / Renderer)"`) for diagnostics.
+    fn driver_tag(&self) -> String {
+        match (self.gl_string(VENDOR), self.gl_string(RENDERER)) {
+            (Some(v), Some(r)) => format!(" ({v} / {r}),"),
+            (Some(v), None) => format!(" ({v}),"),
+            (None, Some(r)) => format!(" ({r}),"),
+            (None, None) => String::new(),
+        }
+    }
+
+    /// The version of OpenGL the context has, which can be older than the one asked for
+    /// where a system has no driver for its graphics card: major and minor.
+    fn version(&self) -> Option<(u32, u32)> {
+        let text = self.gl_string(VERSION)?;
+        parse_version(&text)
     }
 
     /// The window the context draws in.
@@ -238,4 +266,41 @@ fn surface(window: &Window, config: &Config) -> Result<Surface<WindowSurface>, S
     // the window the handle names is alive, and outlives the surface: see Canvas's fields
     unsafe { config.display().create_window_surface(config, &wanted) }
         .map_err(|error| error.to_string())
+}
+
+/// Parses the leading `major.minor` pair from a `GL_VERSION` string such as
+/// `"4.1 Metal - 89.4"`, `"1.1.0"`, `"3.3.0 NVIDIA 550.54"`, or `"4.6 (Core Profile) Mesa 24.0"`.
+fn parse_version(text: &str) -> Option<(u32, u32)> {
+    let mut numbers = text.trim().split(['.', ' ']).map(str::parse::<u32>);
+    Some((numbers.next()?.ok()?, numbers.next()?.ok()?))
+}
+
+/// Appends actionable OpenGL compatibility guidance on Windows (especially Windows ARM64, where
+/// stock Windows only ships GDI Generic OpenGL 1.1 unless the Compatibility Pack or Mesa is present).
+#[cfg(windows)]
+fn with_platform_hint(message: &str) -> String {
+    format!(
+        "{message}. On Windows (including Windows ARM64), install Microsoft's OpenCL, OpenGL, \
+         and Vulkan Compatibility Pack or place Mesa's opengl32.dll beside alpaca.exe."
+    )
+}
+
+#[cfg(not(windows))]
+fn with_platform_hint(message: &str) -> String {
+    message.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_version;
+
+    #[test]
+    fn parses_standard_opengl_version_strings() {
+        assert_eq!(parse_version("4.1 Metal - 89.4"), Some((4, 1)));
+        assert_eq!(parse_version("3.3.0 NVIDIA 550.54"), Some((3, 3)));
+        assert_eq!(parse_version("1.1.0"), Some((1, 1)));
+        assert_eq!(parse_version("4.6 (Core Profile) Mesa 24.0"), Some((4, 6)));
+        assert_eq!(parse_version("OpenGL ES 3.0"), None);
+        assert_eq!(parse_version(""), None);
+    }
 }

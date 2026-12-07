@@ -981,6 +981,23 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-07, shipped M5 CI parity, `--prod` build verification across all 4 platforms, real-device
+  iOS benchmark tooling, and Windows ARM64 Milkdrop compatibility fallback: added `--prod`
+  (`--no-default-features`) support to `tools/bundle-mac.sh` and `tools/package.sh` (Windows and
+  Linux), wired `-Pprod=true` into `.github/workflows/android-apk.yml` and
+  `apps/android/tools/release.py` so Android releases also exclude `alpaca-dev-synth`, and added
+  `tools/verify-prod.sh` to verify all desktop and mobile crates build cleanly without `dev-music`
+  and carry zero `alpaca_dev_synth` symbols; added `.github/workflows/ios-ci.yml`
+  (`workflow_dispatch`, running Rust mobile core tests, `--prod` XCFramework build, and Simulator
+  `xcodebuild`), updated `.github/workflows/desktop-ci.yml` to verify `--prod` builds on macOS,
+  Windows, and Linux, expanded `tools/gate.sh` to run `actionlint` across every workflow file
+  (`.github/workflows/*.yml`), and added `tools/bench-ios.sh` wrapping `xcrun xctrace record` for
+  repeatable on-device Animation Hitches and Time Profiler traces; and hardened
+  `apps/desktop/src/milkdrop/canvas.rs` with default OpenGL context fallback, `GL_VENDOR` /
+  `GL_RENDERER` diagnostics, and actionable Windows ARM64 OpenGL compatibility guidance, verified
+  by cross-compiling `vis/lib/windows-arm64/{libprojectM-4.dll,glew32.dll}` and installing and
+  running the `--prod` Windows ARM64 package on the Windows 11 ARM VM.
+
 - 2026-12-07, shipped M4 mobile shelves & shared-UI convergence: wired `alpaca-shelves` into
   `core/mobile` (`tools/layers.txt`, `core/mobile/Cargo.toml`, `core/mobile/src/library.rs`,
   `lib.rs`, `vm.rs`, `sources.rs`) so iOS and Android share Desktop's smart shelves (`Most Played`

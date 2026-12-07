@@ -5,8 +5,10 @@
 # it on another machine. It is not a release: nothing is signed, nothing is uploaded.
 #
 #   tools/package.sh windows            target/dist/alpaca-windows-arm64.zip
+#   tools/package.sh --prod windows     same, without the dev-music synthesizer
 #   ARCH=x86_64 tools/package.sh windows    target/dist/alpaca-windows-x64.zip
 #   tools/package.sh linux              target/dist/alpaca-linux-<this Mac's processor>.tar.gz
+#   tools/package.sh --prod linux       same, without the dev-music synthesizer
 #
 # The Windows one is built here with zig (tools/build-windows.sh); Milkdrop's two libraries
 # go in when vis/build-projectm-windows.sh has built them for that processor. The Linux one
@@ -19,7 +21,20 @@ export PATH="$HOME/.cargo/bin:$PATH"
 dist="$PWD/target/dist"
 mkdir -p "$dist"
 
-case "${1:-}" in
+prod="${PROD:-0}"
+target=""
+for arg in "$@"; do
+    case "$arg" in
+        --prod) prod=1 ;;
+        windows | linux) target="$arg" ;;
+        *)
+            echo "package.sh: unknown argument: $arg" >&2
+            exit 1
+            ;;
+    esac
+done
+
+case "$target" in
     windows)
         arch="${ARCH:-aarch64}"
         case "$arch" in
@@ -30,7 +45,7 @@ case "${1:-}" in
                 exit 1
                 ;;
         esac
-        ARCH="$arch" tools/build-windows.sh >/dev/null
+        PROD="$prod" ARCH="$arch" tools/build-windows.sh >/dev/null
         stage="$dist/alpaca-windows-$name"
         rm -rf "$stage" "$stage.zip"
         mkdir -p "$stage"
@@ -50,7 +65,11 @@ case "${1:-}" in
         ;;
     linux)
         name="$(uname -m)"
-        tools/linux-run.sh sh "CARGO_TARGET_DIR=/target/whole cargo build --release --locked -p alpaca-desktop \
+        feature_flag=""
+        if [ "$prod" = "1" ]; then
+            feature_flag="--no-default-features"
+        fi
+        tools/linux-run.sh sh "CARGO_TARGET_DIR=/target/whole cargo build --release --locked -p alpaca-desktop $feature_flag \
             && rm -rf /out/alpaca-linux && mkdir -p /out/alpaca-linux/lib \
             && cp /target/whole/release/alpaca /src/apps/desktop/linux/alpaca.desktop /out/alpaca-linux/ \
             && strip --strip-debug /out/alpaca-linux/alpaca \
@@ -62,7 +81,7 @@ case "${1:-}" in
         echo "$dist/alpaca-linux-$name.tar.gz"
         ;;
     *)
-        sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//'
         exit 1
         ;;
 esac
