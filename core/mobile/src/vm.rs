@@ -281,6 +281,10 @@ pub struct SourceStreamVm {
     pub headers: Vec<(String, String)>,
 }
 
+fn default_locale() -> String {
+    "system".into()
+}
+
 /// Persisted mobile app preferences owned by Rust.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SettingsVm {
@@ -292,6 +296,9 @@ pub struct SettingsVm {
     pub shuffle: bool,
     /// Repeat mode (`"off"`, `"all"`, `"one"`).
     pub repeat: String,
+    /// UI language preference (`"system"` or BCP-47 code: `"en"`, `"de"`, `"fr"`, `"nl"`, `"zh-CN"`).
+    #[serde(default = "default_locale")]
+    pub locale: String,
 }
 
 impl Default for SettingsVm {
@@ -301,6 +308,7 @@ impl Default for SettingsVm {
             album_order: "title".into(),
             shuffle: false,
             repeat: "off".into(),
+            locale: default_locale(),
         }
     }
 }

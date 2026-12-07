@@ -1163,4 +1163,35 @@ mod tests {
             [Effect::PlayTracks { tracks, from: 0 }] if tracks.len() == 1 && tracks[0].title == "Nebula Drift"
         ));
     }
+
+    #[test]
+    fn locale_preference_persists_and_normalizes_tags() {
+        let dir = alpaca_scratch::folder("mobile-locale");
+        let mut mobile = AlpacaMobile::in_memory(&dir, sample_index(false)).expect("open");
+        assert_eq!(mobile.settings_vm().locale, "system");
+
+        mobile
+            .dispatch(Action::SetSetting {
+                key: "locale".into(),
+                value: "nl-NL".into(),
+            })
+            .expect("set nl");
+        assert_eq!(mobile.settings_vm().locale, "nl");
+
+        mobile
+            .dispatch(Action::SetSetting {
+                key: "locale".into(),
+                value: "zh-Hans-CN".into(),
+            })
+            .expect("set zh-CN");
+        assert_eq!(mobile.settings_vm().locale, "zh-CN");
+
+        mobile
+            .dispatch(Action::SetSetting {
+                key: "locale".into(),
+                value: "system".into(),
+            })
+            .expect("reset system");
+        assert_eq!(mobile.settings_vm().locale, "system");
+    }
 }

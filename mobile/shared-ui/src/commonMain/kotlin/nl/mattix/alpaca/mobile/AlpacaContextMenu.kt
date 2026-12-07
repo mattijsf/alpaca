@@ -346,20 +346,21 @@ fun buildAlpacaMainMenu(
     section: String?,
     anchorPx: IntOffset,
     actions: MainMenuActions,
+    strings: AlpacaStrings = alpacaStringsFor(AlpacaLocale.EN),
 ): AlpacaPopupMenu {
-    val skins = buildSkinsSubmenuItems(state, currentSkin, installedSkins, actions)
-    val options = buildOptionsSubmenuItems(state, skins, actions)
-    val playback = buildPlaybackSubmenuItems(state, actions)
-    val vis = buildVisSubmenuItems(state, actions)
+    val skins = buildSkinsSubmenuItems(state, currentSkin, installedSkins, actions, strings)
+    val options = buildOptionsSubmenuItems(state, skins, actions, strings)
+    val playback = buildPlaybackSubmenuItems(state, actions, strings)
+    val vis = buildVisSubmenuItems(state, actions, strings)
 
     when (section?.lowercase()) {
-        "wa5:options", "options" -> return AlpacaPopupMenu("Options", options, anchorPx)
-        "wa5:play", "playback" -> return AlpacaPopupMenu("Playback", playback, anchorPx)
+        "wa5:options", "options" -> return AlpacaPopupMenu(strings.menuOptions, options, anchorPx)
+        "wa5:play", "playback" -> return AlpacaPopupMenu(strings.menuPlayback, playback, anchorPx)
     }
 
     val bookmarkPlayItems =
         if (bookmarks.isEmpty()) {
-            listOf(AlpacaMenuNode.Action("No bookmarks yet", enabled = false) {})
+            listOf(AlpacaMenuNode.Action(strings.menuNoBookmarksYet, enabled = false) {})
         } else {
             bookmarks.map { bm ->
                 AlpacaMenuNode.Action(bm.title) { actions.playBookmark(bm.location, bm.title) }
@@ -370,12 +371,12 @@ fun buildAlpacaMainMenu(
         buildList {
             add(
                 AlpacaMenuNode.Action(
-                    label = "Add current as bookmark",
+                    label = strings.menuAddCurrentAsBookmark,
                     enabled = state.hasTrack,
                     onClick = actions::addCurrentBookmark,
                 ),
             )
-            add(AlpacaMenuNode.Action("Edit bookmarks…", onClick = actions::openBookmarks))
+            add(AlpacaMenuNode.Action(strings.menuEditBookmarksEllipsis, onClick = actions::openBookmarks))
             if (bookmarks.isNotEmpty()) {
                 add(AlpacaMenuNode.Divider)
                 addAll(bookmarkPlayItems)
@@ -384,42 +385,42 @@ fun buildAlpacaMainMenu(
 
     val playMenu =
         listOf(
-            AlpacaMenuNode.Action("File / Folder…", onClick = actions::openFiles),
-            AlpacaMenuNode.Action("URL…", onClick = actions::openUrl),
+            AlpacaMenuNode.Action(strings.menuFileOrFolder, onClick = actions::openFiles),
+            AlpacaMenuNode.Action(strings.menuUrlEllipsis, onClick = actions::openUrl),
             AlpacaMenuNode.Divider,
-            AlpacaMenuNode.Submenu("Bookmark", bookmarkPlayItems),
+            AlpacaMenuNode.Submenu(strings.menuBookmark, bookmarkPlayItems),
         )
 
     val root =
         listOf(
-            AlpacaMenuNode.Submenu("Play", playMenu),
-            AlpacaMenuNode.Action("View file info", enabled = state.hasTrack, onClick = actions::openTrackInfo),
-            AlpacaMenuNode.Submenu("Bookmarks", bookmarksMenu),
+            AlpacaMenuNode.Submenu(strings.menuPlay, playMenu),
+            AlpacaMenuNode.Action(strings.menuViewFileInfo, enabled = state.hasTrack, onClick = actions::openTrackInfo),
+            AlpacaMenuNode.Submenu(strings.menuBookmarks, bookmarksMenu),
             AlpacaMenuNode.Divider,
             AlpacaMenuNode.Action(
-                label = "Playlist Editor",
+                label = strings.menuPlaylistEditor,
                 enabled = state.classic,
                 checked = state.classic && state.plOpen,
                 onClick = { actions.toggleWindow("pledit") },
             ),
             AlpacaMenuNode.Action(
-                label = "Equalizer",
+                label = strings.menuEqualizer,
                 enabled = state.classic,
                 checked = state.classic && state.eqOpen,
                 onClick = { actions.toggleWindow("equalizer") },
             ),
             AlpacaMenuNode.Action(
-                label = "Media Library",
+                label = strings.menuMediaLibrary,
                 checked = libraryOpen,
                 onClick = actions::toggleLibrary,
             ),
             AlpacaMenuNode.Divider,
-            AlpacaMenuNode.Submenu("Options", options),
-            AlpacaMenuNode.Submenu("Playback", playback),
-            AlpacaMenuNode.Submenu("Visualization", vis),
-            AlpacaMenuNode.Submenu("Skins", skins),
+            AlpacaMenuNode.Submenu(strings.menuOptions, options),
+            AlpacaMenuNode.Submenu(strings.menuPlayback, playback),
+            AlpacaMenuNode.Submenu(strings.menuVisualization, vis),
+            AlpacaMenuNode.Submenu(strings.menuSkins, skins),
             AlpacaMenuNode.Divider,
-            AlpacaMenuNode.Action("About Alpaca…", onClick = actions::openAbout),
+            AlpacaMenuNode.Action(strings.menuAboutAlpacaDots, onClick = actions::openAbout),
         )
 
     return AlpacaPopupMenu("Alpaca", root, anchorPx)
@@ -428,38 +429,39 @@ fun buildAlpacaMainMenu(
 fun buildVisSubmenuItems(
     state: SkinMenuStateVm,
     actions: MainMenuActions,
+    strings: AlpacaStrings = alpacaStringsFor(AlpacaLocale.EN),
 ): List<AlpacaMenuNode> =
     listOf(
         AlpacaMenuNode.Action(
-            label = "Spectrum Analyzer",
+            label = strings.menuSpectrumAnalyzerCap,
             enabled = state.classic,
             checked = state.classic && state.visMode == "analyzer",
             onClick = { actions.setVisMode("analyzer") },
         ),
         AlpacaMenuNode.Action(
-            label = "Oscilloscope",
+            label = strings.menuOscilloscope,
             enabled = state.classic,
             checked = state.classic && state.visMode == "scope",
             onClick = { actions.setVisMode("scope") },
         ),
         AlpacaMenuNode.Action(
-            label = "Off",
+            label = strings.commonOff,
             enabled = state.classic,
             checked = state.classic && state.visMode == "off",
             onClick = { actions.setVisMode("off") },
         ),
         AlpacaMenuNode.Divider,
         AlpacaMenuNode.Action(
-            label = "Milkdrop Window",
+            label = strings.menuMilkdropWindow,
             checked = state.visOpen,
             onClick = actions::toggleMilkdropWindow,
         ),
         AlpacaMenuNode.Action(
-            label = "Milkdrop Fullscreen",
+            label = strings.menuMilkdropFullscreen,
             onClick = actions::openMilkdrop,
         ),
         AlpacaMenuNode.Action(
-            label = "Milkdrop Presets…",
+            label = strings.menuMilkdropPresetsMenu,
             onClick = actions::openMilkdropPresets,
         ),
     )
@@ -469,13 +471,14 @@ private fun buildSkinsSubmenuItems(
     currentSkin: String,
     installedSkins: List<InstalledSkinVm>,
     actions: MainMenuActions,
+    strings: AlpacaStrings,
 ): List<AlpacaMenuNode> =
     buildList {
-        add(AlpacaMenuNode.Action("Load skin…", onClick = actions::importSkinFile))
+        add(AlpacaMenuNode.Action(strings.menuLoadSkinEllipsis, onClick = actions::importSkinFile))
         if (state.colorThemes.size >= 2) {
             add(
                 AlpacaMenuNode.Submenu(
-                    label = "Color Themes",
+                    label = strings.menuColorThemes,
                     items =
                         state.colorThemes.map { name ->
                             AlpacaMenuNode.Action(
@@ -502,7 +505,7 @@ private fun buildSkinsSubmenuItems(
                 onClick = { actions.selectSkin("modern") },
             ),
         )
-        add(AlpacaMenuNode.Action("Get more skins…", onClick = actions::openMuseum))
+        add(AlpacaMenuNode.Action(strings.menuGetMoreSkins, onClick = actions::openMuseum))
         if (installedSkins.isNotEmpty()) {
             add(AlpacaMenuNode.Divider)
             installedSkins.forEach { skin ->
@@ -521,54 +524,56 @@ private fun buildOptionsSubmenuItems(
     state: SkinMenuStateVm,
     skins: List<AlpacaMenuNode>,
     actions: MainMenuActions,
+    strings: AlpacaStrings,
 ): List<AlpacaMenuNode> =
     listOf(
-        AlpacaMenuNode.Action("Preferences…", onClick = actions::openPreferences),
-        AlpacaMenuNode.Action("Effects…", onClick = actions::openEffects),
-        AlpacaMenuNode.Submenu("Skins", skins),
+        AlpacaMenuNode.Action(strings.menuPreferencesEllipsis, onClick = actions::openPreferences),
+        AlpacaMenuNode.Action(strings.menuEffectsEllipsis, onClick = actions::openEffects),
+        AlpacaMenuNode.Submenu(strings.menuSkins, skins),
         AlpacaMenuNode.Divider,
         AlpacaMenuNode.Action(
-            label = "Time elapsed",
+            label = strings.menuTimeElapsed,
             enabled = state.classic,
             checked = state.classic && !state.timeRemaining,
             onClick = { actions.setTimeRemaining(false) },
         ),
         AlpacaMenuNode.Action(
-            label = "Time remaining",
+            label = strings.menuTimeRemaining,
             enabled = state.classic,
             checked = state.classic && state.timeRemaining,
             onClick = { actions.setTimeRemaining(true) },
         ),
         AlpacaMenuNode.Divider,
-        AlpacaMenuNode.Action("Repeat", checked = state.repeat, onClick = { actions.setRepeat(!state.repeat) }),
-        AlpacaMenuNode.Action("Shuffle", checked = state.shuffle, onClick = { actions.setShuffle(!state.shuffle) }),
+        AlpacaMenuNode.Action(strings.menuRepeat, checked = state.repeat, onClick = { actions.setRepeat(!state.repeat) }),
+        AlpacaMenuNode.Action(strings.menuShuffle, checked = state.shuffle, onClick = { actions.setShuffle(!state.shuffle) }),
     )
 
 private fun buildPlaybackSubmenuItems(
     state: SkinMenuStateVm,
     actions: MainMenuActions,
+    strings: AlpacaStrings,
 ): List<AlpacaMenuNode> =
     listOf(
-        AlpacaMenuNode.Action("Previous", onClick = actions::previous),
-        AlpacaMenuNode.Action("Play", onClick = actions::play),
-        AlpacaMenuNode.Action("Pause", onClick = actions::pause),
-        AlpacaMenuNode.Action("Stop", onClick = actions::stop),
-        AlpacaMenuNode.Action("Next", onClick = actions::next),
+        AlpacaMenuNode.Action(strings.menuPrevious, onClick = actions::previous),
+        AlpacaMenuNode.Action(strings.menuPlay, onClick = actions::play),
+        AlpacaMenuNode.Action(strings.menuPause, onClick = actions::pause),
+        AlpacaMenuNode.Action(strings.menuStop, onClick = actions::stop),
+        AlpacaMenuNode.Action(strings.menuNext, onClick = actions::next),
         AlpacaMenuNode.Divider,
         AlpacaMenuNode.Action(
-            label = "Stop after current",
+            label = strings.menuStopAfterCurrent,
             checked = state.stopAfterCurrent,
             onClick = actions::toggleStopAfterCurrent,
         ),
         AlpacaMenuNode.Divider,
-        AlpacaMenuNode.Action("Back 5 seconds", enabled = state.hasTrack) { actions.seekBySeconds(-5) },
-        AlpacaMenuNode.Action("Fwd 5 seconds", enabled = state.hasTrack) { actions.seekBySeconds(5) },
+        AlpacaMenuNode.Action(strings.menuBack5Seconds, enabled = state.hasTrack) { actions.seekBySeconds(-5) },
+        AlpacaMenuNode.Action(strings.menuFwd5Seconds, enabled = state.hasTrack) { actions.seekBySeconds(5) },
         AlpacaMenuNode.Divider,
-        AlpacaMenuNode.Action("Jump to file…", enabled = state.trackCount > 0, onClick = actions::openJumpToFile),
-        AlpacaMenuNode.Action("Jump to time…", enabled = state.hasTrack, onClick = actions::openJumpToTime),
+        AlpacaMenuNode.Action(strings.menuJumpToFileEllipsis, enabled = state.trackCount > 0, onClick = actions::openJumpToFile),
+        AlpacaMenuNode.Action(strings.menuJumpToTimeEllipsis, enabled = state.hasTrack, onClick = actions::openJumpToTime),
         AlpacaMenuNode.Divider,
-        AlpacaMenuNode.Action("Start of list", enabled = state.trackCount > 0) { actions.playIndex(0) },
-        AlpacaMenuNode.Action("10 tracks back", enabled = state.trackCount > 0) {
+        AlpacaMenuNode.Action(strings.menuStartOfList, enabled = state.trackCount > 0) { actions.playIndex(0) },
+        AlpacaMenuNode.Action(strings.menuTenTracksBack, enabled = state.trackCount > 0) {
             actions.playIndex((state.currentIndex - 10).coerceAtLeast(0))
         },
     )
@@ -600,43 +605,44 @@ fun buildEqPresetsMenu(
     state: EqPresetMenuStateVm,
     anchorPx: IntOffset,
     actions: EqPresetsMenuActions,
+    strings: AlpacaStrings = alpacaStringsFor(AlpacaLocale.EN),
 ): AlpacaPopupMenu =
     AlpacaPopupMenu(
-        title = "Presets",
+        title = strings.menuEqPresets,
         items =
             listOf(
                 AlpacaMenuNode.Submenu(
-                    label = "Load",
+                    label = strings.menuEqLoad,
                     items =
                         listOf(
-                            AlpacaMenuNode.Action("Preset…", onClick = actions::openLoadPreset),
+                            AlpacaMenuNode.Action(strings.menuEqPresetDots, onClick = actions::openLoadPreset),
                             AlpacaMenuNode.Action(
-                                label = "Auto-load preset",
+                                label = strings.menuEqAutoloadPreset,
                                 enabled = state.hasCurrentAuto,
                                 onClick = actions::loadAutoPreset,
                             ),
-                            AlpacaMenuNode.Action("Default", onClick = actions::loadDefaultPreset),
+                            AlpacaMenuNode.Action(strings.commonDefault, onClick = actions::loadDefaultPreset),
                         ),
                 ),
                 AlpacaMenuNode.Submenu(
-                    label = "Save",
+                    label = strings.commonSave,
                     items =
                         listOf(
-                            AlpacaMenuNode.Action("Preset…", onClick = actions::openSavePreset),
+                            AlpacaMenuNode.Action(strings.menuEqPresetDots, onClick = actions::openSavePreset),
                             AlpacaMenuNode.Action(
-                                label = "Auto-load preset",
+                                label = strings.menuEqAutoloadPreset,
                                 enabled = state.currentTrackKey != null,
                                 onClick = actions::openSaveAutoPreset,
                             ),
-                            AlpacaMenuNode.Action("Default", onClick = actions::saveDefaultPreset),
+                            AlpacaMenuNode.Action(strings.commonDefault, onClick = actions::saveDefaultPreset),
                         ),
                 ),
                 AlpacaMenuNode.Submenu(
-                    label = "Delete",
+                    label = strings.commonDelete,
                     items =
                         listOf(
-                            AlpacaMenuNode.Action("Preset…", onClick = actions::openDeletePresets),
-                            AlpacaMenuNode.Action("Auto-load preset…", onClick = actions::openDeleteAutoPresets),
+                            AlpacaMenuNode.Action(strings.menuEqPresetDots, onClick = actions::openDeletePresets),
+                            AlpacaMenuNode.Action(strings.menuEqAutoloadPresetDots, onClick = actions::openDeleteAutoPresets),
                         ),
                 ),
             ),
@@ -647,17 +653,18 @@ fun buildEqPresetsMenu(
 fun buildPlaylistSortMenu(
     anchorPx: IntOffset,
     onOp: (String) -> Unit,
+    strings: AlpacaStrings = alpacaStringsFor(AlpacaLocale.EN),
 ): AlpacaPopupMenu =
     AlpacaPopupMenu(
-        title = "Sort List",
+        title = strings.menuSortListTitle,
         items =
             listOf(
-                AlpacaMenuNode.Action("Sort list by title") { onOp("sort_title") },
+                AlpacaMenuNode.Action(strings.menuSortByTitle) { onOp("sort_title") },
                 AlpacaMenuNode.Divider,
-                AlpacaMenuNode.Action("Reverse list") { onOp("reverse") },
-                AlpacaMenuNode.Action("Randomize list") { onOp("randomize") },
+                AlpacaMenuNode.Action(strings.menuReverseList) { onOp("reverse") },
+                AlpacaMenuNode.Action(strings.menuRandomizeList) { onOp("randomize") },
                 AlpacaMenuNode.Divider,
-                AlpacaMenuNode.Action("Remove duplicate entries") { onOp("remove_duplicates") },
+                AlpacaMenuNode.Action(strings.menuRemoveDuplicates) { onOp("remove_duplicates") },
             ),
         anchorPx = anchorPx,
     )

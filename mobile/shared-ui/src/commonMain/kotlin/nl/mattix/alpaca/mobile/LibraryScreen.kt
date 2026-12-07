@@ -171,7 +171,8 @@ fun AlpacaLibraryScreen(
         }
     }
 
-    val vm = snapshot?.vm ?: LibraryVm(title = "Media Library", atRoot = true)
+    val s = LocalAlpacaStrings.current
+    val vm = snapshot?.vm ?: LibraryVm(title = s.libraryTitle, atRoot = true)
 
     LaunchedEffect(bridge, vm.asking) {
         if (!vm.asking) return@LaunchedEffect
@@ -506,8 +507,9 @@ private fun LibraryTopBar(
                     }
                 }
             } else {
+                val s = LocalAlpacaStrings.current
                 Text(
-                    text = vm.title,
+                    text = if (vm.atRoot) s.libraryTitle else vm.title,
                     color = palette.text,
                     fontSize = AlpacaTokens.Type.rootTitle,
                     lineHeight = 26.sp,
@@ -599,6 +601,20 @@ private fun FilterChipStrip(
                 animationSpec = AlpacaTokens.Motion.chipSpring(),
                 label = "chipFg",
             )
+            val s = LocalAlpacaStrings.current
+            val chipLabel =
+                when (chip.id) {
+                    "albums" -> s.libraryChipAlbums
+                    "music" -> s.libraryChipMusic
+                    "folders" -> s.libraryChipFolders
+                    "genres" -> s.libraryChipGenres
+                    "playlists" -> s.libraryChipPlaylists
+                    "recent" -> s.libraryChipRecent
+                    "most_played" -> s.libraryChipMostPlayed
+                    "history" -> s.libraryChipHistory
+                    "unplayed" -> s.libraryChipUnplayed
+                    else -> chip.label
+                }
             Box(
                 modifier =
                     Modifier
@@ -609,7 +625,7 @@ private fun FilterChipStrip(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = chip.label,
+                    text = chipLabel,
                     color = fg,
                     fontSize = AlpacaTokens.Type.chip,
                     lineHeight = 18.sp,
@@ -643,10 +659,11 @@ private fun SearchBar(
                 .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val s = LocalAlpacaStrings.current
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) {
                 Text(
-                    text = "Search albums, artists, tracks…",
+                    text = s.librarySearchHint,
                     color = palette.dim,
                     fontSize = AlpacaTokens.Type.rowTitle,
                     lineHeight = 20.sp,
@@ -669,7 +686,7 @@ private fun SearchBar(
         }
         if (query.isNotEmpty()) {
             Text(
-                text = "Clear",
+                text = s.commonClear,
                 color = palette.accent,
                 fontSize = AlpacaTokens.Type.rowSubtitle,
                 fontWeight = FontWeight.Medium,
@@ -680,7 +697,7 @@ private fun SearchBar(
             )
         } else {
             Text(
-                text = "Cancel",
+                text = s.commonCancel,
                 color = palette.dim,
                 fontSize = AlpacaTokens.Type.rowSubtitle,
                 modifier =
@@ -1134,8 +1151,9 @@ private fun EditorialAlbumHeader(
                                 .clickable(onClick = onPlayAll)
                                 .padding(horizontal = 16.dp, vertical = 7.dp),
                     ) {
+                        val s = LocalAlpacaStrings.current
                         Text(
-                            text = "▶  Play",
+                            text = s.libraryPlayButton,
                             color = palette.onAccent,
                             fontSize = AlpacaTokens.Type.chip,
                             fontWeight = FontWeight.SemiBold,
@@ -1149,8 +1167,9 @@ private fun EditorialAlbumHeader(
                                 .clickable(onClick = onEnqueueAll)
                                 .padding(horizontal = 16.dp, vertical = 7.dp),
                     ) {
+                        val s = LocalAlpacaStrings.current
                         Text(
-                            text = "+ Queue",
+                            text = s.libraryQueueButton,
                             color = palette.text,
                             fontSize = AlpacaTokens.Type.chip,
                             fontWeight = FontWeight.Medium,

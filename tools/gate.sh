@@ -33,6 +33,7 @@ fi
 # each crate depends only on what tools/layers.txt lets it, and the crates meant for every
 # system build for the browser and for Android
 tools/check-crates.py
+tools/check-locales.py --check
 tools/sizes.sh
 
 # what the workspace depends on: nothing unused, no known vulnerability, licenses that go

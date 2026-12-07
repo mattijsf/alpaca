@@ -288,6 +288,16 @@
     <string name="prefs_updates_open">Download-Seite öffnen</string>
     <string name="prefs_updates_failed">Die Suche nach einer neueren Version ist fehlgeschlagen.</string>
     <string name="prefs_updates_retry">Erneut versuchen</string>
+    <string name="prefs_sources_add_builtin_title">Integrierte Quelle hinzufügen</string>
+    <string name="prefs_sources_add_builtin_summary">Mit einem in Alpaca integrierten Musikserver verbinden</string>
+    <string name="prefs_builtin_account_section">Konto</string>
+    <string name="prefs_builtin_signed_in_as">Angemeldet als %1$s</string>
+    <string name="prefs_builtin_signed_in">Angemeldet</string>
+    <string name="prefs_builtin_sign_in">Anmelden</string>
+    <string name="prefs_builtin_signing_in">Anmeldung…</string>
+    <string name="prefs_builtin_sign_out">Abmelden</string>
+    <string name="prefs_builtin_cancel">Abbrechen</string>
+    <string name="prefs_builtin_remove">Quelle entfernen</string>
 
     <!-- SupportPrefs.kt -->
     <string name="prefs_support_intro">Alpaca ist kostenlos und ohne Werbung. Wenn es dir gefällt, kannst du ein Trinkgeld geben. Ein Trinkgeld schaltet nichts frei: Alles in Alpaca bleibt kostenlos, mit oder ohne.</string>

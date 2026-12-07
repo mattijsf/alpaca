@@ -82,6 +82,20 @@ pub(crate) fn message(text: &str) {
     info(text, "");
 }
 
+/// Detects the active OS locale tag, respecting `ALPACA_LANG`, `LC_ALL`, `LC_MESSAGES`,
+/// and `LANG` overrides before querying the native desktop platform.
+pub(crate) fn system_locale() -> Option<String> {
+    for var in ["ALPACA_LANG", "LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(val) = std::env::var(var) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() && trimmed != "C" && trimmed != "POSIX" {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    platform_locale()
+}
+
 /// Opens `file` with whatever the system opens it with.
 pub(crate) fn open(file: &std::path::Path) {
     run(OPEN, file);

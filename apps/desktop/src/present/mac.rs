@@ -724,3 +724,10 @@ pub(crate) fn ask(picker: &Picker, _owner: Handle, done: Box<dyn FnOnce(Vec<Stri
     });
     panel.beginWithCompletionHandler(&answer);
 }
+
+/// The listener's preferred macOS UI language tag (e.g. `"nl-NL"`, `"de-DE"`).
+pub(crate) fn platform_locale() -> Option<String> {
+    let key = NSString::from_str("AppleLanguages");
+    let langs = NSUserDefaults::standardUserDefaults().stringArrayForKey(&key)?;
+    langs.firstObject().map(|s| s.to_string())
+}

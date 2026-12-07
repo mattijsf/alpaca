@@ -44,6 +44,7 @@ dependencies = [
  "alpaca-browse",
  "alpaca-dev-synth",
  "alpaca-dsp",
+ "alpaca-i18n",
  "alpaca-library",
  "alpaca-player",
  "alpaca-scratch",
@@ -125,6 +126,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "alpaca-i18n"
+version = "0.1.0"
+
+[[package]]
 name = "alpaca-library"
 version = "0.1.0"
 dependencies = [
@@ -146,6 +151,7 @@ version = "0.1.0"
 dependencies = [
  "alpaca-dev-synth",
  "alpaca-dsp",
+ "alpaca-i18n",
  "alpaca-library",
  "alpaca-player",
  "alpaca-scratch",

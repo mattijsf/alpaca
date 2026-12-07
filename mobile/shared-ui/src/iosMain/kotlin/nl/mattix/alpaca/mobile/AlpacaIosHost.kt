@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -750,6 +751,11 @@ private fun AlpacaIosRootScreen(
     var eqPresetPicker by remember { mutableStateOf<AlpacaPresetPickerSpec?>(null) }
     var eqNamePrompt by remember { mutableStateOf<AlpacaNamePromptSpec?>(null) }
     var currentSkin by remember(bridge, playback.revision) { mutableStateOf(bridge.activeSkinId()) }
+    var localePref by remember(bridge) { mutableStateOf(bridge.settingsVm().locale) }
+    val activeStrings =
+        remember(localePref) {
+            alpacaStringsFor(AlpacaLocale.resolve(localePref, systemLocaleTag()))
+        }
     var skinVisBounds by remember { mutableStateOf<VisBoundsDp?>(null) }
     var prefsVisBounds by remember { mutableStateOf<VisBoundsDp?>(null) }
 
@@ -899,6 +905,7 @@ private fun AlpacaIosRootScreen(
                 section = section,
                 anchorPx = anchorPx,
                 actions = menuActions,
+                strings = activeStrings,
             )
     }
 
@@ -915,9 +922,9 @@ private fun AlpacaIosRootScreen(
             "remove_misc" -> bridge.playlistAction("remove_duplicates")
             "sort" -> {
                 activeMenu =
-                    buildPlaylistSortMenu(anchorPx) { op ->
+                    buildPlaylistSortMenu(anchorPx, onOp = { op ->
                         bridge.playlistAction(op)
-                    }
+                    }, strings = activeStrings)
             }
 
             "file_info" -> trackInfoDialog = true
@@ -939,6 +946,7 @@ private fun AlpacaIosRootScreen(
 
     // Use dark chrome over the Winamp player canvas (matching Android's Winamp menus),
     // and respect system dark/light theme inside Preferences & Media Library.
+    CompositionLocalProvider(LocalAlpacaStrings provides activeStrings) {
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AlpacaMobileTheme(darkTheme = true) {
             AlpacaSkinPlayerScreen(
@@ -1042,7 +1050,7 @@ private fun AlpacaIosRootScreen(
                                                     AlpacaPresetPickerSpec(
                                                         title = "Delete Auto-load Presets",
                                                         entries = fresh.autoPresets.map { AlpacaPresetEntry(it.key, it.name) },
-                                                        confirmLabel = "Delete",
+                                                        confirmLabel = activeStrings.commonDelete,
                                                         multiSelect = true,
                                                         destructive = true,
                                                         emptyMessage = "No auto-load presets saved yet.",
@@ -1056,14 +1064,15 @@ private fun AlpacaIosRootScreen(
                                                     }
                                             }
                                         },
+                                    strings = activeStrings,
                                 )
                         }
 
                         "VIS_MENU" -> {
                             activeMenu =
                                 AlpacaPopupMenu(
-                                    title = "Visualization",
-                                    items = buildVisSubmenuItems(bridge.menuState(), menuActions),
+                                    title = activeStrings.menuVisualization,
+                                    items = buildVisSubmenuItems(bridge.menuState(), menuActions, activeStrings),
                                     anchorPx = anchorPx,
                                 )
                         }
@@ -1162,6 +1171,7 @@ private fun AlpacaIosRootScreen(
                     onOpenMilkdropFullscreen = onOpenMilkdrop,
                     onMilkdropPreviewBoundsDp = { bounds -> prefsVisBounds = bounds },
                     startPage = prefsStartPage,
+                    onLocaleChanged = { next -> localePref = next },
                 )
             }
 
@@ -1226,5 +1236,6 @@ private fun AlpacaIosRootScreen(
                 onDismiss = { aboutDialog = false },
             )
         }
+    }
     }
 }

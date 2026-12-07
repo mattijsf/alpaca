@@ -39,6 +39,22 @@ data class SourceSettingsStrings(
     val removeSource: String = "Remove source",
 )
 
+@Composable
+fun localSourceSettingsStrings(): SourceSettingsStrings {
+    val s = LocalAlpacaStrings.current
+    return SourceSettingsStrings(
+        accountSection = s.sourceAccount,
+        settingsSection = s.sourceSettings,
+        signedIn = s.sourceSignedIn,
+        signedInAs = { name -> "${s.sourceSignedIn} · $name" },
+        signIn = s.sourceSignIn,
+        signingIn = s.sourceSigningIn,
+        signOut = s.sourceSignOut,
+        cancel = s.commonCancel,
+        removeSource = s.sourceRemove,
+    )
+}
+
 /**
  * Shared Compose Multiplatform UI (`commonMain`) for managing a built-in Rust music source:
  * signed-in status, credential form or browser/code sign-in, source settings (toggles, choices,
@@ -62,7 +78,7 @@ fun BuiltinSourceSettingsContent(
     onSignOut: () -> Unit,
     onSetSetting: (id: String, value: String) -> Unit,
     onRemove: () -> Unit,
-    strings: SourceSettingsStrings = SourceSettingsStrings(),
+    strings: SourceSettingsStrings = localSourceSettingsStrings(),
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {

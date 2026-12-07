@@ -981,6 +981,22 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-07, shipped M6 unified localization across all 4 platforms (`en`, `de`, `fr`, `nl`,
+  `zh-CN`): created `design/strings/{en,de,fr,nl,zh-CN}.json` (331 keys) as the single source of
+  truth alongside `design/tokens.json`, added `tools/check-locales.py` (`--check` wired into
+  `tools/gate.sh`, `--sync` generating `mobile/shared-ui/.../AlpacaStrings.kt`), and filled the 10
+  missing built-in source translations in Android's `values-{de,fr,nl,zh-rCN}/strings_prefs.xml`;
+  added zero-dependency `[portable]` `core/i18n` (`alpaca-i18n`) compiling static lookup tables at
+  build time (`wasm32` + `android` verified); wired OS locale detection (`NSUserDefaults`
+  `AppleLanguages` on macOS, `GetUserDefaultLocaleName` on Windows, `LC_ALL`/`LANG` on Linux, plus
+  `--locale`) and a live **Look > Language** preference into `apps/desktop` and `core/app`
+  (`menu.rs`, `prefs.rs`, `effects.rs`); persisted normalized `SettingsVm.locale` in `core/mobile`,
+  provided `LocalAlpacaStrings` via `systemLocaleTag()` on Android (`CoreLibrary.kt`) and iOS
+  (`AlpacaIosHost.kt`), localized `AlpacaContextMenu.kt`, `LibraryScreen.kt`,
+  `AlpacaPreferencesScreen.kt` (with live Language selector), `SourceSettingsScreen.kt`, and
+  `AlpacaAbout.kt`, and declared `knownRegions` / `CFBundleLocalizations` for all 5 languages in
+  `apps/ios/project.yml`.
+
 - 2026-12-07, shipped M5 CI parity, `--prod` build verification across all 4 platforms, real-device
   iOS benchmark tooling, and Windows ARM64 Milkdrop compatibility fallback: added `--prod`
   (`--no-default-features`) support to `tools/bundle-mac.sh` and `tools/package.sh` (Windows and

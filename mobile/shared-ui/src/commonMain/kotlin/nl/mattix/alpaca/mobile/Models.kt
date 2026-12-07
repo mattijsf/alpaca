@@ -189,6 +189,7 @@ data class SettingsVm(
     @SerialName("album_order") val albumOrder: String = "title",
     val shuffle: Boolean = false,
     val repeat: String = "off",
+    val locale: String = "system",
 )
 
 /** Live state of an asynchronous browser/PIN sign-in flow for a built-in music source. */

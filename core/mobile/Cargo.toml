@@ -15,6 +15,7 @@ dev-music = ["dep:alpaca-dev-synth"]
 [dependencies]
 alpaca-dev-synth = { workspace = true, optional = true }
 alpaca-dsp = { workspace = true }
+alpaca-i18n = { workspace = true }
 alpaca-library = { workspace = true }
 alpaca-player = { workspace = true }
 alpaca-shelves = { workspace = true }

@@ -14,6 +14,7 @@ use walkit::classic::vis::{AnalyzerStyle, ScopeStyle, VisMode, VisStyle};
 
 use super::{command, App, Ask, Request};
 use crate::vis;
+use alpaca_i18n::{Key, Locale};
 use alpaca_ui::panel::{Kind, Page, Row};
 
 fn row(id: &str, label: &str, kind: Kind) -> Row {
@@ -205,13 +206,13 @@ impl App {
             rows,
         };
         vec![
-            page("Look", self.look_rows()),
-            page("Playback", self.playback_rows()),
-            page("Visualizer", self.visualizer_rows()),
-            page("Effects", self.effects_rows()),
-            page("Library", self.library_rows()),
-            page("Sources", self.sources_rows()),
-            page("About", self.about_rows()),
+            page(self.tr(Key::PrefsPageLook), self.look_rows()),
+            page(self.tr(Key::PrefsPagePlayback), self.playback_rows()),
+            page(self.tr(Key::PrefsPageVisualizer), self.visualizer_rows()),
+            page(self.tr(Key::PrefsPageEffects), self.effects_rows()),
+            page(self.tr(Key::PrefsPageLibrary), self.library_rows()),
+            page(self.tr(Key::PrefsPageSources), self.sources_rows()),
+            page(self.tr(Key::PrefsPageAbout), self.about_rows()),
         ]
     }
 
@@ -237,16 +238,33 @@ impl App {
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_str()))
             .collect();
+        let mut lang_options: Vec<(&str, &str)> = vec![(self.tr(Key::LangSystem), "system")];
+        for &loc in Locale::ALL {
+            lang_options.push((loc.native_name(), loc.code()));
+        }
         vec![
-            heading("Skin"),
-            choice("skin", "Skin", &worn, &skin_options),
-            action("skin.museum", "Browse Skin Museum…"),
-            action("skin.open", "Open Skin File…"),
-            action("skins.reveal", "Show Skins Folder"),
-            heading("Windows"),
-            toggle("double", "Double size", self.zoom > 1),
-            toggle("ontop", "Always on top", self.on_top),
-            slider("opacity", "Opacity", self.opacity, (40, 100, 10), "%"),
+            heading(self.tr(Key::PrefsSectionSkin)),
+            choice("skin", self.tr(Key::PrefsSectionSkin), &worn, &skin_options),
+            action("skin.museum", self.tr(Key::PrefsBrowseSkinMuseum)),
+            action("skin.open", self.tr(Key::PrefsOpenSkinFile)),
+            action("skins.reveal", self.tr(Key::PrefsShowSkinsFolder)),
+            heading(self.tr(Key::PrefsSectionWindows)),
+            toggle("double", self.tr(Key::PrefsDoubleSize), self.zoom > 1),
+            toggle("ontop", self.tr(Key::PrefsAlwaysOnTop), self.on_top),
+            slider(
+                "opacity",
+                self.tr(Key::MenuOpacity),
+                self.opacity,
+                (40, 100, 10),
+                "%",
+            ),
+            heading(self.tr(Key::LangLabel)),
+            choice(
+                "locale",
+                self.tr(Key::LangLabel),
+                self.locale_preference(),
+                &lang_options,
+            ),
         ]
     }
 
@@ -254,19 +272,22 @@ impl App {
     fn playback_rows(&self) -> Vec<Row> {
         let player = self.player.borrow();
         vec![
-            heading("Playlist"),
-            toggle("shuffle", "Shuffle", player.shuffle()),
-            toggle("repeat", "Repeat", player.repeat()),
-            heading("Time"),
+            heading(self.tr(Key::PrefsSectionPlaylist)),
+            toggle("shuffle", self.tr(Key::MenuShuffle), player.shuffle()),
+            toggle("repeat", self.tr(Key::MenuRepeat), player.repeat()),
+            heading(self.tr(Key::PrefsSectionTime)),
             choice(
                 "time",
-                "Show (classic skins)",
+                self.tr(Key::PrefsTimeShowClassic),
                 if self.time_remaining() {
                     "remaining"
                 } else {
                     "elapsed"
                 },
-                &[("Time elapsed", "elapsed"), ("Time remaining", "remaining")],
+                &[
+                    (self.tr(Key::MenuTimeElapsed), "elapsed"),
+                    (self.tr(Key::MenuTimeRemaining), "remaining"),
+                ],
             ),
         ]
     }
@@ -280,43 +301,58 @@ impl App {
             VisMode::Off => "off",
         };
         let mut rows = vec![
-            heading("In a classic skin"),
+            heading(self.tr(Key::PrefsSectionClassicSkin)),
             choice(
                 "vis.mode",
-                "Shows",
+                self.tr(Key::PrefsVisShows),
                 mode,
                 &[
-                    ("Spectrum analyzer", "analyzer"),
-                    ("Oscilloscope", "scope"),
-                    ("Nothing", "off"),
+                    (self.tr(Key::MenuSpectrumAnalyzer), "analyzer"),
+                    (self.tr(Key::MenuOscilloscope), "scope"),
+                    (self.tr(Key::PrefsVisNothing), "off"),
                 ],
             ),
             choice(
                 "vis.analyzer",
-                "Analyzer colors",
+                self.tr(Key::PrefsVisAnalyzerColors),
                 match style.analyzer {
                     AnalyzerStyle::Normal => "normal",
                     AnalyzerStyle::Fire => "fire",
                     AnalyzerStyle::Line => "line",
                 },
-                &[("Normal", "normal"), ("Fire", "fire"), ("Line", "line")],
+                &[
+                    (self.tr(Key::PrefsVisNormal), "normal"),
+                    (self.tr(Key::PrefsVisFire), "fire"),
+                    (self.tr(Key::PrefsVisLine), "line"),
+                ],
             ),
             choice(
                 "vis.thin",
-                "Analyzer bars",
+                self.tr(Key::PrefsVisAnalyzerBars),
                 if style.thin_bars { "1" } else { "0" },
-                &[("Thick", "0"), ("Thin", "1")],
+                &[
+                    (self.tr(Key::PrefsVisThick), "0"),
+                    (self.tr(Key::PrefsVisThin), "1"),
+                ],
             ),
-            toggle("vis.peaks", "Analyzer peaks", style.peaks),
+            toggle(
+                "vis.peaks",
+                self.tr(Key::PrefsVisAnalyzerPeaks),
+                style.peaks,
+            ),
             choice(
                 "vis.scope",
-                "Oscilloscope",
+                self.tr(Key::MenuOscilloscope),
                 match style.scope {
                     ScopeStyle::Dots => "dots",
                     ScopeStyle::Lines => "lines",
                     ScopeStyle::Solid => "solid",
                 },
-                &[("Dots", "dots"), ("Lines", "lines"), ("Solid", "solid")],
+                &[
+                    (self.tr(Key::PrefsVisDots), "dots"),
+                    (self.tr(Key::PrefsVisLines), "lines"),
+                    (self.tr(Key::PrefsVisSolid), "solid"),
+                ],
             ),
         ];
         rows.extend(self.milkdrop_rows());
@@ -339,12 +375,12 @@ impl App {
             .collect();
         if !favorites.is_empty() {
             source_options.push((
-                format!("Favorites ({})", favorites.len()),
+                self.tr1(Key::PrefsMilkFavoritesCount, &favorites.len().to_string()),
                 "favorites".into(),
             ));
         }
         if self.presets_folder().is_some() {
-            source_options.push(("Custom folder".into(), "custom".into()));
+            source_options.push((self.tr(Key::PrefsMilkCustomFolder).into(), "custom".into()));
         }
         let source_refs: Vec<(&str, &str)> = source_options
             .iter()
@@ -355,9 +391,9 @@ impl App {
         let mut fav_row = action(
             "milk.favorite",
             if current_fav {
-                "Unfavorite Current Preset"
+                self.tr(Key::PrefsMilkUnfavCurrent)
             } else {
-                "Favorite Current Preset"
+                self.tr(Key::PrefsMilkFavCurrent)
             },
         );
         fav_row.off = current_preset.is_none();
@@ -365,49 +401,65 @@ impl App {
             .strip_prefix("pack:")
             .is_some_and(|name| packs.iter().any(|p| p.name == name && !p.built_in));
         let mut rows = vec![
-            heading("Milkdrop window"),
+            heading(self.tr(Key::PrefsSectionMilkdropWindow)),
             toggle(
                 "milk.open",
-                "Show the Visualizer window",
+                self.tr(Key::PrefsMilkShowWindow),
                 self.milkdrop_shown(),
             ),
-            choice("milk.source", "Preset source", &source, &source_refs),
-            action("milk.browse", "Browse Presets…"),
-            action("milk.import", "Import Preset Pack…"),
+            choice(
+                "milk.source",
+                self.tr(Key::PrefsMilkPresetSource),
+                &source,
+                &source_refs,
+            ),
+            action("milk.browse", self.tr(Key::PrefsMilkBrowsePresets)),
+            action("milk.import", self.tr(Key::PrefsMilkImportPack)),
             fav_row,
         ];
         if removable_pack {
-            rows.push(action("milk.delete_pack", "Remove Selected Pack"));
+            rows.push(action(
+                "milk.delete_pack",
+                self.tr(Key::PrefsMilkRemovePack),
+            ));
         }
         rows.extend([
             text(
-                "Presets folder",
-                &folder(self.presets_folder()).unwrap_or_else(|| "None chosen".into()),
+                self.tr(Key::PrefsMilkPresetsFolder),
+                &folder(self.presets_folder())
+                    .unwrap_or_else(|| self.tr(Key::PrefsMilkNoneChosen).into()),
             ),
-            action("milk.choose", "Choose Presets Folder…"),
-            toggle("milk.random", "Pick presets at random", self.vis_random()),
+            action("milk.choose", self.tr(Key::PrefsMilkChooseFolder)),
+            toggle(
+                "milk.random",
+                self.tr(Key::PrefsMilkPickRandom),
+                self.vis_random(),
+            ),
             slider(
                 "milk.stay",
-                "A preset stays",
+                self.tr(Key::PrefsMilkStay),
                 self.vis_stay(),
                 (5, 120, 5),
                 "s",
             ),
             choice(
                 "milk.fps",
-                "Frames a second",
+                self.tr(Key::PrefsMilkFps),
                 &self.vis_fps().to_string(),
                 &[("30", "30"), ("60", "60")],
             ),
             choice(
                 "milk.mesh",
-                "Warp detail",
+                self.tr(Key::PrefsMilkWarpDetail),
                 if self.vis_mesh() == (24, 16) {
                     "coarse"
                 } else {
                     "fine"
                 },
-                &[("Fine", "fine"), ("Coarse, costs less", "coarse")],
+                &[
+                    (self.tr(Key::PrefsMilkFine), "fine"),
+                    (self.tr(Key::PrefsMilkCoarse), "coarse"),
+                ],
             ),
         ]);
         rows
@@ -416,18 +468,31 @@ impl App {
     /// The way to the Effects window, the output peak limiter, and the listener's own plug-ins.
     fn effects_rows(&self) -> Vec<Row> {
         let (limiter_on, holding_db, clipped_recently) = self.player.borrow().rack.peak_reading();
-        let status = super::effects::peak_status_text(limiter_on, holding_db, clipped_recently);
+        let status = super::effects::peak_status_text(
+            self.locale(),
+            limiter_on,
+            holding_db,
+            clipped_recently,
+        );
         vec![
-            heading("Output"),
-            toggle("effects.limiter", "Peak limiter (−1 dBFS)", limiter_on),
-            text("Limiter status", &status),
-            heading("Effects rack"),
-            action("effects.open", "Show Effects…"),
-            text(
-                "Your plug-ins",
-                &folder(self.plugins_folder()).unwrap_or_else(|| "No folder on this system".into()),
+            heading(self.tr(Key::PrefsSectionOutput)),
+            toggle(
+                "effects.limiter",
+                self.tr(Key::PrefsEffectsPeakLimiter),
+                limiter_on,
             ),
-            action("plugins.reveal", "Show Plug-ins Folder"),
+            text(self.tr(Key::PrefsEffectsLimiterStatus), &status),
+            heading(self.tr(Key::PrefsSectionEffectsRack)),
+            action("effects.open", self.tr(Key::PrefsEffectsShow)),
+            text(
+                self.tr(Key::PrefsEffectsYourPlugins),
+                &folder(self.plugins_folder())
+                    .unwrap_or_else(|| self.tr(Key::PrefsEffectsNoFolder).into()),
+            ),
+            action(
+                "plugins.reveal",
+                self.tr(Key::PrefsEffectsShowPluginsFolder),
+            ),
         ]
     }
 
@@ -435,29 +500,37 @@ impl App {
     fn about_rows(&self) -> Vec<Row> {
         use super::update::Status;
         let mut rows = vec![text("Alpaca", env!("CARGO_PKG_VERSION"))];
-        let mut check_btn = action("update.check", "Check for Updates");
+        let mut check_btn = action("update.check", self.tr(Key::PrefsAboutCheckUpdates));
+        let updates = self.tr(Key::PrefsAboutUpdates);
         match self.accounts.app_update() {
             Status::Idle => {}
             Status::Checking => {
-                rows.push(text("Updates", "Checking…"));
+                rows.push(text(updates, self.tr(Key::PrefsAboutChecking)));
                 check_btn.off = true;
             }
-            Status::UpToDate => rows.push(text("Updates", "Up to date")),
+            Status::UpToDate => rows.push(text(updates, self.tr(Key::PrefsAboutUpToDate))),
             Status::Available(latest) => {
                 rows.push(text(
-                    "Updates",
-                    &format!("Version {} is available", latest.version),
+                    updates,
+                    &self.tr1(Key::PrefsAboutVersionAvailable, &latest.version),
                 ));
-                rows.push(action("update.open", "Download Update…"));
+                rows.push(action(
+                    "update.open",
+                    self.tr(Key::PrefsAboutDownloadUpdate),
+                ));
             }
-            Status::Failed(why) => rows.push(text("Updates", why)),
+            Status::Failed(why) => rows.push(text(updates, why)),
         }
         rows.push(check_btn);
         rows.push(text(
-            "Settings",
-            &folder(self.config.clone()).unwrap_or_else(|| "Not kept on this system".into()),
+            self.tr(Key::PrefsAboutSettings),
+            &folder(self.config.clone())
+                .unwrap_or_else(|| self.tr(Key::PrefsAboutSettingsNotKept).into()),
         ));
-        rows.push(action("settings.reveal", "Show Settings Folder"));
+        rows.push(action(
+            "settings.reveal",
+            self.tr(Key::PrefsAboutShowSettingsFolder),
+        ));
         rows
     }
 
@@ -497,6 +570,7 @@ impl App {
                     self.set_opacity(percent.round() as i32);
                 }
             }
+            "locale" => self.set_locale_preference(value),
             "shuffle" => {
                 if self.player.borrow().shuffle() != on {
                     self.command(command::SHUFFLE);
