@@ -3,7 +3,7 @@ name: Desktop CI
 
 # Manual-only to keep Actions minutes near zero: the lefthook pre-push gate runs the same
 # checks locally on every push. Start it from the Actions tab ("Run workflow") or with:
-# gh workflow run ci.yml
+# gh workflow run desktop-ci.yml
 on:
   workflow_dispatch:
 
@@ -33,11 +33,14 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev libx11-xcb-dev libxcb1-dev
       # no test opens the audio device or a window, so the same tests run everywhere
       - run: cargo test --release --workspace --exclude alpaca-desktop
+      # verify production builds (--no-default-features) compile on Windows and Linux too
+      - run: cargo check --release --no-default-features -p alpaca-app -p alpaca-desktop -p alpaca-mobile -p alpaca-mobile-ffi
 
   app:
-    name: the Mac's app
+    name: the Mac's app (--prod)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - run: tools/bundle-mac.sh
+      - run: tools/verify-prod.sh
+      - run: tools/bundle-mac.sh --prod

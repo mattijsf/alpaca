@@ -58,7 +58,7 @@ else
     missing="$missing taplo"
 fi
 if command -v actionlint >/dev/null 2>&1; then
-    actionlint .github/workflows/desktop-ci.yml
+    actionlint .github/workflows/*.yml
 else
     missing="$missing actionlint"
 fi

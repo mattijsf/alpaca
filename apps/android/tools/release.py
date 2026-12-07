@@ -370,7 +370,7 @@ def main() -> int:
             fail("RT_STORE_PASSWORD is not set; the bundle would be unsigned")
         print(f"\nUploading to the {args.track} track...")
         done = subprocess.run(
-            ["./gradlew", ":app:publishReleaseBundle", f"-Ptrack={args.track}"],
+            ["./gradlew", ":app:publishReleaseBundle", f"-Ptrack={args.track}", "-Pprod=true"],
             cwd=ROOT,
             check=False,
         )
