@@ -50,6 +50,10 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes:
               - nl.mattix.alpaca.lua-plugin
+          - CFBundleTypeName: "Milkdrop Preset"
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - nl.mattix.alpaca.milk
           - CFBundleTypeName: "Audio File"
             LSHandlerRank: Alternate
             LSItemContentTypes:
@@ -77,6 +81,13 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension:
                 - lua
+          - UTTypeIdentifier: nl.mattix.alpaca.milk
+            UTTypeDescription: "Milkdrop Preset"
+            UTTypeConformsTo:
+              - public.plain-text
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - milk
     sources:
       - path: AlpacaApp
         excludes:

@@ -39,7 +39,7 @@ ureq: alpaca-player alpaca-app alpaca-mobile
 cpal: alpaca-audio
 coreaudio-rs: alpaca-audio
 image: alpaca-skin
-zip: alpaca-skin alpaca-app
+zip: alpaca-skin alpaca-app alpaca-mobile
 winit: alpaca-desktop
 softbuffer: alpaca-desktop
 windows-sys: alpaca-desktop

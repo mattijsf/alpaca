@@ -60,7 +60,7 @@ extern "C" void alpaca_milkdrop_resize(void* handle, int32_t width, int32_t heig
     }
 }
 
-extern "C" size_t alpaca_mobile_audio_drain_vis(float* out_ptr, size_t max_floats);
+extern "C" uint32_t alpaca_mobile_audio_drain_vis(float* out_ptr, uint32_t max_floats);
 
 extern "C" void alpaca_milkdrop_add_pcm(void* handle, const float* interleaved_stereo, uint32_t frames) {
     if (!handle || !interleaved_stereo || frames == 0) return;
@@ -75,8 +75,8 @@ extern "C" uint32_t alpaca_milkdrop_feed_core_audio(void* handle) {
     auto* inst = static_cast<AlpacaMilkdropInstance*>(handle);
     if (!inst->pm) return 0;
     float buf[4096];
-    size_t n = alpaca_mobile_audio_drain_vis(buf, sizeof(buf) / sizeof(buf[0]));
-    uint32_t frames = static_cast<uint32_t>(n / 2);
+    uint32_t n = alpaca_mobile_audio_drain_vis(buf, static_cast<uint32_t>(sizeof(buf) / sizeof(buf[0])));
+    uint32_t frames = n / 2;
     if (frames > 0) {
         projectm_pcm_add_float(inst->pm, buf, frames, PROJECTM_STEREO);
     }
@@ -96,6 +96,38 @@ extern "C" void alpaca_milkdrop_load_preset_file(void* handle, const char* filen
     auto* inst = static_cast<AlpacaMilkdropInstance*>(handle);
     if (inst->pm) {
         projectm_load_preset_file(inst->pm, filename, smooth);
+    }
+}
+
+extern "C" void alpaca_milkdrop_set_texture_search_paths(
+    void* handle,
+    const char* const* paths,
+    uint32_t count
+) {
+    if (!handle) return;
+    auto* inst = static_cast<AlpacaMilkdropInstance*>(handle);
+    if (inst->pm) {
+        projectm_set_texture_search_paths(
+            inst->pm,
+            const_cast<const char**>(paths),
+            static_cast<size_t>(count)
+        );
+    }
+}
+
+extern "C" void alpaca_milkdrop_set_preset_locked(void* handle, bool locked) {
+    if (!handle) return;
+    auto* inst = static_cast<AlpacaMilkdropInstance*>(handle);
+    if (inst->pm) {
+        projectm_set_preset_locked(inst->pm, locked);
+    }
+}
+
+extern "C" void alpaca_milkdrop_set_preset_duration(void* handle, double seconds) {
+    if (!handle) return;
+    auto* inst = static_cast<AlpacaMilkdropInstance*>(handle);
+    if (inst->pm) {
+        projectm_set_preset_duration(inst->pm, seconds);
     }
 }
 

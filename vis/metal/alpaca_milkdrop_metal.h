@@ -46,6 +46,19 @@ void alpaca_milkdrop_load_preset_data(void* handle, const char* preset_data, boo
 /// Loads a `.milk` preset from a file path or `idle://` URL (`smooth` enables crossfade transition).
 void alpaca_milkdrop_load_preset_file(void* handle, const char* filename, bool smooth);
 
+/// Sets texture search directories used by MilkDrop 2 shaders (`count` UTF-8 paths).
+void alpaca_milkdrop_set_texture_search_paths(
+    void* handle,
+    const char* const* paths,
+    uint32_t count
+);
+
+/// Locks or unlocks preset auto-cycling inside `projectM`.
+void alpaca_milkdrop_set_preset_locked(void* handle, bool locked);
+
+/// Sets how many seconds a preset plays before transitioning (when unlocked).
+void alpaca_milkdrop_set_preset_duration(void* handle, double seconds);
+
 /// Renders one Milkdrop frame onto `mtl_target_texture` using `mtl_command_buffer`.
 void alpaca_milkdrop_render_frame(
     void* handle,

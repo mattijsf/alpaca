@@ -13,6 +13,7 @@
 
 pub mod audio_out;
 mod library;
+pub mod milkdrop;
 pub mod skin_host;
 pub mod skin_museum;
 mod sources;

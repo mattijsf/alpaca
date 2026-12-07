@@ -30,6 +30,7 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
     private let documentsDir: URL
     private var pickerDelegate: LocalMusicPickerDelegate?
     var onLibraryUpdated: (@Sendable () -> Void)?
+    var onMilkdropUpdated: (@Sendable (String) -> Void)?
     var onNowPlayingTick: ((FfiNowPlaying) -> Void)?
 
     override init() {
@@ -85,6 +86,19 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
                 let accessed = url.startAccessingSecurityScopedResource()
                 defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                 _ = try? self.skinSession.importLuaPluginFile(path: url.path)
+            }
+        }
+    }
+
+    func importMilkdropPack() {
+        presentDocumentPicker(types: [.zip, .item], multiple: false) { [weak self] urls in
+            guard let self, let url = urls.first else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                if let json = try? self.skinSession.milkdropImportFile(path: url.path) {
+                    self.onMilkdropUpdated?(json)
+                }
             }
         }
     }
@@ -265,8 +279,16 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         let actions = step.actions.map { a in
             IosSkinActionPayload(name: a.name, param: a.param)
         }
+        let visArea = step.visArea.map { v in
+            IosSkinVisAreaPayload(x: v.x, y: v.y, width: v.width, height: v.height)
+        }
         onNowPlayingTick?(step.nowPlaying)
-        return IosSkinStepPayload(windows: windows, nextDueMs: step.nextDueMs, actions: actions)
+        return IosSkinStepPayload(
+            windows: windows,
+            nextDueMs: step.nextDueMs,
+            actions: actions,
+            visArea: visArea
+        )
     }
 
     func skinActiveId() -> String {
@@ -485,6 +507,10 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         case "lua":
             _ = try? skinSession.importLuaPluginFile(path: url.path)
             onLibraryUpdated?()
+        case "milk":
+            if let json = try? skinSession.milkdropImportFile(path: url.path) {
+                onMilkdropUpdated?(json)
+            }
         default:
             let musicDir = documentsDir.appendingPathComponent("Music", isDirectory: true)
             try? FileManager.default.createDirectory(at: musicDir, withIntermediateDirectories: true)
@@ -501,6 +527,70 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
 
     func playIndex(index: Int32) {
         skinSession.playIndex(index: UInt32(max(0, index)))
+    }
+
+    func milkdropStateJson() -> String {
+        skinSession.milkdropStateJson()
+    }
+
+    func milkdropSelectPreset(path: String) -> String {
+        let json = skinSession.milkdropSelectPreset(path: path)
+        onMilkdropUpdated?(json)
+        return json
+    }
+
+    func milkdropNextPreset() -> String {
+        let json = skinSession.milkdropNextPreset()
+        onMilkdropUpdated?(json)
+        return json
+    }
+
+    func milkdropPreviousPreset() -> String {
+        let json = skinSession.milkdropPreviousPreset()
+        onMilkdropUpdated?(json)
+        return json
+    }
+
+    func milkdropSelectPack(packName: String?) -> String {
+        let json = skinSession.milkdropSelectPack(packName: packName)
+        onMilkdropUpdated?(json)
+        return json
+    }
+
+    func milkdropSelectFavorites() -> String {
+        let json = skinSession.milkdropSelectFavorites()
+        onMilkdropUpdated?(json)
+        return json
+    }
+
+    func milkdropToggleFavorite(path: String) -> String {
+        let json = skinSession.milkdropToggleFavorite(path: path)
+        onMilkdropUpdated?(json)
+        return json
+    }
+
+    func milkdropSetShuffle(on: Bool) -> String {
+        let json = skinSession.milkdropSetShuffle(on: on)
+        onMilkdropUpdated?(json)
+        return json
+    }
+
+    func milkdropSetLocked(locked: Bool) -> String {
+        let json = skinSession.milkdropSetLocked(locked: locked)
+        onMilkdropUpdated?(json)
+        return json
+    }
+
+    func milkdropSetAutoCycleSeconds(seconds: Int32) -> String {
+        let json = skinSession.milkdropSetAutoCycleSeconds(seconds: UInt32(max(0, seconds)))
+        onMilkdropUpdated?(json)
+        return json
+    }
+
+    func milkdropDeletePack(name: String) -> String {
+        let json = skinSession.milkdropDeletePack(name: name)
+        onMilkdropUpdated?(json)
+        return json
     }
 
     private static func toKotlinByteArray(_ data: Data) -> KotlinByteArray {
