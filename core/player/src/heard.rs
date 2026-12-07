@@ -53,6 +53,11 @@ pub const EQ_PRESETS: [(&str, i32, [i32; 10]); 17] = [
 ];
 
 impl Player {
+    /// Shared audio state carrying the pre-volume visualizer tap for visualizers on other threads.
+    pub fn vis_shared(&self) -> std::sync::Arc<crate::output::Shared> {
+        std::sync::Arc::clone(&self.shared)
+    }
+
     /// The volume, 0..255.
     pub fn volume(&self) -> i32 {
         self.volume

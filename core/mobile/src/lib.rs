@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 pub mod audio_out;
+pub mod eq_presets;
 mod library;
 pub mod milkdrop;
 pub mod skin_host;

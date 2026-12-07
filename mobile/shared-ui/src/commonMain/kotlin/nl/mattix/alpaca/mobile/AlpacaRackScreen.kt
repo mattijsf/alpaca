@@ -172,6 +172,35 @@ data class EqPresetVm(
     val name: String,
 )
 
+/** One user-saved 10-band EQ curve persisted in `core/mobile`. */
+@Serializable
+data class SavedEqPresetVm(
+    val name: String,
+    val preamp: Int = 128,
+    val bands: List<Int> = emptyList(),
+)
+
+/** One per-track auto-load EQ curve persisted in `core/mobile`. */
+@Serializable
+data class AutoEqPresetVm(
+    val key: String,
+    val name: String,
+    val preamp: Int = 128,
+    val bands: List<Int> = emptyList(),
+)
+
+/** Complete Equalizer `PRESETS` menu snapshot matching Android's `EqOps`. */
+@Serializable
+data class EqPresetMenuStateVm(
+    val factory: List<EqPresetVm> = emptyList(),
+    val user: List<SavedEqPresetVm> = emptyList(),
+    @SerialName("auto_presets") val autoPresets: List<AutoEqPresetVm> = emptyList(),
+    @SerialName("has_default") val hasDefault: Boolean = false,
+    @SerialName("current_track_key") val currentTrackKey: String? = null,
+    @SerialName("current_track_name") val currentTrackName: String? = null,
+    @SerialName("has_current_auto") val hasCurrentAuto: Boolean = false,
+)
+
 /** Platform-neutral bridge to the shared Rust DSP Effects Rack, Output Limiter, and EQ Presets. */
 interface DspRackBridge {
     fun rackEffects(): List<RackEffectVm>
@@ -215,6 +244,13 @@ interface DspRackBridge {
     fun eqPresets(): List<EqPresetVm>
 
     fun applyEqPreset(index: Int?)
+
+    fun eqPresetMenuState(): EqPresetMenuStateVm = EqPresetMenuStateVm(factory = eqPresets())
+
+    fun eqPresetAction(
+        action: String,
+        payload: String = "",
+    ) {}
 }
 
 /**

@@ -981,6 +981,16 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-07, fixed mobile visualizer volume independence, About screen transitions, EQ Presets
+  Android parity, and `SettingValueVm` JSON decoding: upgraded `alpaca-player`'s lock-free
+  pre-volume `Tap` to stereo (`since_stereo`) and switched `core/mobile/src/audio_out.rs` to
+  drain Milkdrop PCM directly from pre-volume track output instead of post-volume audio; added
+  `@JsonClassDiscriminator("kind")` on `SettingValueVm` in `Models.kt` to fix the crash when
+  opening Preferences / Milkdrop Presets with sources that expose settings; added smooth scrim
+  fade + spring scale enter/exit transitions to `AlpacaAboutOverlay`; and added full Winamp 2.x
+  `Load` / `Save` / `Delete` EQ preset parity (`core/mobile/src/eq_presets.rs`, `AlpacaPresetPickerDialog`,
+  `AlpacaNamePromptDialog`, and `buildEqPresetsMenu`), verified live on the iOS Simulator.
+
 - 2026-12-07, added `core/dev-synth` (`alpaca-dev-synth`), a zero-asset pure-Rust procedural
   synthesizer music source gated behind the `dev-music` Cargo feature (omitted from production
   builds via `--no-default-features`, `./tools/build-ios.sh --prod`, or Gradle `-Pprod=true`):

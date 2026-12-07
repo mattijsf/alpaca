@@ -27,6 +27,7 @@ use walkit::files::MemoryFiles;
 use walkit::player::{Status as SkinStatus, Track};
 
 use crate::audio_out;
+use crate::eq_presets::{EqPresetMenuStateVm, EqPresetStore};
 
 const CLASSIC_SKIN_BYTES: &[u8] = include_bytes!("../../resources/skins/walkit-classic.wsz");
 const MODERN_SKIN_BYTES: &[u8] = include_bytes!("../../resources/skins/walkit-modern.wal");
@@ -343,7 +344,7 @@ pub struct UserPluginVm {
 }
 
 /// One named 10-band Winamp EQ preset.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EqPresetVm {
     /// Preset index in `alpaca_player::EQ_PRESETS`.
     pub index: usize,
@@ -644,6 +645,8 @@ enum Cmd {
     ResetEffect(usize),
     SetLimiterOn(bool),
     ApplyEqPreset(Option<usize>),
+    EqPresetMenuState(Sender<EqPresetMenuStateVm>),
+    EqPresetAction(String, String),
     PlayUrl(String, Option<String>),
     PlaylistAction(String),
     CurrentTrackInfo(Sender<Option<TrackInfoVm>>),
@@ -838,6 +841,33 @@ impl SkinHost {
     /// Applies one of the built-in EQ presets (`None` resets to Flat).
     pub fn apply_eq_preset(&self, index: Option<usize>) {
         let _ = self.tx.send(Cmd::ApplyEqPreset(index));
+    }
+
+    /// Returns the full EQ Presets menu state (factory, user-saved, default, and auto-load).
+    pub fn eq_preset_menu_state(&self) -> EqPresetMenuStateVm {
+        let (tx, rx) = mpsc::channel();
+        if self.tx.send(Cmd::EqPresetMenuState(tx)).is_ok() {
+            if let Ok(state) = rx.recv() {
+                return state;
+            }
+        }
+        EqPresetMenuStateVm {
+            factory: Self::eq_presets(),
+            user: Vec::new(),
+            auto_presets: Vec::new(),
+            has_default: false,
+            current_track_key: None,
+            current_track_name: None,
+            has_current_auto: false,
+        }
+    }
+
+    /// Executes an EQ preset persistence/load operation (`load_user`, `load_default`, `load_auto`,
+    /// `save_user`, `save_auto`, `save_default`, `delete_users`, `delete_autos`).
+    pub fn eq_preset_action(&self, action: &str, payload: &str) {
+        let _ = self
+            .tx
+            .send(Cmd::EqPresetAction(action.to_string(), payload.to_string()));
     }
 
     /// Plays an HTTP/HTTPS internet radio URL or local path immediately.
@@ -1352,6 +1382,7 @@ fn step_skin(
 
 fn init_player(data_dir: &Path) -> Rc<RefCell<Player>> {
     let mut raw_player = Player::new(audio_out::open_pull_device);
+    audio_out::set_vis_shared(raw_player.vis_shared());
     for src in BUNDLED_EFFECTS {
         let _ = raw_player.rack.add(src);
     }
@@ -1784,6 +1815,13 @@ fn handle_rack_and_settings_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, c
             save_audio_state(data_dir, &p);
             true
         }
+        Cmd::EqPresetMenuState(reply) => {
+            send_eq_preset_menu_state(data_dir, &player.borrow(), &reply);
+            false
+        }
+        Cmd::EqPresetAction(action, payload) => {
+            handle_eq_preset_action(data_dir, player, &action, &payload)
+        }
         Cmd::CurrentTrackInfo(reply) => {
             let _ = reply.send(build_track_info(&player.borrow()));
             false
@@ -1941,5 +1979,111 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
                 }
             }
         }
+    }
+}
+
+fn send_eq_preset_menu_state(
+    data_dir: &Path,
+    player: &Player,
+    reply: &Sender<EqPresetMenuStateVm>,
+) {
+    let (key, name) = current_track_identity(player);
+    let _ = reply.send(EqPresetStore::open(data_dir).menu_state(key, name));
+}
+
+fn current_track_identity(player: &Player) -> (Option<String>, Option<String>) {
+    let Some(entry) = player.entry() else {
+        return (None, None);
+    };
+    let raw = entry.path.to_string_lossy().to_string();
+    let key = match alpaca_sources::parts(&entry.path) {
+        Some((scheme, id)) => format!("{scheme}:{id}"),
+        None => raw,
+    };
+    let name = if entry.title.trim().is_empty() {
+        key.clone()
+    } else {
+        entry.title.clone()
+    };
+    (Some(key), Some(name))
+}
+
+fn apply_eq_curve(player: &mut Player, preamp: i32, bands: [i32; 10]) {
+    for (idx, value) in bands.into_iter().enumerate() {
+        player.set_eq_band(idx, value);
+    }
+    player.set_eq_preamp(preamp);
+}
+
+fn handle_eq_preset_action(
+    data_dir: &Path,
+    player: &Rc<RefCell<Player>>,
+    action: &str,
+    payload: &str,
+) -> bool {
+    let mut store = EqPresetStore::open(data_dir);
+    match action {
+        "load_user" => {
+            if let Some(preset) = store.user_by_name(payload).cloned() {
+                let mut p = player.borrow_mut();
+                apply_eq_curve(&mut p, preset.preamp, preset.bands);
+                save_audio_state(data_dir, &p);
+                return true;
+            }
+            false
+        }
+        "load_default" => {
+            let (preamp, bands) = store.default_curve();
+            let mut p = player.borrow_mut();
+            apply_eq_curve(&mut p, preamp, bands);
+            save_audio_state(data_dir, &p);
+            true
+        }
+        "load_auto" => {
+            let (key, _) = current_track_identity(&player.borrow());
+            if let Some(preset) = key.as_deref().and_then(|k| store.auto_for(k)).cloned() {
+                let mut p = player.borrow_mut();
+                apply_eq_curve(&mut p, preset.preamp, preset.bands);
+                save_audio_state(data_dir, &p);
+                return true;
+            }
+            false
+        }
+        "save_user" => {
+            let p = player.borrow();
+            store.save_user(payload, p.eq_preamp(), p.eq_bands());
+            false
+        }
+        "save_auto" => {
+            let p = player.borrow();
+            let (key, default_name) = current_track_identity(&p);
+            if let Some(track_key) = key {
+                let label = if payload.trim().is_empty() {
+                    default_name.unwrap_or_else(|| track_key.clone())
+                } else {
+                    payload.trim().to_string()
+                };
+                store.save_auto(&track_key, &label, p.eq_preamp(), p.eq_bands());
+            }
+            false
+        }
+        "save_default" => {
+            let p = player.borrow();
+            store.save_default(p.eq_preamp(), p.eq_bands());
+            false
+        }
+        "delete_users" => {
+            if let Ok(names) = serde_json::from_str::<Vec<String>>(payload) {
+                store.delete_users(&names);
+            }
+            false
+        }
+        "delete_autos" => {
+            if let Ok(keys) = serde_json::from_str::<Vec<String>>(payload) {
+                store.delete_autos(&keys);
+            }
+            false
+        }
+        _ => false,
     }
 }

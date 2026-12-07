@@ -385,6 +385,14 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         skinSession.applyEqPreset(index: index < 0 ? nil : UInt32(index))
     }
 
+    func eqPresetMenuStateJson() -> String {
+        skinSession.eqPresetMenuStateJson()
+    }
+
+    func eqPresetAction(action: String, payload: String) {
+        skinSession.eqPresetAction(action: action, payload: payload)
+    }
+
     func playUrl(url: String, title: String?) {
         skinSession.playUrl(url: url, title: title)
     }

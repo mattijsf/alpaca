@@ -2,8 +2,10 @@
 
 package nl.mattix.alpaca.mobile
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonClassDiscriminator
 
 /** Top-level Media Library view model emitted by `core/mobile`. */
 @Serializable
@@ -150,7 +152,9 @@ data class SourceSettingVm(
     val value: SettingValueVm,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
+@JsonClassDiscriminator("kind")
 sealed interface SettingValueVm {
     @Serializable
     @SerialName("toggle")

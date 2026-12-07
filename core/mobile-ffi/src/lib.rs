@@ -592,6 +592,18 @@ impl AlpacaSkinSession {
         self.host.apply_eq_preset(index.map(|i| i as usize));
     }
 
+    /// Returns the full EQ Presets menu state (factory, saved user, default, and auto-load) as JSON.
+    pub fn eq_preset_menu_state_json(&self) -> String {
+        serde_json::to_string(&self.host.eq_preset_menu_state())
+            .unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Executes an EQ preset operation (`load_user`, `load_default`, `load_auto`, `save_user`,
+    /// `save_auto`, `save_default`, `delete_users`, `delete_autos`).
+    pub fn eq_preset_action(&self, action: &str, payload: &str) {
+        self.host.eq_preset_action(action, payload);
+    }
+
     /// Plays an HTTP/HTTPS internet radio URL or local path immediately.
     #[allow(clippy::needless_pass_by_value)]
     pub fn play_url(&self, url: &str, title: Option<String>) {

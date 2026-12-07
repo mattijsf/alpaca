@@ -29,6 +29,7 @@ import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import platform.UIKit.UIViewController
 
 /**
@@ -161,6 +162,13 @@ interface IosMobileCoreCallbacks {
     fun eqPresetsJson(): String
 
     fun applyEqPreset(index: Int)
+
+    fun eqPresetMenuStateJson(): String
+
+    fun eqPresetAction(
+        action: String,
+        payload: String,
+    )
 
     fun playUrl(
         url: String,
@@ -525,6 +533,16 @@ private class IosMobileBridge(
 
     override fun applyEqPreset(index: Int?) = callbacks.applyEqPreset(index ?: -1)
 
+    override fun eqPresetMenuState(): EqPresetMenuStateVm =
+        runCatching {
+            MobileJson.decodeFromString(EqPresetMenuStateVm.serializer(), callbacks.eqPresetMenuStateJson())
+        }.getOrElse { EqPresetMenuStateVm(factory = eqPresets()) }
+
+    override fun eqPresetAction(
+        action: String,
+        payload: String,
+    ) = callbacks.eqPresetAction(action, payload)
+
     override fun playUrl(
         url: String,
         title: String?,
@@ -660,6 +678,8 @@ private fun AlpacaIosRootScreen(
     var bookmarksDialog by remember { mutableStateOf(false) }
     var trackInfoDialog by remember { mutableStateOf(false) }
     var aboutDialog by remember { mutableStateOf(false) }
+    var eqPresetPicker by remember { mutableStateOf<AlpacaPresetPickerSpec?>(null) }
+    var eqNamePrompt by remember { mutableStateOf<AlpacaNamePromptSpec?>(null) }
     var currentSkin by remember(bridge, playback.revision) { mutableStateOf(bridge.activeSkinId()) }
     var skinVisBounds by remember { mutableStateOf<VisBoundsDp?>(null) }
     var prefsVisBounds by remember { mutableStateOf<VisBoundsDp?>(null) }
@@ -672,7 +692,8 @@ private fun AlpacaIosRootScreen(
     }
 
     val skinVisVisible =
-        !libraryOpen && !prefsOpen && activeMenu == null && !openUrlDialog && !bookmarksDialog && !trackInfoDialog && !aboutDialog
+        !libraryOpen && !prefsOpen && activeMenu == null && !openUrlDialog && !bookmarksDialog &&
+            !trackInfoDialog && !aboutDialog && eqPresetPicker == null && eqNamePrompt == null
     LaunchedEffect(prefsOpen, prefsVisBounds, skinVisVisible, skinVisBounds) {
         when {
             prefsOpen && prefsVisBounds != null -> {
@@ -839,10 +860,108 @@ private fun AlpacaIosRootScreen(
                     when (name) {
                         "MENU", "MAINMENU", "SYSMENU", "CONTROLMENU" -> openMainMenu(action.param, anchorPx)
                         "EQ_PRESETS" -> {
-                            activeMenu =
-                                buildEqPresetsMenu(bridge.eqPresets(), anchorPx) { idx ->
-                                    bridge.applyEqPreset(idx)
+                            val eqState = bridge.eqPresetMenuState()
+                            val factoryEntries =
+                                eqState.factory.map { p ->
+                                    AlpacaPresetEntry(key = "factory:${p.index}", label = p.name, badge = "Factory")
                                 }
+                            val userEntries =
+                                eqState.user.map { p ->
+                                    AlpacaPresetEntry(key = "user:${p.name}", label = p.name, badge = "Saved")
+                                }
+                            activeMenu =
+                                buildEqPresetsMenu(
+                                    state = eqState,
+                                    anchorPx = anchorPx,
+                                    actions =
+                                        object : EqPresetsMenuActions {
+                                            override fun openLoadPreset() {
+                                                eqPresetPicker =
+                                                    AlpacaPresetPickerSpec(
+                                                        title = "Load EQ Preset",
+                                                        entries = factoryEntries + userEntries,
+                                                        confirmLabel = "Load",
+                                                    ) { keys ->
+                                                        val key = keys.firstOrNull() ?: return@AlpacaPresetPickerSpec
+                                                        when {
+                                                            key.startsWith("factory:") ->
+                                                                bridge.applyEqPreset(key.removePrefix("factory:").toIntOrNull())
+                                                            key.startsWith("user:") ->
+                                                                bridge.eqPresetAction("load_user", key.removePrefix("user:"))
+                                                        }
+                                                    }
+                                            }
+
+                                            override fun loadAutoPreset() = bridge.eqPresetAction("load_auto")
+
+                                            override fun loadDefaultPreset() = bridge.eqPresetAction("load_default")
+
+                                            override fun openSavePreset() {
+                                                eqNamePrompt =
+                                                    AlpacaNamePromptSpec(
+                                                        title = "Save EQ Preset",
+                                                        placeholder = "Preset name",
+                                                        confirmLabel = "Save",
+                                                    ) { name ->
+                                                        bridge.eqPresetAction("save_user", name)
+                                                    }
+                                            }
+
+                                            override fun openSaveAutoPreset() {
+                                                eqNamePrompt =
+                                                    AlpacaNamePromptSpec(
+                                                        title = "Save Auto-load Preset",
+                                                        initial = eqState.currentTrackName.orEmpty(),
+                                                        placeholder = "Track name",
+                                                        confirmLabel = "Save",
+                                                    ) { name ->
+                                                        bridge.eqPresetAction("save_auto", name)
+                                                    }
+                                            }
+
+                                            override fun saveDefaultPreset() = bridge.eqPresetAction("save_default")
+
+                                            override fun openDeletePresets() {
+                                                val fresh = bridge.eqPresetMenuState()
+                                                eqPresetPicker =
+                                                    AlpacaPresetPickerSpec(
+                                                        title = "Delete EQ Presets",
+                                                        entries = fresh.user.map { AlpacaPresetEntry(it.name, it.name) },
+                                                        confirmLabel = "Delete",
+                                                        multiSelect = true,
+                                                        destructive = true,
+                                                        emptyMessage = "No saved presets yet.",
+                                                    ) { names ->
+                                                        val json =
+                                                            MobileJson.encodeToString(
+                                                                ListSerializer(String.serializer()),
+                                                                names,
+                                                            )
+                                                        bridge.eqPresetAction("delete_users", json)
+                                                    }
+                                            }
+
+                                            override fun openDeleteAutoPresets() {
+                                                val fresh = bridge.eqPresetMenuState()
+                                                eqPresetPicker =
+                                                    AlpacaPresetPickerSpec(
+                                                        title = "Delete Auto-load Presets",
+                                                        entries = fresh.autoPresets.map { AlpacaPresetEntry(it.key, it.name) },
+                                                        confirmLabel = "Delete",
+                                                        multiSelect = true,
+                                                        destructive = true,
+                                                        emptyMessage = "No auto-load presets saved yet.",
+                                                    ) { keys ->
+                                                        val json =
+                                                            MobileJson.encodeToString(
+                                                                ListSerializer(String.serializer()),
+                                                                keys,
+                                                            )
+                                                        bridge.eqPresetAction("delete_autos", json)
+                                                    }
+                                            }
+                                        },
+                                )
                         }
 
                         "VIS_MENU" -> {
@@ -958,9 +1077,22 @@ private fun AlpacaIosRootScreen(
                     onDismiss = { trackInfoDialog = false },
                 )
             }
-            if (aboutDialog) {
-                AlpacaAboutDialog(onDismiss = { aboutDialog = false })
+            eqPresetPicker?.let { picker ->
+                AlpacaPresetPickerDialog(
+                    spec = picker,
+                    onDismiss = { eqPresetPicker = null },
+                )
             }
+            eqNamePrompt?.let { prompt ->
+                AlpacaNamePromptDialog(
+                    spec = prompt,
+                    onDismiss = { eqNamePrompt = null },
+                )
+            }
+            AlpacaAboutOverlay(
+                visible = aboutDialog,
+                onDismiss = { aboutDialog = false },
+            )
         }
     }
 }

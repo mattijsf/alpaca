@@ -2,24 +2,41 @@
 
 package nl.mattix.alpaca.mobile
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -382,5 +400,283 @@ fun AlpacaPlaylistToolsDialog(
 fun AlpacaAboutDialog(onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         AlpacaAboutBody(onClose = onDismiss)
+    }
+}
+
+/**
+ * Full-screen animated overlay hosting [AlpacaAboutBody] with smooth scrim fade and spring
+ * scale/slide enter & exit transitions (so closing animates out cleanly as well).
+ */
+@Composable
+fun AlpacaAboutOverlay(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = tween(durationMillis = 220)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 170)),
+        modifier = modifier.fillMaxSize(),
+    ) {
+        val scrimInteraction = remember { MutableInteractionSource() }
+        val cardInteraction = remember { MutableInteractionSource() }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .clickable(
+                        interactionSource = scrimInteraction,
+                        indication = null,
+                        onClick = onDismiss,
+                    )
+                    .padding(horizontal = 24.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .animateEnterExit(
+                            enter =
+                                scaleIn(
+                                    initialScale = 0.90f,
+                                    animationSpec =
+                                        spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow,
+                                        ),
+                                ) + slideInVertically(initialOffsetY = { it / 16 }) + fadeIn(tween(220)),
+                            exit =
+                                scaleOut(
+                                    targetScale = 0.94f,
+                                    animationSpec = tween(durationMillis = 160),
+                                ) + fadeOut(tween(150)),
+                        )
+                        .clickable(
+                            interactionSource = cardInteraction,
+                            indication = null,
+                            onClick = {},
+                        ),
+            ) {
+                AlpacaAboutBody(onClose = onDismiss)
+            }
+        }
+    }
+}
+
+/** One row inside [AlpacaPresetPickerDialog], mirroring Android's `PresetEntry`. */
+data class AlpacaPresetEntry(
+    val key: String,
+    val label: String,
+    val badge: String? = null,
+)
+
+/** Specification for [AlpacaPresetPickerDialog], matching Android's `PresetPicker`. */
+data class AlpacaPresetPickerSpec(
+    val title: String,
+    val entries: List<AlpacaPresetEntry>,
+    val confirmLabel: String,
+    val multiSelect: Boolean = false,
+    val destructive: Boolean = false,
+    val emptyMessage: String = "Nothing saved yet.",
+    val onConfirm: (List<String>) -> Unit,
+)
+
+/** Specification for [AlpacaNamePromptDialog], matching Android's `NamePrompt`. */
+data class AlpacaNamePromptSpec(
+    val title: String,
+    val initial: String = "",
+    val placeholder: String = "Preset name",
+    val confirmLabel: String = "Save",
+    val onConfirm: (String) -> Unit,
+)
+
+/**
+ * Searchable single/multi-select preset picker dialog matching Android's `PresetPickerSheet`
+ * (Load EQ Preset, Delete EQ Presets, Delete Auto-load Presets).
+ */
+@Composable
+fun AlpacaPresetPickerDialog(
+    spec: AlpacaPresetPickerSpec,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalAlpacaPalette.current
+    var query by remember(spec) { mutableStateOf("") }
+    var selected by remember(spec) { mutableStateOf(setOf<String>()) }
+    val needle = query.trim().lowercase()
+    val rows =
+        remember(spec.entries, needle) {
+            if (needle.isEmpty()) {
+                spec.entries
+            } else {
+                spec.entries.filter {
+                    it.label.lowercase().contains(needle) || (it.badge?.lowercase()?.contains(needle) == true)
+                }
+            }
+        }
+    val countText =
+        when {
+            spec.multiSelect && selected.isNotEmpty() -> "${selected.size} of ${spec.entries.size} selected"
+            spec.entries.size == 1 -> "1 preset"
+            else -> "${spec.entries.size} presets"
+        }
+    val confirmText =
+        if (spec.multiSelect && selected.size > 1) "${spec.confirmLabel} (${selected.size})" else spec.confirmLabel
+
+    Dialog(onDismissRequest = onDismiss) {
+        AlpacaDialogCard(
+            title = spec.title,
+            modifier = Modifier.testTag("eq.preset.picker"),
+            actions = {
+                AlpacaSecondaryButton(text = "Cancel", onClick = onDismiss)
+                Spacer(Modifier.width(8.dp))
+                AlpacaPrimaryButton(
+                    text = confirmText,
+                    enabled = selected.isNotEmpty(),
+                    onClick = {
+                        val ordered = spec.entries.map { it.key }.filter { it in selected }
+                        spec.onConfirm(ordered)
+                        onDismiss()
+                    },
+                    modifier = Modifier.testTag("eq.preset.picker.confirm"),
+                )
+            },
+        ) {
+            if (spec.entries.isNotEmpty()) {
+                Text(
+                    text = countText,
+                    color = palette.dim,
+                    fontSize = AlpacaTokens.Type.rowSubtitle,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+                AlpacaTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = "",
+                    placeholder = "Search",
+                    inputTag = "eq.preset.picker.search",
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+            }
+            if (rows.isEmpty()) {
+                Text(
+                    text =
+                        if (spec.entries.isEmpty()) {
+                            spec.emptyMessage
+                        } else {
+                            "Nothing matches \"${query.trim()}\"."
+                        },
+                    color = palette.dim,
+                    fontSize = AlpacaTokens.Type.rowSubtitle,
+                    lineHeight = 19.sp,
+                    modifier = Modifier.padding(vertical = 10.dp),
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.heightIn(max = 320.dp),
+                ) {
+                    items(rows, key = { it.key }) { entry ->
+                        val picked = entry.key in selected
+                        val shape = RoundedCornerShape(AlpacaTokens.Radius.row)
+                        val container by animateColorAsState(
+                            targetValue = if (picked) palette.accentSoft else palette.control,
+                            animationSpec = AlpacaTokens.Motion.chipSpring(),
+                            label = "presetRowBg",
+                        )
+                        val borderColor =
+                            if (picked) palette.accent.copy(alpha = 0.65f) else palette.edge.copy(alpha = 0.6f)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(shape)
+                                    .background(container, shape)
+                                    .border(1.dp, borderColor, shape)
+                                    .toggleable(value = picked) { next ->
+                                        selected =
+                                            when {
+                                                !spec.multiSelect -> if (next) setOf(entry.key) else emptySet()
+                                                next -> selected + entry.key
+                                                else -> selected - entry.key
+                                            }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            if (spec.multiSelect) {
+                                Checkbox(checked = picked, onCheckedChange = null)
+                            } else {
+                                RadioButton(selected = picked, onClick = null)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = entry.label,
+                                color = palette.text,
+                                fontSize = AlpacaTokens.Type.rowTitle,
+                                fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            entry.badge?.let { kind ->
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = kind,
+                                    color = palette.dim,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier =
+                                        Modifier
+                                            .background(palette.control, RoundedCornerShape(999.dp))
+                                            .border(1.dp, palette.edge.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Single-field name prompt dialog matching Android's `NamePromptDialog` (Save EQ Preset). */
+@Composable
+fun AlpacaNamePromptDialog(
+    spec: AlpacaNamePromptSpec,
+    onDismiss: () -> Unit,
+) {
+    var value by remember(spec) { mutableStateOf(spec.initial) }
+    val trimmed = value.trim()
+
+    Dialog(onDismissRequest = onDismiss) {
+        AlpacaDialogCard(
+            title = spec.title,
+            modifier = Modifier.testTag("eq.preset.prompt"),
+            actions = {
+                AlpacaSecondaryButton(text = "Cancel", onClick = onDismiss)
+                Spacer(Modifier.width(8.dp))
+                AlpacaPrimaryButton(
+                    text = spec.confirmLabel,
+                    enabled = trimmed.isNotEmpty(),
+                    onClick = {
+                        spec.onConfirm(trimmed)
+                        onDismiss()
+                    },
+                    modifier = Modifier.testTag("eq.preset.prompt.confirm"),
+                )
+            },
+        ) {
+            AlpacaTextField(
+                value = value,
+                onValueChange = { value = it },
+                label = "",
+                placeholder = spec.placeholder,
+                inputTag = "eq.preset.prompt.input",
+            )
+        }
     }
 }
