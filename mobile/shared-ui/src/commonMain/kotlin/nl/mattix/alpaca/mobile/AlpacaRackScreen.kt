@@ -78,8 +78,10 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.math.abs
@@ -270,21 +272,30 @@ fun AlpacaRackScreen(
     onManagePlugins: (() -> Unit)? = null,
 ) {
     val palette = LocalAlpacaPalette.current
-    var effects by remember(rackBridge) { mutableStateOf(rackBridge.rackEffects()) }
-    var reading by remember(rackBridge) { mutableStateOf(rackBridge.peakReading()) }
+    var effects by remember(rackBridge) { mutableStateOf<List<RackEffectVm>>(emptyList()) }
+    var reading by remember(rackBridge) { mutableStateOf(PeakReadingVm()) }
     val opened = remember { mutableStateMapOf<String, Boolean>() }
     val drag = remember { AlpacaRackDrag() }
     val snackbars = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     fun refresh() {
-        effects = rackBridge.rackEffects()
+        scope.launch {
+            effects = withContext(Dispatchers.Default) { rackBridge.rackEffects() }
+        }
     }
 
     LaunchedEffect(rackBridge) {
+        val (initialEffects, initialReading) =
+            withContext(Dispatchers.Default) {
+                rackBridge.rackEffects() to rackBridge.peakReading()
+            }
+        effects = initialEffects
+        reading = initialReading
         while (true) {
-            reading = rackBridge.peakReading()
             delay(PEAK_POLL_MS)
+            val next = withContext(Dispatchers.Default) { rackBridge.peakReading() }
+            if (next != reading) reading = next
         }
     }
 

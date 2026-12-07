@@ -37,7 +37,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -480,9 +479,9 @@ fun AlpacaSwitch(
                 Modifier
                     .offset(x = thumbOffset)
                     .size(22.dp)
-                    .shadow(elevation = if (enabled) 2.dp else 0.dp, shape = CircleShape)
                     .clip(CircleShape)
-                    .background(thumbColor),
+                    .background(thumbColor)
+                    .border(0.5.dp, Color.Black.copy(alpha = 0.22f), CircleShape),
         )
     }
 }

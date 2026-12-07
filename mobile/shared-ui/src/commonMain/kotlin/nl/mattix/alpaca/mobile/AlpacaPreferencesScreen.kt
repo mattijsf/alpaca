@@ -76,6 +76,7 @@ private data class PrefsSnapshot(
     val playerPrefs: PlayerPrefsVm,
     val userPlugins: List<UserPluginVm>,
     val activeEffectsCount: Int,
+    val milkdropSummary: String,
 )
 
 /**
@@ -125,14 +126,25 @@ fun AlpacaPreferencesScreen(
     var playerPrefs by remember(toolsBridge) { mutableStateOf(PlayerPrefsVm()) }
     var userPlugins by remember(toolsBridge) { mutableStateOf(emptyList<UserPluginVm>()) }
     var activeEffectsCount by remember(rackBridge) { mutableIntStateOf(0) }
+    var milkdropSummary by remember(milkdropBridge) { mutableStateOf("Milkdrop") }
     var confirmingRemovePlugin by remember { mutableStateOf<UserPluginVm?>(null) }
     var aboutOpen by remember { mutableStateOf(false) }
 
     // Load preferences state asynchronously so opening Preferences animates cleanly on Frame 1
-    // without blocking the main thread on 7 sequential FFI/JSON calls.
-    LaunchedEffect(bridge, museumBridge, toolsBridge, rackBridge, route) {
+    // without blocking the main thread on sequential FFI/JSON calls.
+    LaunchedEffect(bridge, museumBridge, toolsBridge, rackBridge, milkdropBridge, milkdropRevision, route) {
         val loaded =
             withContext(Dispatchers.Default) {
+                val mdSummary =
+                    milkdropBridge?.state()?.let { st ->
+                        val source =
+                            when {
+                                st.favoritesOn -> "Favorites (${st.favoriteCount})"
+                                st.activePack != null -> "${st.activePack} (${st.presets.size})"
+                                else -> "Built-in Idle"
+                            }
+                        "Milkdrop · $source"
+                    } ?: "Milkdrop"
                 PrefsSnapshot(
                     sources = bridge.sourcesVm(),
                     settings = bridge.settingsVm(),
@@ -141,6 +153,7 @@ fun AlpacaPreferencesScreen(
                     playerPrefs = toolsBridge?.playerPrefs() ?: PlayerPrefsVm(),
                     userPlugins = toolsBridge?.userPlugins().orEmpty(),
                     activeEffectsCount = rackBridge?.rackEffects()?.count { it.on } ?: 0,
+                    milkdropSummary = mdSummary,
                 )
             }
         sources = loaded.sources
@@ -150,6 +163,7 @@ fun AlpacaPreferencesScreen(
         playerPrefs = loaded.playerPrefs
         userPlugins = loaded.userPlugins
         activeEffectsCount = loaded.activeEffectsCount
+        milkdropSummary = loaded.milkdropSummary
     }
 
     fun send(action: MobileAction) {
@@ -371,20 +385,9 @@ fun AlpacaPreferencesScreen(
                                     onClick = { route = PrefsRoute.Skins },
                                 )
                                 if (milkdropBridge != null) {
-                                    val mdSummary =
-                                        remember(milkdropBridge, milkdropRevision, route) {
-                                            val st = milkdropBridge.state()
-                                            val source =
-                                                when {
-                                                    st.favoritesOn -> "Favorites (${st.favoriteCount})"
-                                                    st.activePack != null -> "${st.activePack} (${st.presets.size})"
-                                                    else -> "Built-in Idle"
-                                                }
-                                            "Milkdrop · $source"
-                                        }
                                     AlpacaPrefsNavRow(
                                         title = "Visualizer",
-                                        summary = mdSummary,
+                                        summary = milkdropSummary,
                                         tag = "prefs.open.milkdrop",
                                         selected = false,
                                         onClick = { route = PrefsRoute.Milkdrop },

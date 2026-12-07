@@ -30,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -152,7 +151,9 @@ fun AlpacaOnlineSkinsScreen(
     var selected by remember { mutableStateOf<MuseumSkinVm?>(null) }
     var installing by remember { mutableStateOf(false) }
     var installError by remember { mutableStateOf<String?>(null) }
-    val thumbs = remember { mutableStateMapOf<String, ImageBitmap>() }
+    // Non-snapshot cache so inserting one decoded thumbnail only recomposes that single card
+    // instead of invalidating every visible grid item during fast scrolling.
+    val thumbCache = remember { LinkedHashMap<String, ImageBitmap>() }
 
     LaunchedEffect(queryText) {
         delay(280)
@@ -230,7 +231,7 @@ fun AlpacaOnlineSkinsScreen(
     if (activeDetail != null) {
         val installedId = "installed:${activeDetail.md5.lowercase()}"
         val isInstalled = installedIds.contains(installedId)
-        val preview = thumbs[activeDetail.md5]
+        var preview by remember(activeDetail.md5) { mutableStateOf(thumbCache[activeDetail.md5]) }
 
         LaunchedEffect(activeDetail.md5) {
             if (preview == null && activeDetail.screenshotUrl.isNotEmpty()) {
@@ -239,7 +240,10 @@ fun AlpacaOnlineSkinsScreen(
                         museumBridge.museumThumbnail(activeDetail.md5, activeDetail.screenshotUrl)
                             ?.let { decodeImageBitmap(it) }
                     }
-                if (bmp != null) thumbs[activeDetail.md5] = bmp
+                if (bmp != null) {
+                    thumbCache[activeDetail.md5] = bmp
+                    preview = bmp
+                }
             }
         }
 
@@ -287,9 +291,10 @@ fun AlpacaOnlineSkinsScreen(
                         .border(1.dp, palette.edge, RoundedCornerShape(AlpacaTokens.Radius.card)),
                 contentAlignment = Alignment.Center,
             ) {
-                if (preview != null) {
+                val previewBmp = preview
+                if (previewBmp != null) {
                     Image(
-                        bitmap = preview,
+                        bitmap = previewBmp,
                         contentDescription = activeDetail.filename,
                         contentScale = ContentScale.Fit,
                         filterQuality = FilterQuality.None,
@@ -475,7 +480,7 @@ fun AlpacaOnlineSkinsScreen(
                 if (index >= items.size - 6) {
                     LaunchedEffect(items.size) { loadNextPage() }
                 }
-                val thumb = thumbs[skin.md5]
+                var thumb by remember(skin.md5) { mutableStateOf(thumbCache[skin.md5]) }
                 LaunchedEffect(skin.md5) {
                     if (thumb == null && skin.screenshotUrl.isNotEmpty()) {
                         val bmp =
@@ -483,7 +488,13 @@ fun AlpacaOnlineSkinsScreen(
                                 museumBridge.museumThumbnail(skin.md5, skin.screenshotUrl)
                                     ?.let { decodeImageBitmap(it) }
                             }
-                        if (bmp != null) thumbs[skin.md5] = bmp
+                        if (bmp != null) {
+                            if (thumbCache.size >= 160) {
+                                thumbCache.keys.firstOrNull()?.let { thumbCache.remove(it) }
+                            }
+                            thumbCache[skin.md5] = bmp
+                            thumb = bmp
+                        }
                     }
                 }
                 val isInstalled = installedIds.contains("installed:${skin.md5.lowercase()}")
@@ -502,9 +513,10 @@ fun AlpacaOnlineSkinsScreen(
                                 .background(palette.window),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (thumb != null) {
+                        val thumbBmp = thumb
+                        if (thumbBmp != null) {
                             Image(
-                                bitmap = thumb,
+                                bitmap = thumbBmp,
                                 contentDescription = skin.filename,
                                 contentScale = ContentScale.Crop,
                                 filterQuality = FilterQuality.None,

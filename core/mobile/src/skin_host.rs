@@ -670,6 +670,7 @@ enum Cmd {
     SeekToMs(i32),
     PlayIndex(usize),
     Step(HashMap<u32, u64>, Sender<SkinStepResult>),
+    PollNowPlaying(Sender<SkinNowPlaying>),
 }
 
 /// Thread-safe handle to the background `walkit` skin + `alpaca-player` + `alpaca-dsp` worker.
@@ -1020,6 +1021,13 @@ impl SkinHost {
             now_playing: SkinNowPlaying::default(),
             vis_area: None,
         })
+    }
+
+    /// Polls playback state without stepping `walkit` or copying skin BGRA pixel buffers.
+    pub fn poll_now_playing(&self) -> SkinNowPlaying {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::PollNowPlaying(reply_tx));
+        reply_rx.recv().unwrap_or_default()
     }
 }
 
@@ -1700,6 +1708,11 @@ fn handle_audio_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> 
         Cmd::PlaylistAction(op) => {
             run_playlist_action(player, &op);
             true
+        }
+        Cmd::PollNowPlaying(reply) => {
+            player.borrow_mut().poll();
+            let _ = reply.send(snapshot_now_playing(&player.borrow()));
+            false
         }
         other => handle_rack_and_settings_cmd(data_dir, player, other),
     }

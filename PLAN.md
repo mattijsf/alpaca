@@ -981,6 +981,20 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-07, profiled fast scrolling on Preferences on physical iPhone SE (3rd gen) via `xctrace`
+  Animation Hitches & Time Profiler and cut Main Thread CPU load by 57.4% (793 -> 338 samples
+  over a 4.5 s fast-scroll sweep at locked 60 FPS with 0 hitches): enabled `parallelRendering = true`
+  and `opaque = true` on `ComposeUIViewController` in `AlpacaIosHost.kt` to move Skia Metal command
+  encoding off the Main Thread; added `SkinHost::poll_now_playing` / `AlpacaSkinSession::poll_now_playing`
+  so paused overlay polling skips `walkit` stepping and eliminates 48 ms of redundant 400 KB BGRA
+  UniFFI buffer copies during scrolling; hid the background skin `Canvas` (`hidden = skinCovered`)
+  once full-screen Library/Preferences settle to remove full-screen texture overdraw; moved
+  `milkdropBridge.state()` in `AlpacaPreferencesScreen.kt` and `rackEffects`/`peakReading` polling
+  in `AlpacaRackScreen.kt` onto `Dispatchers.Default`; replaced per-frame analytic `.shadow()` on
+  `AlpacaSwitch` with a crisp hairline border; and replaced shared `mutableStateMapOf` thumbnails in
+  `AlpacaOnlineSkinsScreen.kt` with a non-snapshot LRU cache so each thumbnail decode only recomposes
+  its own card.
+
 - 2026-12-07, enabled live Playlist & Milkdrop window resizing and eliminated iOS animation
   hitches: set `presentation.stretch_last = false` and enlarged grip touch slop in
   `core/mobile/src/skin_host.rs` so `walkit` keeps both classic Playlist (`pledit`) and Milkdrop
