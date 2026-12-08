@@ -353,7 +353,11 @@ impl App {
     /// Supplies the host OS locale tag (e.g. `"nl-NL"`, `"de-DE"`), used when the listener's
     /// language preference is `"system"`.
     pub fn set_system_locale(&mut self, tag: &str) {
+        let before = self.locale();
         self.system_locale = Some(tag.to_string());
+        if self.locale() != before {
+            self.ui_fonts = None;
+        }
         self.panels_stale = true;
         if self.started {
             self.request(Request::Menu);
@@ -383,11 +387,15 @@ impl App {
     /// Persists the listener's chosen UI language (`"system"` or a locale code) and refreshes
     /// menus and panels immediately.
     pub fn set_locale_preference(&mut self, code: &str) {
+        let before = self.locale();
         let normalized = match code.trim() {
             "" | "system" => "system",
             other => alpaca_i18n::Locale::from_tag(other).code(),
         };
         self.settings.set("locale", Some(normalized));
+        if self.locale() != before {
+            self.ui_fonts = None;
+        }
         self.panels_stale = true;
         self.request(Request::Menu);
     }

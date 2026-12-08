@@ -543,6 +543,43 @@ impl Shell {
         }
     }
 
+    /// Applies a new monitor DPI scale factor across `App`, popup menus, and all open windows,
+    /// refreshing display bounds so mixed-DPI multi-monitor moves stay sharp on macOS, Windows,
+    /// and Linux.
+    fn sync_scale(&mut self, event_loop: &ActiveEventLoop, scale_factor: f64) {
+        if !scale_factor.is_finite() || scale_factor <= 0.0 {
+            return;
+        }
+        let screens = present::screens(event_loop);
+        if let Some(app) = self.app.as_mut() {
+            app.set_screens(&screens);
+            let density = present::density(scale_factor);
+            app.set_panel_scale(scale_factor as f32, density as f32);
+        }
+        self.look.0 = scale_factor;
+        present::look(&self.resources, self.look.0, self.look.1);
+        self.stale = true;
+    }
+
+    /// Checks whether `window` now resides on a monitor whose scale factor differs from
+    /// `self.look.0` and synchronizes panel/menu DPI when it does.
+    fn check_window_monitor(&mut self, event_loop: &ActiveEventLoop, window: WindowId) {
+        let Some(&id) = self.ids.get(&window) else {
+            return;
+        };
+        let scale = self
+            .shown
+            .get(&id)
+            .and_then(|s| s.window.current_monitor())
+            .map(|m| m.scale_factor());
+        if let Some(scale) = scale {
+            if (scale - self.look.0).abs() > 0.01 {
+                self.sync_scale(event_loop, scale);
+                self.pump(event_loop, true);
+            }
+        }
+    }
+
     /// Gives the system every window's pixels again, as they are.
     fn update_all(&mut self) {
         for shown in self.shown.values_mut() {
@@ -689,13 +726,11 @@ impl ApplicationHandler<Wake> for Shell {
             }
             WindowEvent::ModifiersChanged(modifiers) => self.held = modifiers.state(),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                if let Some(app) = self.app.as_mut() {
-                    let density = present::density(scale_factor);
-                    app.set_panel_scale(scale_factor as f32, density as f32);
-                }
-                self.look.0 = scale_factor;
-                present::look(&self.resources, self.look.0, self.look.1);
+                self.sync_scale(event_loop, scale_factor);
                 self.pump(event_loop, true);
+            }
+            WindowEvent::Moved(_) => {
+                self.check_window_monitor(event_loop, window);
             }
             WindowEvent::ThemeChanged(theme) => {
                 if let Some(app) = self.app.as_mut() {

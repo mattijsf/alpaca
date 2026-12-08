@@ -643,3 +643,53 @@ fn about_page_offers_check_for_updates() {
     );
     assert_eq!(about.rows[1].id, "update.check");
 }
+
+#[test]
+fn multi_monitor_dpi_scale_switch_redraws_open_panel_at_new_resolution() {
+    let mut app = start("dpi-switch");
+    app.command(command::PREFERENCES);
+    app.step();
+    let (w1, h1, gen1) = {
+        let views = app.windows();
+        let prefs = views
+            .iter()
+            .find(|v| v.id == PREFERENCES_WINDOW)
+            .expect("prefs open at 1x");
+        (prefs.w, prefs.h, prefs.generation)
+    };
+
+    // Moving to a 2x Retina / 200% Windows/Linux display doubles pixel dimensions and bumps generation.
+    app.set_panel_scale(2.0, 2.0);
+    app.step();
+    let (w2, h2, gen2) = {
+        let views = app.windows();
+        let prefs = views
+            .iter()
+            .find(|v| v.id == PREFERENCES_WINDOW)
+            .expect("prefs open at 2x");
+        (prefs.w, prefs.h, prefs.generation)
+    };
+    assert!(
+        w2 > w1 && h2 > h1,
+        "expected 2x pixels ({w2}x{h2} > {w1}x{h1})"
+    );
+    assert!(gen2 > gen1, "expected panel redraw on scale change");
+
+    // Moving to a 150% physical-pixel monitor (Windows/Linux: density 1.0) resizes frame cleanly.
+    app.set_panel_scale(1.5, 1.0);
+    app.step();
+    let (w15, frame15_w, gen3) = {
+        let views = app.windows();
+        let prefs = views
+            .iter()
+            .find(|v| v.id == PREFERENCES_WINDOW)
+            .expect("prefs open at 1.5x");
+        (prefs.w, prefs.frame.w, prefs.generation)
+    };
+    assert!(w15 > w1 && w15 < w2);
+    assert_eq!(
+        frame15_w, w15,
+        "physical-pixel desktop frame matches pixel width"
+    );
+    assert!(gen3 > gen2);
+}

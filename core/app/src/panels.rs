@@ -202,6 +202,8 @@ impl App {
         if look != self.panel_look {
             self.panel_look = look;
             self.panels_moved = true;
+            self.panels_stale = true;
+            self.dialog_moved = true;
         }
     }
 
@@ -264,8 +266,10 @@ impl App {
         let palette = self.palette();
         let pages = self.pages_of(which);
         let panel = match which {
-            Which::Preferences => Panel::new("Preferences", pages, palette),
-            Which::Effects => Panel::new("Effects", pages, palette),
+            Which::Preferences => Panel::new(self.tr(alpaca_i18n::Key::PrefsTitle), pages, palette),
+            Which::Effects => {
+                Panel::new(self.tr(alpaca_i18n::Key::PrefsPageEffects), pages, palette)
+            }
         };
         let look = self.panel_look;
         let (w, h) = panel.pixels(look.scale);
