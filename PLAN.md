@@ -981,6 +981,20 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-08, shipped desktop polish across macOS, Windows, and Linux: fixed multi-monitor DPI
+  scale switching in `apps/desktop/src/shell.rs` and `core/app/src/panels.rs` (`sync_scale` on
+  `ScaleFactorChanged` and cross-monitor `Moved` events, refreshing display bounds and redrawing
+  open panels/dialogs at the new resolution); added real bold font lookup across macOS (`SF Pro` /
+  `Arial Bold`), Windows (`Segoe UI Semibold`/`Bold`), and Linux (`Inter`/`Noto`/`Ubuntu`/
+  `Cantarell`/`DejaVu`/`Liberation`), plus on-demand system CJK fallback fonts for `zh-CN` in
+  `core/app/src/ui_fonts.rs` (zero memory impact on Latin locales); added Linux single-instance
+  Unix socket file forwarding (`apps/desktop/src/present/other/ipc.rs`), expanded
+  `apps/desktop/linux/alpaca.desktop` MIME types, and added per-user Linux `install.sh` /
+  `uninstall.sh` XDG installer bundled by `tools/package.sh linux`; and added macOS Hardened
+  Runtime entitlements (`apps/mac/Entitlements.plist`), Developer ID signing in
+  `tools/bundle-mac.sh`, `.dmg` + optional notarization packaging in `tools/package.sh macos`, and
+  `.m3u`/`.pls`/`.milk`/`.lua` + 5-locale declarations in `apps/mac/Info.plist`.
+
 - 2026-12-07, shipped M6 unified localization across all 4 platforms (`en`, `de`, `fr`, `nl`,
   `zh-CN`): created `design/strings/{en,de,fr,nl,zh-CN}.json` (331 keys) as the single source of
   truth alongside `design/tokens.json`, added `tools/check-locales.py` (`--check` wired into

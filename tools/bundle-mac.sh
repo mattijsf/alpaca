@@ -59,5 +59,15 @@ plist="$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" "$plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleName $name" "$plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $name" "$plist"
-codesign --force --sign - "$app" >/dev/null 2>&1
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+    if [ -f "$app/Contents/Frameworks/libprojectM-4.dylib" ]; then
+        codesign --force --options runtime --timestamp \
+            --sign "$SIGN_IDENTITY" "$app/Contents/Frameworks/libprojectM-4.dylib"
+    fi
+    codesign --force --options runtime --timestamp \
+        --entitlements apps/mac/Entitlements.plist \
+        --sign "$SIGN_IDENTITY" "$app"
+else
+    codesign --force --sign - "$app" >/dev/null 2>&1
+fi
 echo "$(pwd)/$app"

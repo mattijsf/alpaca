@@ -6,5 +6,5 @@ Exec=alpaca %F
 Icon=alpaca
 Terminal=false
 Categories=AudioVideo;Audio;Player;
-MimeType=audio/mpeg;audio/flac;audio/ogg;audio/x-wav;audio/mp4;audio/aac;audio/x-aiff;audio/x-mpegurl;audio/x-scpls;
+MimeType=audio/mpeg;audio/flac;audio/ogg;audio/opus;audio/x-wav;audio/mp4;audio/aac;audio/x-aiff;audio/x-mpegurl;audio/x-scpls;application/x-alpaca-skin-classic;application/x-alpaca-skin-modern;application/x-alpaca-milkdrop;text/x-lua;
 StartupWMClass=alpaca

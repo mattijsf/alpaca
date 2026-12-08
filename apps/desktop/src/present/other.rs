@@ -25,6 +25,7 @@ mod ask;
 #[allow(unsafe_code)]
 mod child;
 mod copy;
+mod ipc;
 mod menu;
 mod x11;
 
@@ -49,18 +50,21 @@ pub(crate) fn size(w: i32, h: i32) -> Size {
 /// What is set before the app starts: nothing here.
 pub(crate) fn prepare() {}
 
-/// Single-instance handoff: not implemented on this target yet.
-pub(crate) fn handoff(_args: &[String]) -> bool {
-    false
+/// If another Alpaca instance is already running for this user, forwards `args` over a local
+/// Unix socket and returns `true` so this process exits immediately.
+pub(crate) fn handoff(args: &[String]) -> bool {
+    ipc::handoff(args)
 }
 
-/// Files the system asks a running app to open: on this system they come on the command
-/// line of a new start.
-pub(crate) fn accept_files(_opened: Box<dyn Fn() + Send>) {}
+/// Starts listening on the single-instance Unix socket so file manager launches reach the running
+/// Alpaca instance.
+pub(crate) fn accept_files(opened: Box<dyn Fn() + Send>) {
+    ipc::accept_files(opened);
+}
 
-/// The files the system asked the app to open since the last call: none here.
+/// The files forwarded from another Alpaca instance since the last call.
 pub(crate) fn take_opened() -> Vec<String> {
-    Vec::new()
+    ipc::take_opened()
 }
 
 /// The menu bar: this system has none for the player, whose menus are popups.
