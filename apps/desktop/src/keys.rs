@@ -78,10 +78,13 @@ pub(crate) fn name(event: &KeyEvent, held: ModifiersState) -> Option<String> {
 
 /// What `event` types into a field: the letters it makes with the keys held, as the
 /// keyboard is laid out. `None` for a key that types nothing, and while a key is held that
-/// makes a command of it: the system's, or Control without Alt (the two together are `AltGr`
-/// on a Windows keyboard, which types a letter).
+/// makes a command of it: the system's, Control without Alt, or (outside macOS, where Option
+/// types characters) Alt without Control (Control+Alt together is `AltGr`, which types).
 pub(crate) fn typed(event: &KeyEvent, held: ModifiersState) -> Option<String> {
+    #[cfg(target_os = "macos")]
     let command = held.super_key() || (held.control_key() && !held.alt_key());
+    #[cfg(not(target_os = "macos"))]
+    let command = held.super_key() || (held.control_key() ^ held.alt_key());
     let text = event.text.as_ref().filter(|_| !command)?;
     (!text.is_empty() && !text.chars().any(char::is_control)).then(|| text.to_string())
 }

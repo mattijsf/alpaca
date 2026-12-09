@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use alpaca_app::{DrawnMenu, MenuItem, MenuPainter, MenuPick};
+use alpaca_app::{Area, DrawnMenu, MenuItem, MenuPainter, MenuPick};
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::xproto::{
     ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask, Gcontext, GrabMode, GrabStatus,
@@ -250,21 +250,8 @@ impl Menus<'_> {
         let menu = self.painter.lay_out(items, key_label);
         let (w, h) = menu.size();
         let screen = self.server.screen();
-        let (wide, high) = (
-            i32::from(screen.width_in_pixels),
-            i32::from(screen.height_in_pixels),
-        );
-        let (mut x, mut y) = at;
-        if let Some((left, right, top)) = beside {
-            // to the right of its row, or to the left where the screen ends
-            x = if right - OVERLAP + w <= wide {
-                right - OVERLAP
-            } else {
-                left + OVERLAP - w
-            };
-            y = top;
-        }
-        let (x, y) = (x.min(wide - w).max(0), y.min(high - h).max(0));
+        let bounds = self.server.bounds();
+        let (x, y) = place_menu((w, h), at, beside, bounds);
         let conn = &self.server.conn;
         let (window, gc) = (conn.generate_id()?, conn.generate_id()?);
         let made = CreateWindowAux::new()
@@ -439,5 +426,61 @@ impl Menus<'_> {
             _ => {}
         }
         Ok(None)
+    }
+}
+
+/// Where a menu of `size` opens within `bounds`: at `at`, or beside the parent row `(left,
+/// right, top)`, flipped to the other side and shifted inside `bounds` so docks, top bars and
+/// screen edges do not clip it.
+fn place_menu(
+    (w, h): (i32, i32),
+    at: (i32, i32),
+    beside: Option<(i32, i32, i32)>,
+    bounds: Area,
+) -> (i32, i32) {
+    let max_x = (bounds.x + bounds.w - w).max(bounds.x);
+    let max_y = (bounds.y + bounds.h - h).max(bounds.y);
+    let (mut x, mut y) = at;
+    if let Some((left, right, top)) = beside {
+        // prefer the right of the parent row, else the left, else whichever side has more room
+        let on_right = right - OVERLAP;
+        let on_left = left + OVERLAP - w;
+        x = if on_right + w <= bounds.x + bounds.w {
+            on_right
+        } else if on_left >= bounds.x {
+            on_left
+        } else if (bounds.x + bounds.w - on_right) >= (left + OVERLAP - bounds.x) {
+            on_right
+        } else {
+            on_left
+        };
+        y = top;
+    }
+    (x.clamp(bounds.x, max_x), y.clamp(bounds.y, max_y))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{place_menu, OVERLAP};
+    use alpaca_app::Area;
+
+    #[test]
+    fn menus_stay_inside_the_work_area() {
+        let bounds = Area::new(66, 32, 598, 486);
+        // root menu opened over the dock or near the bottom shifts into the work area
+        assert_eq!(place_menu((200, 300), (10, 10), None, bounds), (66, 32));
+        assert_eq!(place_menu((200, 300), (500, 400), None, bounds), (464, 218));
+        // submenu near the bottom shifts up so its last rows stay visible
+        assert_eq!(
+            place_menu((220, 260), (0, 0), Some((120, 320, 350)), bounds),
+            (320 - OVERLAP, 518 - 260)
+        );
+        // submenu with no room on the right flips to the left of its parent
+        assert_eq!(
+            place_menu((200, 180), (0, 0), Some((360, 560, 200)), bounds),
+            (360 + OVERLAP - 200, 200)
+        );
+        // a menu taller than the work area still starts at its top edge
+        assert_eq!(place_menu((200, 600), (100, 200), None, bounds), (100, 32));
     }
 }

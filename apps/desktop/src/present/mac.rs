@@ -38,7 +38,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowAttributes};
 
-use super::{Edit, Part};
+use super::{over_place, Edit, Part};
 
 mod menu;
 
@@ -371,22 +371,6 @@ pub(crate) fn fade(window: &Window, opacity: i32) {
     }
 }
 
-/// Shows a window OpenGL draws in over one of the skin's: without the keys, and the mouse
-/// goes to the skin's window under it.
-pub(crate) fn show_over(window: &Window) {
-    show_passive(window);
-}
-
-/// What a window that shows the app's pixels is made with: nothing more here.
-pub(crate) fn clear(attributes: WindowAttributes) -> WindowAttributes {
-    attributes
-}
-
-/// What a window that only shows, as a tooltip does, is made with: nothing more here.
-pub(crate) fn passive(attributes: WindowAttributes) -> WindowAttributes {
-    attributes
-}
-
 /// What a window OpenGL draws in over a part of `host` is made with: its place on the
 /// desktop. It joins `host` once it shows ([`hold`]).
 pub(crate) fn over(
@@ -397,15 +381,6 @@ pub(crate) fn over(
 ) -> WindowAttributes {
     attributes.with_position(over_place(frame, inside))
 }
-
-/// Where such a window goes: `frame` on the desktop.
-pub(crate) fn over_place(frame: Area, _inside: (i32, i32)) -> Position {
-    position(frame.x, frame.y)
-}
-
-/// Says what the app's own menus look like: nothing here, where the system draws the
-/// menus.
-pub(crate) fn look(_resources: &std::path::Path, _scale: f64, _dark: bool) {}
 
 /// Gives the keys to `window` and leaves the windows in their order.
 pub(crate) fn give_keys(window: &Window) {
@@ -544,11 +519,6 @@ pub(crate) fn cursor() -> Option<(i32, i32)> {
     let at = NSEvent::mouseLocation();
     let top = desktop_top(main_thread());
     Some((at.x.floor() as i32, (top - at.y).floor() as i32))
-}
-
-/// Where on the desktop what was just dropped on a window fell: where the mouse is.
-pub(crate) fn drop_point() -> Option<(i32, i32)> {
-    cursor()
 }
 
 /// How soon and how near a second press is to make a double click.

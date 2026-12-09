@@ -57,9 +57,21 @@ fn main() {
 }
 
 /// The event loop, which the menu bar's picks wake.
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
 fn event_loop() -> Result<EventLoop<shell::Wake>, EventLoopError> {
     EventLoop::with_user_event().build()
+}
+
+/// The event loop on Linux: X (and `XWayland` on a Wayland desktop) whenever an X display is
+/// there, where a window can be placed, shaped and ordered; Wayland otherwise.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn event_loop() -> Result<EventLoop<shell::Wake>, EventLoopError> {
+    use winit::platform::x11::EventLoopBuilderExtX11;
+    let mut builder = EventLoop::with_user_event();
+    if std::env::var_os("DISPLAY").is_some() && std::env::var_os("WINIT_UNIX_BACKEND").is_none() {
+        builder.with_x11();
+    }
+    builder.build()
 }
 
 /// The event loop, which the menu bar's picks wake. The menu bar is the app's own, not the

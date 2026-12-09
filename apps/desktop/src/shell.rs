@@ -22,22 +22,48 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::ModifiersState;
 use winit::window::{Icon, Theme, WindowId};
 
-use crate::present::{self, Part};
+use crate::present;
 
 mod checks;
 mod cursors;
+mod groups;
 mod mouse;
 mod shown;
 mod typing;
 mod vis;
+mod windows;
 
 use checks::Check;
-use shown::{level, make_window, Shown};
+use shown::{level, Shown};
+use windows::Retiring;
+
+/// Lifecycle of a left-button drag: separates widget drags from live-snapping window drags so
+/// cluster topology stays frozen until release.
+pub(super) enum DragState {
+    Idle,
+    Pending(u32),
+    Widget,
+    Window(u32),
+}
+
+impl DragState {
+    pub(super) fn is_active(&self) -> bool {
+        !matches!(self, DragState::Idle)
+    }
+}
 
 /// The soonest the app is stepped again: a frame of a fast screen.
 const SOONEST: Duration = Duration::from_millis(8);
 /// How often a song that plays with no window in sight is asked whether it is over.
 const UNSEEN_POLL: Duration = Duration::from_millis(500);
+/// Fallback ceiling for a newly mapped X11 window waiting on its first `RedrawRequested`.
+const STAGING_TIMEOUT: Duration = Duration::from_millis(80);
+/// Post-resize grace (~2 frames at 60 Hz) before dropping an absorbed click-through overlay.
+const RETIRE_GRACE: Duration = Duration::from_millis(35);
+/// Hard ceiling for dropping a retiring overlay if `Resized` never arrives.
+const RETIRE_TIMEOUT: Duration = Duration::from_millis(120);
+/// Wake interval while staging or retiring X11 transitions are in flight.
+const TRANSITION_POLL: Duration = Duration::from_millis(16);
 
 /// What wakes the shell from outside its windows' events.
 #[derive(Debug, Clone, Copy)]
@@ -64,9 +90,14 @@ pub(crate) struct Shell {
     proxy: EventLoopProxy<Wake>,
     app: Option<App>,
     shown: HashMap<u32, Shown>,
-    /// winit's id of each window, to the skin's.
+    /// Absorbed skin OS windows kept briefly on X11 until the growing merged cluster finishes
+    /// its async resize and the compositor presents the merged pixels, eliminating attach gaps.
+    retiring: Vec<Retiring>,
+    /// winit's id of each OS window, to its group id.
     ids: HashMap<WindowId, u32>,
-    /// The skin's windows from the bottom up, as last ordered.
+    /// Every logical app window id mapped to `(group_id, desktop_frame)`.
+    members: HashMap<u32, (u32, Area)>,
+    /// The OS windows from the bottom up, as last ordered.
     order: Vec<u32>,
     /// Set when every window is to be shown again, whatever the app says changed.
     stale: bool,
@@ -96,6 +127,12 @@ pub(crate) struct Shell {
     dropped: Vec<String>,
     /// The corner of the window such input counts from, kept while its button is down.
     sent_corner: Option<(i32, i32)>,
+    /// Current left-button drag mode (widget or live-snapping window move).
+    drag: DragState,
+    /// Skin window ids split out of their docked cluster for the duration of the active drag.
+    split_out: Vec<u32>,
+    /// Latest coalesced `CursorMoved` event, flushed before non-motion input or in `about_to_wait`.
+    pending_cursor: Option<(WindowId, u32, winit::dpi::PhysicalPosition<f64>)>,
     /// The skin's window the keys go to, while one of the app's windows has the focus.
     focused: Option<u32>,
     /// Whether the app has the focus, as the app was last told.
@@ -128,7 +165,9 @@ impl Shell {
             proxy,
             app: None,
             shown: HashMap::new(),
+            retiring: Vec::new(),
             ids: HashMap::new(),
+            members: HashMap::new(),
             order: Vec::new(),
             stale: false,
             answered: false,
@@ -144,6 +183,9 @@ impl Shell {
             sent: false,
             dropped: Vec::new(),
             sent_corner: None,
+            drag: DragState::Idle,
+            split_out: Vec::new(),
+            pending_cursor: None,
             focused: None,
             active: true,
             checks: Vec::new(),
@@ -247,7 +289,10 @@ impl Shell {
             .app
             .as_ref()
             .and_then(|app| app.window_after(from, back));
-        if let Some((id, shown)) = next.and_then(|id| Some((id, self.shown.get(&id)?))) {
+        if let Some((id, shown)) = next
+            .and_then(|id| Some((id, self.group_of(id)?)))
+            .and_then(|(id, group)| Some((id, self.shown.get(&group)?)))
+        {
             present::give_keys(&shown.window);
             // the system says so too, a moment later: the skin shows it now, and a second
             // press before that goes on from here
@@ -256,6 +301,11 @@ impl Shell {
                 app.guarded((), |app| app.focus(id));
             }
         }
+    }
+
+    /// The OS window group that currently holds the logical window `id`.
+    pub(super) fn group_of(&self, id: u32) -> Option<u32> {
+        self.members.get(&id).map(|(group, _)| *group)
     }
 
     /// Tells the system the song that plays, when that changed.
@@ -273,14 +323,7 @@ impl Shell {
         };
         for request in app.take_requests() {
             match request {
-                Request::Skin => {
-                    self.vis.skin_changed();
-                    self.cursors.forget();
-                    self.shown.clear();
-                    self.ids.clear();
-                    self.order.clear();
-                    self.stale = true;
-                }
+                Request::Skin => self.reset_skin_windows(),
                 Request::Look => {
                     let Some(app) = self.app.as_ref() else {
                         return;
@@ -288,7 +331,7 @@ impl Shell {
                     let level = level(app.on_top());
                     for shown in self.shown.values_mut() {
                         shown.window.set_window_level(level);
-                        shown.generation = 0;
+                        shown.composite.invalidate();
                     }
                     self.order.clear();
                     self.stale = true;
@@ -377,176 +420,6 @@ impl Shell {
         }
     }
 
-    /// Puts a window where the app has each of the skin's and shows the pixels that changed.
-    fn apply(&mut self, event_loop: &ActiveEventLoop) {
-        let Some(app) = self.app.as_mut() else {
-            return;
-        };
-        // the skin's windows and the ones the app draws itself, bottom to top
-        let views = app.windows();
-        let frames: Vec<(u32, Area)> = views.iter().map(|v| (v.id, v.frame)).collect();
-        let shadows: Vec<u32> = views.iter().filter(|v| v.shadow).map(|v| v.id).collect();
-        let passive: Vec<u32> = views.iter().filter(|v| v.passive).map(|v| v.id).collect();
-        drop(views);
-        let on_top = app.on_top();
-        let main = app.main_window();
-        // windows that went
-        self.shown
-            .retain(|id, _| frames.iter().any(|(frame_id, _)| frame_id == id));
-        self.ids.retain(|_, id| frames.iter().any(|(f, _)| f == id));
-        // the main window first: the others are owned by it
-        let mut new: Vec<(u32, Area)> = frames
-            .iter()
-            .filter(|(id, _)| !self.shown.contains_key(id))
-            .copied()
-            .collect();
-        new.sort_by_key(|(id, _)| Some(*id) != main);
-        for (id, frame) in new {
-            let owner = main
-                .filter(|main| *main != id)
-                .and_then(|main| self.shown.get(&main))
-                .map(|main| present::handle(&main.window));
-            let only_shows = passive.contains(&id);
-            let icon = self.icon.clone();
-            let Some(mut shown) = make_window(event_loop, frame, on_top, owner, only_shows, icon)
-            else {
-                continue;
-            };
-            shown.surface.set_shadow(shadows.contains(&id));
-            self.ids.insert(shown.window.id(), id);
-            self.shown.insert(id, shown);
-        }
-        if let Some(main) = main.and_then(|id| self.shown.get(&id)) {
-            self.owner.set(present::handle(&main.window));
-            present::media_window(self.owner.get());
-        }
-        self.place(&frames, main);
-        let Some(app) = self.app.as_ref() else {
-            return;
-        };
-        for window in app.windows() {
-            let (id, frame) = (&window.id, &window.frame);
-            let Some(shown) = self.shown.get_mut(id) else {
-                continue;
-            };
-            let opacity = window.opacity;
-            let faded = shown.opacity != opacity;
-            shown.opacity = opacity;
-            if shown.generation != window.generation {
-                // the drawing right after the one shown differs from it only where it says
-                let next = shown.generation != 0 && shown.generation + 1 == window.generation;
-                let c = window.changed;
-                let changed = next.then_some(Part {
-                    x: c.left,
-                    y: c.top,
-                    w: c.width,
-                    h: c.height,
-                });
-                // a skin's window has a pixel for every few points, the app's own windows
-                // the screen's pixels
-                let zoom = (frame.w / window.w.max(1)).max(1);
-                shown.surface.show(
-                    window.pixels,
-                    window.w,
-                    window.h,
-                    zoom,
-                    changed,
-                    *frame,
-                    opacity,
-                );
-                shown.generation = window.generation;
-                shown.frame = *frame;
-            } else if shown.frame != *frame {
-                shown.surface.place(*frame);
-                shown.frame = *frame;
-            } else if faded && shown.visible {
-                shown.surface.update(*frame, opacity);
-            }
-            if !shown.visible {
-                if shown.passive {
-                    present::show_passive(&shown.window);
-                } else {
-                    shown.window.set_visible(true);
-                }
-                shown.visible = true;
-                shown.surface.update(*frame, opacity);
-                // a window that asks for typing has the keys when it comes, also when it
-                // comes again with another skin's windows
-                if app.takes_text(*id) {
-                    present::give_keys(&shown.window);
-                }
-            }
-        }
-        // every window in sight is in the group around the main one
-        if let Some(lead) = main.and_then(|id| self.shown.get(&id)) {
-            let lead = present::handle(&lead.window);
-            for (id, shown) in &self.shown {
-                if Some(*id) != main && shown.visible {
-                    present::hold(lead, present::handle(&shown.window));
-                }
-            }
-        }
-        // bottom to top, as the skin has them; a tooltip is above them as it comes
-        let ids: Vec<u32> = frames
-            .iter()
-            .map(|(id, _)| *id)
-            .filter(|id| !passive.contains(id))
-            .collect();
-        if ids != self.order {
-            let handles: Vec<present::Handle> = ids
-                .iter()
-                .filter_map(|id| self.shown.get(id))
-                .map(|shown| present::handle(&shown.window))
-                .collect();
-            present::order(&handles);
-            self.order = ids;
-        }
-        self.follow_vis(event_loop);
-    }
-
-    /// Moves the windows to their frames, the main window first. Where the system moves a
-    /// group's other windows along with the main one, as the Mac does, a window the engine
-    /// does not move along is let go of before the move; `apply` takes it back after it.
-    fn place(&mut self, frames: &[(u32, Area)], main: Option<u32>) {
-        let lead = main.and_then(|id| self.shown.get(&id));
-        let to = frames.iter().find(|(id, _)| Some(*id) == main);
-        let mut moved = false;
-        if let (Some(lead), Some((_, to))) = (lead, to) {
-            let (dx, dy) = (to.x - lead.frame.x, to.y - lead.frame.y);
-            moved = (dx, dy) != (0, 0);
-            let lead = present::handle(&lead.window);
-            for (id, frame) in frames {
-                let Some(shown) = self.shown.get(id).filter(|_| Some(*id) != main) else {
-                    continue;
-                };
-                let along = shown.frame.moved(dx, dy);
-                if moved && (frame.x, frame.y) != (along.x, along.y) {
-                    present::let_go(lead, present::handle(&shown.window));
-                }
-            }
-        }
-        let mut order: Vec<&(u32, Area)> = frames.iter().collect();
-        order.sort_by_key(|(id, _)| Some(*id) != main);
-        for (id, frame) in order {
-            let Some(shown) = self.shown.get_mut(id).filter(|shown| shown.visible) else {
-                continue;
-            };
-            // when the main window moved, again for one that went along with it: it is
-            // there already
-            if moved || (shown.frame.x, shown.frame.y) != (frame.x, frame.y) {
-                shown.surface.place(*frame);
-                (shown.frame.x, shown.frame.y) = (frame.x, frame.y);
-            }
-        }
-    }
-
-    /// Gives the system every window's pixels again, as they are.
-    fn update_all(&mut self) {
-        for shown in self.shown.values_mut() {
-            shown.surface.update(shown.frame, shown.opacity);
-        }
-    }
-
     /// Wakes the shell when the app next has something to do by itself; not at all when it
     /// will not. While no window is in sight the app is not stepped, and a song that plays
     /// is only asked now and then whether it is over.
@@ -568,11 +441,14 @@ impl Shell {
     }
 
     /// Sleeps until the soonest of what is due: the app's next step, a check, a moving
-    /// cursor's next picture, Milkdrop's next frame.
+    /// cursor's next picture, Milkdrop's next frame, or a staging/retiring window transition.
     fn sleep(&self, event_loop: &ActiveEventLoop) {
         let mut wake = self.app_due;
         let check = self.checks.iter().map(|(at, _)| *at).min();
-        for other in [check, self.cursors.due(), self.vis.due()]
+        let transition = (!self.retiring.is_empty()
+            || self.shown.values().any(|s| s.staging.is_some()))
+        .then(|| Instant::now() + TRANSITION_POLL);
+        for other in [check, self.cursors.due(), self.vis.due(), transition]
             .into_iter()
             .flatten()
         {
@@ -671,6 +547,12 @@ impl ApplicationHandler<Wake> for Shell {
         let Some(&id) = self.ids.get(&window) else {
             return;
         };
+        if !matches!(
+            event,
+            WindowEvent::CursorMoved { .. } | WindowEvent::Moved(_)
+        ) {
+            self.flush_pending(event_loop);
+        }
         match event {
             WindowEvent::CloseRequested => {
                 if let Some(app) = self.app.as_mut() {
@@ -697,21 +579,9 @@ impl ApplicationHandler<Wake> for Shell {
                 self.pump(event_loop, true);
             }
             WindowEvent::CursorMoved { position, .. } => {
-                let mouse = self.mouse_at(window, position);
-                let pressed = self.pressed;
-                let Some(app) = self.app.as_mut() else {
-                    return;
-                };
-                app.set_pointer_point(mouse.0, mouse.1);
-                let (x, y) = app.layout_point(mouse.0, mouse.1);
-                if pressed {
-                    app.guarded((), |app| app.pointer_move(x, y));
-                } else {
-                    app.guarded((), |app| app.hover(x, y));
-                }
-                self.pump(event_loop, false);
-                self.show_cursor(event_loop, window);
+                self.pending_cursor = Some((window, id, position));
             }
+            WindowEvent::Moved(pos) => self.window_moved(id, pos),
             WindowEvent::CursorLeft { .. } if !self.pressed => {
                 self.cursors.left();
                 if let Some(app) = self.app.as_mut() {
@@ -744,19 +614,27 @@ impl ApplicationHandler<Wake> for Shell {
             } if event.state == ElementState::Pressed => {
                 self.key_pressed(event_loop, id, &event);
             }
-            WindowEvent::Focused(true) => {
-                self.focused = Some(id);
-                if let Some(app) = self.app.as_mut() {
-                    app.guarded((), |app| app.focus(id));
-                }
-                self.pump(event_loop, false);
-            }
-            WindowEvent::Focused(false) => {
-                if self.focused == Some(id) {
-                    self.focused = None;
-                }
-            }
+            WindowEvent::Focused(focused) => self.focus_changed(event_loop, id, focused),
             WindowEvent::Occluded(_) => self.pump(event_loop, true),
+            // on X11/XWayland a resize completes after request_inner_size, so re-applying
+            // the XShape, position (in case the WM clamped against the old larger size),
+            // and pixels once resized keeps the window exact and unclipped
+            WindowEvent::Resized(_) => self.window_resized(id),
+            WindowEvent::RedrawRequested => {
+                let mut revealed = false;
+                if let Some(shown) = self.shown.get_mut(&id).filter(|shown| shown.visible) {
+                    if shown.staging.take().is_some() {
+                        shown.surface.reveal_painted(shown.opacity);
+                        revealed = true;
+                    } else {
+                        shown.surface.update(shown.frame, shown.opacity);
+                    }
+                }
+                if revealed {
+                    self.stale = true;
+                    self.pump(event_loop, false);
+                }
+            }
             // a file dropped on a window: the app is told of all that fell together, once
             // the system has named the last (`about_to_wait`)
             WindowEvent::DroppedFile(file) => {
@@ -767,6 +645,31 @@ impl ApplicationHandler<Wake> for Shell {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.flush_pending(event_loop);
+        let mut revealed_stale = false;
+        for shown in self.shown.values_mut() {
+            if shown
+                .staging
+                .is_some_and(|since| since.elapsed() >= STAGING_TIMEOUT)
+            {
+                shown.staging = None;
+                shown.surface.reveal_painted(shown.opacity);
+                revealed_stale = true;
+            }
+        }
+        if revealed_stale {
+            self.stale = true;
+            self.pump(event_loop, false);
+        }
+        if !self.retiring.is_empty() {
+            self.retiring.retain(|r| {
+                r.retired_at.elapsed() < RETIRE_TIMEOUT
+                    && r.ready_at.is_none_or(|at| at.elapsed() < RETIRE_GRACE)
+            });
+            if !self.retiring.is_empty() {
+                self.sleep(event_loop);
+            }
+        }
         if !self.dropped.is_empty() {
             let dropped = std::mem::take(&mut self.dropped);
             if let Some(app) = self.app.as_mut() {
@@ -775,8 +678,9 @@ impl ApplicationHandler<Wake> for Shell {
             }
             self.pump(event_loop, true);
         }
-        // the app is told when the focus left all of its windows, or came back to one
-        let active = self.focused.is_some() || self.vis.focused;
+        // the app is told when the focus left all of its windows, or came back to one;
+        // never deactivate mid-drag while a mouse button is held on our window
+        let active = self.focused.is_some() || self.vis.focused || self.pressed;
         if active != self.active && !self.in_menu.get() {
             self.active = active;
             if let Some(app) = self.app.as_mut() {
@@ -792,6 +696,7 @@ impl ApplicationHandler<Wake> for Shell {
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         self.vis.end();
+        self.retiring.clear();
         self.shown.clear();
     }
 }

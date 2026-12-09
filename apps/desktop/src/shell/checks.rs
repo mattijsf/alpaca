@@ -202,7 +202,11 @@ impl Shell {
                     acted = true;
                 }
                 Check::Keys(id) => {
-                    if let Some(shown) = self.shown.get(id) {
+                    if let Some(shown) = self
+                        .members
+                        .get(id)
+                        .and_then(|(group, _)| self.shown.get(group))
+                    {
                         present::give_keys(&shown.window);
                         self.focused = Some(*id);
                         app.guarded((), |app| app.focus(*id));

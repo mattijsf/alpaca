@@ -49,6 +49,8 @@ pub(super) struct Vis {
     place: Option<Place>,
     /// Where the window over the skin is on the desktop, as last put.
     frame: Area,
+    /// Offset of the window over the skin inside its host OS window, as last put.
+    inside: (i32, i32),
     /// How much of the window over the skin shows, in percent, as last set.
     opacity: i32,
     /// The preset that shows, for an engine made anew.
@@ -258,15 +260,16 @@ impl Shell {
         };
         let (zoom, on_top) = (app.zoom().max(1), app.on_top());
         let spot = app.vis_area().and_then(|(host, part)| {
-            let shown = self.shown.get(&host).filter(|shown| shown.visible)?;
+            let &(group, host_frame) = self.members.get(&host)?;
+            let shown = self.shown.get(&group).filter(|shown| shown.visible)?;
             let frame = Area::new(
-                shown.frame.x + part.left * zoom,
-                shown.frame.y + part.top * zoom,
+                host_frame.x + part.left * zoom,
+                host_frame.y + part.top * zoom,
                 part.width * zoom,
                 part.height * zoom,
             );
-            let inside = (part.left * zoom, part.top * zoom);
-            Some((host, frame, inside, shown.window.clone(), shown.opacity))
+            let inside = (frame.x - shown.frame.x, frame.y - shown.frame.y);
+            Some((group, frame, inside, shown.window.clone(), shown.opacity))
         });
         let Some((host, frame, inside, host_window, opacity)) = spot else {
             self.vis.place = None;
@@ -294,8 +297,12 @@ impl Shell {
             }
             self.vis.place = Some(Place::Skin(host));
             self.vis.frame = frame;
+            self.vis.inside = inside;
             self.vis.opacity = 100;
-        } else if let (true, Some(milkdrop)) = (frame != self.vis.frame, &self.vis.milkdrop) {
+        } else if let (true, Some(milkdrop)) = (
+            frame != self.vis.frame || inside != self.vis.inside,
+            &self.vis.milkdrop,
+        ) {
             let window = milkdrop.window();
             window.set_outer_position(present::over_place(frame, inside));
             if (frame.w, frame.h) != (self.vis.frame.w, self.vis.frame.h) {
@@ -303,6 +310,7 @@ impl Shell {
                 milkdrop.resized();
             }
             self.vis.frame = frame;
+            self.vis.inside = inside;
         }
         // as much of it shows as of the skin's window it is in
         if let (true, Some(milkdrop)) = (opacity != self.vis.opacity, &self.vis.milkdrop) {

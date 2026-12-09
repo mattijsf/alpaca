@@ -79,12 +79,195 @@ pub(crate) fn message(text: &str) {
     info(text, "");
 }
 
+/// Where on the desktop what was just dropped on a window fell: where the mouse is.
+pub(crate) fn drop_point() -> Option<(i32, i32)> {
+    cursor()
+}
+
+/// Defaults shared by Windows and Linux (where the desktop counts in pixels and the menu bar,
+/// app-level file open events and key monitor belong to macOS).
+#[cfg(not(target_os = "macos"))]
+mod non_mac {
+    use alpaca_app::MenuItem;
+    use winit::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
+    use winit::window::Window;
+
+    use super::{info, Edit, Handle, Surface};
+
+    /// A place on the desktop as winit takes it: in pixels here.
+    pub(crate) fn position(x: i32, y: i32) -> Position {
+        PhysicalPosition::new(x, y).into()
+    }
+
+    /// The pixels a point of the desktop is, on a screen that shows everything `scale` times as
+    /// large: a point here is a pixel.
+    pub(crate) fn density(_scale: f64) -> f64 {
+        1.0
+    }
+
+    /// A size on the desktop as winit takes it: in pixels here.
+    pub(crate) fn size(w: i32, h: i32) -> Size {
+        PhysicalSize::new(w.max(1) as u32, h.max(1) as u32).into()
+    }
+
+    /// What is set before the app starts: nothing here.
+    pub(crate) fn prepare() {}
+
+    /// Files the system asks a running app to open: on this system they come on the command
+    /// line of a new start.
+    pub(crate) fn accept_files(_opened: Box<dyn Fn()>) {}
+
+    /// The files the system asked the app to open since the last call: none here.
+    pub(crate) fn take_opened() -> Vec<String> {
+        Vec::new()
+    }
+
+    /// The menu bar: this system has none for the player, whose menus are popups.
+    pub(crate) fn menu_bar(_items: &[MenuItem], _picked: Box<dyn Fn(i32)>) {}
+
+    /// Lets `other` go from the group around `main` before it moves: nothing to do here, where
+    /// the system moves no window along with another.
+    pub(crate) fn let_go(_main: Handle, _other: Handle) {}
+
+    /// Shows a window that only shows, as a tooltip does: the keys stay where they are (it was
+    /// made not to take them), and the mouse goes to what is under it.
+    pub(crate) fn show_passive(window: &Window) {
+        let _ = window.set_cursor_hittest(false);
+        window.set_visible(true);
+    }
+
+    /// What a window OpenGL draws in needs before its first frame: nothing here.
+    pub(crate) fn plain_pixels(_window: &Window) {}
+
+    /// The size OpenGL draws at in `window`, in pixels.
+    pub(crate) fn gl_size(window: &Window) -> (u32, u32) {
+        let size = window.inner_size();
+        (size.width, size.height)
+    }
+
+    /// The system keeps no key from a window here: Ctrl+Tab and the keys that edit a field are
+    /// read from the keys a window gets.
+    pub(crate) fn take_keys(_cycle: Box<dyn Fn(bool)>, _edit: Box<dyn Fn(Edit)>) {}
+
+    /// Says whether the window the keys go to has a field being typed in: nothing to do here.
+    pub(crate) fn typing(_on: bool) {}
+
+    /// Takes the app's windows out of sight: the main window is minimized, and what it owns
+    /// goes with it.
+    pub(crate) fn hide(main: &Window) {
+        main.set_minimized(true);
+    }
+
+    /// Shows who made the app.
+    pub(crate) fn about() {
+        info("Alpaca", concat!("Version ", env!("CARGO_PKG_VERSION")));
+    }
+
+    impl Surface {
+        /// The system's default shadow behavior for frameless/layered windows.
+        #[allow(clippy::unused_self)]
+        pub(crate) fn set_shadow(&mut self, _shadow: bool) {}
+    }
+}
+#[cfg(not(target_os = "macos"))]
+pub(crate) use self::non_mac::*;
+
+/// Defaults shared by macOS and Windows (where X11/XWayland window hints, custom popup menu
+/// themes, and async WM resize/staging workarounds are not used).
+#[cfg(any(windows, target_os = "macos"))]
+mod non_x11 {
+    use alpaca_app::Area;
+    use winit::dpi::Position;
+    use winit::window::WindowAttributes;
+
+    use super::{position, Surface};
+
+    /// Whether the app is running on an X11/`XWayland` server.
+    pub(crate) fn x11() -> bool {
+        false
+    }
+
+    /// What a window that shows the app's pixels is made with: nothing more here.
+    pub(crate) fn clear(attributes: WindowAttributes) -> WindowAttributes {
+        attributes
+    }
+
+    /// What a window that only shows, as a tooltip does, is made with: nothing more here.
+    pub(crate) fn passive(attributes: WindowAttributes) -> WindowAttributes {
+        attributes
+    }
+
+    /// Secondary skin window hint: nothing extra here.
+    pub(crate) fn utility(attributes: WindowAttributes) -> WindowAttributes {
+        attributes
+    }
+
+    /// Where an OpenGL overlay window goes: `frame` on the desktop.
+    pub(crate) fn over_place(frame: Area, _inside: (i32, i32)) -> Position {
+        position(frame.x, frame.y)
+    }
+
+    /// Says what the app's own menus look like: nothing here, where the system draws the menus.
+    pub(crate) fn look(_resources: &std::path::Path, _scale: f64, _dark: bool) {}
+
+    impl Surface {
+        /// Re-presents after a resize; nothing beyond [`Surface::update`] is needed here.
+        pub(crate) fn resized(&self, frame: Area, opacity: i32) {
+            self.update(frame, opacity);
+        }
+
+        /// No-op here, where windows draw synchronously before showing.
+        #[allow(clippy::unused_self)]
+        pub(crate) fn hide_until_painted(&mut self) {}
+
+        /// No-op here, where windows draw synchronously before showing.
+        #[allow(clippy::unused_self)]
+        pub(crate) fn reveal_painted(&mut self, _opacity: i32) {}
+
+        /// No-op here, where moves and resizes apply synchronously.
+        #[allow(clippy::unused_self)]
+        pub(crate) fn re_place(&mut self, _frame: Area) {}
+
+        /// No-op here, where external WM clamping is not used.
+        #[allow(clippy::unused_self)]
+        pub(crate) fn note_moved(&mut self, _x: i32, _y: i32) {}
+    }
+}
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) use self::non_x11::*;
+
+/// Defaults shared by macOS and Linux (where OpenGL overlays pass clicks through like passive
+/// windows and owner windows are linked after creation rather than in `WindowAttributes`).
+#[cfg(not(windows))]
+mod non_windows {
+    use winit::window::{Window, WindowAttributes};
+
+    use super::{show_passive, Handle};
+
+    /// Shows a window OpenGL draws in over one of the skin's: without the keys, and the mouse
+    /// goes to the skin's window under it.
+    pub(crate) fn show_over(window: &Window) {
+        show_passive(window);
+    }
+
+    /// Links a new window to `owner` at creation time: not used here.
+    pub(crate) fn owned_by(
+        attributes: WindowAttributes,
+        _owner: Option<Handle>,
+    ) -> WindowAttributes {
+        attributes
+    }
+}
+#[cfg(not(windows))]
+pub(crate) use self::non_windows::*;
+
 /// Opens `file` with whatever the system opens it with.
 pub(crate) fn open(file: &std::path::Path) {
     run(OPEN, file);
 }
 
 /// Shows `file` in its folder.
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn reveal(file: &std::path::Path) {
     run(REVEAL, file);
 }
@@ -111,7 +294,6 @@ pub(crate) struct Part {
 
 impl Part {
     /// The smallest part that holds this one and `other`.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn union(self, other: Part) -> Part {
         let (x, y) = (self.x.min(other.x), self.y.min(other.y));
         let right = (self.x + self.w).max(other.x + other.w);
@@ -125,7 +307,6 @@ impl Part {
     }
 
     /// The part of this one inside a picture of `w` by `h`.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn within(self, w: i32, h: i32) -> Part {
         let (x, y) = (self.x.clamp(0, w), self.y.clamp(0, h));
         let right = (self.x + self.w).clamp(x, w);

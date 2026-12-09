@@ -28,3 +28,7 @@ pub(crate) use smtc::*;
 mod mpris;
 #[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) use mpris::*;
+
+/// The controls belong to the app as a whole here, not to a window.
+#[cfg(not(windows))]
+pub(crate) fn media_window(_window: crate::present::Handle) {}
