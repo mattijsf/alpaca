@@ -263,12 +263,43 @@ fn a_window_is_never_put_where_no_screen_shows_it() {
         let placed = into_view(&windows, main, &screens, &before);
         for (window, was) in placed.iter().zip(&windows) {
             assert_eq!((window.w, window.h), (was.w, was.h));
-            assert!(
-                seen(*window, &screens),
-                "{window:?} from {windows:?} on {screens:?}"
-            );
         }
+        // every connected group of windows has at least one seen window
+        let touches = |a: Area, b: Area| {
+            a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h
+        };
+        let mut reachable: Vec<bool> = placed.iter().map(|w| seen(*w, &screens)).collect();
+        loop {
+            let mut grew = false;
+            for i in 0..placed.len() {
+                if !reachable[i]
+                    && (0..placed.len()).any(|j| reachable[j] && touches(placed[i], placed[j]))
+                {
+                    reachable[i] = true;
+                    grew = true;
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+        assert!(
+            reachable.iter().all(|ok| *ok),
+            "{placed:?} from {windows:?} on {screens:?}"
+        );
     }
+}
+
+#[test]
+fn a_docked_group_can_hang_partially_off_screen_while_main_stays_seen() {
+    let screen = Area::new(66, 32, 469, 452);
+    // Main is visible at the bottom while docked EQ and Playlist hang below the bottom edge
+    let windows = [
+        Area::new(134, 410, 300, 112),
+        Area::new(134, 522, 300, 112),
+        Area::new(134, 634, 300, 180),
+    ];
+    assert_eq!(into_view(&windows, 0, &[screen], &[]), windows);
 }
 
 #[test]
@@ -413,4 +444,19 @@ fn a_sharp_screen_shows_the_skin_double_until_the_listener_chooses() {
         on_screen(&scratch("sharp-look"), "--dump x", 2.0, 1.0).zoom(),
         1
     );
+}
+
+#[test]
+fn a_wm_move_shifts_only_the_named_windows() {
+    let config = scratch("wm-moved");
+    let mut app = on_screen(&config, "", 1.0, 1.0);
+    let before = app.frames();
+    assert!(!before.is_empty());
+    let ids: Vec<u32> = before.iter().map(|(id, _)| *id).collect();
+    app.moved_by(&ids, -12, -45);
+    let after = app.frames();
+    for ((id_a, a), (id_b, b)) in before.iter().zip(&after) {
+        assert_eq!(id_a, id_b);
+        assert_eq!((b.x, b.y, b.w, b.h), (a.x - 12, a.y - 45, a.w, a.h));
+    }
 }

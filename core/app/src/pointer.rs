@@ -243,7 +243,14 @@ impl App {
         if self.panel_pressed.is_some() || self.own_at(x, y) {
             return;
         }
+        // finish the drag/capture started by the preceding pointer_down BEFORE double_tap
+        // switches layouts (e.g. shading or unshading Main), otherwise the later pointer_up
+        // would replay the stale drag group and pull docked windows back to their old y
+        self.pressed_at = None;
+        self.release = None;
+        self.unsettled = true;
         if let Some(skin) = self.skin.as_mut() {
+            skin.runtime.pointer_up(x, y);
             skin.runtime.double_tap(x, y, touch);
         }
     }

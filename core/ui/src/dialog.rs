@@ -93,6 +93,8 @@ pub struct Dialog {
     pub placeholder: String,
     /// What the button that takes the answer says.
     pub done: String,
+    /// Whether the dialog also shows a Cancel button beside [`Dialog::done`].
+    pub cancel: bool,
     /// The field.
     pub field: Field,
     /// The colors it draws in.
@@ -118,6 +120,7 @@ impl Dialog {
             hint: hint.to_string(),
             placeholder: String::new(),
             done: done.to_string(),
+            cancel: true,
             field: Field::default(),
             palette,
             rows: list.then_some(0),
@@ -215,7 +218,7 @@ impl Dialog {
         if inside(self.button_rect(true), x, y) {
             return Some(Spot::Done);
         }
-        if inside(self.button_rect(false), x, y) {
+        if self.cancel && inside(self.button_rect(false), x, y) {
             return Some(Spot::Cancel);
         }
         let list = Dialog::list_rect();

@@ -251,6 +251,9 @@ impl App {
         if !self.library.opened {
             self.library.opened = true;
             let file = self.library_file();
+            if let Some(folder) = file.as_deref().and_then(Path::parent) {
+                let _ = std::fs::create_dir_all(folder);
+            }
             let opened = file.as_deref().map(Index::open);
             match opened {
                 Some(Ok(index)) => self.library.index = Some(index),

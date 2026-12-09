@@ -321,4 +321,12 @@ impl App {
             passive: false,
         })
     }
+
+    /// Translates the library window by `(dx, dy)` points when open.
+    pub(crate) fn move_library_by(&mut self, dx: i32, dy: i32) {
+        if let Some(window) = self.library.window.as_mut() {
+            window.at.0 += dx;
+            window.at.1 += dy;
+        }
+    }
 }

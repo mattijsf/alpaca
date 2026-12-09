@@ -57,10 +57,8 @@ pub(super) struct DialogWindow {
     /// letters, and the ones that have what is typed.
     names: Vec<String>,
     found: Vec<usize>,
-    /// For the skins: their files' names as the list shows them, and the skin that was
-    /// worn when the dialog opened, to go back to.
+    /// For the skins: their files' names as the list shows them.
     skins: Vec<String>,
-    before: Option<std::path::PathBuf>,
     /// The row last pressed, and when.
     last_row: Option<(usize, Instant)>,
 }
@@ -121,7 +119,9 @@ impl App {
             }
             Asked::Skin => {
                 let hint = "The arrows wear a skin as they go; type to find one";
-                Dialog::new("Skin browser", hint, "Wear", true, palette)
+                let mut dialog = Dialog::new("Skin browser", hint, "Done", true, palette);
+                dialog.cancel = false;
+                dialog
             }
             Asked::Bookmarks => {
                 let hint = "Return plays one; Delete, with nothing typed, takes it out";
@@ -185,7 +185,6 @@ impl App {
             names,
             found: all,
             skins,
-            before: self.worn.clone(),
             last_row: None,
         });
         self.panel_focus(DIALOG_WINDOW);
@@ -258,16 +257,7 @@ impl App {
                 }
             }
             Outcome::Cancel => {
-                // the skins go back to the one worn before they were looked through
-                let before = self
-                    .dialog
-                    .as_ref()
-                    .filter(|window| window.asked == Asked::Skin)
-                    .and_then(|window| window.before.clone());
                 self.close_dialog();
-                if let Some(before) = before.filter(|before| Some(before) != self.worn.as_ref()) {
-                    self.wear(&before);
-                }
             }
             Outcome::Done => {
                 let Some(window) = self.dialog.take() else {
@@ -477,6 +467,14 @@ impl App {
             opacity: 100,
             passive: false,
         })
+    }
+
+    /// Translates the open dialog window by `(dx, dy)` points.
+    pub(super) fn move_dialog_by(&mut self, dx: i32, dy: i32) {
+        if let Some(window) = self.dialog.as_mut() {
+            window.at.0 += dx;
+            window.at.1 += dy;
+        }
     }
 
     // the mouse and the keys on the dialog; each says whether the dialog took it

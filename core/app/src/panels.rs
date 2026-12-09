@@ -466,6 +466,16 @@ impl App {
         views
     }
 
+    /// Translates any open panel windows whose ids appear in `ids` by `(dx, dy)` points.
+    pub(super) fn move_panels_by(&mut self, ids: &[u32], dx: i32, dy: i32) {
+        for panel in &mut self.panels {
+            if ids.contains(&panel.which.id()) {
+                panel.at.0 += dx;
+                panel.at.1 += dy;
+            }
+        }
+    }
+
     /// The window the keys go to after `from` when the listener goes through the app's
     /// windows, with Ctrl+Tab as in Winamp or the system's key for it: the skin's from the
     /// top of the screen down, then the app's own as they lie; `back` goes the other way.

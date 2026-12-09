@@ -20,18 +20,27 @@ impl App {
         self.config.as_ref().map(|config| config.join("Sources"))
     }
 
-    /// Finds the music sources in the listener's folder, once: the player can then play
-    /// their tracks.
+    /// Finds the music sources in the listener's folder and any bundled alongside the app's
+    /// resources, once: the player can then play their tracks.
     pub(super) fn find_sources(&mut self) {
         if std::mem::replace(&mut self.sources_found, true) {
             return;
         }
-        if let Some(folder) = self.sources_folder() {
-            let kept = self
-                .config
-                .as_ref()
-                .map(|config| config.join("Source Data"));
-            let found = sources::find(&folder, kept.as_deref());
+        let kept = self
+            .config
+            .as_ref()
+            .map(|config| config.join("Source Data"));
+        let mut found = match self.sources_folder() {
+            Some(folder) => sources::find(&folder, kept.as_deref()),
+            None => Vec::new(),
+        };
+        let bundled = self.resources.join("sources");
+        for source in sources::find(&bundled, kept.as_deref()) {
+            if !found.iter().any(|existing| existing.id() == source.id()) {
+                found.push(source);
+            }
+        }
+        if !found.is_empty() {
             self.player.borrow_mut().set_sources(found);
         }
     }

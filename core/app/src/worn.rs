@@ -175,6 +175,39 @@ impl App {
         skin.step();
     }
 
+    /// Translates the windows in `ids` by `(dx, dy)` desktop points when the window manager
+    /// itself placed, clamped, or moved their OS window, keeping the app's coordinates in sync.
+    pub fn moved_by(&mut self, ids: &[u32], dx: i32, dy: i32) {
+        if (dx, dy) == (0, 0) || ids.is_empty() {
+            return;
+        }
+        let (zoom, (ox, oy)) = (self.zoom, self.origin());
+        let (windows, _) = self.on_desktop();
+        if let Some(skin) = self.skin.as_mut() {
+            let mut moved = false;
+            for (id, area) in &windows {
+                if ids.contains(id) {
+                    skin.place_window(
+                        *id,
+                        pixel(area.x + dx - ox, zoom),
+                        pixel(area.y + dy - oy, zoom),
+                    );
+                    moved = true;
+                }
+            }
+            if moved {
+                skin.step();
+            }
+        }
+        self.move_panels_by(ids, dx, dy);
+        if ids.contains(&crate::LIBRARY_WINDOW) {
+            self.move_library_by(dx, dy);
+        }
+        if ids.contains(&crate::DIALOG_WINDOW) {
+            self.move_dialog_by(dx, dy);
+        }
+    }
+
     /// Keeps every window where a screen shows it, and the viewport on the screen the main
     /// window is on, so that it snaps to that screen's edges and a window opened later opens
     /// there. Nothing is done while the mouse is down. Says whether a window was put
