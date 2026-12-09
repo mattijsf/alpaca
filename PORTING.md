@@ -25,9 +25,9 @@ and what a quit keeps. It has no line that knows its system outside two places:
 The portable audio device also builds on a Mac, with `--features portable-output`: there it
 was run and measured, with the right speed through its converter and no underruns.
 
-The core has been linked and run on Windows 11 on ARM (in a VM), inside the desktop shell
-below; the portable audio device ran there through WASAPI (the analyzer moves, and it reads
-the blocks the device takes), at volume 0, so nobody listened. It has not been run on Linux.
+The core and desktop shell have been verified live on macOS, Windows 11 (100%, 150%, and 200%
+DPI, plus Milkdrop on `x86_64`), and Linux (GNOME Wayland/XWayland, KDE Plasma 5 & 6, XFCE,
+Openbox, and `i3`, including HiDPI, fractional scaling, multi-monitor, and Milkdrop).
 
 ## What a shell does
 
@@ -47,8 +47,8 @@ picks from the menu, and it answers what the app asks of it. It decides nothing.
 
 | A shell's job | In `apps/desktop` |
 | --- | --- |
-| One window for each of the skin's, with no frame, placed where the app says | `Shell::apply`, from `App::windows`; on Windows the others are owned by the main window, as Winamp's are; on the Mac they are one group |
-| The screens | `present::screens`: the monitors' work areas on Windows, the screens less the menu bar and the Dock on the Mac, winit's monitors elsewhere |
+| One window for each docked skin cluster (and standalone app window), with no frame, placed where the app says | `Shell::apply` (`shell/windows.rs`) and `shell/groups.rs`, from `App::windows`; touching skin windows composite into one OS window so they move together with no gaps, while detached windows are owned by main on Windows and grouped on macOS/X11 |
+| The screens | `present::screens`: the monitors' work areas on Windows, the screens less the menu bar and the Dock on the Mac, winit's monitors clipped to `_NET_WORKAREA` (falling back to root geometry) on Linux/X11 |
 | Showing a window's pixels, scaled by whole numbers | `present::Surface`; `present::scale` where the system does not scale them itself |
 | The windows the app draws (Preferences, Effects) | shown as the skin's are, from `App::windows`; the shell says how sharp the screen is (`App::set_panel_scale`, from winit's scale factor and `present::density`), whether the system is dark (`App::set_dark`) and the mouse's point (`App::set_pointer_point`), and gives such a window the system's shadow where there is one (`View::shadow`) and the opacity the app names (`View::opacity`) |
 | The tooltip of what the mouse is on | one more window from `App::windows`, drawn by the core beside the mouse; it only shows (`View::passive`): the shell shows it in front without giving it the keys (`present::show_passive`) and lets the mouse through it |
@@ -59,7 +59,7 @@ picks from the menu, and it answers what the app asks of it. It decides nothing.
 | Going through the app's windows by a key | `Shell::cycle` gives the keys to the window `App::window_after` names: Ctrl+Tab as in Winamp (`keys::cycles`), and on the Mac Command and backtick, which `present::take_keys` takes before the system's own cycling, since that leaves out the windows of a group. The same watch takes Command with X, C, V and A while a field is typed in: the menu bar has those letters for the player |
 | Focus, and the app losing it | `WindowEvent::Focused` into `App::focus` and `App::set_active` |
 | Menus | `present::popup` and `present::menu_bar` from `App::menu_items`: `TrackPopupMenu` on Windows, `NSMenu` and the menu bar on the Mac. Linux has no menus of its own: the app draws them (`alpaca_app::MenuPainter`, in the look of its own windows) and the shell shows each as an X window and follows the mouse and the keys (`present/other/menu.rs`) |
-| Letting the listener pick files and folders | `present::ask` from `Ask::picker`: the system's panels on the Mac and on Windows, the desktop's `zenity` or `kdialog` on Linux. A line of text is asked for by the app itself, in a window it draws (`core/app/src/dialogs.rs`): a shell only shows that window and hands it what is typed |
+| Letting the listener pick files and folders | `present::ask` from `Ask::picker`: the system's panels on the Mac and on Windows, `org.freedesktop.portal.FileChooser` over D-Bus on Linux (falling back to `zenity` or `kdialog`). A line of text is asked for by the app itself, in a window it draws (`core/app/src/dialogs.rs`): a shell only shows that window and hands it what is typed |
 | What the system opens | the command line and, on the Mac, the system's "open documents" event (`present::accept_files`), into `App::open` |
 | What is dropped on a window | every `WindowEvent::DroppedFile` of one drop gathered, then `App::drop_at` with where the mouse is (`present::drop_point`): the app adds over the playlist and plays elsewhere |
 | The app's icon | on a Mac the bundle's; elsewhere `alpaca_app::icon` reads `core/resources/icon.png` and the shell sets it as each window's icon, which the taskbar and a desktop's list of windows show |
@@ -128,22 +128,35 @@ server with no screen, to look at a change from a Mac.
   (override-redirect), with the mouse and the keys grabbed while it is open, as a menu
   holds them on every system. A menu that opens under a held button waits for the button:
   until it is let go the X server keeps the mouse with the window pressed.
-- **The windows together**: the skin's other windows name the main one as the window they
-  go with (`WM_TRANSIENT_FOR`), so a window manager keeps them above it and lists the
-  player once; their order is set by raising them in turn.
+- **Screen-edge crossing and compositor polish**: on X11/`XWayland`, `Surface` writes
+  `_GTK_FRAME_EXTENTS` atomically with `ConfigureWindow` over `x11::Server`'s single connection
+  so window managers like Mutter and KWin 6 let windows cross outer/staggered screen edges
+  without clamping (and `reconcile_clamped` keeps hit-testing aligned if a WM like KWin 5.27
+  clamps `x >= 0`). Newly mapped detached windows stage at opacity 0 until their first
+  `RedrawRequested` and absorbed overlays stay click-through until the merged host finishes its
+  async resize, eliminating attach/detach flicker.
+- **The windows together**: docked skin windows composite into one OS window (`shell/groups.rs`);
+  detached secondary skin windows use `WindowType::Utility` and name the main one as the window
+  they go with (`WM_TRANSIENT_FOR`), so a window manager keeps them above it without open/close
+  animations and lists the player once; their order is set by raising them in turn, and focus
+  sends `_NET_ACTIVE_WINDOW` directly (`x11::Server::focus`) so composited WMs like `xfwm4` do
+  not drop it.
 - **Windows a window manager must leave alone**: a tooltip is made override-redirect, or
   the window manager hands it the keys when it shows and the skin, no longer in front,
   takes the tooltip away again. Milkdrop over the skin is a window inside the skin's
-  window (an X child window): it moves with it, has its shape, and its mouse goes to the
-  skin through an empty input shape.
+  window (an X child window): it moves with it, has its shape, fades with the skin via
+  `_NET_WM_WINDOW_OPACITY` (`present::fade`), and its mouse goes to the skin through an empty
+  input shape.
 - **The clipboard**: pasting asks whichever program has the text for it, over the second
   connection (`Server::clipboard`). On X text that is copied stays with the app, which
   answers every program that asks for it: a thread waits for those on a connection of
   its own (`other/copy.rs`), started with the first text copied and asleep otherwise.
   The text is gone when the app ends, unless the desktop keeps a clipboard history.
-- **Picking files, messages**: the desktop's own program, `zenity` or `kdialog`, the one of
-  the desktop in use first. With neither installed nothing can be picked, and a message
-  goes to the terminal.
+- **Picking files, revealing files, messages**: file picking prefers
+  `org.freedesktop.portal.FileChooser` over the session bus (via `zbus`, `other/ask.rs`),
+  falling back to `zenity` or `kdialog`. Showing a file in its folder (`other/reveal.rs`) uses
+  `org.freedesktop.FileManager1.ShowItems`, falling back to `xdg-open` on the file's folder.
+  Messages use `zenity`/`kdialog` when present, or fall back to the terminal.
 - **Audio**: ALSA through `cpal`, which PipeWire and PulseAudio both answer. Building needs
   ALSA's headers (`libasound2-dev`).
 - **Build**: beside ALSA's headers, those of Xlib and its XCB side (`libx11-dev`,
