@@ -107,4 +107,10 @@
     <string name="skin_modern_offer_title">Turn on modern skins?</string>
     <string name="skin_modern_offer_body">“%1$s” is a Winamp modern skin. Modern skins are in beta. Turn them on and add this skin? Press and hold a modern skin to open Alpaca\'s menu. You can turn modern skins off in Preferences&#160;&gt;&#160;Player.</string>
     <string name="skin_modern_offer_accept">Turn on and add</string>
+
+    <!-- PickerPrompts.kt: when the device has no document or file picker -->
+    <string name="picker_unavailable_title">No file picker</string>
+    <string name="picker_unavailable_body">This device does not have a file picker that Alpaca can open.</string>
+    <string name="picker_unavailable_library_body">This device does not have a file picker that Alpaca can open. You can browse and play your music from the Media Library instead.</string>
+    <string name="picker_open_library">Open Media Library</string>
 </resources>

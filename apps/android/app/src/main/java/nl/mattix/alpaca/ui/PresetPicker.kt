@@ -2,11 +2,10 @@
 
 package nl.mattix.alpaca.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
+import nl.mattix.alpaca.state.PickerPrompts
 import nl.mattix.alpaca.state.WinampViewModel
 import nl.mattix.alpaca.state.displayNameOf
 
@@ -23,8 +22,12 @@ import nl.mattix.alpaca.state.displayNameOf
 fun PresetPicker(vm: WinampViewModel) {
     val context = LocalContext.current
     val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri == null) return@rememberLauncherForActivityResult
+        rememberDocumentPicker(
+            onUnavailable = {
+                vm.state.prompt = PickerPrompts.noFilePicker(vm.words) { vm.state.prompt = null }
+            },
+        ) { uri ->
+            if (uri == null) return@rememberDocumentPicker
             context.contentResolver.openInputStream(uri)?.let { stream ->
                 vm.presetOps.import(stream, context.displayNameOf(uri)?.removeSuffix(".zip") ?: "presets")
             }
@@ -32,6 +35,6 @@ fun PresetPicker(vm: WinampViewModel) {
     LaunchedEffect(vm.state.presetPickRequested) {
         if (!vm.state.presetPickRequested) return@LaunchedEffect
         vm.state.presetPickRequested = false
-        picker.launch(arrayOf("application/zip", "application/octet-stream"))
+        picker(arrayOf("application/zip", "application/octet-stream"))
     }
 }

@@ -98,4 +98,10 @@
     <string name="skin_modern_offer_title">Moderne skins aanzetten?</string>
     <string name="skin_modern_offer_body">“%1$s” is een moderne Winamp-skin. Moderne skins zijn nog in bèta. Ze aanzetten en deze skin toevoegen? Houd je vinger op een moderne skin om het menu van Alpaca te openen. Je kunt moderne skins uitzetten in Voorkeuren&#160;&gt;&#160;Speler.</string>
     <string name="skin_modern_offer_accept">Aanzetten en toevoegen</string>
+
+    <!-- PickerPrompts.kt -->
+    <string name="picker_unavailable_title">Geen bestandenkiezer</string>
+    <string name="picker_unavailable_body">Dit apparaat heeft geen bestandenkiezer die Alpaca kan openen.</string>
+    <string name="picker_unavailable_library_body">Dit apparaat heeft geen bestandenkiezer die Alpaca kan openen. Je kunt nog steeds door je muziek bladeren in de Mediabibliotheek.</string>
+    <string name="picker_open_library">Mediabibliotheek openen</string>
 </resources>

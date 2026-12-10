@@ -70,11 +70,14 @@ import nl.mattix.alpaca.state.AndroidAutoStore
 import nl.mattix.alpaca.state.BuiltinSourceRegistry
 import nl.mattix.alpaca.state.DspOps
 import nl.mattix.alpaca.state.LibraryAccess
+import nl.mattix.alpaca.state.PickerPrompts
 import nl.mattix.alpaca.state.PluginOps
 import nl.mattix.alpaca.state.SkinKind
 import nl.mattix.alpaca.state.Store
 import nl.mattix.alpaca.state.WinampViewModel
 import nl.mattix.alpaca.state.sourceRoute
+import nl.mattix.alpaca.ui.rememberDocumentPicker
+import nl.mattix.alpaca.ui.tryStart
 import nl.mattix.alpaca.widget.WidgetSettings
 
 /**
@@ -109,7 +112,11 @@ fun PreferencesScreen(
     // the launcher is created here, not in the page, which stays free of the ViewModel so it can be
     // tested. A .lua has no MIME type of its own, so the filter is */*.
     val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        rememberDocumentPicker(
+            onUnavailable = {
+                vm.state.prompt = PickerPrompts.noFilePicker(vm.words) { vm.state.prompt = null }
+            },
+        ) { uri ->
             if (uri != null) context.contentResolver.openInputStream(uri)?.let { vm.pluginOps.install(it) }
         }
     // the overlay permission is granted on a system screen that returns no result, so the
@@ -123,7 +130,7 @@ fun PreferencesScreen(
         dsp = vm.dspOps,
         plugins = vm.pluginOps,
         onRequestAccess = onRequestAccess,
-        onPickPlugin = { picker.launch(arrayOf("*/*")) },
+        onPickPlugin = { picker(arrayOf("*/*")) },
         arrival = PrefsArrival(startAt, onArrived),
         onClose = onClose,
         sections =
@@ -139,10 +146,10 @@ fun PreferencesScreen(
                             vm.overlayOps.askFor(
                                 on = on,
                                 prompt = { vm.state.prompt = it },
-                                openSettings = { overlayPermission.launch(overlaySettingsIntent(context)) },
+                                openSettings = { tryStart { overlayPermission.launch(overlaySettingsIntent(context)) } },
                             )
                         },
-                        onGrant = { overlayPermission.launch(overlaySettingsIntent(context)) },
+                        onGrant = { tryStart { overlayPermission.launch(overlaySettingsIntent(context)) } },
                         summary = vm.overlayOps.summary(),
                         systemCap = overlayCapOf(context),
                     ),
@@ -598,8 +605,10 @@ private fun PageRow(
 internal const val SOURCE_ROUTE_PATTERN = "source/{id}"
 
 internal fun android.content.Context.openAppSettings() {
-    startActivity(
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-    )
+    tryStart {
+        startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
 }

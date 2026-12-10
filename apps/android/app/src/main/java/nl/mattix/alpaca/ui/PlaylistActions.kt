@@ -9,7 +9,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import nl.mattix.alpaca.state.LibraryOps
 import nl.mattix.alpaca.state.MediaStoreAudio
+import nl.mattix.alpaca.state.PickerPrompts
 import nl.mattix.alpaca.state.WinampViewModel
 import nl.mattix.alpaca.ui.window.PlaylistMenuActions
 
@@ -23,11 +25,24 @@ import nl.mattix.alpaca.ui.window.PlaylistMenuActions
  */
 @Composable
 fun rememberPlaylistActions(vm: WinampViewModel): PlaylistMenuActions {
+    val noPicker = {
+        vm.state.prompt = PickerPrompts.noFilePicker(vm.words) { vm.state.prompt = null }
+    }
     // what the open picker was asked for: the three verbs share one launcher, and its
     // callback cannot tell them apart
     var audioAsked by remember { mutableStateOf(Picked.ADD) }
     val audioPicker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        rememberDocumentPicker(
+            onUnavailable = {
+                audioAsked = Picked.ADD
+                vm.state.prompt =
+                    PickerPrompts.noFilePicker(
+                        vm.words,
+                        onDone = { vm.state.prompt = null },
+                        openLibrary = { vm.libraryOps.open() },
+                    )
+            },
+        ) { uri ->
             if (uri != null) {
                 when (audioAsked) {
                     Picked.ADD -> vm.playlistFiles.addAudio(uri)
@@ -40,18 +55,24 @@ fun rememberPlaylistActions(vm: WinampViewModel): PlaylistMenuActions {
     // one launcher, two verbs, as with audioAsked
     var folderReplaces by remember { mutableStateOf(false) }
     val folderPicker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        rememberFolderPicker(
+            onUnavailable = {
+                folderReplaces = false
+                vm.libraryOps.open()
+                vm.libraryOps.switchCategory(LibraryOps.Category.LISTS)
+            },
+        ) { uri ->
             if (uri != null) {
                 if (folderReplaces) vm.playlistFiles.playFolder(uri) else vm.playlistFiles.addFolder(uri)
             }
             folderReplaces = false
         }
     val playlistLoader =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        rememberDocumentPicker(onUnavailable = noPicker) { uri ->
             if (uri != null) vm.playlistFiles.import(uri)
         }
     val playlistExporter =
-        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(PLAYLIST_MIME)) { uri ->
+        rememberDocumentCreator(PLAYLIST_MIME, onUnavailable = noPicker) { uri ->
             if (uri != null) vm.playlistFiles.exportTo(uri)
         }
 
@@ -68,7 +89,10 @@ fun rememberPlaylistActions(vm: WinampViewModel): PlaylistMenuActions {
             add()
         } else {
             pendingAdd = add
-            libraryPermission.launch(MediaStoreAudio.permission())
+            if (!tryStart { libraryPermission.launch(MediaStoreAudio.permission()) }) {
+                pendingAdd = null
+                add()
+            }
         }
     }
 
@@ -79,26 +103,26 @@ fun rememberPlaylistActions(vm: WinampViewModel): PlaylistMenuActions {
         PlaylistMenuActions(
             addFile = {
                 audioAsked = Picked.ADD
-                withLibrary { audioPicker.launch(arrayOf("audio/*")) }
+                withLibrary { audioPicker(arrayOf("audio/*")) }
             },
             addFileThenPlay = {
                 audioAsked = Picked.ADD_AND_PLAY
-                withLibrary { audioPicker.launch(arrayOf("audio/*")) }
+                withLibrary { audioPicker(arrayOf("audio/*")) }
             },
             playFile = {
                 audioAsked = Picked.REPLACE
-                withLibrary { audioPicker.launch(arrayOf("audio/*")) }
+                withLibrary { audioPicker(arrayOf("audio/*")) }
             },
             addDir = {
                 folderReplaces = false
-                withLibrary { folderPicker.launch(null) }
+                withLibrary { folderPicker(null) }
             },
             playDir = {
                 folderReplaces = true
-                withLibrary { folderPicker.launch(null) }
+                withLibrary { folderPicker(null) }
             },
-            saveList = { vm.playlistFiles.saveList { name -> playlistExporter.launch(name) } },
-            loadList = { vm.playlistFiles.loadList { playlistLoader.launch(arrayOf("*/*")) } },
+            saveList = { vm.playlistFiles.saveList { name -> playlistExporter(name) } },
+            loadList = { vm.playlistFiles.loadList { playlistLoader(arrayOf("*/*")) } },
         )
     }
 }

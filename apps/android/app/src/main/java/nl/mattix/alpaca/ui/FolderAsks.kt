@@ -5,8 +5,6 @@ package nl.mattix.alpaca.ui
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import nl.mattix.alpaca.state.FolderAsk
+import nl.mattix.alpaca.state.PickerPrompts
 import nl.mattix.alpaca.state.WinampViewModel
 
 /**
@@ -30,7 +29,12 @@ fun FolderAsks(vm: WinampViewModel) {
     // what the open picker was asked for: its callback outlives the state that asked
     var waiting by remember { mutableStateOf<FolderAsk?>(null) }
     val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { picked ->
+        rememberFolderPicker(
+            onUnavailable = {
+                waiting = null
+                vm.state.prompt = PickerPrompts.noFilePicker(vm.words) { vm.state.prompt = null }
+            },
+        ) { picked ->
             waiting?.let { vm.folderAccess.answered(it, picked) }
             waiting = null
         }
@@ -43,6 +47,6 @@ fun FolderAsks(vm: WinampViewModel) {
         val start =
             runCatching { DocumentsContract.buildDocumentUri(tree.authority, DocumentsContract.getTreeDocumentId(tree)) }
                 .getOrNull()
-        picker.launch(start)
+        picker(start)
     }
 }
