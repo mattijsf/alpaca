@@ -8,7 +8,6 @@ members = [
     "core/app",
     "core/audio",
     "core/browse",
-    "core/dsp",
     "core/library",
     "core/player",
     "core/scratch",
@@ -34,7 +33,7 @@ alpaca-android = { path = "core/android" }
 alpaca-app = { path = "core/app" }
 alpaca-audio = { path = "core/audio" }
 alpaca-browse = { path = "core/browse" }
-alpaca-dsp = { path = "core/dsp" }
+rackkit = "1.0.1"
 alpaca-library = { path = "core/library" }
 alpaca-player = { path = "core/player" }
 alpaca-scratch = { path = "core/scratch" }
@@ -96,3 +95,11 @@ codegen-units = 1
 # it as the skin's failure and goes on
 panic = "unwind"
 debug = "line-tables-only"
+
+# the tests: release without LTO and debug info, so debug assertions stay off (tools/gate.sh);
+# with them, each test binary kept a large debug object file and target/ grew to 40 GB
+[profile.test-release]
+inherits = "release"
+lto = false
+codegen-units = 16
+debug = false

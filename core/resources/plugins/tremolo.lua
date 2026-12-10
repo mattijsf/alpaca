@@ -5,15 +5,15 @@
 -- the music plays.
 
 plugin {
-  id      = "nl.mattix.andamp.example.tremolo",
-  name    = "Tremolo",
+  id = "nl.mattix.rackkit.tremolo",
+  name = "Tremolo",
   version = "1.1.0",
-  author  = "Alpaca examples",
-  about   = "Sways the volume up and down at a speed you pick.",
+  author = "rackkit",
+  about = "Sways the volume up and down at a speed you pick.",
 }
 
 local rate = param.number {
-  id = "rate", name = "Rate", min = 0.1, max = 12, default = 4, unit = "hz",
+  id = "rate", name = "Rate", min = 0.1, max = 12, default = 4, unit = "hz", taper = "log",
   help = "How often the volume sways, in cycles per second.",
 }
 local depth = param.number {

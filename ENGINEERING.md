@@ -20,7 +20,7 @@ what a shell for another system has to do.
 
 ```bash
 tools/gate.sh                         # the push gate: format, lints, docs, tests, budgets
-cargo test --workspace --release      # the tests alone
+cargo test --workspace --profile test-release  # the tests alone
 cargo fmt --all                       # format the Rust
 tools/cross-check.sh                  # the core and apps/desktop checked for Windows and Linux (needs zig)
 tools/build-windows.sh                # apps/desktop built for Windows on ARM (needs zig)
@@ -69,8 +69,8 @@ without it.
 - `cargo clippy --all-targets` with warnings as errors, and once more on a Mac with the
   `portable-output` feature, so the audio device every other system uses is linted too
 - `cargo doc` with warnings as errors, which finds a doc link that leads nowhere
-- the tests in release, with cargo-nextest (each test in its own process), and the examples
-  in the docs
+- the tests with cargo-nextest (each test in its own process), and the examples in the
+  docs, in the `test-release` profile: release without LTO and debug info
 - `tools/check-crates.py`: each crate depends only on what `tools/layers.txt` lets it, and
   the crates meant for every system build for the browser and for Android
 - `tools/sizes.sh`, which lists the files over 800 lines and fails nothing
@@ -109,13 +109,13 @@ desktop shell ─── app ────────┼─ audio   └─ source
 
 | Crate | Role | May depend on |
 | --- | --- | --- |
-| `alpaca-dsp` (`core/dsp`) | The effects: the engine that runs a graph of primitives, the rack, Lua plug-ins | none of ours |
+| `rackkit` ([rackkit](https://crates.io/crates/rackkit) crate) | The effects: the engine that runs a graph of primitives, the rack, Lua plug-ins | none of ours |
 | `alpaca-sources` ([alpaca-sources](https://github.com/mattijsf/alpaca-sources) repository, by revision) | What a music source is; the desktop's sources that are programs. Shared with the sources, which pass its conformance checks | none of ours |
 | `alpaca-library` (`core/library`) | The Media Library's index: an SQLite file, the scan that fills it from folders and from what music sources list, the pages a window asks for | none of ours |
 | `alpaca-tags` (`core/tags`) | What a music file says of itself: tags, length, picture, read without decoding | none of ours |
 | `alpaca-shelves` (`core/shelves`) | What a Media Library shows beside its index, with no window in it: the places it is looked at from, what it asks the music sources and what they answered | `alpaca-library`, `alpaca-sources` |
 | `alpaca-browse` (`core/browse`) | The Media Library as the core draws it: its window over the index and the sources, what a pick in one list does to the others, laid out for the place picked | `alpaca-library`, `alpaca-shelves`, `alpaca-sources`, `alpaca-ui` |
-| `alpaca-player` (`core/player`) | The playlist, the transport, decoding, radio, the way from a file to samples, the spectrum | `alpaca-dsp`, `alpaca-sources`, `alpaca-tags` |
+| `alpaca-player` (`core/player`) | The playlist, the transport, decoding, radio, the way from a file to samples, the spectrum | `rackkit`, `alpaca-sources`, `alpaca-tags` |
 | `alpaca-audio` (`core/audio`) | The system's audio device: the Mac's output unit, cpal elsewhere | `alpaca-player`, for the device trait |
 | `alpaca-ui` (`core/ui`) | What the app draws its own windows with: a painter of smooth shapes and text, and panels of controls | none of ours |
 | `alpaca-skin` (`core/skin`) | The skin engine's host: skin files, the fonts under every skin, the renderer, a skin's windows as pixels | none of ours |
@@ -146,7 +146,7 @@ desktop shell ─── app ────────┼─ audio   └─ source
   host asks the clock and looks for the system's Arial and Tahoma by path; `alpaca-shelves`
   asks the clock for when a source that could not answer is asked again.
 - **A heavy outside crate is used in one place** (`[only]` in `tools/layers.txt`): the Lua
-  interpreter in `alpaca-dsp`, the decoders in `alpaca-player`, the audio device's crates
+  DSP engine (`rackkit`) in `alpaca-player` and `alpaca-app`, the decoders in `alpaca-player`, the audio device's crates
   in `alpaca-audio`, pictures and zip in `alpaca-skin`. The engine, walkit, is used by
   `alpaca-skin`, by `alpaca-app` and, for its font reader alone, by `alpaca-ui`.
 - **The engine is walkit from its git repository, by release tag** (the root `Cargo.toml`). It
@@ -174,7 +174,6 @@ desktop shell ─── app ────────┼─ audio   └─ source
 | `core/skin/src/` | `lib.rs`: the engine running one skin, its windows set out apart, each drawn into its own pixels. `host.rs`: what the engine asks of an app: pictures decoded, text measured, actions and switches. `fonts.rs`: Arial and Tahoma under every skin, the system's real fonts where it has them, else the stand-ins in `core/resources/fonts`. `render.rs`: a window's draw list into pixels, only what changed. |
 | `core/player/src/` | `lib.rs` the player and its making, `entry.rs` what the playlist holds, `playlist.rs` the list and its files, `transport.rs` loading, playing and moving on, `heard.rs` volume, equalizer, spectrum and wave, `decode.rs` decoding and radio, `output.rs` what the audio thread runs, `device.rs` the audio device as the player needs it. |
 | `core/audio/src/` | The devices behind that: `coreaudio.rs`, `portable.rs` (cpal), and `resample.rs` for a song at another rate than the device's. |
-| `core/dsp/src/` | `graph/` is the engine that runs a graph of primitives (`mod.rs` the graph, `compile.rs` the checks and the lowering, `program.rs` the compiled program, `prims.rs` the arithmetic, `engine.rs` the run); with the feature `lua`, Lua plug-ins (`lua.rs`) describe such a graph and may ask for a layout of their controls (`lua/ui.rs`), and `rack.rs` is the chain the audio passes through. |
 | `core/library/src/` | `schema.rs` the index's file and tables, `catalogs.rs` what a scan writes of the music sources' catalogs, `scan.rs` the walk through the listener's folders (it is handed what lists a folder and what reads a file), `guess.rs` what an untagged file is taken to be from its folders, `order.rs` every track's place worked out after a scan, `gone.rs` what a scan found gone, taken out at its end with the plays carried to a file that only moved, `ask.rs` the questions a window asks about tracks: counts, pages and what a search narrows the lists to, `kept.rs` a view in another order kept as a list of rows, `groups.rs` the lists of artists, albums, genres and folders: counted, paged, ordered as asked and one of them found by name with its row, `names.rs` how names are compared, without capitals and accents. |
 | `core/browse/src/` | `window.rs` the window the library is browsed in, over the places and the questions of `alpaca-shelves`; `laid.rs` how it is laid out for what it shows (the rows down its side with their icons, the tracks' columns, the card over them); `again.rs` its lists counted again under what is picked, after a search, another order or a scan; `leads.rs` where a track's artist, album and source lead when pressed; `beyond.rs` the music sources' answers put into its lists, with the window saying what is picked and whether the typing and the picking rest; `screen.rs` what every host does with the window: what a press or a key comes to (`act`), what waited for the sources to play (`ready`), the line at its bottom (`says`), its drawing where it changed (`paint`). |
 | `core/shelves/src/` | `places.rs` the places of a library, the rows they make down a window's side and the tracks each has; `asks.rs` questions to the music sources, each asked apart from the thread that draws, and their answers kept; `lists.rs` the playlists the sources have, gathered from their answers and kept while one cannot say; `looks.rs` what is asked of a source for what is picked (a playlist's tracks, what a search finds there, what it has of an artist) and what comes of its answer; `lent.rs` a source's track as a list has it, and how what a source names is told to be what the library has, for those two; `notes.rs` what an empty list of tracks says. |

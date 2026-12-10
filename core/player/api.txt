@@ -51,7 +51,7 @@ pub struct alpaca_player::output::Output
 pub alpaca_player::output::Output::sample_rate: u32
 impl alpaca_player::output::Output
 pub fn alpaca_player::output::Output::collect(&mut self)
-pub fn alpaca_player::output::Output::new(u32, alloc::rcs::arc::Arc<alpaca_player::output::Shared>, alpaca_dsp::rack::RackVoice, alpaca_player::device::Open) -> core::result::Result<alpaca_player::output::Output, alloc::string::String>
+pub fn alpaca_player::output::Output::new(u32, alloc::rcs::arc::Arc<alpaca_player::output::Shared>, rackkit::rack::RackVoice, alpaca_player::device::Open) -> core::result::Result<alpaca_player::output::Output, alloc::string::String>
 pub fn alpaca_player::output::Output::play(&mut self, alpaca_player::output::Source)
 pub fn alpaca_player::output::Output::start(&mut self)
 pub fn alpaca_player::output::Output::stop(&mut self)
@@ -104,7 +104,7 @@ pub alpaca_player::Failure::why: alloc::string::String
 impl alpaca_player::Failure
 pub fn alpaca_player::Failure::says(&self) -> alloc::string::String
 pub struct alpaca_player::Player
-pub alpaca_player::Player::rack: alpaca_dsp::rack::Rack
+pub alpaca_player::Player::rack: rackkit::rack::Rack
 impl alpaca_player::Player
 pub fn alpaca_player::Player::add(&mut self, &std::path::Path) -> core::result::Result<usize, alloc::string::String>
 pub fn alpaca_player::Player::add_list(&mut self, &std::path::Path) -> core::result::Result<usize, alloc::string::String>

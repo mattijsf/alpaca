@@ -40,7 +40,6 @@ version = "0.1.0"
 dependencies = [
  "alpaca-audio",
  "alpaca-browse",
- "alpaca-dsp",
  "alpaca-library",
  "alpaca-player",
  "alpaca-scratch",
@@ -51,6 +50,7 @@ dependencies = [
  "alpaca-ui",
  "insta",
  "proptest",
+ "rackkit",
  "walkit",
  "zip",
 ]
@@ -102,14 +102,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "alpaca-dsp"
-version = "0.1.0"
-dependencies = [
- "mlua",
- "rtrb",
-]
-
-[[package]]
 name = "alpaca-library"
 version = "0.1.0"
 dependencies = [
@@ -121,10 +113,10 @@ dependencies = [
 name = "alpaca-player"
 version = "0.1.0"
 dependencies = [
- "alpaca-dsp",
  "alpaca-scratch",
  "alpaca-sources",
  "alpaca-tags",
+ "rackkit",
  "rtrb",
  "rustfft",
  "symphonia",
@@ -2178,6 +2170,16 @@ name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+
+[[package]]
+name = "rackkit"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bddec212dbd133d0e68d4e2eb165f82c46799ea9527dafacf529afacebf5687f"
+dependencies = [
+ "mlua",
+ "rtrb",
+]
 
 [[package]]
 name = "rand"

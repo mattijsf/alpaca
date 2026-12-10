@@ -29,11 +29,11 @@
 -- put the same dust in both ears, heard as a click in the middle of the head.
 
 plugin {
-  id      = "nl.mattix.andamp.example.vinyl",
-  name    = "Vinyl",
+  id = "nl.mattix.rackkit.vinyl",
+  name = "Vinyl",
   version = "1.3.0",
-  author  = "Alpaca examples",
-  about   = "Record emulation: 0.556 Hz eccentricity plus 7 Hz belt flutter on a 3 ms line, elliptical bass below 130 Hz, 40–85 Hz high-pass, 24 dB/oct top from 14 kHz to 3.5 kHz, channel separation from 20 dB down to 7 dB, a 3 kHz cartridge lift and tanh tracing distortion, over per-channel surface noise, threshold-gated crackle, pops, a 30 s scratch burst and 35 Hz rumble."
+  author = "rackkit",
+  about = "Record emulation: 0.556 Hz eccentricity plus 7 Hz belt flutter on a 3 ms line, elliptical bass below 130 Hz, 40–85 Hz high-pass, 24 dB/oct top from 14 kHz to 3.5 kHz, channel separation from 20 dB down to 7 dB, a 3 kHz cartridge lift and tanh tracing distortion, over per-channel surface noise, threshold-gated crackle, pops, a 30 s scratch burst and 35 Hz rumble."
 }
 
 local crackle = param.number {
@@ -58,40 +58,40 @@ local mix = param.number {
 }
 
 presets {
-  { name = "New pressing", values = { crackle = 0.12, wow = 0.15, age = 0.1,  mix = 1 } },
-  { name = "Second-hand",  values = { crackle = 0.45, wow = 0.4,  age = 0.45, mix = 1 } },
-  { name = "Charity shop", values = { crackle = 0.85, wow = 0.7,  age = 0.85, mix = 1 } },
+  { name = "New pressing", values = { crackle = 0.12, wow = 0.15, age = 0.1, mix = 1 } },
+  { name = "Second-hand", values = { crackle = 0.45, wow = 0.4, age = 0.45, mix = 1 } },
+  { name = "Charity shop", values = { crackle = 0.85, wow = 0.7, age = 0.85, mix = 1 } },
 }
 
-local RPM_HZ      = 33.333 / 60   -- one turn of the platter
-local BELT_HZ     = 7             -- the faster wobble, from the belt and the motor
-local ECCENTRIC_MS = 1.4          -- ±0.5 % of pitch at 0.556 Hz
-local FLUTTER_MS  = 0.023         -- ±0.1 % at 7 Hz
-local CENTRE_MS   = 3             -- the line the two wobbles move around
-local MONO_BELOW  = 130           -- the groove cannot hold stereo under this
-local BOTTOM_NEW_HZ = 40          -- and nothing much under this at all
+local RPM_HZ = 33.333 / 60 -- one turn of the platter
+local BELT_HZ = 7 -- the faster wobble, from the belt and the motor
+local ECCENTRIC_MS = 1.4 -- ±0.5 % of pitch at 0.556 Hz
+local FLUTTER_MS = 0.023 -- ±0.1 % at 7 Hz
+local CENTRE_MS = 3 -- the line the two wobbles move around
+local MONO_BELOW = 130 -- the groove cannot hold stereo under this
+local BOTTOM_NEW_HZ = 40 -- and nothing much under this at all
 local BOTTOM_OLD_HZ = 85
-local TOP_NEW_HZ  = 14000
-local TOP_OLD_HZ  = 3500
-local BLEED       = 0.29          -- how much of the other channel an old groove hands over
-local HONK_HZ     = 3000          -- where the cartridge has its own resonance
-local HONK_DB     = 4
-local TRACE_DRIVE = 1.6           -- how hard an old stylus is pushed into its bend
-local TRACE_MAKEUP = 0.35         -- what tanh takes off a loud passage, handed back
-local HISS_HZ     = 1600          -- where the surface noise sits
-local HISS_LEVEL  = 0.02          -- -34 dBFS at Crackle 1
-local TICK_EDGE_HZ = 900          -- a tick keeps everything above this, so it is a click and not a tone
-local TICK_LEVEL  = 0.3
-local TICK_GATE   = 0.0045        -- how much of the noise gets past at Crackle 1
-local POP_HZ      = 700
-local POP_LEVEL   = 3
-local POP_GATE    = 0.00004
-local SCRATCH_EVERY_S = 30         -- seconds between scratches
-local SCRATCH_MS  = 50            -- how long the stylus is in it
-local SCRATCH_GATE = 0.006        -- how much of the noise gets past inside it: a few clicks
-local SCRATCH_LEVEL = 2.4         -- a click rung through a wide band keeps about a quarter of itself
-local SCRATCH_FULL_AT = 0.4       -- Crackle at which it is as loud as it gets
-local RUMBLE_HZ   = 35
+local TOP_NEW_HZ = 14000
+local TOP_OLD_HZ = 3500
+local BLEED = 0.29 -- how much of the other channel an old groove hands over
+local HONK_HZ = 3000 -- where the cartridge has its own resonance
+local HONK_DB = 4
+local TRACE_DRIVE = 1.6 -- how hard an old stylus is pushed into its bend
+local TRACE_MAKEUP = 0.35 -- what tanh takes off a loud passage, handed back
+local HISS_HZ = 1600 -- where the surface noise sits
+local HISS_LEVEL = 0.02 -- -34 dBFS at Crackle 1
+local TICK_EDGE_HZ = 900 -- a tick keeps everything above this, so it is a click and not a tone
+local TICK_LEVEL = 0.3
+local TICK_GATE = 0.0045 -- how much of the noise gets past at Crackle 1
+local POP_HZ = 700
+local POP_LEVEL = 3
+local POP_GATE = 0.00004
+local SCRATCH_EVERY_S = 30 -- seconds between scratches
+local SCRATCH_MS = 50 -- how long the stylus is in it
+local SCRATCH_GATE = 0.006 -- how much of the noise gets past inside it: a few clicks
+local SCRATCH_LEVEL = 2.4 -- a click rung through a wide band keeps about a quarter of itself
+local SCRATCH_FULL_AT = 0.4 -- Crackle at which it is as loud as it gets
+local RUMBLE_HZ = 35
 local RUMBLE_LEVEL = 0.06
 
 --- White noise past a threshold: silence, with a spike wherever it peaks.

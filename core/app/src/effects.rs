@@ -6,8 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use super::{App, Ask, Request};
-use alpaca_dsp::lua::{Param, Widget};
 use alpaca_ui::panel::{Kind, Page, Row};
+use rackkit::lua::{Param, Taper, Widget};
 
 impl App {
     /// Where the listener's own plug-ins are kept: in the app's folder, beside its settings.
@@ -229,10 +229,8 @@ impl App {
                 };
                 let to = match &spec.kind {
                     // a slider's place between the least and the most
-                    alpaca_dsp::lua::Kind::Number => {
-                        spec.min + (spec.max - spec.min) * number / SLIDER_STEPS as f32
-                    }
-                    alpaca_dsp::lua::Kind::Toggle | alpaca_dsp::lua::Kind::Choice(_) => number,
+                    rackkit::lua::Kind::Number => from_slider(spec, number / SLIDER_STEPS as f32),
+                    rackkit::lua::Kind::Toggle | rackkit::lua::Kind::Choice(_) => number,
                 };
                 player.rack.set_value(effect, param, to);
             }
@@ -242,10 +240,7 @@ impl App {
 
 /// Adds every `.lua` file of the folder `dir` to `rack`, by name. Gives each file's name with
 /// its place in the rack, or why it was refused.
-fn add_folder(
-    rack: &mut alpaca_dsp::rack::Rack,
-    dir: &Path,
-) -> Vec<(String, Result<usize, String>)> {
+fn add_folder(rack: &mut rackkit::rack::Rack, dir: &Path) -> Vec<(String, Result<usize, String>)> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .map(|entries| entries.flatten().map(|e| e.path()).collect())
         .unwrap_or_default();
@@ -282,8 +277,8 @@ fn row(id: &str, label: &str, kind: Kind) -> Row {
 /// The row of the control `param`, the plug-in's `index`th, where it stands at `value`.
 fn control(index: usize, param: &Param, value: f32) -> Row {
     let kind = match &param.kind {
-        alpaca_dsp::lua::Kind::Toggle => Kind::Toggle(value >= 0.5),
-        alpaca_dsp::lua::Kind::Choice(options) => {
+        rackkit::lua::Kind::Toggle => Kind::Toggle(value >= 0.5),
+        rackkit::lua::Kind::Choice(options) => {
             // the option nearest to where the control stands
             let nearest = options
                 .iter()
@@ -296,13 +291,8 @@ fn control(index: usize, param: &Param, value: f32) -> Row {
                     .collect(),
             }
         }
-        alpaca_dsp::lua::Kind::Number => {
-            let span = param.max - param.min;
-            let part = if span > 0.0 {
-                (value - param.min) / span
-            } else {
-                0.0
-            };
+        rackkit::lua::Kind::Number => {
+            let part = to_slider(param, value);
             Kind::Slider {
                 value: (part * SLIDER_STEPS as f32).round() as i32,
                 min: 0,
@@ -318,6 +308,32 @@ fn control(index: usize, param: &Param, value: f32) -> Row {
     made
 }
 
+/// Maps a normalized `[0, 1]` slider position into `param`'s `[min, max]` range.
+fn from_slider(param: &Param, part: f32) -> f32 {
+    let part = part.clamp(0.0, 1.0);
+    match param.taper {
+        Taper::Log if param.min > 0.0 && param.max > param.min => {
+            param.min * (param.max / param.min).powf(part)
+        }
+        Taper::Linear | Taper::Log => param.min + (param.max - param.min) * part,
+    }
+}
+
+/// Maps `value` in `param`'s `[min, max]` range into a normalized `[0, 1]` slider position.
+fn to_slider(param: &Param, value: f32) -> f32 {
+    let span = param.max - param.min;
+    if span <= 0.0 {
+        return 0.0;
+    }
+    match param.taper {
+        Taper::Log if param.min > 0.0 && param.max > param.min => {
+            let clamped = value.clamp(param.min, param.max);
+            (clamped / param.min).ln() / (param.max / param.min).ln()
+        }
+        Taper::Linear | Taper::Log => (value - param.min) / span,
+    }
+}
+
 /// The rows of a plug-in's own layout: its controls as it orders and names them, a title
 /// over each group, and the switch of a group that has one as the group's first row. What
 /// is in a group whose switch is off, or in one inside it, is `off`.
@@ -325,7 +341,7 @@ fn lay_out(widgets: &[Widget], params: &[Param], values: &[f32], off: bool, rows
     let at = |index: usize| Some((params.get(index)?, *values.get(index)?));
     for (place, widget) in widgets.iter().enumerate() {
         match widget {
-            Widget::Control { param, label, help } => {
+            Widget::Control { param, label, help } | Widget::Fader { param, label, help } => {
                 if let Some((spec, value)) = at(*param) {
                     let mut made = control(*param, spec, value);
                     if let Some(label) = label {
@@ -343,11 +359,15 @@ fn lay_out(widgets: &[Widget], params: &[Param], values: &[f32], off: bool, rows
                 made.off = off;
                 rows.push(made);
             }
+            Widget::Row { items, .. } => {
+                lay_out(items, params, values, off, rows);
+            }
             Widget::Group {
                 name,
                 items,
                 enabled_by,
                 help,
+                ..
             } => {
                 let mut title = row("", name.as_deref().unwrap_or(""), Kind::Heading);
                 title.help = help.clone().unwrap_or_default();
@@ -364,7 +384,7 @@ fn lay_out(widgets: &[Widget], params: &[Param], values: &[f32], off: bool, rows
                 // a control after the group, in what holds them both, is not the group's
                 if matches!(
                     widgets.get(place + 1),
-                    Some(Widget::Control { .. } | Widget::Label(_))
+                    Some(Widget::Control { .. } | Widget::Fader { .. } | Widget::Label(_))
                 ) {
                     rows.push(row("", "", Kind::Heading));
                 }

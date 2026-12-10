@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use crate::decode::Stream;
 use crate::device::{Device, Open};
-use alpaca_dsp::rack::RackVoice;
+use rackkit::rack::RackVoice;
 
 /// The equalizer's bands, as Winamp has them, in Hz.
 pub const EQ_BANDS: [f32; 10] = [

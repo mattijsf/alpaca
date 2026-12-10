@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
 # every crate of the core
-crates="alpaca-dsp alpaca-tags alpaca-library alpaca-shelves alpaca-browse alpaca-player alpaca-audio alpaca-ui alpaca-skin alpaca-app"
+crates="alpaca-tags alpaca-library alpaca-shelves alpaca-browse alpaca-player alpaca-audio alpaca-ui alpaca-skin alpaca-app"
 
 surface() {
     for crate in $crates; do

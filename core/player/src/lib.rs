@@ -44,10 +44,10 @@ use std::sync::Arc;
 
 use rustfft::{Fft, FftPlanner};
 
-use alpaca_dsp::rack::Rack;
 use alpaca_sources::MusicSource;
 use decode::Stream;
 use output::{Output, Shared};
+use rackkit::rack::Rack;
 
 /// The volume a player starts at, of 255.
 const FIRST_VOLUME: i32 = 200;
