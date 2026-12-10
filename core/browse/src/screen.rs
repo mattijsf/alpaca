@@ -114,12 +114,23 @@ impl Window {
                 Outcome::Follow(Pane::Tracks, row, column) => self.led(index, row, column),
                 // a source's playlists show under it, or no more
                 Outcome::Folded(Pane::Side, row) => self.fold(index, row),
-                Outcome::Play | Outcome::Enqueue => tracks = self.chosen(index),
+                Outcome::Play | Outcome::Enqueue => {
+                    tracks = self.chosen(index);
+                    if self.browser.compact() {
+                        self.browser.choose(Pane::Tracks, None);
+                    }
+                }
                 // one track: the list it is in, from it on; else as the button
-                Outcome::Start => match self.list_from(index) {
-                    Some((list, at)) => (tracks, from) = (list, Some(at)),
-                    None => tracks = self.chosen(index),
-                },
+                Outcome::Start => {
+                    match self.list_from(index) {
+                        Some((list, at)) => (tracks, from) = (list, Some(at)),
+                        None => tracks = self.chosen(index),
+                    }
+                    // On touch screens, tapping a track starts it without leaving a selection bar.
+                    if self.browser.compact() {
+                        self.browser.choose(Pane::Tracks, None);
+                    }
+                }
                 _ => {}
             }
         }
@@ -176,8 +187,11 @@ impl Window {
             return format!("{lists}{asking}");
         }
         let tracks = match (list.picked_count(), list.count()) {
-            (0 | 1, 1) => "1 track".to_string(),
-            (0 | 1, count) => format!("{count} tracks"),
+            (0, 1) => "1 track".to_string(),
+            (0, count) => format!("{count} tracks"),
+            (1, count) if self.browser.compact() => format!("1 picked of {count} tracks"),
+            (1, 1) => "1 track".to_string(),
+            (1, count) => format!("{count} tracks"),
             (picked, count) => format!("{picked} picked of {count} tracks"),
         };
         // what a search found at the sources, under what the library holds of it

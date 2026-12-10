@@ -8,7 +8,12 @@ members = [
     "core/app",
     "core/audio",
     "core/browse",
+    "core/dev-synth",
+    "core/i18n",
     "core/library",
+    "core/milkdrop-shader",
+    "core/mobile",
+    "core/mobile-ffi",
     "core/player",
     "core/scratch",
     "core/shelves",
@@ -16,6 +21,7 @@ members = [
     "core/tags",
     "core/ui",
     "apps/desktop",
+    "tools/uniffi-bindgen",
 ]
 
 [workspace.package]
@@ -30,22 +36,33 @@ rust-version = "1.89"
 # 0.10.6 for now, for the gen window's grip (walkit#47), until 0.10.7 is tagged.
 walkit = { git = "https://github.com/mattijsf/walkit", rev = "abdd91237817fd5b65520f7b31805564ca7a204c", features = ["truetype"] }
 alpaca-android = { path = "core/android" }
-alpaca-app = { path = "core/app" }
+alpaca-app = { path = "core/app", default-features = false }
 alpaca-audio = { path = "core/audio" }
 alpaca-browse = { path = "core/browse" }
+alpaca-dev-synth = { path = "core/dev-synth" }
+alpaca-i18n = { path = "core/i18n" }
 rackkit = "1.0.1"
 alpaca-library = { path = "core/library" }
+alpaca-milkdrop-shader = { path = "core/milkdrop-shader" }
+alpaca-mobile = { path = "core/mobile", default-features = false }
 alpaca-player = { path = "core/player" }
 alpaca-scratch = { path = "core/scratch" }
 alpaca-shelves = { path = "core/shelves" }
 alpaca-skin = { path = "core/skin" }
 # the contract with music sources, shared with the sources, by revision until it
 # is tagged
-alpaca-sources = { git = "https://github.com/mattijsf/alpaca-sources", rev = "2a99fdb36d59c868a6c1abd6c59fa9ca6530af76" }
+alpaca-sources = { git = "https://github.com/mattijsf/alpaca-sources", rev = "ee6dac2612f8adbedf58db5b1d21ce4980357259" }
+# the music sources built into the player: the one build file that names them
+alpaca-sources-builtin = { git = "https://github.com/mattijsf/alpaca-sources", rev = "ee6dac2612f8adbedf58db5b1d21ce4980357259", features = ["subsonic", "jellyfin", "plex"] }
 alpaca-tags = { path = "core/tags" }
 alpaca-ui = { path = "core/ui" }
 # the containers and codecs the player plays and the tags are read from
 symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "aac", "isomp4", "alac", "flac", "ogg", "vorbis", "wav", "pcm", "aiff"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+uniffi = "0.28"
 
 # rustc's lints beyond its defaults
 [workspace.lints.rust]

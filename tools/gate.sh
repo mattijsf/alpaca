@@ -34,6 +34,7 @@ fi
 # each crate depends only on what tools/layers.txt lets it, and the crates meant for every
 # system build for the browser and for Android
 tools/check-crates.py
+tools/check-locales.py --check
 tools/sizes.sh
 
 # what the workspace depends on: nothing unused, no known vulnerability, licenses that go
@@ -59,7 +60,7 @@ else
     missing="$missing taplo"
 fi
 if command -v actionlint >/dev/null 2>&1; then
-    actionlint .github/workflows/desktop-ci.yml
+    actionlint .github/workflows/*.yml
 else
     missing="$missing actionlint"
 fi

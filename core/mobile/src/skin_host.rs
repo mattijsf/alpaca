@@ -1,0 +1,2431 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Cross-platform `walkit` Winamp skin + `alpaca-player` + `rackkit` host for mobile shells.
+//!
+//! Runs `alpaca_skin::Skin` and `alpaca_player::Player` (including the 10-band EQ, 75-band FFT
+//! spectrum, waveform, VU meters, and 11 bundled Lua DSP effects in `alpaca_player::rack::Rack`)
+//! on a dedicated single-thread worker so `AlpacaSkinSession` remains `Send + Sync` with zero
+//! `unsafe` code.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::mpsc::{self, Sender};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use alpaca_player::{Entry, Player, Status as PlayerStatus, EQ_PRESETS, REQUEST_OPEN_FILES};
+use alpaca_skin::fonts::Fonts;
+use alpaca_skin::Skin;
+use alpaca_sources::MusicSource;
+use rackkit::lua::{Kind as ParamKind, Widget as UiWidget};
+use serde::{Deserialize, Serialize};
+use walkit::classic::vis::VisMode;
+use walkit::files::MemoryFiles;
+use walkit::player::{Status as SkinStatus, Track};
+
+use crate::audio_out;
+use crate::eq_presets::{EqPresetMenuStateVm, EqPresetStore};
+
+const CLASSIC_SKIN_BYTES: &[u8] = include_bytes!("../../resources/skins/walkit-classic.wsz");
+const MODERN_SKIN_BYTES: &[u8] = include_bytes!("../../resources/skins/walkit-modern.wal");
+
+const WASABI_FILES: &[(&str, &[u8])] = &[
+    (
+        "wasabi/aliases.xml",
+        include_bytes!("../../resources/wasabi/aliases.xml"),
+    ),
+    (
+        "wasabi/elements.xml",
+        include_bytes!("../../resources/wasabi/elements.xml"),
+    ),
+    (
+        "wasabi/groups.xml",
+        include_bytes!("../../resources/wasabi/groups.xml"),
+    ),
+    (
+        "wasabi/scrollgrip-h.png",
+        include_bytes!("../../resources/wasabi/scrollgrip-h.png"),
+    ),
+    (
+        "wasabi/scrollgrip.png",
+        include_bytes!("../../resources/wasabi/scrollgrip.png"),
+    ),
+    (
+        "wasabi/wasabi.xml",
+        include_bytes!("../../resources/wasabi/wasabi.xml"),
+    ),
+];
+
+const BUNDLED_FONTS: &[(&str, &[u8])] = &[
+    (
+        "LiberationSans.ttf",
+        include_bytes!("../../resources/fonts/LiberationSans.ttf"),
+    ),
+    (
+        "LiberationSans-Bold.ttf",
+        include_bytes!("../../resources/fonts/LiberationSans-Bold.ttf"),
+    ),
+    (
+        "DejaVuSansCondensed.ttf",
+        include_bytes!("../../resources/fonts/DejaVuSansCondensed.ttf"),
+    ),
+    (
+        "DejaVuSansCondensed-Bold.ttf",
+        include_bytes!("../../resources/fonts/DejaVuSansCondensed-Bold.ttf"),
+    ),
+];
+
+const BUNDLED_EFFECTS: &[&str] = &[
+    include_str!("../../resources/plugins/preamp.lua"),
+    include_str!("../../resources/plugins/tone.lua"),
+    include_str!("../../resources/plugins/virtualbass.lua"),
+    include_str!("../../resources/plugins/width.lua"),
+    include_str!("../../resources/plugins/crossfeed.lua"),
+    include_str!("../../resources/plugins/reverb.lua"),
+    include_str!("../../resources/plugins/chorus.lua"),
+    include_str!("../../resources/plugins/flanger.lua"),
+    include_str!("../../resources/plugins/phaser.lua"),
+    include_str!("../../resources/plugins/leveler.lua"),
+    include_str!("../../resources/plugins/karaoke.lua"),
+];
+
+/// One rendered skin window returned across FFI.
+#[derive(Debug, Clone)]
+pub struct SkinWindowFrame {
+    /// Engine window identifier.
+    pub id: u32,
+    /// Left coordinate in layout pixels.
+    pub x: i32,
+    /// Top coordinate in layout pixels.
+    pub y: i32,
+    /// Width in layout pixels.
+    pub width: u32,
+    /// Height in layout pixels.
+    pub height: u32,
+    /// Monotonic generation counter; increments only when pixels change.
+    pub generation: u64,
+    /// Premultiplied BGRA8888 pixels (`width * height * 4`), present only when `generation` changed.
+    pub bgra: Option<Vec<u8>>,
+}
+
+/// Action requested by clicking a button inside the Winamp skin.
+#[derive(Debug, Clone)]
+pub struct SkinHostAction {
+    /// Action name (e.g. `"open_library"`, `"MAINMENU"`).
+    pub name: String,
+    /// Optional parameter string.
+    pub param: Option<String>,
+}
+
+/// Live playback & audio-device snapshot returned with every [`SkinHost::step`].
+#[derive(Debug, Clone, Default)]
+pub struct SkinNowPlaying {
+    /// Active track location (file path or `<source>:<id>`), if any.
+    pub location: Option<String>,
+    /// Display title of the active track.
+    pub title: String,
+    /// Artist of the active track.
+    pub artist: String,
+    /// Elapsed position in milliseconds.
+    pub position_ms: i32,
+    /// Duration in milliseconds.
+    pub length_ms: i32,
+    /// Playback status (`0` stopped, `1` playing, `2` paused).
+    pub status: u8,
+    /// Whether the Rust audio device is currently running and expecting PCM pulls.
+    pub audio_running: bool,
+    /// Sample rate (Hz) requested by `alpaca-player` for the audio output device.
+    pub audio_sample_rate: u32,
+}
+
+/// Visualizer slot rectangle in skin layout coordinates when the skin's Milkdrop window is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SkinVisArea {
+    /// Left coordinate in layout pixels (matching [`SkinWindowFrame::x`]).
+    pub x: i32,
+    /// Top coordinate in layout pixels (matching [`SkinWindowFrame::y`]).
+    pub y: i32,
+    /// Width in layout pixels.
+    pub width: i32,
+    /// Height in layout pixels.
+    pub height: i32,
+}
+
+/// Snapshot returned by [`SkinHost::step`].
+#[derive(Debug, Clone)]
+pub struct SkinStepResult {
+    /// Visible windows in bottom-to-top paint order.
+    pub windows: Vec<SkinWindowFrame>,
+    /// Milliseconds until the skin next needs a tick (`-1` when idle).
+    pub next_due_ms: i64,
+    /// Actions emitted by skin controls since the last step.
+    pub actions: Vec<SkinHostAction>,
+    /// Live playback and audio-output snapshot from `alpaca-player`.
+    pub now_playing: SkinNowPlaying,
+    /// Embedded visualizer surface rectangle when the skin's visualizer window is open.
+    pub vis_area: Option<SkinVisArea>,
+}
+
+/// One track queued into `alpaca-player` from Media Library.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkinQueueTrack {
+    /// File path or `<source>:<id>` location.
+    pub location: String,
+    /// Track title.
+    pub title: String,
+    /// Track artist.
+    #[serde(default)]
+    pub artist: String,
+    /// Duration in milliseconds.
+    #[serde(default)]
+    pub length_ms: i32,
+}
+
+/// One choice option inside a [`RackParamVm`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RackChoiceVm {
+    /// Display label.
+    pub label: String,
+    /// Numeric value.
+    pub value: f32,
+}
+
+/// One parameter control inside an effect in the DSP rack.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RackParamVm {
+    /// Parameter index within the effect.
+    pub index: usize,
+    /// Parameter identifier.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Control kind (`"number"`, `"toggle"`, `"choice"`).
+    pub kind: String,
+    /// Minimum value.
+    pub min: f32,
+    /// Maximum value.
+    pub max: f32,
+    /// Default value.
+    pub default: f32,
+    /// Current value.
+    pub value: f32,
+    /// Formatted value readout (e.g. `"+3.0 dB"`, `"45%"`).
+    pub readout: String,
+    /// Optional tooltip / help text.
+    pub help: String,
+    /// Named options when `kind == "choice"`.
+    pub choices: Vec<RackChoiceVm>,
+}
+
+/// One parameter override inside a [`RackPresetVm`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RackPresetValueVm {
+    /// Parameter index within the effect.
+    pub param_index: usize,
+    /// Target value.
+    pub value: f32,
+}
+
+/// One built-in preset declared by a Lua DSP plugin.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RackPresetVm {
+    /// Preset index within the plugin.
+    pub index: usize,
+    /// Preset display name.
+    pub name: String,
+    /// Parameter values set by this preset.
+    pub values: Vec<RackPresetValueVm>,
+}
+
+/// Declarative UI layout tree node from a Lua DSP plugin's `ui { }` block.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RackUiNodeVm {
+    /// One control widget bound to `param`.
+    Control {
+        /// Parameter index.
+        param: usize,
+        /// Optional label override.
+        label: Option<String>,
+        /// Optional help override.
+        help: Option<String>,
+    },
+    /// Informational text line.
+    Label {
+        /// Text content.
+        text: String,
+    },
+    /// Grouped sub-card with optional gating toggle parameter.
+    Group {
+        /// Optional group title.
+        name: Option<String>,
+        /// Child widgets inside the group.
+        items: Vec<RackUiNodeVm>,
+        /// Optional toggle parameter index that enables/dims the group.
+        enabled_by: Option<usize>,
+        /// Optional help text for the group.
+        help: Option<String>,
+    },
+}
+
+/// One Lua DSP effect in the shared Effects Rack.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RackEffectVm {
+    /// Effect index in `player.rack`.
+    pub index: usize,
+    /// Unique plugin identifier.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Short description.
+    pub about: String,
+    /// Whether the effect is enabled.
+    pub on: bool,
+    /// Whether the effect is pinned to the fixed Input stage before the chain.
+    pub pinned: bool,
+    /// Whether saved ("remembered") settings exist for this effect.
+    pub has_remembered: bool,
+    /// Parameter controls.
+    pub params: Vec<RackParamVm>,
+    /// Named presets declared by the plugin.
+    pub presets: Vec<RackPresetVm>,
+    /// Declarative UI layout tree (empty means flat `params` order).
+    pub ui: Vec<RackUiNodeVm>,
+}
+
+/// Live output peak-limiter state and gain-reduction readout.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PeakReadingVm {
+    /// Whether the output peak limiter is enabled.
+    pub limiter_on: bool,
+    /// Current gain reduction in dB (`<= 0.0`) while holding peaks.
+    pub holding_db: f32,
+    /// Whether any output sample exceeded full scale in the last 2 seconds.
+    pub clipped_recently: bool,
+}
+
+/// Persisted Player display & touch presentation preferences (`walkit::Presentation`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlayerPrefsVm {
+    /// Whether the classic playlist uses the skin's pixel bitmap font (`text.bmp`).
+    pub skin_list_font: bool,
+    /// Classic playlist row height preset: `"classic"`, `"roomy"`, or `"large"`.
+    pub row_height: String,
+    /// Whether touch targets around small skin buttons are widened (`touch_slop = 6`).
+    pub tap_assist: bool,
+}
+
+impl Default for PlayerPrefsVm {
+    fn default() -> Self {
+        Self {
+            skin_list_font: false,
+            row_height: "roomy".to_string(),
+            tap_assist: true,
+        }
+    }
+}
+
+/// One user-installed `.lua` DSP effect plugin stored under `<data_dir>/plugins/`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserPluginVm {
+    /// Plugin identifier.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Version string.
+    pub version: String,
+    /// Author string.
+    pub author: String,
+    /// Short description.
+    pub about: String,
+}
+
+/// One row in the current Winamp playlist, used by the Jump-to-file dialog.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlaylistEntryVm {
+    /// Zero-based playlist index.
+    pub index: usize,
+    /// Track display title.
+    pub title: String,
+    /// Formatted duration (`"m:ss"` or empty if unknown).
+    pub duration: String,
+}
+
+/// One named 10-band Winamp EQ preset.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EqPresetVm {
+    /// Preset index in `alpaca_player::EQ_PRESETS`.
+    pub index: usize,
+    /// Display name.
+    pub name: String,
+}
+
+/// Live UI/menu state snapshot used to populate Winamp's hierarchical Main Menu & Preferences.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SkinMenuStateVm {
+    /// Whether a classic (`.wsz`) skin is active (vs a modern `.wal` skin).
+    pub classic: bool,
+    /// Whether the classic Playlist Editor window is open.
+    pub pl_open: bool,
+    /// Whether the classic Equalizer window is open.
+    pub eq_open: bool,
+    /// Whether the skin's embedded visualizer (Milkdrop) window is open.
+    pub vis_open: bool,
+    /// Whether Repeat is enabled.
+    pub repeat: bool,
+    /// Whether Shuffle is enabled.
+    pub shuffle: bool,
+    /// Whether Crossfade is enabled.
+    pub crossfade: bool,
+    /// Whether Stop After Current Track is armed.
+    pub stop_after_current: bool,
+    /// Whether the main window clock displays remaining time instead of elapsed time.
+    pub time_remaining: bool,
+    /// Classic visualizer mode (`"analyzer"`, `"scope"`, `"off"`).
+    pub vis_mode: String,
+    /// Whether a track is currently loaded.
+    pub has_track: bool,
+    /// Total tracks in the active playlist.
+    pub track_count: usize,
+    /// Current playlist track index.
+    pub current_index: usize,
+    /// Available color themes for modern skins.
+    pub color_themes: Vec<String>,
+    /// Active color theme name, if any.
+    pub active_theme: Option<String>,
+}
+
+/// Detailed metadata for the currently selected or playing track.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrackInfoVm {
+    /// File path, `<source>:<id>`, or stream URL.
+    pub location: String,
+    /// Track title.
+    pub title: String,
+    /// Artist tag.
+    pub artist: String,
+    /// Album tag.
+    pub album: String,
+    /// Genre tag.
+    pub genre: String,
+    /// Year tag.
+    pub year: String,
+    /// Decoder codec name (e.g. `"flac"`, `"mp3"`).
+    pub codec: String,
+    /// Bitrate in kbps.
+    pub bitrate_kbps: i32,
+    /// Sample rate in Hz.
+    pub sample_rate: u32,
+    /// Channel count.
+    pub channels: u32,
+    /// Duration in milliseconds.
+    pub length_ms: i32,
+}
+
+/// Bridges `walkit::player::Player` directly to desktop's `alpaca_player::Player`.
+struct MobileSkinPlayer {
+    player: Rc<RefCell<Player>>,
+    pending: Rc<RefCell<Vec<SkinHostAction>>>,
+}
+
+impl walkit::player::Player for MobileSkinPlayer {
+    fn status(&self) -> SkinStatus {
+        match self.player.borrow().status() {
+            PlayerStatus::Stopped => SkinStatus::Stopped,
+            PlayerStatus::Playing => SkinStatus::Playing,
+            PlayerStatus::Paused => SkinStatus::Paused,
+        }
+    }
+
+    fn position_ms(&self) -> i32 {
+        self.player.borrow().position_ms()
+    }
+
+    fn length_ms(&self) -> i32 {
+        self.player.borrow().length_ms()
+    }
+
+    fn title(&self) -> String {
+        let p = self.player.borrow();
+        if let Some(trouble) = p.trouble(Duration::from_secs(6)) {
+            return trouble;
+        }
+        p.entry()
+            .map(|e| e.title.clone())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| "Alpaca".to_string())
+    }
+
+    fn bitrate_kbps(&self) -> i32 {
+        self.player
+            .borrow()
+            .entry()
+            .map_or(0, |e| e.info.bitrate_kbps)
+    }
+
+    fn sample_rate_khz(&self) -> i32 {
+        self.player
+            .borrow()
+            .entry()
+            .map_or(0, |e| (e.info.sample_rate / 1000) as i32)
+    }
+
+    fn channels(&self) -> i32 {
+        self.player
+            .borrow()
+            .entry()
+            .map_or(0, |e| e.info.channels as i32)
+    }
+
+    fn tags(&self) -> BTreeMap<String, String> {
+        self.player
+            .borrow()
+            .entry()
+            .map(|e| e.info.tags.clone())
+            .unwrap_or_default()
+    }
+
+    fn decoder_name(&self) -> String {
+        self.player
+            .borrow()
+            .entry()
+            .map(|e| e.info.codec.clone())
+            .unwrap_or_default()
+    }
+
+    fn volume(&self) -> i32 {
+        self.player.borrow().volume()
+    }
+
+    fn set_volume(&mut self, v: i32) {
+        self.player.borrow_mut().set_volume(v);
+    }
+
+    fn shuffle(&self) -> bool {
+        self.player.borrow().shuffle()
+    }
+
+    fn set_shuffle(&mut self, on: bool) {
+        self.player.borrow_mut().set_shuffle(on);
+    }
+
+    fn repeat(&self) -> bool {
+        self.player.borrow().repeat()
+    }
+
+    fn set_repeat(&mut self, on: bool) {
+        self.player.borrow_mut().set_repeat(on);
+    }
+
+    fn crossfade(&self) -> bool {
+        self.player.borrow().crossfade()
+    }
+
+    fn set_crossfade(&mut self, on: bool) {
+        self.player.borrow_mut().set_crossfade(on);
+    }
+
+    fn eq_enabled(&self) -> bool {
+        self.player.borrow().eq_enabled()
+    }
+
+    fn set_eq_enabled(&mut self, on: bool) {
+        self.player.borrow_mut().set_eq_enabled(on);
+    }
+
+    fn eq_bands(&self) -> Vec<i32> {
+        self.player.borrow().eq_bands().to_vec()
+    }
+
+    fn eq_preamp(&self) -> i32 {
+        self.player.borrow().eq_preamp()
+    }
+
+    fn set_eq_preamp(&mut self, v: i32) {
+        self.player.borrow_mut().set_eq_preamp(v);
+    }
+
+    fn pan(&self) -> i32 {
+        self.player.borrow().pan()
+    }
+
+    fn set_pan(&mut self, v: i32) {
+        self.player.borrow_mut().set_pan(v);
+    }
+
+    fn play(&mut self) {
+        self.player.borrow_mut().play();
+    }
+
+    fn pause(&mut self) {
+        self.player.borrow_mut().pause();
+    }
+
+    fn stop(&mut self) {
+        self.player.borrow_mut().stop();
+    }
+
+    fn next(&mut self) {
+        self.player.borrow_mut().next();
+    }
+
+    fn previous(&mut self) {
+        self.player.borrow_mut().previous();
+    }
+
+    fn eject(&mut self) {
+        self.pending.borrow_mut().push(SkinHostAction {
+            name: "open_library".to_string(),
+            param: None,
+        });
+    }
+
+    fn seek_to(&mut self, ms: i32) {
+        self.player.borrow_mut().seek_to(ms);
+    }
+
+    fn set_eq_band(&mut self, band: i32, value: i32) {
+        if let Ok(idx) = usize::try_from(band) {
+            self.player.borrow_mut().set_eq_band(idx, value);
+        }
+    }
+
+    fn tracks(&self) -> Vec<Track> {
+        self.player
+            .borrow()
+            .entries()
+            .iter()
+            .map(|e| Track {
+                title: e.title.clone(),
+                length_ms: e.info.length_ms,
+            })
+            .collect()
+    }
+
+    fn playlist_version(&self) -> Option<u64> {
+        Some(self.player.borrow().playlist_version())
+    }
+
+    fn track_index(&self) -> i32 {
+        self.player.borrow().index() as i32
+    }
+
+    fn play_track(&mut self, index: i32) {
+        if let Ok(idx) = usize::try_from(index) {
+            self.player.borrow_mut().play_index(idx);
+        }
+    }
+
+    fn spectrum(&self) -> Vec<f32> {
+        self.player.borrow().spectrum()
+    }
+
+    fn waveform(&self) -> Vec<f32> {
+        self.player.borrow().waveform()
+    }
+
+    fn vu(&self) -> (i32, i32) {
+        self.player.borrow().vu()
+    }
+}
+
+enum Cmd {
+    SetViewport(i32, i32),
+    SelectSkin(String, Sender<Result<(), String>>),
+    PointerDown(i32, i32),
+    PointerMove(i32, i32),
+    PointerUp(i32, i32),
+    SetSources(Vec<Arc<dyn MusicSource>>),
+    PlayTracks(Vec<SkinQueueTrack>, usize),
+    EnqueueTracks(Vec<SkinQueueTrack>),
+    TogglePlayPause,
+    Stop,
+    Next,
+    Previous,
+    RackVm(Sender<Vec<RackEffectVm>>),
+    SetEffectOn(usize, bool),
+    SetEffectParam(usize, usize, f32),
+    ApplyEffectPreset(usize, usize),
+    MoveEffect(usize, usize),
+    RememberEffect(usize),
+    RestoreEffect(usize),
+    ApplyEffectValues(usize, Vec<(usize, f32)>),
+    ResetEffect(usize),
+    SetLimiterOn(bool),
+    ApplyEqPreset(Option<usize>),
+    EqPresetMenuState(Sender<EqPresetMenuStateVm>),
+    EqPresetAction(String, String),
+    PlayUrl(String, Option<String>),
+    PlaylistAction(String),
+    CurrentTrackInfo(Sender<Option<TrackInfoVm>>),
+    SetCrossfade(bool),
+    PlaybackFlags(Sender<(bool, bool)>),
+    ImportLuaPlugin(String, Sender<Result<String, String>>),
+    UserPlugins(Sender<Vec<UserPluginVm>>),
+    RemoveUserPlugin(String, Sender<bool>),
+    PlayerPrefs(Sender<PlayerPrefsVm>),
+    SetPlayerPrefs(PlayerPrefsVm),
+    MenuState(Sender<SkinMenuStateVm>),
+    ToggleWindow(String),
+    SelectColorTheme(String),
+    SetTimeRemaining(bool),
+    SetVisMode(String),
+    SetRepeat(bool),
+    SetShuffle(bool),
+    Play,
+    Pause,
+    SeekBySeconds(i32),
+    SeekToMs(i32),
+    PlayIndex(usize),
+    Step(HashMap<u32, u64>, Sender<SkinStepResult>),
+    PollNowPlaying(Sender<SkinNowPlaying>),
+    LoadPlaylistFile(PathBuf, Sender<Result<usize, String>>),
+    SavePlaylistFile(PathBuf, Sender<Result<(), String>>),
+    PlaylistEntries(Sender<Vec<PlaylistEntryVm>>),
+}
+
+/// Thread-safe handle to the background `walkit` skin + `alpaca-player` + `rackkit` worker.
+pub struct SkinHost {
+    tx: Sender<Cmd>,
+}
+
+impl SkinHost {
+    /// Starts the skin + player worker, restoring the last selected skin, player state, and DSP rack.
+    ///
+    /// # Panics
+    /// Panics if the OS refuses to spawn the skin worker thread.
+    pub fn start(data_dir: &Path) -> Self {
+        let data_dir_owned = data_dir.to_path_buf();
+        let fonts_dir = ensure_fonts_dir(data_dir);
+        let (tx, rx) = mpsc::channel::<Cmd>();
+        thread::Builder::new()
+            .name("alpaca-mobile-skin".to_string())
+            .spawn(move || worker_loop(&data_dir_owned, &fonts_dir, &rx))
+            .expect("spawn mobile skin worker");
+        Self { tx }
+    }
+
+    /// Updates the skin viewport in layout pixels.
+    pub fn set_viewport(&self, width: i32, height: i32) {
+        let _ = self.tx.send(Cmd::SetViewport(width, height));
+    }
+
+    /// Switches between `"classic"`, `"modern"`, or `"installed:<md5>"`.
+    ///
+    /// # Errors
+    /// Returns an error string if the skin archive fails to load.
+    pub fn select_skin(&self, name: &str) -> Result<(), String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::SelectSkin(name.to_string(), reply_tx));
+        reply_rx
+            .recv()
+            .unwrap_or_else(|_| Err("skin worker stopped".to_string()))
+    }
+
+    /// Sends a primary pointer press at layout coordinates `(x, y)`.
+    pub fn pointer_down(&self, x: i32, y: i32) {
+        let _ = self.tx.send(Cmd::PointerDown(x, y));
+    }
+
+    /// Sends a pointer move at layout coordinates `(x, y)`.
+    pub fn pointer_move(&self, x: i32, y: i32) {
+        let _ = self.tx.send(Cmd::PointerMove(x, y));
+    }
+
+    /// Sends a pointer release at layout coordinates `(x, y)`.
+    pub fn pointer_up(&self, x: i32, y: i32) {
+        let _ = self.tx.send(Cmd::PointerUp(x, y));
+    }
+
+    /// Hands configured music source handles to `alpaca-player` for remote stream decoding.
+    pub fn set_sources(&self, sources: Vec<Arc<dyn MusicSource>>) {
+        let _ = self.tx.send(Cmd::SetSources(sources));
+    }
+
+    /// Replaces the playlist with `tracks` and starts playing at `start_index`.
+    pub fn play_tracks(&self, tracks: Vec<SkinQueueTrack>, start_index: usize) {
+        let _ = self.tx.send(Cmd::PlayTracks(tracks, start_index));
+    }
+
+    /// Appends `tracks` to the playlist (starting playback if currently stopped and empty).
+    pub fn enqueue_tracks(&self, tracks: Vec<SkinQueueTrack>) {
+        let _ = self.tx.send(Cmd::EnqueueTracks(tracks));
+    }
+
+    /// Toggles play/pause on `alpaca-player`.
+    pub fn toggle_play_pause(&self) {
+        let _ = self.tx.send(Cmd::TogglePlayPause);
+    }
+
+    /// Stops playback.
+    pub fn stop(&self) {
+        let _ = self.tx.send(Cmd::Stop);
+    }
+
+    /// Advances to the next track.
+    pub fn next_track(&self) {
+        let _ = self.tx.send(Cmd::Next);
+    }
+
+    /// Goes to the previous track.
+    pub fn previous_track(&self) {
+        let _ = self.tx.send(Cmd::Previous);
+    }
+
+    /// Returns the current Effects Rack view model (all 11 Lua DSP effects and their controls).
+    pub fn rack_vm(&self) -> Vec<RackEffectVm> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::RackVm(reply_tx));
+        reply_rx.recv().unwrap_or_default()
+    }
+
+    /// Enables or disables one effect in the DSP rack.
+    pub fn set_effect_on(&self, index: usize, on: bool) {
+        let _ = self.tx.send(Cmd::SetEffectOn(index, on));
+    }
+
+    /// Updates one parameter on an effect in the DSP rack.
+    pub fn set_effect_param(&self, effect_index: usize, param_index: usize, value: f32) {
+        let _ = self
+            .tx
+            .send(Cmd::SetEffectParam(effect_index, param_index, value));
+    }
+
+    /// Resets one effect in the DSP rack back to its defaults.
+    pub fn reset_effect(&self, effect_index: usize) {
+        let _ = self.tx.send(Cmd::ResetEffect(effect_index));
+    }
+
+    /// Applies a plugin's built-in preset to effect `effect_index`.
+    pub fn apply_effect_preset(&self, effect_index: usize, preset_index: usize) {
+        let _ = self
+            .tx
+            .send(Cmd::ApplyEffectPreset(effect_index, preset_index));
+    }
+
+    /// Moves effect `from_index` to `to_index` in the audio signal chain.
+    pub fn move_effect(&self, from_index: usize, to_index: usize) {
+        let _ = self.tx.send(Cmd::MoveEffect(from_index, to_index));
+    }
+
+    /// Saves the current parameter values of effect `effect_index` so they can be restored later.
+    pub fn remember_effect(&self, effect_index: usize) {
+        let _ = self.tx.send(Cmd::RememberEffect(effect_index));
+    }
+
+    /// Restores previously saved parameter values for effect `effect_index`.
+    pub fn restore_effect(&self, effect_index: usize) {
+        let _ = self.tx.send(Cmd::RestoreEffect(effect_index));
+    }
+
+    /// Applies several `(param_index, value)` pairs to effect `effect_index` in one step (e.g. Undo).
+    pub fn apply_effect_values(&self, effect_index: usize, values: Vec<(usize, f32)>) {
+        let _ = self.tx.send(Cmd::ApplyEffectValues(effect_index, values));
+    }
+
+    /// Enables or disables the output peak limiter and persists the preference.
+    pub fn set_limiter_on(&self, on: bool) {
+        let _ = self.tx.send(Cmd::SetLimiterOn(on));
+    }
+
+    /// Returns the live output peak-limiter reading.
+    pub fn peak_reading() -> PeakReadingVm {
+        let (limiter_on, holding_db, clipped_recently) = audio_out::peak_reading();
+        PeakReadingVm {
+            limiter_on,
+            holding_db,
+            clipped_recently,
+        }
+    }
+
+    /// Returns the list of built-in 10-band Winamp EQ presets.
+    pub fn eq_presets() -> Vec<EqPresetVm> {
+        EQ_PRESETS
+            .iter()
+            .enumerate()
+            .map(|(index, (name, _, _))| EqPresetVm {
+                index,
+                name: (*name).to_string(),
+            })
+            .collect()
+    }
+
+    /// Applies one of the built-in EQ presets (`None` resets to Flat).
+    pub fn apply_eq_preset(&self, index: Option<usize>) {
+        let _ = self.tx.send(Cmd::ApplyEqPreset(index));
+    }
+
+    /// Returns the full EQ Presets menu state (factory, user-saved, default, and auto-load).
+    pub fn eq_preset_menu_state(&self) -> EqPresetMenuStateVm {
+        let (tx, rx) = mpsc::channel();
+        if self.tx.send(Cmd::EqPresetMenuState(tx)).is_ok() {
+            if let Ok(state) = rx.recv() {
+                return state;
+            }
+        }
+        EqPresetMenuStateVm {
+            factory: Self::eq_presets(),
+            user: Vec::new(),
+            auto_presets: Vec::new(),
+            has_default: false,
+            current_track_key: None,
+            current_track_name: None,
+            has_current_auto: false,
+        }
+    }
+
+    /// Executes an EQ preset persistence/load operation (`load_user`, `load_default`, `load_auto`,
+    /// `save_user`, `save_auto`, `save_default`, `delete_users`, `delete_autos`).
+    pub fn eq_preset_action(&self, action: &str, payload: &str) {
+        let _ = self
+            .tx
+            .send(Cmd::EqPresetAction(action.to_string(), payload.to_string()));
+    }
+
+    /// Plays an HTTP/HTTPS internet radio URL or local path immediately.
+    pub fn play_url(&self, url: &str, title: Option<&str>) {
+        let _ = self.tx.send(Cmd::PlayUrl(
+            url.trim().to_string(),
+            title
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty()),
+        ));
+    }
+
+    /// Runs a playlist operation (`"clear"`, `"reverse"`, `"randomize"`, `"sort_title"`,
+    /// `"remove_duplicates"`, `"stop_after_current"`).
+    pub fn playlist_action(&self, op: &str) {
+        let _ = self.tx.send(Cmd::PlaylistAction(op.to_string()));
+    }
+
+    /// Returns detailed metadata for the currently active track, if any.
+    pub fn current_track_info(&self) -> Option<TrackInfoVm> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::CurrentTrackInfo(reply_tx));
+        reply_rx.recv().ok().flatten()
+    }
+
+    /// Enables or disables crossfade on `alpaca-player`.
+    pub fn set_crossfade(&self, on: bool) {
+        let _ = self.tx.send(Cmd::SetCrossfade(on));
+    }
+
+    /// Returns `(crossfade, stop_after_current)` flags from `alpaca-player`.
+    pub fn playback_flags(&self) -> (bool, bool) {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::PlaybackFlags(reply_tx));
+        reply_rx.recv().unwrap_or((false, false))
+    }
+
+    /// Imports a user `.lua` DSP effect plugin into the live rack and persists it under `<data_dir>/plugins/`.
+    ///
+    /// # Errors
+    /// Returns an error string if the Lua plugin fails validation.
+    pub fn import_lua_plugin(&self, source: &str) -> Result<String, String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self
+            .tx
+            .send(Cmd::ImportLuaPlugin(source.to_string(), reply_tx));
+        reply_rx
+            .recv()
+            .unwrap_or_else(|_| Err("skin worker stopped".to_string()))
+    }
+
+    /// Lists user-installed `.lua` DSP effect plugins stored under `<data_dir>/plugins/`.
+    pub fn user_plugins(&self) -> Vec<UserPluginVm> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::UserPlugins(reply_tx));
+        reply_rx.recv().unwrap_or_default()
+    }
+
+    /// Removes a user-installed `.lua` plugin by its plugin `id`.
+    pub fn remove_user_plugin(&self, id: &str) -> bool {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self
+            .tx
+            .send(Cmd::RemoveUserPlugin(id.to_string(), reply_tx));
+        reply_rx.recv().unwrap_or(false)
+    }
+
+    /// Returns persisted Player display preferences (`skin_list_font`, `row_height`, `tap_assist`).
+    pub fn player_prefs(&self) -> PlayerPrefsVm {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::PlayerPrefs(reply_tx));
+        reply_rx.recv().unwrap_or_default()
+    }
+
+    /// Updates and persists Player display preferences and refreshes the live skin immediately.
+    pub fn set_player_prefs(&self, prefs: PlayerPrefsVm) {
+        let _ = self.tx.send(Cmd::SetPlayerPrefs(prefs));
+    }
+
+    /// Returns the live Winamp menu & window state snapshot.
+    pub fn menu_state(&self) -> SkinMenuStateVm {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::MenuState(reply_tx));
+        reply_rx.recv().unwrap_or_default()
+    }
+
+    /// Toggles a classic skin window (`"pledit"` or `"equalizer"`).
+    pub fn toggle_window(&self, container: &str) {
+        let _ = self.tx.send(Cmd::ToggleWindow(container.to_string()));
+    }
+
+    /// Selects a color theme on the active modern skin.
+    pub fn select_color_theme(&self, name: &str) {
+        let _ = self.tx.send(Cmd::SelectColorTheme(name.to_string()));
+    }
+
+    /// Sets whether the main clock shows time remaining (`true`) or time elapsed (`false`).
+    pub fn set_time_remaining(&self, on: bool) {
+        let _ = self.tx.send(Cmd::SetTimeRemaining(on));
+    }
+
+    /// Sets the classic visualizer mode (`"analyzer"`, `"scope"`, `"off"`).
+    pub fn set_vis_mode(&self, mode: &str) {
+        let _ = self.tx.send(Cmd::SetVisMode(mode.to_string()));
+    }
+
+    /// Sets repeat mode.
+    pub fn set_repeat(&self, on: bool) {
+        let _ = self.tx.send(Cmd::SetRepeat(on));
+    }
+
+    /// Sets shuffle mode.
+    pub fn set_shuffle(&self, on: bool) {
+        let _ = self.tx.send(Cmd::SetShuffle(on));
+    }
+
+    /// Starts playback.
+    pub fn play(&self) {
+        let _ = self.tx.send(Cmd::Play);
+    }
+
+    /// Pauses playback.
+    pub fn pause(&self) {
+        let _ = self.tx.send(Cmd::Pause);
+    }
+
+    /// Seeks relative to the current position by `delta_s` seconds.
+    pub fn seek_by_seconds(&self, delta_s: i32) {
+        let _ = self.tx.send(Cmd::SeekBySeconds(delta_s));
+    }
+
+    /// Seeks directly to an absolute position in milliseconds.
+    pub fn seek_to_ms(&self, position_ms: i32) {
+        let _ = self.tx.send(Cmd::SeekToMs(position_ms));
+    }
+
+    /// Jumps to and plays playlist index `index`.
+    pub fn play_index(&self, index: usize) {
+        let _ = self.tx.send(Cmd::PlayIndex(index));
+    }
+
+    /// Steps the player and skin engine, returning visible windows and live playback/audio state.
+    pub fn step(&self, known_generations: HashMap<u32, u64>) -> SkinStepResult {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::Step(known_generations, reply_tx));
+        reply_rx.recv().unwrap_or(SkinStepResult {
+            windows: Vec::new(),
+            next_due_ms: -1,
+            actions: Vec::new(),
+            now_playing: SkinNowPlaying::default(),
+            vis_area: None,
+        })
+    }
+
+    /// Polls playback state without stepping `walkit` or copying skin BGRA pixel buffers.
+    pub fn poll_now_playing(&self) -> SkinNowPlaying {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::PollNowPlaying(reply_tx));
+        reply_rx.recv().unwrap_or_default()
+    }
+
+    /// Replaces the playlist with entries parsed from an `.m3u`, `.m3u8`, or `.pls` file.
+    ///
+    /// # Errors
+    /// Returns an error string if the playlist file cannot be read or the worker stopped.
+    pub fn load_playlist_file(&self, path: &Path) -> Result<usize, String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self
+            .tx
+            .send(Cmd::LoadPlaylistFile(path.to_path_buf(), reply_tx));
+        reply_rx
+            .recv()
+            .unwrap_or_else(|_| Err("skin worker stopped".to_string()))
+    }
+
+    /// Exports the current playlist as an `.m3u8` file at `path`.
+    ///
+    /// # Errors
+    /// Returns an error string if writing fails or the worker stopped.
+    pub fn save_playlist_file(&self, path: &Path) -> Result<(), String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self
+            .tx
+            .send(Cmd::SavePlaylistFile(path.to_path_buf(), reply_tx));
+        reply_rx
+            .recv()
+            .unwrap_or_else(|_| Err("skin worker stopped".to_string()))
+    }
+
+    /// Returns the current playlist rows for the Jump-to-file dialog.
+    pub fn playlist_entries(&self) -> Vec<PlaylistEntryVm> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::PlaylistEntries(reply_tx));
+        reply_rx.recv().unwrap_or_default()
+    }
+}
+
+fn ensure_fonts_dir(data_dir: &Path) -> PathBuf {
+    let dir = data_dir.join("fonts");
+    let _ = std::fs::create_dir_all(&dir);
+    for (name, bytes) in BUNDLED_FONTS {
+        let target = dir.join(name);
+        if !target.exists() {
+            let _ = std::fs::write(&target, bytes);
+        }
+    }
+    dir
+}
+
+fn wasabi_files() -> MemoryFiles {
+    let mut mem = MemoryFiles::new();
+    for (path, bytes) in WASABI_FILES {
+        mem.insert(path, bytes.to_vec());
+    }
+    mem
+}
+
+fn make_entry(track: &SkinQueueTrack) -> Entry {
+    let path = Path::new(&track.location);
+    if alpaca_sources::parts(path).is_some() {
+        return Entry::of_source(path, &track.title, &track.artist, track.length_ms);
+    }
+    if let Some((scheme, item_id)) = track.location.split_once(':') {
+        let is_music_source = !scheme.is_empty()
+            && !item_id.is_empty()
+            && !item_id.starts_with("//")
+            && !matches!(
+                scheme.to_ascii_lowercase().as_str(),
+                "http" | "https" | "file" | "content" | "source"
+            )
+            && scheme
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        if is_music_source {
+            let addr = alpaca_sources::address(scheme, item_id);
+            return Entry::of_source(&addr, &track.title, &track.artist, track.length_ms);
+        }
+    }
+    let shown = match (track.artist.is_empty(), track.title.is_empty()) {
+        (false, false) => format!("{} - {}", track.artist, track.title),
+        (true, false) => track.title.clone(),
+        _ => Entry::name_of(path),
+    };
+    Entry::unread(path, &shown, track.length_ms)
+}
+
+const PINNED_INPUT_ID: &str = "nl.mattix.andamp.preamp";
+
+type RememberedMap = HashMap<String, Vec<(String, f32)>>;
+
+fn load_remembered(data_dir: &Path) -> RememberedMap {
+    std::fs::read_to_string(data_dir.join("effects_remembered.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_remembered(data_dir: &Path, map: &RememberedMap) {
+    if let Ok(json) = serde_json::to_string(map) {
+        let _ = std::fs::write(data_dir.join("effects_remembered.json"), json);
+    }
+}
+
+fn convert_ui_nodes(widgets: &[UiWidget], out: &mut Vec<RackUiNodeVm>) {
+    for w in widgets {
+        match w {
+            UiWidget::Control { param, label, help } | UiWidget::Fader { param, label, help } => {
+                out.push(RackUiNodeVm::Control {
+                    param: *param,
+                    label: label.clone(),
+                    help: help.clone(),
+                });
+            }
+            UiWidget::Label(text) => out.push(RackUiNodeVm::Label { text: text.clone() }),
+            UiWidget::Row { items, .. } => convert_ui_nodes(items, out),
+            UiWidget::Group {
+                name,
+                items,
+                enabled_by,
+                help,
+                ..
+            } => {
+                let mut children = Vec::new();
+                convert_ui_nodes(items, &mut children);
+                out.push(RackUiNodeVm::Group {
+                    name: name.clone(),
+                    items: children,
+                    enabled_by: *enabled_by,
+                    help: help.clone(),
+                });
+            }
+        }
+    }
+}
+
+fn convert_ui_list(widgets: &[UiWidget]) -> Vec<RackUiNodeVm> {
+    let mut out = Vec::new();
+    convert_ui_nodes(widgets, &mut out);
+    out
+}
+
+fn build_rack_vm(data_dir: &Path, player: &Player) -> Vec<RackEffectVm> {
+    let remembered = load_remembered(data_dir);
+    player
+        .rack
+        .effects()
+        .iter()
+        .enumerate()
+        .map(|(index, eff)| {
+            let params = eff
+                .plugin
+                .params
+                .iter()
+                .enumerate()
+                .map(|(p_idx, p)| {
+                    let val = eff.values.get(p_idx).copied().unwrap_or(p.default);
+                    let (kind, choices) = match &p.kind {
+                        ParamKind::Number => ("number".to_string(), Vec::new()),
+                        ParamKind::Toggle => ("toggle".to_string(), Vec::new()),
+                        ParamKind::Choice(opts) => (
+                            "choice".to_string(),
+                            opts.iter()
+                                .map(|(label, value)| RackChoiceVm {
+                                    label: label.clone(),
+                                    value: *value,
+                                })
+                                .collect(),
+                        ),
+                    };
+                    RackParamVm {
+                        index: p_idx,
+                        id: p.id.clone(),
+                        name: p.name.clone(),
+                        kind,
+                        min: p.min,
+                        max: p.max,
+                        default: p.default,
+                        value: val,
+                        readout: p.readout(val),
+                        help: p.help.clone(),
+                        choices,
+                    }
+                })
+                .collect();
+            let presets = eff
+                .plugin
+                .presets
+                .iter()
+                .enumerate()
+                .map(|(preset_idx, preset)| RackPresetVm {
+                    index: preset_idx,
+                    name: preset.name.clone(),
+                    values: preset
+                        .values
+                        .iter()
+                        .map(|&(param_index, value)| RackPresetValueVm { param_index, value })
+                        .collect(),
+                })
+                .collect();
+            let ui = convert_ui_list(&eff.plugin.ui);
+            RackEffectVm {
+                index,
+                id: eff.plugin.info.id.clone(),
+                name: eff.plugin.info.name.clone(),
+                about: eff.plugin.info.about.clone(),
+                on: eff.on,
+                pinned: eff.plugin.info.id == PINNED_INPUT_ID,
+                has_remembered: remembered.contains_key(&eff.plugin.info.id),
+                params,
+                presets,
+                ui,
+            }
+        })
+        .collect()
+}
+
+fn load_player_prefs(data_dir: &Path) -> PlayerPrefsVm {
+    std::fs::read_to_string(data_dir.join("player_prefs.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_player_prefs(data_dir: &Path, prefs: &PlayerPrefsVm) {
+    if let Ok(json) = serde_json::to_string(prefs) {
+        let _ = std::fs::write(data_dir.join("player_prefs.json"), json);
+    }
+}
+
+fn apply_mobile_presentation(skin: &mut Skin, viewport: (i32, i32), prefs: &PlayerPrefsVm) {
+    let mut presentation = skin.runtime.presentation();
+    let tablet_free = viewport.0 >= 550 && viewport.1 >= 360;
+    let landscape_two_col = !tablet_free && viewport.0 > viewport.1 && viewport.0 >= 500;
+    let free = tablet_free || (landscape_two_col && skin.classic);
+    let was_free = presentation.free_windows;
+    presentation.free_windows = free;
+    presentation.columns = if landscape_two_col && !free { 2 } else { 1 };
+    presentation.column_width = if landscape_two_col && !free { 275 } else { 0 };
+    // Keep stretch_last off so Playlist and Milkdrop (`gen.bmp`) resize grips stay live on mobile.
+    presentation.stretch_last = false;
+    presentation.touch = true;
+    presentation.touch_slop = if prefs.tap_assist { 12 } else { 8 };
+    presentation.skin_list_font = prefs.skin_list_font;
+    presentation.list_row_extra = match prefs.row_height.as_str() {
+        "classic" => 0,
+        "large" => 8,
+        _ => 4,
+    };
+    presentation.view_size = Some(viewport);
+    presentation.viewport = viewport;
+    skin.runtime.set_presentation(&presentation);
+    skin.set_viewport(viewport.0, viewport.1);
+    if free && !was_free && skin.classic {
+        // Place classic windows in a clean 2-column Winamp arrangement (Main + EQ on the left,
+        // Playlist and Milkdrop docked to the right at x = 275).
+        let ids = skin.runtime.window_ids();
+        let mut left_y = 0;
+        let mut right_y = 0;
+        for (idx, id) in ids.into_iter().enumerate() {
+            let h = skin.runtime.window_size(id).1;
+            if idx < 2 {
+                skin.place_window(id.0, 0, left_y);
+                left_y += h;
+            } else {
+                skin.place_window(id.0, 275, right_y);
+                right_y += h;
+            }
+        }
+    }
+}
+
+fn open_skin(
+    name: &str,
+    data_dir: &Path,
+    fonts: &Rc<Fonts>,
+    viewport: (i32, i32),
+    prefs: &PlayerPrefsVm,
+    player: &Rc<RefCell<Player>>,
+    pending: &Rc<RefCell<Vec<SkinHostAction>>>,
+) -> Result<Skin, String> {
+    let (bytes, file_name): (Vec<u8>, String) = if let Some(md5) = name.strip_prefix("installed:") {
+        let (path, fname) = crate::skin_museum::resolve_installed_archive(data_dir, md5)
+            .ok_or_else(|| format!("installed skin not found: {md5}"))?;
+        let raw = std::fs::read(&path).map_err(|e| format!("read skin failed: {e}"))?;
+        (raw, fname)
+    } else if name.eq_ignore_ascii_case("modern") {
+        (MODERN_SKIN_BYTES.to_vec(), "walkit-modern.wal".to_string())
+    } else {
+        (
+            CLASSIC_SKIN_BYTES.to_vec(),
+            "walkit-classic.wsz".to_string(),
+        )
+    };
+    let base = alpaca_skin::unzip(CLASSIC_SKIN_BYTES.to_vec()).ok();
+    let wasabi = Some(wasabi_files());
+    let player_clone = Rc::clone(player);
+    let pending_clone = Rc::clone(pending);
+    let mut skin = Skin::open(
+        bytes,
+        &file_name,
+        base,
+        wasabi,
+        fonts,
+        None,
+        viewport,
+        None,
+        move |_clock| {
+            Box::new(MobileSkinPlayer {
+                player: player_clone,
+                pending: pending_clone,
+            })
+        },
+    )?;
+    // Mobile phone mode: full-height docked stack with touch menus & expanded Playlist.
+    apply_mobile_presentation(&mut skin, viewport, prefs);
+    skin.set_switch("doublesize", true);
+    skin.step();
+    Ok(skin)
+}
+
+fn save_audio_state(data_dir: &Path, player: &Player) {
+    let _ = std::fs::write(data_dir.join("player.state"), player.state());
+    let _ = std::fs::write(data_dir.join("effects.state"), player.rack.state());
+}
+
+fn snapshot_now_playing(player: &Player) -> SkinNowPlaying {
+    let (audio_running, audio_sample_rate) = audio_out::audio_state();
+    let status = match player.status() {
+        PlayerStatus::Stopped => 0,
+        PlayerStatus::Playing => 1,
+        PlayerStatus::Paused => 2,
+    };
+    let entry = player.entry();
+    let location = entry.map(|e| e.path.to_string_lossy().into_owned());
+    let title = entry
+        .map(|e| e.title.clone())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| "Alpaca".to_string());
+    let artist = entry
+        .and_then(|e| e.info.tags.get("artist").cloned())
+        .unwrap_or_default();
+    SkinNowPlaying {
+        location,
+        title,
+        artist,
+        position_ms: player.position_ms(),
+        length_ms: player.length_ms(),
+        status,
+        audio_running,
+        audio_sample_rate,
+    }
+}
+
+fn step_skin(
+    skin: Option<&mut Skin>,
+    player: &Rc<RefCell<Player>>,
+    pending: &Rc<RefCell<Vec<SkinHostAction>>>,
+    known: &HashMap<u32, u64>,
+) -> SkinStepResult {
+    {
+        let mut p = player.borrow_mut();
+        p.poll();
+        if (p.take_requests() & REQUEST_OPEN_FILES) != 0 {
+            pending.borrow_mut().push(SkinHostAction {
+                name: "open_library".to_string(),
+                param: None,
+            });
+        }
+    }
+    let now_playing = snapshot_now_playing(&player.borrow());
+    let Some(s) = skin else {
+        return SkinStepResult {
+            windows: Vec::new(),
+            next_due_ms: -1,
+            actions: Vec::new(),
+            now_playing,
+            vis_area: None,
+        };
+    };
+    s.step();
+    let mut actions: Vec<SkinHostAction> = s
+        .take_actions()
+        .into_iter()
+        .map(|a| SkinHostAction {
+            name: a.name,
+            param: a.param,
+        })
+        .collect();
+    actions.append(&mut pending.borrow_mut());
+    let windows: Vec<SkinWindowFrame> = s
+        .windows()
+        .iter()
+        .map(|w| {
+            let changed = known.get(&w.id).copied() != Some(w.generation);
+            let bgra = if changed {
+                let mut out = Vec::with_capacity(w.canvas.pixels.len() * 4);
+                for &px in &w.canvas.pixels {
+                    out.extend_from_slice(&px.to_le_bytes());
+                }
+                Some(out)
+            } else {
+                None
+            };
+            SkinWindowFrame {
+                id: w.id,
+                x: w.rect.left,
+                y: w.rect.top,
+                width: w.canvas.w.max(0) as u32,
+                height: w.canvas.h.max(0) as u32,
+                generation: w.generation,
+                bgra,
+            }
+        })
+        .collect();
+    let vis_area = s.vis_area().and_then(|(win_id, rect)| {
+        windows
+            .iter()
+            .find(|w| w.id == win_id)
+            .map(|w| SkinVisArea {
+                x: w.x + rect.left,
+                y: w.y + rect.top,
+                width: rect.width.max(0),
+                height: rect.height.max(0),
+            })
+    });
+    SkinStepResult {
+        windows,
+        next_due_ms: s.next_due_ms(),
+        actions,
+        now_playing,
+        vis_area,
+    }
+}
+
+fn init_player(data_dir: &Path) -> Rc<RefCell<Player>> {
+    let mut raw_player = Player::new(audio_out::open_pull_device);
+    audio_out::set_vis_shared(raw_player.vis_shared());
+    for src in BUNDLED_EFFECTS {
+        let _ = raw_player.rack.add(src);
+    }
+    let user_plugins = data_dir.join("plugins");
+    if let Ok(entries) = std::fs::read_dir(&user_plugins) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|e| e.to_str()) == Some("lua") {
+                if let Ok(src) = std::fs::read_to_string(&p) {
+                    let _ = raw_player.rack.add(&src);
+                }
+            }
+        }
+    }
+    if let Ok(saved) = std::fs::read_to_string(data_dir.join("player.state")) {
+        raw_player.restore(&saved);
+    }
+    if let Ok(saved) = std::fs::read_to_string(data_dir.join("effects.state")) {
+        // Restore saved signal-chain order before restoring parameter values.
+        let mut target_pos = 0usize;
+        for line in saved.lines() {
+            let Some(id) = line.split('\t').next() else {
+                continue;
+            };
+            if let Some(cur) = raw_player
+                .rack
+                .effects()
+                .iter()
+                .position(|e| e.plugin.info.id == id)
+            {
+                if cur != target_pos && target_pos < raw_player.rack.effects().len() {
+                    raw_player.rack.move_effect(cur, target_pos);
+                }
+                target_pos += 1;
+            }
+        }
+        // Keep the pinned Input stage first in the chain.
+        if let Some(pin) = raw_player
+            .rack
+            .effects()
+            .iter()
+            .position(|e| e.plugin.info.id == PINNED_INPUT_ID)
+        {
+            if pin != 0 {
+                raw_player.rack.move_effect(pin, 0);
+            }
+        }
+        raw_player.rack.restore(&saved);
+    }
+    if let Ok(saved) = std::fs::read_to_string(data_dir.join("limiter.state")) {
+        audio_out::set_limiter_on(saved.trim() == "1");
+    }
+    Rc::new(RefCell::new(raw_player))
+}
+
+fn build_track_info(player: &Player) -> Option<TrackInfoVm> {
+    let entry = player.entry()?;
+    let tag = |k: &str| entry.info.tags.get(k).cloned().unwrap_or_default();
+    Some(TrackInfoVm {
+        location: entry.path.to_string_lossy().into_owned(),
+        title: entry.title.clone(),
+        artist: tag("artist"),
+        album: tag("album"),
+        genre: tag("genre"),
+        year: tag("year"),
+        codec: entry.info.codec.clone(),
+        bitrate_kbps: entry.info.bitrate_kbps,
+        sample_rate: entry.info.sample_rate,
+        channels: entry.info.channels,
+        length_ms: entry.info.length_ms,
+    })
+}
+
+fn run_playlist_action(player: &Rc<RefCell<Player>>, op: &str) {
+    let mut p = player.borrow_mut();
+    match op {
+        "clear" => {
+            p.stop();
+            p.clear();
+        }
+        "reverse" => p.reverse(),
+        "randomize" => {
+            let seed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(42, |d| d.as_nanos() as u64);
+            p.randomize(seed);
+        }
+        "sort_title" => p.sort_by_title(),
+        "remove_duplicates" => {
+            let _ = p.remove_duplicates();
+        }
+        "stop_after_current" => {
+            let next = !p.stop_after_current();
+            p.set_stop_after_current(next);
+        }
+        _ => {}
+    }
+}
+
+fn import_plugin_source(
+    data_dir: &Path,
+    player: &Rc<RefCell<Player>>,
+    source: &str,
+) -> Result<String, String> {
+    let mut p = player.borrow_mut();
+    let idx = p.rack.add(source)?;
+    let info = p.rack.effects()[idx].plugin.info.clone();
+    let dir = data_dir.join("plugins");
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join(format!("{}.lua", info.id)), source);
+    save_audio_state(data_dir, &p);
+    Ok(info.name)
+}
+
+fn list_user_plugins(data_dir: &Path, player: &Player) -> Vec<UserPluginVm> {
+    let dir = data_dir.join("plugins");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut installed_ids = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.extension().and_then(|e| e.to_str()) == Some("lua") {
+            if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                installed_ids.push(stem.to_string());
+            }
+        }
+    }
+    let mut out: Vec<UserPluginVm> = player
+        .rack
+        .effects()
+        .iter()
+        .filter(|e| installed_ids.iter().any(|id| id == &e.plugin.info.id))
+        .map(|e| UserPluginVm {
+            id: e.plugin.info.id.clone(),
+            name: e.plugin.info.name.clone(),
+            version: e.plugin.info.version.clone(),
+            author: e.plugin.info.author.clone(),
+            about: e.plugin.info.about.clone(),
+        })
+        .collect();
+    out.sort_by_key(|a| a.name.to_lowercase());
+    out
+}
+
+fn remove_user_plugin(data_dir: &Path, player: &Rc<RefCell<Player>>, id: &str) -> bool {
+    let mut p = player.borrow_mut();
+    let file = data_dir.join("plugins").join(format!("{id}.lua"));
+    let existed = file.exists();
+    let _ = std::fs::remove_file(&file);
+    if let Some(idx) = p.rack.effects().iter().position(|e| e.plugin.info.id == id) {
+        p.rack.remove(idx);
+        save_audio_state(data_dir, &p);
+        return true;
+    }
+    existed
+}
+
+fn apply_queue_tracks(
+    player: &Rc<RefCell<Player>>,
+    tracks: &[SkinQueueTrack],
+    start: Option<usize>,
+) {
+    let mut p = player.borrow_mut();
+    if let Some(start_index) = start {
+        p.clear();
+        for t in tracks {
+            p.add_entry(make_entry(t));
+        }
+        if !tracks.is_empty() {
+            p.play_index(start_index.min(tracks.len() - 1));
+        }
+    } else {
+        let was_empty = p.entries().is_empty();
+        for t in tracks {
+            p.add_entry(make_entry(t));
+        }
+        if was_empty && !tracks.is_empty() && p.status() == PlayerStatus::Stopped {
+            p.play_index(0);
+        }
+    }
+}
+
+fn build_menu_state(skin: Option<&mut Skin>, player: &Player) -> SkinMenuStateVm {
+    let (classic, pl_open, eq_open, vis_open, time_remaining, vis_mode, color_themes, active_theme) =
+        if let Some(s) = skin {
+            let mode = match s.runtime.classic_vis_mode() {
+                VisMode::Scope => "scope",
+                VisMode::Off => "off",
+                VisMode::Analyzer => "analyzer",
+            };
+            let vis_open = s.vis_area().is_some()
+                || s.window_shown(alpaca_skin::VIS_CONTAINER).unwrap_or(false);
+            (
+                s.classic,
+                s.window_shown("pledit").unwrap_or(false),
+                s.window_shown("equalizer").unwrap_or(false),
+                vis_open,
+                s.runtime.classic_time_remaining(),
+                mode.to_string(),
+                s.runtime.color_themes().clone(),
+                s.runtime.color_theme().map(str::to_string),
+            )
+        } else {
+            (
+                true,
+                true,
+                true,
+                false,
+                false,
+                "analyzer".to_string(),
+                Vec::new(),
+                None,
+            )
+        };
+    SkinMenuStateVm {
+        classic,
+        pl_open,
+        eq_open,
+        vis_open,
+        repeat: player.repeat(),
+        shuffle: player.shuffle(),
+        crossfade: player.crossfade(),
+        stop_after_current: player.stop_after_current(),
+        time_remaining,
+        vis_mode,
+        has_track: player.entry().is_some(),
+        track_count: player.entries().len(),
+        current_index: player.index(),
+        color_themes,
+        active_theme,
+    }
+}
+
+fn handle_audio_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> bool {
+    match cmd {
+        Cmd::SetSources(sources) => {
+            player.borrow_mut().set_sources(sources);
+            false
+        }
+        Cmd::PlayTracks(tracks, start_index) => {
+            apply_queue_tracks(player, &tracks, Some(start_index));
+            true
+        }
+        Cmd::EnqueueTracks(tracks) => {
+            apply_queue_tracks(player, &tracks, None);
+            true
+        }
+        Cmd::TogglePlayPause => {
+            let mut p = player.borrow_mut();
+            if p.status() == PlayerStatus::Playing {
+                p.pause();
+            } else {
+                p.play();
+            }
+            true
+        }
+        Cmd::Play => {
+            player.borrow_mut().play();
+            true
+        }
+        Cmd::Pause => {
+            player.borrow_mut().pause();
+            true
+        }
+        Cmd::Stop => {
+            player.borrow_mut().stop();
+            true
+        }
+        Cmd::Next => {
+            player.borrow_mut().next();
+            true
+        }
+        Cmd::Previous => {
+            player.borrow_mut().previous();
+            true
+        }
+        Cmd::SeekBySeconds(delta_s) => {
+            let mut p = player.borrow_mut();
+            let len = p.length_ms();
+            let pos = p.position_ms();
+            if len > 0 {
+                p.seek_to((pos + delta_s * 1000).clamp(0, len));
+            }
+            true
+        }
+        Cmd::SeekToMs(target_ms) => {
+            let mut p = player.borrow_mut();
+            let len = p.length_ms();
+            if len > 0 {
+                p.seek_to(target_ms.clamp(0, len));
+            }
+            true
+        }
+        Cmd::PlayIndex(index) => {
+            let mut p = player.borrow_mut();
+            let count = p.entries().len();
+            if count > 0 {
+                p.play_index(index.min(count - 1));
+            }
+            true
+        }
+        Cmd::PlayUrl(url, title) => {
+            let label = title.unwrap_or_else(|| url.clone());
+            let track = SkinQueueTrack {
+                location: url,
+                title: label,
+                artist: String::new(),
+                length_ms: 0,
+            };
+            apply_queue_tracks(player, &[track], Some(0));
+            true
+        }
+        Cmd::PlaylistAction(op) => {
+            run_playlist_action(player, &op);
+            true
+        }
+        Cmd::PollNowPlaying(reply) => {
+            player.borrow_mut().poll();
+            let _ = reply.send(snapshot_now_playing(&player.borrow()));
+            false
+        }
+        Cmd::LoadPlaylistFile(path, reply) => {
+            let res = load_playlist_from_file(player, &path);
+            let ok = res.is_ok();
+            let _ = reply.send(res);
+            ok
+        }
+        Cmd::SavePlaylistFile(path, reply) => {
+            let _ = reply.send(player.borrow().save_list(&path));
+            false
+        }
+        Cmd::PlaylistEntries(reply) => {
+            let _ = reply.send(build_playlist_entries(&player.borrow()));
+            false
+        }
+        other => handle_rack_and_settings_cmd(data_dir, player, other),
+    }
+}
+
+fn remember_effect_state(data_dir: &Path, player: &Player, eff_idx: usize) {
+    if let Some(eff) = player.rack.effects().get(eff_idx) {
+        let mut map = load_remembered(data_dir);
+        let saved_vals: Vec<(String, f32)> = eff
+            .plugin
+            .params
+            .iter()
+            .zip(&eff.values)
+            .map(|(param, &val)| (param.id.clone(), val))
+            .collect();
+        map.insert(eff.plugin.info.id.clone(), saved_vals);
+        save_remembered(data_dir, &map);
+    }
+}
+
+fn restore_effect_state(data_dir: &Path, player: &mut Player, eff_idx: usize) {
+    let updates: Option<Vec<(usize, f32)>> = player.rack.effects().get(eff_idx).and_then(|eff| {
+        let map = load_remembered(data_dir);
+        let saved_vals = map.get(&eff.plugin.info.id)?;
+        Some(
+            saved_vals
+                .iter()
+                .filter_map(|(id, val)| {
+                    eff.plugin
+                        .params
+                        .iter()
+                        .position(|param| param.id == *id)
+                        .map(|idx| (idx, *val))
+                })
+                .collect(),
+        )
+    });
+    if let Some(values) = updates {
+        player.rack.set_values(eff_idx, &values);
+        save_audio_state(data_dir, player);
+    }
+}
+
+fn handle_rack_and_settings_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> bool {
+    match cmd {
+        Cmd::RackVm(reply) => {
+            let _ = reply.send(build_rack_vm(data_dir, &player.borrow()));
+            false
+        }
+        Cmd::SetEffectOn(idx, on) => {
+            let mut p = player.borrow_mut();
+            p.rack.set_on(idx, on);
+            save_audio_state(data_dir, &p);
+            false
+        }
+        Cmd::SetEffectParam(eff_idx, param_idx, val) => {
+            let mut p = player.borrow_mut();
+            p.rack.set_value(eff_idx, param_idx, val);
+            save_audio_state(data_dir, &p);
+            false
+        }
+        Cmd::ApplyEffectPreset(eff_idx, preset_idx) => {
+            let mut p = player.borrow_mut();
+            p.rack.apply_preset(eff_idx, preset_idx);
+            save_audio_state(data_dir, &p);
+            false
+        }
+        Cmd::MoveEffect(from_idx, to_idx) => {
+            let mut p = player.borrow_mut();
+            let pinned_from = p
+                .rack
+                .effects()
+                .get(from_idx)
+                .is_some_and(|e| e.plugin.info.id == PINNED_INPUT_ID);
+            let pinned_to = p
+                .rack
+                .effects()
+                .get(to_idx)
+                .is_some_and(|e| e.plugin.info.id == PINNED_INPUT_ID);
+            if !pinned_from && !pinned_to {
+                p.rack.move_effect(from_idx, to_idx);
+                save_audio_state(data_dir, &p);
+            }
+            false
+        }
+        Cmd::RememberEffect(eff_idx) => {
+            remember_effect_state(data_dir, &player.borrow(), eff_idx);
+            false
+        }
+        Cmd::RestoreEffect(eff_idx) => {
+            restore_effect_state(data_dir, &mut player.borrow_mut(), eff_idx);
+            false
+        }
+        Cmd::ApplyEffectValues(eff_idx, values) => {
+            let mut p = player.borrow_mut();
+            p.rack.set_values(eff_idx, &values);
+            save_audio_state(data_dir, &p);
+            false
+        }
+        Cmd::ResetEffect(eff_idx) => {
+            let mut p = player.borrow_mut();
+            p.rack.reset(eff_idx);
+            save_audio_state(data_dir, &p);
+            false
+        }
+        Cmd::SetLimiterOn(on) => {
+            audio_out::set_limiter_on(on);
+            let _ = std::fs::write(data_dir.join("limiter.state"), if on { "1" } else { "0" });
+            false
+        }
+        Cmd::ApplyEqPreset(idx) => {
+            let mut p = player.borrow_mut();
+            p.apply_eq_preset(idx);
+            save_audio_state(data_dir, &p);
+            true
+        }
+        Cmd::EqPresetMenuState(reply) => {
+            send_eq_preset_menu_state(data_dir, &player.borrow(), &reply);
+            false
+        }
+        Cmd::EqPresetAction(action, payload) => {
+            handle_eq_preset_action(data_dir, player, &action, &payload)
+        }
+        Cmd::CurrentTrackInfo(reply) => {
+            let _ = reply.send(build_track_info(&player.borrow()));
+            false
+        }
+        Cmd::SetCrossfade(on) => {
+            let mut p = player.borrow_mut();
+            p.set_crossfade(on);
+            save_audio_state(data_dir, &p);
+            false
+        }
+        Cmd::SetRepeat(on) => {
+            let mut p = player.borrow_mut();
+            p.set_repeat(on);
+            save_audio_state(data_dir, &p);
+            true
+        }
+        Cmd::SetShuffle(on) => {
+            let mut p = player.borrow_mut();
+            p.set_shuffle(on);
+            save_audio_state(data_dir, &p);
+            true
+        }
+        Cmd::PlaybackFlags(reply) => {
+            let p = player.borrow();
+            let _ = reply.send((p.crossfade(), p.stop_after_current()));
+            false
+        }
+        Cmd::ImportLuaPlugin(src, reply) => {
+            let _ = reply.send(import_plugin_source(data_dir, player, &src));
+            false
+        }
+        Cmd::UserPlugins(reply) => {
+            let _ = reply.send(list_user_plugins(data_dir, &player.borrow()));
+            false
+        }
+        Cmd::RemoveUserPlugin(id, reply) => {
+            let _ = reply.send(remove_user_plugin(data_dir, player, &id));
+            false
+        }
+        _ => false,
+    }
+}
+
+fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
+    let fonts = Rc::new(Fonts::stand_ins(fonts_dir));
+    let player = init_player(data_dir);
+    let pending: Rc<RefCell<Vec<SkinHostAction>>> = Rc::new(RefCell::new(Vec::new()));
+
+    let mut viewport = (275, 500);
+    let mut prefs = load_player_prefs(data_dir);
+    let initial = crate::skin_museum::load_active_skin_id(data_dir);
+    let mut skin = open_skin(
+        &initial, data_dir, &fonts, viewport, &prefs, &player, &pending,
+    )
+    .or_else(|_| {
+        open_skin(
+            "classic", data_dir, &fonts, viewport, &prefs, &player, &pending,
+        )
+    })
+    .ok();
+
+    let mut taps = TapTracker::default();
+    let mut last_auto_eq_key: Option<String> = None;
+
+    while let Ok(cmd) = rx.recv() {
+        match cmd {
+            Cmd::SetViewport(w, h) => {
+                viewport = (w.max(275), h.max(232));
+                if let Some(s) = skin.as_mut() {
+                    apply_mobile_presentation(s, viewport, &prefs);
+                    s.refresh();
+                }
+            }
+            Cmd::SelectSkin(name, reply) => {
+                let res = open_skin(&name, data_dir, &fonts, viewport, &prefs, &player, &pending)
+                    .map(|next| {
+                        skin = Some(next);
+                        crate::skin_museum::save_active_skin_id(data_dir, &name);
+                    });
+                let _ = reply.send(res);
+            }
+            Cmd::PlayerPrefs(reply) => {
+                let _ = reply.send(prefs.clone());
+            }
+            Cmd::SetPlayerPrefs(next) => {
+                prefs = next;
+                save_player_prefs(data_dir, &prefs);
+                if let Some(s) = skin.as_mut() {
+                    apply_mobile_presentation(s, viewport, &prefs);
+                    s.refresh();
+                }
+            }
+            Cmd::PointerDown(x, y) => {
+                let (touch, is_double) = taps.press(x, y);
+                if let Some(s) = skin.as_mut() {
+                    s.runtime.pointer_down(x, y, touch);
+                    if is_double {
+                        s.runtime.double_tap(x, y, touch);
+                    }
+                    s.refresh();
+                }
+            }
+            Cmd::PointerMove(x, y) => {
+                if let Some(s) = skin.as_mut() {
+                    s.runtime.pointer_move(x, y);
+                    s.refresh();
+                }
+            }
+            Cmd::PointerUp(x, y) => {
+                if let Some(s) = skin.as_mut() {
+                    s.runtime.pointer_up(x, y);
+                    s.refresh();
+                }
+                save_audio_state(data_dir, &player.borrow());
+            }
+            Cmd::MenuState(reply) => {
+                let _ = reply.send(build_menu_state(skin.as_mut(), &player.borrow()));
+            }
+            Cmd::ToggleWindow(container) => {
+                if let Some(s) = skin.as_mut() {
+                    if container == alpaca_skin::VIS_CONTAINER {
+                        let shown = s.vis_area().is_some()
+                            || s.window_shown(alpaca_skin::VIS_CONTAINER).unwrap_or(false);
+                        s.show_vis_window(!shown);
+                    } else {
+                        s.toggle_window(&container);
+                    }
+                    apply_mobile_presentation(s, viewport, &prefs);
+                    s.refresh();
+                }
+            }
+            Cmd::SelectColorTheme(name) => {
+                if let Some(s) = skin.as_mut() {
+                    s.runtime.select_color_theme(&name);
+                    s.refresh();
+                }
+            }
+            Cmd::SetTimeRemaining(on) => {
+                if let Some(s) = skin.as_mut() {
+                    s.runtime.set_classic_time_remaining(on);
+                    s.refresh();
+                }
+            }
+            Cmd::SetVisMode(mode) => set_skin_vis_mode(skin.as_mut(), &mode),
+            Cmd::Step(known, reply) => {
+                let result = step_skin(skin.as_mut(), &player, &pending, &known);
+                if maybe_apply_auto_eq(data_dir, &player, &mut last_auto_eq_key) {
+                    skin.as_mut().map(Skin::refresh);
+                }
+                let _ = reply.send(result);
+            }
+            other => {
+                if handle_audio_cmd(data_dir, &player, other)
+                    | maybe_apply_auto_eq(data_dir, &player, &mut last_auto_eq_key)
+                {
+                    skin.as_mut().map(Skin::refresh);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct TapTracker {
+    touch_seq: i32,
+    last_press: Option<(Instant, i32, i32)>,
+}
+
+impl TapTracker {
+    const WINDOW: Duration = Duration::from_millis(450);
+    const SLOP: i32 = 12;
+
+    fn press(&mut self, x: i32, y: i32) -> (i32, bool) {
+        self.touch_seq = self.touch_seq.wrapping_add(1);
+        let now = Instant::now();
+        let is_double = self.last_press.is_some_and(|(when, px, py)| {
+            now.saturating_duration_since(when) <= Self::WINDOW
+                && (px - x).abs() <= Self::SLOP
+                && (py - y).abs() <= Self::SLOP
+        });
+        self.last_press = if is_double { None } else { Some((now, x, y)) };
+        (self.touch_seq, is_double)
+    }
+}
+
+fn send_eq_preset_menu_state(
+    data_dir: &Path,
+    player: &Player,
+    reply: &Sender<EqPresetMenuStateVm>,
+) {
+    let (key, name) = current_track_identity(player);
+    let _ = reply.send(EqPresetStore::open(data_dir).menu_state(key, name));
+}
+
+fn current_track_identity(player: &Player) -> (Option<String>, Option<String>) {
+    let Some(entry) = player.entry() else {
+        return (None, None);
+    };
+    let raw = entry.path.to_string_lossy().to_string();
+    let key = match alpaca_sources::parts(&entry.path) {
+        Some((scheme, id)) => format!("{scheme}:{id}"),
+        None => raw,
+    };
+    let name = if entry.title.trim().is_empty() {
+        key.clone()
+    } else {
+        entry.title.clone()
+    };
+    (Some(key), Some(name))
+}
+
+fn apply_eq_curve(player: &mut Player, preamp: i32, bands: [i32; 10]) {
+    for (idx, value) in bands.into_iter().enumerate() {
+        player.set_eq_band(idx, value);
+    }
+    player.set_eq_preamp(preamp);
+}
+
+fn set_skin_vis_mode(skin: Option<&mut Skin>, mode: &str) {
+    if let Some(s) = skin {
+        let m = match mode {
+            "scope" => VisMode::Scope,
+            "off" => VisMode::Off,
+            _ => VisMode::Analyzer,
+        };
+        s.runtime.set_classic_vis_mode(m);
+        s.refresh();
+    }
+}
+
+fn maybe_apply_auto_eq(
+    data_dir: &Path,
+    player: &Rc<RefCell<Player>>,
+    last_key: &mut Option<String>,
+) -> bool {
+    let (key, _) = current_track_identity(&player.borrow());
+    if key == *last_key {
+        return false;
+    }
+    last_key.clone_from(&key);
+    let Some(track_key) = key else {
+        return false;
+    };
+    let store = EqPresetStore::open(data_dir);
+    let Some(preset) = store.auto_for(&track_key).cloned() else {
+        return false;
+    };
+    let mut p = player.borrow_mut();
+    apply_eq_curve(&mut p, preset.preamp, preset.bands);
+    save_audio_state(data_dir, &p);
+    true
+}
+
+fn load_playlist_from_file(player: &Rc<RefCell<Player>>, path: &Path) -> Result<usize, String> {
+    let mut p = player.borrow_mut();
+    p.clear();
+    let added = p.add_list(path)?;
+    if added > 0 {
+        p.play_index(0);
+    }
+    Ok(added)
+}
+
+fn build_playlist_entries(player: &Player) -> Vec<PlaylistEntryVm> {
+    player
+        .entries()
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let secs = entry.info.length_ms / 1000;
+            let duration = if secs > 0 {
+                format!("{}:{:02}", secs / 60, secs % 60)
+            } else {
+                String::new()
+            };
+            PlaylistEntryVm {
+                index,
+                title: entry.title.clone(),
+                duration,
+            }
+        })
+        .collect()
+}
+
+fn handle_eq_preset_action(
+    data_dir: &Path,
+    player: &Rc<RefCell<Player>>,
+    action: &str,
+    payload: &str,
+) -> bool {
+    let mut store = EqPresetStore::open(data_dir);
+    match action {
+        "load_user" => {
+            if let Some(preset) = store.user_by_name(payload).cloned() {
+                let mut p = player.borrow_mut();
+                apply_eq_curve(&mut p, preset.preamp, preset.bands);
+                save_audio_state(data_dir, &p);
+                return true;
+            }
+            false
+        }
+        "load_default" => {
+            let (preamp, bands) = store.default_curve();
+            let mut p = player.borrow_mut();
+            apply_eq_curve(&mut p, preamp, bands);
+            save_audio_state(data_dir, &p);
+            true
+        }
+        "load_auto" => {
+            let (key, _) = current_track_identity(&player.borrow());
+            if let Some(preset) = key.as_deref().and_then(|k| store.auto_for(k)).cloned() {
+                let mut p = player.borrow_mut();
+                apply_eq_curve(&mut p, preset.preamp, preset.bands);
+                save_audio_state(data_dir, &p);
+                return true;
+            }
+            false
+        }
+        "save_user" => {
+            let p = player.borrow();
+            store.save_user(payload, p.eq_preamp(), p.eq_bands());
+            false
+        }
+        "save_auto" => {
+            let p = player.borrow();
+            let (key, default_name) = current_track_identity(&p);
+            if let Some(track_key) = key {
+                let label = if payload.trim().is_empty() {
+                    default_name.unwrap_or_else(|| track_key.clone())
+                } else {
+                    payload.trim().to_string()
+                };
+                store.save_auto(&track_key, &label, p.eq_preamp(), p.eq_bands());
+            }
+            false
+        }
+        "save_default" => {
+            let p = player.borrow();
+            store.save_default(p.eq_preamp(), p.eq_bands());
+            false
+        }
+        "delete_users" => {
+            if let Ok(names) = serde_json::from_str::<Vec<String>>(payload) {
+                store.delete_users(&names);
+            }
+            false
+        }
+        "delete_autos" => {
+            if let Ok(keys) = serde_json::from_str::<Vec<String>>(payload) {
+                store.delete_autos(&keys);
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unique_test_dir(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "alpaca_skin_host_{tag}_{}_{}",
+            std::process::id(),
+            nanos
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn playlist_and_milkdrop_windows_are_resizable_via_corner_grip() {
+        let dir = unique_test_dir("resize");
+        let host = SkinHost::start(&dir);
+        host.set_viewport(275, 580);
+        host.select_skin("classic").expect("select classic skin");
+
+        let step0 = host.step(HashMap::new());
+        let pledit0 = step0
+            .windows
+            .iter()
+            .max_by_key(|w| w.y)
+            .expect("classic playlist window");
+        let start_h = pledit0.height;
+        let grip_x = pledit0.x + pledit0.width as i32 - 8;
+        let grip_y = pledit0.y + pledit0.height as i32 - 8;
+
+        host.pointer_down(grip_x, grip_y);
+        host.pointer_move(grip_x, grip_y + 90);
+        host.pointer_up(grip_x, grip_y + 90);
+
+        let step1 = host.step(HashMap::new());
+        let pledit1 = step1
+            .windows
+            .iter()
+            .find(|w| w.id == pledit0.id)
+            .expect("playlist after resize");
+        assert!(
+            pledit1.height > start_h,
+            "expected playlist height to grow from {start_h}, got {}",
+            pledit1.height
+        );
+
+        // Open embedded Milkdrop (`avs` / `gen.bmp`) window and resize it taller via its corner grip.
+        host.toggle_window("avs");
+        let step2 = host.step(HashMap::new());
+        let vis0 = step2.vis_area.expect("embedded milkdrop vis_area");
+        let avs0 = step2
+            .windows
+            .iter()
+            .find(|w| w.y <= vis0.y && w.y + w.height as i32 >= vis0.y + vis0.height)
+            .expect("milkdrop window");
+        let avs_h0 = avs0.height;
+        let avs_gx = avs0.x + avs0.width as i32 - 8;
+        let avs_gy = avs0.y + avs0.height as i32 - 8;
+
+        host.pointer_down(avs_gx, avs_gy);
+        host.pointer_move(avs_gx, avs_gy - 60);
+        host.pointer_up(avs_gx, avs_gy - 60);
+
+        let step3 = host.step(HashMap::new());
+        let avs1 = step3
+            .windows
+            .iter()
+            .find(|w| w.id == avs0.id)
+            .expect("milkdrop after resize");
+        let vis1 = step3
+            .vis_area
+            .expect("embedded milkdrop vis_area after resize");
+        assert!(
+            avs1.height < avs_h0 && vis1.height < vis0.height,
+            "expected milkdrop window and vis_area to shrink: win {avs_h0}->{}, vis {}->{}",
+            avs1.height,
+            vis0.height,
+            vis1.height
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn landscape_uses_two_columns_and_playlist_m3u_roundtrips() {
+        let dir = unique_test_dir("landscape_m3u");
+        let host = SkinHost::start(&dir);
+        host.select_skin("classic").expect("select classic skin");
+        host.set_viewport(550, 260);
+        let step = host.step(HashMap::new());
+        let has_right_column = step.windows.iter().any(|w| w.x >= 275);
+        assert!(
+            has_right_column,
+            "expected 2-column landscape layout with a window at x >= 275, got: {:?}",
+            step.windows
+                .iter()
+                .map(|w| (w.id, w.x, w.y, w.width, w.height))
+                .collect::<Vec<_>>()
+        );
+
+        let tracks = vec![
+            SkinQueueTrack {
+                location: "https://example.invalid/one.mp3".to_string(),
+                title: "First Song".to_string(),
+                artist: "Artist A".to_string(),
+                length_ms: 125_000,
+            },
+            SkinQueueTrack {
+                location: "https://example.invalid/two.mp3".to_string(),
+                title: "Second Song".to_string(),
+                artist: "Artist B".to_string(),
+                length_ms: 210_000,
+            },
+        ];
+        host.play_tracks(tracks, 0);
+        let entries = host.playlist_entries();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].duration, "2:05");
+        assert_eq!(entries[1].duration, "3:30");
+
+        let m3u = dir.join("export.m3u8");
+        host.save_playlist_file(&m3u).expect("save m3u8");
+        let loaded = host.load_playlist_file(&m3u).expect("load m3u8");
+        assert_eq!(loaded, 2);
+        assert_eq!(host.playlist_entries().len(), 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

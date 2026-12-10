@@ -65,8 +65,10 @@ impl Window {
         let generation = index.generation().unwrap_or(0);
         // albums as tiles show their covers larger
         let tiles = self.browser.list(Pane::Albums).tiles();
-        // no larger than a sharp screen shows them: on a sharper one they are drawn up
-        let side = if tiles {
+        // Keep one consistent cover size in compact mode so switching between Albums
+        // (tiles) and track/artist views reuses cached covers via `covers.small` instead
+        // of evicting and reloading every cover.
+        let side = if tiles || self.browser.compact() {
             px(TILE_PICTURE).min(2 * TILE_PICTURE)
         } else {
             px(PICTURE)
@@ -99,11 +101,12 @@ impl Window {
         }
         // the albums the tracks in sight are on, small at each track's start
         if self.browser.list(Pane::Tracks).pictured() {
+            let side = px(self.browser.list(Pane::Tracks).picture_side().max(THUMB));
             for (album, location) in &pages.of {
                 if *album != 0 && !covers.asked(*album) {
                     covers.ask(*album, Where::Track(location.clone()));
                 }
-                art.thumbs.push(covers.small(*album, px(THUMB)));
+                art.thumbs.push(covers.small(*album, side));
             }
         }
         // the album picked, large in the card over its tracks: the index's, or one a

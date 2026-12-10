@@ -288,6 +288,16 @@
     <string name="prefs_updates_open">Ouvrir la page de téléchargement</string>
     <string name="prefs_updates_failed">Impossible de rechercher une version plus récente.</string>
     <string name="prefs_updates_retry">Réessayer</string>
+    <string name="prefs_sources_add_builtin_title">Ajouter une source intégrée</string>
+    <string name="prefs_sources_add_builtin_summary">Se connecter à un serveur musical intégré à Alpaca</string>
+    <string name="prefs_builtin_account_section">Compte</string>
+    <string name="prefs_builtin_signed_in_as">Connecté en tant que %1$s</string>
+    <string name="prefs_builtin_signed_in">Connecté</string>
+    <string name="prefs_builtin_sign_in">Se connecter</string>
+    <string name="prefs_builtin_signing_in">Connexion…</string>
+    <string name="prefs_builtin_sign_out">Se déconnecter</string>
+    <string name="prefs_builtin_cancel">Annuler</string>
+    <string name="prefs_builtin_remove">Supprimer la source</string>
 
     <!-- SupportPrefs.kt -->
     <string name="prefs_support_intro">Alpaca est gratuit et sans publicité. Si vous l’appréciez, vous pouvez laisser un pourboire. Un pourboire ne débloque rien : tout dans Alpaca reste gratuit, avec ou sans.</string>

@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use alpaca_ui::browser::{Browser, Head, Narrow, Pane, Rows, HEAD_PICTURE};
+use alpaca_ui::browser::{Browser, Chip, Head, Narrow, Pane, Rows, HEAD_PICTURE};
 use alpaca_ui::dialog::{Dialog, Entry};
 use alpaca_ui::icon::Icon;
 use alpaca_ui::list::{Column, PICTURE, THUMB, TILE_PICTURE};
@@ -191,6 +191,42 @@ fn check_browser(name: &str, palette: Palette, scale: f32) {
 /// The same with its albums as tiles across the window, with `tiles`: some with a
 /// cover, some with none, one chosen, and no card over the tracks. With `compact`, laid
 /// out for a phone with that list in front.
+fn compact_chips() -> (Vec<Chip>, Vec<Chip>) {
+    let chip = |row, label: &str| Chip {
+        row,
+        label: label.into(),
+    };
+    (
+        vec![
+            chip(3, "Albums"),
+            chip(1, "Music"),
+            chip(2, "Artists"),
+            chip(5, "Folders"),
+            chip(4, "Genres"),
+            chip(11, "Playlists"),
+        ],
+        vec![chip(3, "This Phone"), chip(14, "A Music Source")],
+    )
+}
+
+const GOLDEN_SIDE: [(&str, Option<Icon>); 15] = [
+    ("Library", None),
+    ("Music", Some(Icon::Music)),
+    ("Artists", Some(Icon::Artist)),
+    ("Albums", Some(Icon::Album)),
+    ("Genres", Some(Icon::Genre)),
+    ("Folders", Some(Icon::Folder)),
+    ("Lists", None),
+    ("Recently Added", Some(Icon::Added)),
+    ("Most Played", Some(Icon::Most)),
+    ("Recently Played", Some(Icon::Recent)),
+    ("Never Played", Some(Icon::Never)),
+    ("Playlists", Some(Icon::Playlist)),
+    ("Sources", None),
+    ("Files", Some(Icon::Files)),
+    ("A Music Source", Some(Icon::Source)),
+];
+
 fn check_browser_as(
     name: &str,
     palette: Palette,
@@ -216,23 +252,7 @@ fn check_browser_as(
     } else {
         browser.set_size(860, 600);
     }
-    let side: [(&str, Option<Icon>); 15] = [
-        ("Library", None),
-        ("Music", Some(Icon::Music)),
-        ("Artists", Some(Icon::Artist)),
-        ("Albums", Some(Icon::Album)),
-        ("Genres", Some(Icon::Genre)),
-        ("Folders", Some(Icon::Folder)),
-        ("Lists", None),
-        ("Recently Added", Some(Icon::Added)),
-        ("Most Played", Some(Icon::Most)),
-        ("Recently Played", Some(Icon::Recent)),
-        ("Never Played", Some(Icon::Never)),
-        ("Playlists", Some(Icon::Playlist)),
-        ("Sources", None),
-        ("Files", Some(Icon::Files)),
-        ("A Music Source", Some(Icon::Source)),
-    ];
+    let side = GOLDEN_SIDE;
     let albums = if tiles { 30 } else { 3 };
     for (pane, count) in [
         (Pane::Side, side.len()),
@@ -244,8 +264,17 @@ fn check_browser_as(
     }
     let icons = side.iter().map(|(_, icon)| *icon).collect();
     browser.set_places(vec![0, 6, 12], icons);
-    browser.typed("blue");
-    browser.choose(Pane::Side, Some(0));
+    if compact.is_some() {
+        let (chips, sources) = compact_chips();
+        browser.set_chips(chips, sources);
+    }
+    if compact != Some(Pane::Albums) {
+        browser.typed("blue");
+    }
+    browser.choose(
+        Pane::Side,
+        Some(if compact.is_some() && tiles { 3 } else { 0 }),
+    );
     browser.choose(Pane::Artists, Some(2));
     browser.choose(Pane::Albums, Some(1));
     browser.choose(Pane::Tracks, Some(7));

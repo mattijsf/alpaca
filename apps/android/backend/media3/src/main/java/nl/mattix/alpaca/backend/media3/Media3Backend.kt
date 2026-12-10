@@ -86,7 +86,13 @@ class Media3Backend(
      */
     volumeContext: Context? = null,
 ) : PlaybackBackend {
-    constructor(context: Context, tracks: List<Track>, scope: CoroutineScope, startIndex: Int = 0) : this(
+    constructor(
+        context: Context,
+        tracks: List<Track>,
+        scope: CoroutineScope,
+        startIndex: Int = 0,
+        resolveStream: ((String) -> ResolvedStream?)? = null,
+    ) : this(
         context,
         tracks,
         scope,
@@ -95,6 +101,7 @@ class Media3Backend(
         BalanceAudioProcessor(),
         DspAudioProcessor(),
         startIndex,
+        resolveStream,
     )
 
     @Suppress("LongParameterList") // one processor per stage of the chain, plus where to start
@@ -107,12 +114,13 @@ class Media3Backend(
         balance: BalanceAudioProcessor,
         dsp: DspAudioProcessor,
         startIndex: Int,
+        resolveStream: ((String) -> ResolvedStream?)?,
     ) : this(
         tracks,
         scope,
         ExoPlayer
             .Builder(context, tappingRenderersFactory(context, ring, eq, balance, dsp))
-            .setMediaSourceFactory(streamingSources(context))
+            .setMediaSourceFactory(streamingSources(context, resolveStream))
             .setAudioAttributes(
                 AudioAttributes
                     .Builder()
@@ -1170,6 +1178,23 @@ private class TrackBytes(
     }
 }
 
+/** A stream address and HTTP request headers resolved for a track just before playback. */
+data class ResolvedStream(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+)
+
+/**
+ * Builds a [Media3Backend] for a built-in music source whose tracks resolve to HTTP streams
+ * with optional request headers at open time. Runs through the same EQ, balance, effect rack
+ * and visualizer tap as the phone's player.
+ */
+fun streamMedia3Backend(
+    context: Context,
+    scope: CoroutineScope,
+    resolve: (String) -> ResolvedStream?,
+): Media3Backend = Media3Backend(context.applicationContext, emptyList(), scope, startIndex = 0, resolveStream = resolve)
+
 /**
  * Sources that ask a station what it is playing.
  *
@@ -1178,22 +1203,46 @@ private class TrackBytes(
  * not send. Redirects across protocols are allowed because many station URLs
  * redirect before the audio starts.
  */
-private fun streamingSources(context: Context) =
-    androidx.media3.exoplayer.source
-        .DefaultMediaSourceFactory(
-            readableSources(
-                androidx.media3.datasource
-                    .DefaultDataSource
-                    .Factory(
-                        context,
-                        androidx.media3.datasource
-                            .DefaultHttpDataSource
-                            .Factory()
-                            .setAllowCrossProtocolRedirects(true)
-                            .setDefaultRequestProperties(mapOf("Icy-MetaData" to "1")),
-                    ),
-            ),
+private fun streamingSources(
+    context: Context,
+    resolveStream: ((String) -> ResolvedStream?)? = null,
+): androidx.media3.exoplayer.source.DefaultMediaSourceFactory {
+    val base =
+        androidx.media3.datasource.DefaultDataSource.Factory(
+            context,
+            androidx.media3.datasource.DefaultHttpDataSource
+                .Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(mapOf("Icy-MetaData" to "1")),
         )
+    val factory =
+        if (resolveStream != null) {
+            resolvedStreamSources(base, resolveStream)
+        } else {
+            readableSources(base)
+        }
+    return androidx.media3.exoplayer.source
+        .DefaultMediaSourceFactory(factory)
+}
+
+/**
+ * [upstream], resolving each track address through [resolve] on the loading thread just
+ * before opening the HTTP stream, attaching any authentication headers the source returned.
+ */
+internal fun resolvedStreamSources(
+    upstream: androidx.media3.datasource.DataSource.Factory,
+    resolve: (String) -> ResolvedStream?,
+): androidx.media3.datasource.DataSource.Factory =
+    androidx.media3.datasource.ResolvingDataSource.Factory(upstream) { spec ->
+        val resolved =
+            resolve(spec.uri.toString())
+                ?: throw java.io.IOException("Stream unavailable for ${spec.uri}")
+        spec
+            .buildUpon()
+            .setUri(android.net.Uri.parse(resolved.url))
+            .setHttpRequestHeaders(spec.httpRequestHeaders + resolved.headers)
+            .build()
+    }
 
 /**
  * [upstream], with each local file opened under the uri [readable] gives for it; see

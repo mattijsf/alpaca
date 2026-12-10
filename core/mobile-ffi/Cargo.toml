@@ -1,0 +1,31 @@
+[package]
+name = "alpaca-mobile-ffi"
+description = "UniFFI bindings for Alpaca's shared mobile core (Kotlin for Android, Swift for iOS)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = ["dev-music"]
+# Built-in procedural synthesizer music source for development/testing; omit on prod builds.
+dev-music = ["alpaca-mobile/dev-music"]
+
+[dependencies]
+alpaca-milkdrop-shader = { workspace = true }
+alpaca-mobile = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uniffi = { workspace = true }
+
+[dev-dependencies]
+alpaca-library = { workspace = true }
+alpaca-scratch = { workspace = true }
+
+[lints]
+workspace = true

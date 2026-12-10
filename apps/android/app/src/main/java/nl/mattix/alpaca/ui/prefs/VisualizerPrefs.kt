@@ -6,9 +6,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -16,6 +13,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaPrimaryButton
+import nl.mattix.alpaca.mobile.AlpacaSecondaryButton
 import nl.mattix.alpaca.state.PresetImport
 import nl.mattix.alpaca.state.VisPlugin
 import nl.mattix.alpaca.state.presets.InstalledPack
@@ -97,10 +96,11 @@ private fun PresetPacks(prefs: VisualizerPrefs) {
             }
         },
     )
-    Button(
+    AlpacaPrimaryButton(
+        text = stringResource(R.string.prefs_visualizer_import),
         onClick = prefs.onImportPack,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("prefs.vis.import"),
-    ) { Text(stringResource(R.string.prefs_visualizer_import)) }
+    )
 
     Spacer(Modifier.height(12.dp))
     Group(Modifier.selectableGroup()) {
@@ -138,25 +138,27 @@ private fun PresetPacks(prefs: VisualizerPrefs) {
                 tag = "prefs.vis.pack.${pack.name}",
                 onSelect = { prefs.onSelectPack(pack.name) },
                 trailing = {
-                    TextButton(
+                    AlpacaSecondaryButton(
+                        text = stringResource(R.string.prefs_visualizer_remove),
                         onClick = { prefs.onDeletePack(pack) },
                         modifier = Modifier.testTag("prefs.vis.pack.${pack.name}.delete"),
-                    ) { Text(stringResource(R.string.prefs_visualizer_remove)) }
+                    )
                 },
             )
         }
     }
 
     prefs.onManagePresets?.let { manage ->
-        TextButton(onClick = manage, modifier = Modifier.padding(horizontal = 8.dp).testTag("prefs.vis.manage")) {
-            Text(
+        AlpacaSecondaryButton(
+            text =
                 if (prefs.presets.isEmpty()) {
                     stringResource(R.string.prefs_visualizer_browse)
                 } else {
                     stringResource(R.string.prefs_visualizer_browse_count, prefs.presets.size)
                 },
-            )
-        }
+            onClick = manage,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("prefs.vis.manage"),
+        )
     }
 
     Spacer(Modifier.height(12.dp))

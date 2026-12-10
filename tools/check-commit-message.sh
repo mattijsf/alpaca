@@ -19,7 +19,7 @@ case "$subject" in
     "Merge "* | "Revert \""* | "fixup! "* | "squash! "*) exit 0 ;;
 esac
 
-if ! printf '%s\n' "$subject" | grep -Eq "^($types)(\([a-z0-9._/-]+\))?!?: [^ ].*[^.]$"; then
+if ! grep -Eq "^($types)(\([a-z0-9._/-]+\))?!?: [^ ].*[^.]$" <<<"$subject"; then
     {
         echo "Commit message does not follow Conventional Commits:"
         echo "  $subject"

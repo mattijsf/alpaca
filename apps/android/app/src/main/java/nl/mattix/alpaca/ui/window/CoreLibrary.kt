@@ -5,31 +5,38 @@ package nl.mattix.alpaca.ui.window
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.viewinterop.AndroidView
-import nl.mattix.alpaca.core.shared.LibraryScreen
-import nl.mattix.alpaca.core.shared.ScreenRequest
+import nl.mattix.alpaca.core.model.Transport
+import nl.mattix.alpaca.core.shared.ScreenTrack
+import nl.mattix.alpaca.mobile.AlpacaLibraryScreen
+import nl.mattix.alpaca.mobile.AlpacaLocale
+import nl.mattix.alpaca.mobile.LocalAlpacaStrings
+import nl.mattix.alpaca.mobile.MobileAction
+import nl.mattix.alpaca.mobile.MobileEffect
+import nl.mattix.alpaca.mobile.alpacaStringsFor
+import nl.mattix.alpaca.mobile.systemLocaleTag
+import nl.mattix.alpaca.state.BuiltinSourceRegistry
 import nl.mattix.alpaca.state.Libraries
 import nl.mattix.alpaca.state.LibraryAccess
 import nl.mattix.alpaca.state.WinampViewModel
 import nl.mattix.alpaca.ui.LibraryAccessHandle
 
 /**
- * The Media Library as the shared core draws it, over the whole screen: the phone's music, read
- * from the index the phone's library keeps ([Libraries.musicFile]). Shown in place of
- * [LibraryWindow] when the listener turned it on in Preferences.
+ * Thin Android shell mounting the shared 120 Hz Compose Multiplatform [AlpacaLibraryScreen]
+ * backed by `core/mobile` (`AlpacaMobileSession` via UniFFI).
  */
 @Composable
 fun CoreLibrary(
@@ -39,7 +46,7 @@ fun CoreLibrary(
 ) {
     val app = LocalContext.current.applicationContext
     val phone = remember { Libraries.phone(app) }
-    // asked once as the library opens; the phone's music is read once it may be
+
     LaunchedEffect(Unit) { if (access.status != LibraryAccess.GRANTED) access.ask {} }
     LaunchedEffect(access.status) {
         if (access.status == LibraryAccess.GRANTED) {
@@ -50,39 +57,106 @@ fun CoreLibrary(
             }
         }
     }
-    val dark = isSystemInDarkTheme()
-    // the colors are the screen's from the start: another theme is another screen
-    key(dark) {
-        val screen = remember { LibraryScreen.open(Libraries.musicFile(app), dark) }
-        DisposableEffect(screen) { onDispose { screen.close() } }
-        var view by remember { mutableStateOf<CoreLibraryView?>(null) }
-        // the screen follows the index when it is drawn: a new read of the phone draws it
-        LaunchedEffect(view) { phone.revision.collect { view?.invalidate() } }
-        BackHandler(enabled = !vm.state.skinManagerOpen) { view?.back() }
-        val insets = WindowInsets.safeDrawing
-        val density = LocalDensity.current
-        val direction = LocalLayoutDirection.current
-        val left = insets.getLeft(density, direction)
-        val top = insets.getTop(density)
-        val right = insets.getRight(density, direction)
-        val bottom = insets.getBottom(density)
-        AndroidView(
-            factory = { context ->
-                CoreLibraryView(context, screen) { request ->
-                    when (request) {
-                        ScreenRequest.Close -> vm.state.libraryOpen = false
 
-                        is ScreenRequest.Play -> vm.coreLibraryPlay.play(request.tracks, request.from)
+    val bridge =
+        remember {
+            AndroidMobileBridge.open(
+                dataDir = app.filesDir,
+                musicDb = Libraries.musicFile(app),
+            )
+        }
+    DisposableEffect(bridge) { onDispose { bridge.close() } }
+    val coverLoader = remember(bridge) { androidCoverLoader(app, bridge) }
 
-                        is ScreenRequest.Enqueue -> vm.coreLibraryPlay.enqueue(request.tracks)
+    var revision by remember { mutableIntStateOf(0) }
+    LaunchedEffect(phone) {
+        phone.revision.collect { revision++ }
+    }
 
-                        // the view shows the keyboard itself
-                        ScreenRequest.Keyboard -> Unit
+    val addedSources = BuiltinSourceRegistry.added
+    val sourceKey = addedSources.map { Triple(it.descriptor.id, it.accountName, it.looksSignedIn(app)) }
+    LaunchedEffect(sourceKey) {
+        val wantedIds = addedSources.map { it.descriptor.id }.toSet()
+        runCatching {
+            val currentIds =
+                bridge
+                    .sourcesVm()
+                    .added
+                    .map { it.id }
+                    .toSet()
+            for (id in wantedIds - currentIds) {
+                bridge.dispatch(MobileAction.AddSource(id))
+            }
+            for (id in currentIds - wantedIds) {
+                bridge.dispatch(MobileAction.RemoveSource(id))
+            }
+            bridge.dispatch(MobileAction.PollShelves)
+        }
+        if (addedSources.isNotEmpty()) {
+            phone.markDirty()
+            runCatching { phone.refresh() }
+            revision++
+        }
+    }
+
+    var backTrigger by remember { mutableIntStateOf(0) }
+    BackHandler(enabled = !vm.state.skinManagerOpen) { backTrigger++ }
+
+    val density = LocalDensity.current
+    val topPadding = with(density) { WindowInsets.safeDrawing.getTop(density).toDp() }
+    val imeBottom = WindowInsets.ime.getBottom(density)
+    val navBottom = WindowInsets.navigationBars.getBottom(density)
+    val bottomPadding = with(density) { (if (imeBottom > 0) imeBottom else navBottom).toDp() }
+
+    val strings = remember(systemLocaleTag()) { alpacaStringsFor(AlpacaLocale.fromTag(systemLocaleTag())) }
+    CompositionLocalProvider(LocalAlpacaStrings provides strings) {
+        AlpacaLibraryScreen(
+            bridge = bridge,
+            coverLoader = coverLoader,
+            darkTheme = isSystemInDarkTheme(),
+            revision = revision,
+            playingLocation = vm.state.currentTrack?.uri,
+            playingActive = vm.state.transport == Transport.Playing,
+            topPadding = topPadding,
+            bottomPadding = bottomPadding,
+            backTrigger = backTrigger,
+            onEffect = { effect ->
+                when (effect) {
+                    is MobileEffect.PlayTracks -> {
+                        val tracks =
+                            effect.tracks.map {
+                                ScreenTrack(
+                                    location = it.location,
+                                    title = it.title,
+                                    artist = it.artist,
+                                    lengthMs = it.lengthMs,
+                                )
+                            }
+                        vm.coreLibraryPlay.play(tracks, effect.from)
                     }
-                }.also { view = it }
+
+                    is MobileEffect.EnqueueTracks -> {
+                        val tracks =
+                            effect.tracks.map {
+                                ScreenTrack(
+                                    location = it.location,
+                                    title = it.title,
+                                    artist = it.artist,
+                                    lengthMs = it.lengthMs,
+                                )
+                            }
+                        vm.coreLibraryPlay.enqueue(tracks)
+                    }
+
+                    MobileEffect.SyncPhoneMedia -> {
+                        phone.markDirty()
+                    }
+
+                    MobileEffect.CloseLibrary -> {
+                        vm.state.libraryOpen = false
+                    }
+                }
             },
-            update = { it.inset(left, top, right, bottom) },
-            onRelease = { it.release() },
             modifier = modifier,
         )
     }

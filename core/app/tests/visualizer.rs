@@ -496,3 +496,42 @@ fn a_dump_shows_the_visualizer_where_the_skin_has_it() {
     let lines = app.dump(&scratch("vis-dump-plain"), None).unwrap();
     assert!(!lines.iter().any(|line| line.starts_with("visualizer")));
 }
+
+#[test]
+fn starter_presets_load_automatically_and_support_favorites_and_pack_import() {
+    let config = scratch("vis-starter-packs");
+    let mut app = start("", &config);
+    app.take_requests();
+
+    // Opening the visualizer with no custom folder automatically seeds and loads Alpaca Starter.
+    app.command(command::VISUALIZER);
+    app.step();
+    let requests = app.take_requests();
+    assert!(
+        requests.iter().any(|r| matches!(r, Request::Preset { .. })),
+        "starter presets load automatically: {requests:?}"
+    );
+    assert_eq!(app.presets.len(), 6);
+
+    // Pressing 'f' stars the current preset; Favorites source then holds that preset.
+    let starred_path = app.presets.current().unwrap().to_path_buf();
+    assert!(app.vis_key("f"));
+    app.set_preference("milk.source", "favorites");
+    assert_eq!(app.presets.len(), 1);
+    assert_eq!(app.presets.current(), Some(starred_path.as_path()));
+    app.take_requests();
+
+    // Importing a standalone .milk file adds it to the Imported pack and selects it.
+    let custom = config.join("aurora.milk");
+    std::fs::write(&custom, "[preset00]\nzoom=1.02\n").unwrap();
+    app.command(command::IMPORT_PRESET_PACK);
+    assert_eq!(app.take_requests(), [Request::Ask(Ask::PresetPack)]);
+    app.picked(Ask::PresetPack, &[custom.to_string_lossy().into_owned()]);
+    assert_eq!(app.presets.len(), 1);
+    assert!(app.presets.title().to_lowercase().contains("aurora"));
+
+    // Preset browser dialog opens and closes cleanly.
+    app.command(command::MILKDROP_PRESETS);
+    assert!(app.dialog_shown());
+    app.close_dialog();
+}

@@ -375,12 +375,12 @@ impl Run<'_> {
         catalog: &Catalog,
         told: &mut dyn FnMut(Done),
     ) -> Result<(), String> {
-        // each track the index has of it, and whether the catalog listed it this time
-        let mut known: HashMap<String, (i64, bool)> = self
+        // each track the index has of it, its folder row, and whether the catalog listed it this time
+        let mut known: HashMap<String, (i64, i64, bool)> = self
             .index
             .listed(row)?
             .into_iter()
-            .map(|(name, id)| (name, (id, false)))
+            .map(|(name, id, folder)| (name, (id, folder, false)))
             .collect();
         let mut whole = false;
         for page in 0.. {
@@ -394,14 +394,15 @@ impl Run<'_> {
             };
             let mut fresh = false;
             for (name, read) in tracks {
-                let seen = known.entry(name.clone()).or_insert((0, false));
-                if std::mem::replace(&mut seen.1, true) {
+                let seen = known.entry(name.clone()).or_insert((0, 0, false));
+                if std::mem::replace(&mut seen.2, true) {
                     continue;
                 }
+                let existing = (seen.0 != 0).then_some((seen.0, seen.1));
                 fresh = true;
                 self.done.files += 1;
                 let now = self.now;
-                if self.noting()?.list((row, &name), &read, now)? {
+                if self.noting()?.list((row, &name), existing, &read, now)? {
                     self.writing()?;
                     self.done.read += 1;
                 }
@@ -421,7 +422,7 @@ impl Run<'_> {
             // what the index has of it and the catalog has no more
             let gone: Vec<i64> = known
                 .into_values()
-                .filter_map(|(id, seen)| (!seen).then_some(id))
+                .filter_map(|(id, _, seen)| (!seen).then_some(id))
                 .collect();
             if !gone.is_empty() {
                 self.done.gone += gone.len();

@@ -1,0 +1,11 @@
+[package]
+name = "alpaca-i18n"
+description = "Unified compile-time localization tables for Alpaca across desktop and mobile"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true

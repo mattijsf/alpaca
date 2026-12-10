@@ -11,24 +11,26 @@
 //! the screen asks of it (`screenTaken`): to close, to show the keyboard, to play tracks;
 //! and the covers it wants read ([`crate::covers`]).
 
-use std::path::Path;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use alpaca_browse::{Art, Asked, Covers, Window, REFRESH};
 use alpaca_library::Index;
 use alpaca_shelves::Asks;
+use alpaca_sources::MusicSource;
 use alpaca_ui::browser::{Browser, Outcome, Pane};
 use alpaca_ui::panel::Palette;
 use alpaca_ui::text::UiFonts;
 use alpaca_ui::{Canvas, Rect};
 use jni::errors::{Error, Result, ThrowRuntimeExAndDefault};
-use jni::objects::{JByteArray, JClass, JIntArray, JString};
+use jni::objects::{JByteArray, JClass, JIntArray, JLongArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::{jni_mangle, EnvUnowned};
 
 use crate::covers::Phone;
-use crate::packed::Out;
+use crate::packed::{In, Out};
+use crate::sources::clone_source;
 
 /// How long a question of the screen waits for a scan of the index that is writing.
 const PATIENCE: Duration = Duration::from_millis(100);
@@ -42,6 +44,8 @@ const WHOLE: jint = 2;
 const BUSY: jint = 4;
 /// A list a finger threw still moves: the view steps again at its next frame.
 const MOVING: jint = 8;
+/// The compact search caret is blinking: the view steps again on a light cadence.
+const BLINKING: jint = 16;
 
 /// The kinds of what the screen asks of the view, as `screenTaken` packs them.
 const CLOSE: i32 = 1;
@@ -56,6 +60,11 @@ const REGULAR: &[&str] = &[
     "/system/fonts/Roboto-Regular.ttf",
 ];
 const BOLD: &[&str] = &["/system/fonts/RobotoStatic-Medium.ttf"];
+/// Fallback symbol fonts for glyphs not present in Roboto (stars, notes, arrows, etc.).
+const FALLBACKS: &[&str] = &[
+    "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
+    "/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf",
+];
 
 /// The window, what it shows and what it asked for.
 pub(crate) struct Screen {
@@ -70,6 +79,12 @@ pub(crate) struct Screen {
     scale: f32,
     /// What the window asked of the view, not taken yet.
     asked: Vec<Asked>,
+    /// Location (URI or path) of the track currently playing, if any.
+    playing: Option<PathBuf>,
+    /// Live built-in music sources attached to the screen.
+    sources: Vec<Arc<dyn MusicSource>>,
+    /// Source ids that are currently signed out.
+    signed_out: Vec<String>,
 }
 
 /// A screen the view holds.
@@ -111,23 +126,32 @@ impl Screen {
             let _ = index.set_patience(PATIENCE);
         }
         let read = |paths: &[&str]| paths.iter().find_map(|path| std::fs::read(path).ok());
+        let fallbacks = FALLBACKS
+            .iter()
+            .filter_map(|path| std::fs::read(path).ok())
+            .collect();
         Screen {
             window,
             covers: Covers::default(),
             large: Covers::few(4, Phone::default()),
             index,
             asks: Asks::default(),
-            fonts: UiFonts::new(read(REGULAR), read(BOLD)),
+            fonts: UiFonts::new(read(REGULAR), read(BOLD)).with_fallbacks(fallbacks),
             scale: 1.0,
             asked: Vec::new(),
+            playing: None,
+            sources: Vec::new(),
+            signed_out: Vec::new(),
         }
     }
 
     /// Does what a touch or a key came to.
     fn did(&mut self, outcome: Outcome) {
-        let asked = self
-            .window
-            .act(outcome, self.index.as_ref(), (&mut self.asks, &[]));
+        let asked = self.window.act(
+            outcome,
+            self.index.as_ref(),
+            (&mut self.asks, &self.sources),
+        );
         if asked != Asked::Nothing {
             self.asked.push(asked);
         }
@@ -137,7 +161,9 @@ impl Screen {
     fn step(&mut self) -> jint {
         let mut flags = 0;
         if let Some(index) = self.index.as_ref() {
-            let asked = self.window.ready(index, &mut self.asks, (&[], &[]));
+            let asked = self
+                .window
+                .ready(index, &mut self.asks, (&self.sources, &self.signed_out));
             if asked != Asked::Nothing {
                 self.asked.push(asked);
             }
@@ -152,7 +178,7 @@ impl Screen {
         window.browser.note = window.note();
         // the phone has no folders to add: only what asks the sources again
         window.browser.extra = window.offer(true).filter(|offer| offer == REFRESH);
-        let (stamp, pages) = window.shows(self.index.as_ref(), (0, None, &[]));
+        let (stamp, pages) = window.shows(self.index.as_ref(), (0, self.playing.as_deref(), &[]));
         let (covers, large) = (&mut self.covers, &mut self.large);
         let art = match self.index.as_ref() {
             Some(index) => window.pictures((index, &pages), (covers, large), self.scale),
@@ -169,6 +195,9 @@ impl Screen {
         }
         if window.browser.moving() {
             flags |= MOVING;
+        }
+        if window.browser.blinking() {
+            flags |= BLINKING;
         }
         if window.asking || self.asks.waiting() || !self.asked.is_empty() {
             flags |= BUSY;
@@ -218,12 +247,17 @@ pub fn screen_size<'l>(
     w: jint,
     h: jint,
     density: jfloat,
+    bottom_inset: jint,
 ) {
     env.with_env(|_env| {
         with(held, |screen| {
             screen.scale = density.max(0.5);
             let units = |pixels: jint| (pixels as f32 / screen.scale).floor() as i32;
             screen.window.browser.set_size(units(w), units(h));
+            screen
+                .window
+                .browser
+                .set_bottom_inset(units(bottom_inset).max(0));
         })
     })
     .resolve::<ThrowRuntimeExAndDefault>();
@@ -286,6 +320,80 @@ pub fn screen_text<'l>(
         with(held, |screen| {
             let outcome = screen.window.browser.typed(&text);
             screen.did(outcome);
+        })
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Tells the screen whether the soft keyboard is currently accepting input for the search field.
+#[jni_mangle("nl.mattix.alpaca.core.shared.ScreenNative")]
+pub fn screen_keyboard<'l>(
+    mut env: EnvUnowned<'l>,
+    _class: JClass<'l>,
+    held: jlong,
+    open: jboolean,
+) {
+    env.with_env(|_env| {
+        with(held, |screen| {
+            screen.window.browser.set_searching(open);
+        })
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Attaches the live built-in music source handles and packed list of signed-out source ids.
+#[jni_mangle("nl.mattix.alpaca.core.shared.ScreenNative")]
+pub fn screen_sources<'l>(
+    mut env: EnvUnowned<'l>,
+    _class: JClass<'l>,
+    held: jlong,
+    handles: JLongArray<'l>,
+    signed_out: JByteArray<'l>,
+) {
+    env.with_env(|env| -> Result<()> {
+        let count = handles.len(env)?;
+        let mut raw = vec![0i64; count];
+        if count > 0 {
+            handles.get_region(env, 0, &mut raw)?;
+        }
+        let sources: Vec<Arc<dyn MusicSource>> = raw.into_iter().filter_map(clone_source).collect();
+        let bytes = env.convert_byte_array(&signed_out)?;
+        let mut reader = In::new(&bytes);
+        let out_count = reader.count().unwrap_or(0);
+        let mut out = Vec::with_capacity(out_count);
+        for _ in 0..out_count {
+            if let Some(id) = reader.text() {
+                out.push(id);
+            }
+        }
+        with(held, |screen| {
+            screen.sources = sources;
+            screen.signed_out = out;
+        })
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Tells the screen the location (URI or path) of the track currently playing, or null/empty if none,
+/// and whether playback is actively running (animating the playing indicator).
+#[jni_mangle("nl.mattix.alpaca.core.shared.ScreenNative")]
+pub fn screen_playing<'l>(
+    mut env: EnvUnowned<'l>,
+    _class: JClass<'l>,
+    held: jlong,
+    location: JString<'l>,
+    active: jboolean,
+) {
+    env.with_env(|env| -> Result<()> {
+        let playing = if location.is_null() {
+            None
+        } else {
+            let text = location.try_to_string(env)?;
+            (!text.is_empty()).then(|| PathBuf::from(text))
+        };
+        with(held, |screen| {
+            screen.playing = playing;
+            screen.window.browser.set_playing_active(active);
         })
     })
     .resolve::<ThrowRuntimeExAndDefault>();
@@ -430,7 +538,7 @@ mod tests {
 
     use alpaca_ui::{Canvas, Rect};
 
-    use super::{rows, taken, Asked, Screen, BUSY, DREW, WHOLE};
+    use super::{rows, taken, Asked, Screen, BLINKING, BUSY, DREW, WHOLE};
     use crate::packed::In;
 
     const PLACE: &str = "content://media/external/audio/media/";
@@ -483,7 +591,7 @@ mod tests {
         let pane = browser.front();
         let at = browser.rect(pane);
         let high = browser.list(pane).row_height();
-        let (x, y) = (at.left + 20, at.top + row * high + high / 2);
+        let (x, y) = (at.left + 20, at.top + 6 + row * high + high / 2);
         let scale = screen.scale;
         let pressed = screen.window.browser.press(&mut screen.fonts, x, y, scale);
         screen.did(pressed);
@@ -510,10 +618,29 @@ mod tests {
             .map(|s| s.name.as_str())
             .collect();
         assert_eq!(names, ["This Phone"]);
+        // With only a single local source, the top-left shows the plain Library title (no source dropdown)
+        assert_eq!(
+            screen.window.browser.spot(50, 27),
+            None,
+            "single source hides redundant source switcher"
+        );
         assert_eq!(screen.window.browser.status, "3 tracks");
         assert_eq!(
             screen.window.browser.extra, None,
             "no folders to add on a phone"
+        );
+        assert_eq!(
+            first & BLINKING,
+            0,
+            "caret does not blink before keyboard opens"
+        );
+        screen.window.browser.set_searching(true);
+        assert_ne!(screen.step() & BLINKING, 0, "caret blinks while searching");
+        screen.window.browser.set_searching(false);
+        assert_eq!(
+            screen.step() & BLINKING,
+            0,
+            "caret stops blinking when keyboard closes"
         );
     }
 
@@ -529,12 +656,27 @@ mod tests {
         assert_eq!(off.count(), 0, "nothing of it is on the canvas");
     }
 
+    fn tap_chip(screen: &mut Screen, index: usize) {
+        let y = 56 + 18;
+        let x = (16..384)
+            .find(|&x| {
+                screen.window.browser.spot(x, y) == Some(alpaca_ui::browser::Spot::Chip(index))
+            })
+            .expect("chip hit rect");
+        let scale = screen.scale;
+        let pressed = screen.window.browser.press(&mut screen.fonts, x, y, scale);
+        screen.did(pressed);
+        let released = screen.window.browser.release(x, y, false);
+        screen.did(released);
+    }
+
     #[test]
     fn with_one_album_the_row_of_all_of_them_shows_its_cover() {
         let mut screen = screen("screen-lone-album");
         screen.step();
-        // Music, then Björk, the second artist after the row of all of them
-        tap(&mut screen, 1);
+        // Opens directly on Albums; tap the Music chip (index 1), then Björk
+        assert_eq!(screen.window.browser.front(), Pane::Albums);
+        tap_chip(&mut screen, 1);
         screen.step();
         let albums = |screen: &Screen| screen.window.browser.list(Pane::Albums).stand_in();
         assert_eq!(albums(&screen), None, "every artist: two albums");
@@ -548,8 +690,9 @@ mod tests {
     fn a_tap_on_a_place_an_artist_an_album_and_a_track_plays_it() {
         let mut screen = screen("screen-plays");
         screen.step();
-        // Music, the first place under its heading
-        tap(&mut screen, 1);
+        // Opens directly on Albums; tap the Music chip (index 1) to browse Artists
+        assert_eq!(screen.window.browser.front(), Pane::Albums);
+        tap_chip(&mut screen, 1);
         screen.step();
         assert_eq!(screen.window.browser.front(), Pane::Artists);
         // Apple, after the row of all of them
@@ -560,10 +703,11 @@ mod tests {
         tap(&mut screen, 1);
         screen.step();
         assert_eq!(screen.window.browser.front(), Pane::Tracks);
-        // Pip, the second of the album
+        // Pip, the second of the album: a single tap plays the album from it without keeping selection
         tap(&mut screen, 1);
         let flags = screen.step();
         assert_ne!(flags & BUSY, 0, "what is asked is still to be taken");
+        assert_eq!(screen.window.browser.list(Pane::Tracks).chosen(), None);
         let asked = std::mem::take(&mut screen.asked);
         let [Asked::Play(tracks, from)] = &asked[..] else {
             panic!("asked {asked:?}");
@@ -571,16 +715,40 @@ mod tests {
         let titles: Vec<&str> = tracks.iter().map(|t| t.title.as_str()).collect();
         assert_eq!((titles, *from), (vec!["Seed", "Pip"], Some(1)));
         assert_eq!(tracks[1].location, format!("{PLACE}11"));
-        // Back three times to the places, and once more closes
+        let scale = screen.scale;
+        // Finish the slide transition, then verify setting/clearing the playing track redraws
+        screen
+            .window
+            .browser
+            .animate(std::time::Instant::now() + std::time::Duration::from_millis(250));
+        screen.step();
+        assert_eq!(screen.step() & DREW, 0, "steady state before marking");
+        screen.playing = Some(std::path::PathBuf::from(format!("{PLACE}10")));
+        assert_ne!(screen.step() & DREW, 0, "marking playing track redraws");
+        assert_eq!(screen.step() & DREW, 0, "steady state does not redraw");
+        screen.playing = None;
+        assert_ne!(screen.step() & DREW, 0, "clearing playing track redraws");
+        // Back twice to the root Artists view, and once more closes
         let back = |screen: &mut Screen| {
             let outcome = screen.window.browser.key("back");
             screen.did(outcome);
         };
-        for _ in 0..3 {
+        for _ in 0..2 {
             back(&mut screen);
         }
-        assert_eq!(screen.window.browser.front(), Pane::Side);
+        assert_eq!(screen.window.browser.front(), Pane::Artists);
         back(&mut screen);
+        assert_eq!(screen.asked, [Asked::Close]);
+        screen.asked.clear();
+        // Close button in the top-right nav bar also emits Asked::Close
+        let (close_x, close_y) = (400 - 16 - 18, 56 / 2);
+        let pressed = screen
+            .window
+            .browser
+            .press(&mut screen.fonts, close_x, close_y, scale);
+        screen.did(pressed);
+        let released = screen.window.browser.release(close_x, close_y, false);
+        screen.did(released);
         assert_eq!(screen.asked, [Asked::Close]);
     }
 

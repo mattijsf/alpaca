@@ -128,6 +128,7 @@ fn read(file: &Path) -> Option<Read> {
         disc: number("disc"),
         length_ms: tags.length_ms,
         added: 0,
+        folder: String::new(),
     })
 }
 
@@ -162,6 +163,7 @@ fn page(source: &dyn MusicSource, page: u32) -> Option<Page> {
             disc: track.disc,
             length_ms: track.length_ms,
             added: 0,
+            folder: String::new(),
         };
         (track.id, read)
     });
@@ -390,7 +392,15 @@ impl App {
                 }
                 let location = Path::new(&track.location);
                 let Some((id, _)) = alpaca_sources::parts(location) else {
-                    added += player.add_location(location);
+                    if location.is_file() {
+                        let shown = match (track.artist.is_empty(), track.title.is_empty()) {
+                            (false, false) => format!("{} - {}", track.artist, track.title),
+                            (true, false) => track.title.clone(),
+                            _ => Entry::name_of(location),
+                        };
+                        player.add_entry(Entry::unread(location, &shown, track.length_ms));
+                        added += 1;
+                    }
                     continue;
                 };
                 if self.accounts.out(&id) {

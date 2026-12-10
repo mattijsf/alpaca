@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package nl.mattix.alpaca.ui.window
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.util.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.serialization.encodeToString
+import nl.mattix.alpaca.mobile.AlbumRowVm
+import nl.mattix.alpaca.mobile.ArtistRowVm
+import nl.mattix.alpaca.mobile.CoverLoader
+import nl.mattix.alpaca.mobile.DispatchSnapshot
+import nl.mattix.alpaca.mobile.GroupRowVm
+import nl.mattix.alpaca.mobile.LibraryVm
+import nl.mattix.alpaca.mobile.MobileAction
+import nl.mattix.alpaca.mobile.MobileCoreBridge
+import nl.mattix.alpaca.mobile.MobileEffect
+import nl.mattix.alpaca.mobile.MobileJson
+import nl.mattix.alpaca.mobile.SettingsVm
+import nl.mattix.alpaca.mobile.SourceAuthFlowVm
+import nl.mattix.alpaca.mobile.SourcesVm
+import nl.mattix.alpaca.mobile.TrackRowVm
+import nl.mattix.alpaca.state.BuiltinSourceRegistry
+import uniffi.alpaca_mobile_ffi.AlpacaMobileSession
+import java.io.Closeable
+import java.io.File
+
+/**
+ * Thin Android adapter bridging UniFFI [AlpacaMobileSession] to the shared KMP [MobileCoreBridge].
+ */
+class AndroidMobileBridge(
+    private val session: AlpacaMobileSession,
+) : MobileCoreBridge,
+    Closeable {
+    override fun dispatch(action: MobileAction): DispatchSnapshot {
+        val actionJson = MobileJson.encodeToString(MobileAction.serializer(), action)
+        val result = session.dispatch(actionJson)
+        val library = MobileJson.decodeFromString<LibraryVm>(result.libraryJson)
+        val effects = MobileJson.decodeFromString<List<MobileEffect>>(result.effectsJson)
+        return DispatchSnapshot(library = library, effects = effects)
+    }
+
+    override fun setPlaying(
+        location: String?,
+        active: Boolean,
+    ) {
+        session.setPlaying(location, active)
+    }
+
+    override fun libraryVm(): LibraryVm = MobileJson.decodeFromString(session.libraryVmJson())
+
+    override fun sourcesVm(): SourcesVm = MobileJson.decodeFromString(session.sourcesVmJson())
+
+    override fun settingsVm(): SettingsVm = MobileJson.decodeFromString(session.settingsVmJson())
+
+    override fun albumsPage(
+        offset: Int,
+        limit: Int,
+    ): List<AlbumRowVm> = MobileJson.decodeFromString(session.albumsPageJson(offset.toUInt(), limit.toUInt()))
+
+    override fun artistsPage(
+        offset: Int,
+        limit: Int,
+    ): List<ArtistRowVm> = MobileJson.decodeFromString(session.artistsPageJson(offset.toUInt(), limit.toUInt()))
+
+    override fun groupsPage(
+        offset: Int,
+        limit: Int,
+    ): List<GroupRowVm> = MobileJson.decodeFromString(session.groupsPageJson(offset.toUInt(), limit.toUInt()))
+
+    override fun tracksPage(
+        offset: Int,
+        limit: Int,
+    ): List<TrackRowVm> = MobileJson.decodeFromString(session.tracksPageJson(offset.toUInt(), limit.toUInt()))
+
+    override fun coverBytes(location: String): ByteArray? = session.coverBytes(location)
+
+    override fun startSourceSignIn(id: String) {
+        session.startSourceSignIn(id)
+    }
+
+    override fun pollSourceSignIn(): SourceAuthFlowVm = MobileJson.decodeFromString(session.pollSourceSignInJson())
+
+    override fun cancelSourceSignIn() {
+        session.cancelSourceSignIn()
+    }
+
+    override fun close() {
+        session.close()
+    }
+
+    companion object {
+        fun open(
+            dataDir: File,
+            musicDb: File,
+        ): AndroidMobileBridge {
+            dataDir.mkdirs()
+            val session = AlpacaMobileSession.open(dataDir.absolutePath, musicDb.absolutePath)
+            return AndroidMobileBridge(session)
+        }
+    }
+}
+
+/**
+ * Loads album/track cover art for Android: remote built-in source covers or local MediaStore thumbnails.
+ */
+fun androidCoverLoader(
+    context: Context,
+    bridge: MobileCoreBridge,
+): CoverLoader {
+    val app = context.applicationContext
+    val resolver = app.contentResolver
+    return CoverLoader { location, sizePx ->
+        val norm =
+            nl.mattix.alpaca.state
+                .normalizeSourceLocation(location)
+        val extra = BuiltinSourceRegistry.added.firstOrNull { norm.startsWith("${it.scheme}:") }
+        if (extra != null) {
+            val id = norm.removePrefix("${extra.scheme}:")
+            val bytes = extra.cover(id) ?: bridge.coverBytes(norm)
+            return@CoverLoader bytes?.let { decodeSampledBitmap(it, sizePx) }
+        }
+        val uri = Uri.parse(location)
+        val bitmap =
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    resolver.loadThumbnail(uri, Size(sizePx, sizePx), null)
+                } else {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(app, uri)
+                        retriever.embeddedPicture?.let { decodeSampledRaw(it, sizePx) }
+                    } finally {
+                        retriever.release()
+                    }
+                }
+            }.getOrNull()
+        bitmap?.asImageBitmap()
+    }
+}
+
+private fun decodeSampledBitmap(
+    bytes: ByteArray,
+    side: Int,
+): ImageBitmap? = decodeSampledRaw(bytes, side)?.asImageBitmap()
+
+private fun decodeSampledRaw(
+    bytes: ByteArray,
+    side: Int,
+) = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= side && bounds.outHeight / (sample * 2) >= side) {
+        sample *= 2
+    }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+}.getOrNull()

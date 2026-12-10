@@ -55,12 +55,13 @@ sealed interface ScreenRequest {
 class LibraryScreen private constructor(
     private var handle: Long,
 ) : Closeable {
-    /** The view is [width] by [height] pixels, [density] pixels a unit. */
+    /** The view is [width] by [height] pixels, [density] pixels a unit, with [bottomInset] scroll padding. */
     fun size(
         width: Int,
         height: Int,
         density: Float,
-    ) = ScreenNative.screenSize(open(), width, height, density)
+        bottomInset: Int = 0,
+    ) = ScreenNative.screenSize(open(), width, height, density, bottomInset)
 
     /** A finger went down at [x], [y] in pixels. */
     fun down(
@@ -88,6 +89,26 @@ class LibraryScreen private constructor(
 
     /** Text typed on the keyboard. */
     fun text(typed: String) = ScreenNative.screenText(open(), typed)
+
+    /** Tells the screen whether the keyboard is currently accepting input for the search field. */
+    fun keyboard(open: Boolean) = ScreenNative.screenKeyboard(open(), open)
+
+    /** Attaches live built-in [sources] and the ids of those currently [signedOut]. */
+    fun sources(
+        sources: List<BuiltinSource>,
+        signedOut: List<String>,
+    ) {
+        val handles = LongArray(sources.size) { sources[it].nativeHandle() }
+        val writer = PackedWriter().int(signedOut.size)
+        for (id in signedOut) writer.text(id)
+        ScreenNative.screenSources(open(), handles, writer.bytes())
+    }
+
+    /** Tells the screen the location (URI) of the currently playing track and whether playback is active. */
+    fun playing(
+        location: String?,
+        active: Boolean,
+    ) = ScreenNative.screenPlaying(open(), location, active)
 
     /**
      * Follows the index and draws where something changed; the flags [DREW], [WHOLE], [BUSY]
@@ -167,6 +188,9 @@ class LibraryScreen private constructor(
 
         /** A list a finger threw still moves: step again at the next frame. */
         const val MOVING = 8
+
+        /** The search field caret is blinking: step again on a light cadence. */
+        const val BLINKING = 16
 
         private const val DOWN = 0
         private const val MOVE = 1

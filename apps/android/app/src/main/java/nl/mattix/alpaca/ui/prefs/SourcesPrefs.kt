@@ -15,20 +15,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,7 +46,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.composable
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.core.shared.BuiltinDescriptor
+import nl.mattix.alpaca.mobile.AlpacaChoiceDialog
+import nl.mattix.alpaca.mobile.AlpacaPrimaryButton
+import nl.mattix.alpaca.mobile.AlpacaSecondaryButton
 import nl.mattix.alpaca.state.ExtraSource
 import nl.mattix.alpaca.state.LibraryAccess
 import nl.mattix.alpaca.state.MusicPermission
@@ -84,6 +95,10 @@ data class SourcesPrefs(
     /** The skin a source asks for, or null for Default. */
     val skinOf: (MusicSource) -> String? = { null },
     val onSkin: (MusicSource, String?) -> Unit = { _, _ -> },
+    /** Built-in Rust sources compiled into the app that have not been added yet. */
+    val addable: List<BuiltinDescriptor> = emptyList(),
+    /** Adds one of [addable] by its id and opens its page. */
+    val onAddBuiltin: (String) -> MusicSource? = { null },
 )
 
 /** What the phone's page shows and can do; see [nl.mattix.alpaca.state.PhoneLibrary]. */
@@ -114,6 +129,7 @@ internal fun SourcesSection(
 ) {
     val links = LocalUriHandler.current
     val words = rememberWords()
+    var pickingBuiltin by remember { mutableStateOf(false) }
     Section(stringResource(R.string.prefs_sources_section))
     Group {
         NavRow(
@@ -135,6 +151,15 @@ internal fun SourcesSection(
                 route = sourceRoute(extra.source),
             )
         }
+        if (sources.addable.isNotEmpty()) {
+            NavRow(
+                title = stringResource(R.string.prefs_sources_add_builtin_title),
+                summary = stringResource(R.string.prefs_sources_add_builtin_summary),
+                tag = "prefs.source.add_builtin",
+                leading = Icons.Outlined.Add,
+                onClick = { pickingBuiltin = true },
+            )
+        }
         // always last, and a link: the available sources are listed on the site, not in this build
         NavRow(
             title = stringResource(R.string.prefs_sources_more_title),
@@ -143,6 +168,16 @@ internal fun SourcesSection(
             icon = Icons.AutoMirrored.Filled.OpenInNew,
             leading = Icons.Outlined.AddCircleOutline,
             onClick = { links.openUri(MORE_SOURCES_URL) },
+        )
+    }
+    if (pickingBuiltin) {
+        AlpacaChoiceDialog(
+            title = stringResource(R.string.prefs_sources_add_builtin_title),
+            options = sources.addable.map { it.id to it.name },
+            cancelLabel = stringResource(R.string.prefs_builtin_cancel),
+            optionTagPrefix = "prefs.source.add",
+            onSelect = { id -> sources.onAddBuiltin(id)?.let(onSource) },
+            onDismiss = { pickingBuiltin = false },
         )
     }
 }
@@ -230,11 +265,12 @@ internal fun PhonePage(
     Section(stringResource(R.string.prefs_phone_access_section))
     Note(access.summary(MusicPermission.current(words), words))
     access.action(words)?.let { action ->
-        Button(
+        AlpacaPrimaryButton(
+            text = action,
             // when access is blocked the button opens the app's system settings directly
             onClick = { if (access == LibraryAccess.BLOCKED) context.openAppSettings() else onRequestAccess() },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("prefs.library.action"),
-        ) { Text(action) }
+        )
     }
     // counting and scanning read the index the permission guards, so they are not shown without it
     if (access != LibraryAccess.GRANTED) return
@@ -257,11 +293,12 @@ internal fun PhonePage(
     Note(stringResource(R.string.prefs_phone_scan_note))
     val scanning = phone.scanning
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Button(
+        AlpacaPrimaryButton(
+            text = stringResource(if (scanning == null) R.string.prefs_phone_scan_now else R.string.prefs_phone_scanning),
             onClick = phone.onScan,
             enabled = scanning == null,
             modifier = Modifier.testTag("prefs.phone.scan"),
-        ) { Text(stringResource(if (scanning == null) R.string.prefs_phone_scan_now else R.string.prefs_phone_scanning)) }
+        )
         if (scanning != null) {
             Spacer(Modifier.height(12.dp))
             LinearProgressIndicator(
@@ -397,10 +434,11 @@ internal fun UpdatesSection(
                 style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(12.dp))
-            Button(
+            AlpacaPrimaryButton(
+                text = stringResource(R.string.prefs_updates_open),
                 onClick = { links.openUri(now.latest.page) },
                 modifier = Modifier.testTag("prefs.updates.download"),
-            ) { Text(stringResource(R.string.prefs_updates_open)) }
+            )
         }
 
         SourceUpdates.Check.Failed -> {
@@ -410,7 +448,30 @@ internal fun UpdatesSection(
                 modifier = Modifier.testTag("prefs.updates.failed"),
             )
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = { attempt++ }) { Text(stringResource(R.string.prefs_updates_retry)) }
+            AlpacaSecondaryButton(text = stringResource(R.string.prefs_updates_retry), onClick = { attempt++ })
+        }
+    }
+}
+
+/** One parameterized route covering every installed pack or dynamically added built-in source. */
+internal fun NavGraphBuilder.sourceRoutePage(
+    pages: NavHostController,
+    sources: SourcesPrefs,
+) = composable(SOURCE_ROUTE_PATTERN) { entry ->
+    val id = entry.arguments?.getString("id")
+    val extra = sources.extras.firstOrNull { sourceRoute(it.source) == "source/$id" }
+    LaunchedEffect(extra == null) {
+        if (extra == null) pages.popBackStack()
+    }
+    if (extra != null) {
+        Column(
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .widthIn(max = PAGE_MAX)
+                .padding(horizontal = 16.dp),
+        ) {
+            ExtraSourcePage(extra, sources)
+            Spacer(Modifier.height(32.dp))
         }
     }
 }

@@ -29,6 +29,7 @@ internal object PhoneListing {
                 disc = file.disc ?: 0,
                 lengthMs = file.durationMs.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
                 added = file.addedAt,
+                folder = tidy(file.folder),
             )
         }
     }

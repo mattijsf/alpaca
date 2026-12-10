@@ -2,42 +2,46 @@
 
 package nl.mattix.alpaca.ui.prefs
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,17 +55,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaMobileTheme
+import nl.mattix.alpaca.mobile.AlpacaPrefsTopBar
+import nl.mattix.alpaca.mobile.AlpacaTokens
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.PresetNotice
 import nl.mattix.alpaca.state.presets.PresetDetails
 import nl.mattix.alpaca.state.presets.PresetSearch
@@ -85,7 +95,6 @@ import java.io.File
  * The settings are the same composable the Visualizer preferences page shows
  * ([VisualizerSettings]). The list is lazy, because a pack can hold thousands of presets.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MilkdropScreen(
     prefs: VisualizerPrefs,
@@ -106,29 +115,22 @@ fun MilkdropScreen(
     val previewHidden = about != null && aboutPull.progress == 0f
     LaunchedEffect(previewHidden) { selector.onPreviewHidden(previewHidden) }
     DisposableEffect(Unit) { onDispose { selector.onPreviewHidden(false) } }
-    Surface(Modifier.fillMaxSize()) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text(if (about != null) stringResource(R.string.preset_details_open) else prefs.plugin.menuLabel) },
-                    // back to the list from a preset's page, and to the player from here
-                    navigationIcon = {
-                        val toList = about != null
-                        IconButton(
-                            onClick = { if (toList) about = null else onClose() },
-                            modifier = Modifier.testTag(if (toList) "preset.details.back" else "milkdrop.close"),
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription =
-                                    stringResource(if (toList) R.string.preset_details_back else R.string.prefs_back_to_player),
-                            )
-                        }
-                    },
-                )
-            },
-        ) { padding ->
-            BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
+    AlpacaMobileTheme(darkTheme = isSystemInDarkTheme()) {
+        val palette = LocalAlpacaPalette.current
+        val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val bottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val toList = about != null
+        Column(Modifier.fillMaxSize().background(palette.window).padding(bottom = bottomPad)) {
+            AlpacaPrefsTopBar(
+                title = if (toList) stringResource(R.string.preset_details_open) else prefs.plugin.menuLabel,
+                deeper = true,
+                backDescription = stringResource(if (toList) R.string.preset_details_back else R.string.prefs_back_to_player),
+                topPadding = topPad,
+                onBack = { if (toList) about = null else onClose() },
+                onClose = onClose,
+                backTag = if (toList) "preset.details.back" else "milkdrop.close",
+            )
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 // the preview leaves most of a landscape phone to the list
                 val previewH = min(PREVIEW_H.dp, maxHeight * PREVIEW_SHARE)
                 Column(Modifier.fillMaxSize().then(if (about != null) Modifier.clearAndSetSemantics {} else Modifier)) {
@@ -140,20 +142,7 @@ fun MilkdropScreen(
                             .testTag("milkdrop.preview"),
                     )
                     NowShowing(prefs, selector, onAbout = { about = it })
-                    PrimaryTabRow(selectedTabIndex = tab) {
-                        Tab(
-                            selected = tab == TAB_PRESETS,
-                            onClick = { tab = TAB_PRESETS },
-                            text = { Text(stringResource(R.string.prefs_milkdrop_presets_section)) },
-                            modifier = Modifier.testTag("milkdrop.tab.presets"),
-                        )
-                        Tab(
-                            selected = tab == TAB_SETTINGS,
-                            onClick = { tab = TAB_SETTINGS },
-                            text = { Text(stringResource(R.string.prefs_milkdrop_settings_tab)) },
-                            modifier = Modifier.testTag("milkdrop.tab.settings"),
-                        )
-                    }
+                    MilkdropTabs(tab = tab, onTab = { tab = it })
                     when (tab) {
                         TAB_PRESETS -> PresetList(prefs, selector, onAbout = { about = it })
                         else -> Settings(prefs)
@@ -162,10 +151,67 @@ fun MilkdropScreen(
                 // a preset's page covers the list whole: the visual and the preset playing beside
                 // it would read as the preset the page is about
                 about?.let { path ->
-                    Surface(Modifier.fillMaxSize().pulledAside(aboutPull)) {
+                    Surface(Modifier.fillMaxSize().pulledAside(aboutPull), color = palette.window) {
                         AboutPreset(path, selector, onPlayed = { about = null })
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MilkdropTabs(
+    tab: Int,
+    onTab: (Int) -> Unit,
+) {
+    val palette = LocalAlpacaPalette.current
+    val shape = RoundedCornerShape(AlpacaTokens.Radius.row)
+    val tabs =
+        listOf(
+            Triple(TAB_PRESETS, stringResource(R.string.prefs_milkdrop_presets_section), "milkdrop.tab.presets"),
+            Triple(TAB_SETTINGS, stringResource(R.string.prefs_milkdrop_settings_tab), "milkdrop.tab.settings"),
+        )
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .clip(shape)
+                .background(palette.control)
+                .border(1.dp, palette.edge.copy(alpha = 0.7f), shape)
+                .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        tabs.forEach { (index, label, tag) ->
+            val selected = tab == index
+            val bg by animateColorAsState(
+                targetValue = if (selected) palette.accent else Color.Transparent,
+                animationSpec = AlpacaTokens.Motion.chipSpring(),
+                label = "tabBg",
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(bg)
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            onClick = { onTab(index) },
+                        ).testTag(tag)
+                        .padding(vertical = 8.dp, horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    color = if (selected) palette.onAccent else palette.text,
+                    fontSize = AlpacaTokens.Type.chip,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

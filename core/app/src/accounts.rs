@@ -61,6 +61,30 @@ pub(super) enum News {
     In(Result<(), String>, Account, Said),
     /// A sign-out is over, likewise.
     Out(Result<(), String>, Account, Said),
+    /// A plugin install from GitHub finished.
+    Installed(Result<super::install::Installed, String>),
+    /// A plugin update check against GitHub finished.
+    UpdateCheck(Result<Option<String>, String>),
+    /// An app version check against `alpaca.fm/update.json` finished.
+    AppUpdate(super::update::Status),
+    /// A Winamp Skin Museum browse or search request finished.
+    MuseumPage {
+        /// Monotonic request sequence so stale responses are ignored.
+        seq: u64,
+        /// Whether items append to the current list instead of replacing it.
+        append: bool,
+        /// Query string that produced this page.
+        query: String,
+        /// Fetched page or error text.
+        result: Result<super::skin_museum::MuseumPage, String>,
+    },
+    /// A Winamp Skin Museum `.wsz` download finished.
+    MuseumInstalled {
+        /// Display name of the skin.
+        name: String,
+        /// Saved path in the desktop Skins folder, or error text.
+        result: Result<std::path::PathBuf, String>,
+    },
     /// The source broke while it was asked: nothing is known of how it ended.
     Broke,
 }
@@ -92,6 +116,10 @@ pub(super) struct Accounts {
     /// Whether the Preferences or the library's window showed at the last look: the
     /// sources are asked each time one of them comes up.
     shown: bool,
+    /// Status or error message from the last plugin install under Preferences > Sources.
+    install_note: Option<String>,
+    /// Status of the app version check shown under Preferences > About.
+    app_update: super::update::Status,
 }
 
 impl Default for Accounts {
@@ -110,6 +138,8 @@ impl Default for Accounts {
             left: Vec::new(),
             busy: 0,
             shown: false,
+            install_note: None,
+            app_update: super::update::Status::Idle,
         }
     }
 }
@@ -147,14 +177,42 @@ impl Accounts {
         std::mem::take(&mut self.left)
     }
 
+    /// Current status of the app version check.
+    pub(super) fn app_update(&self) -> &super::update::Status {
+        &self.app_update
+    }
+
+    /// Sets the app version check status.
+    pub(super) fn set_app_update(&mut self, status: super::update::Status) {
+        self.app_update = status;
+    }
+
+    /// Records status or error text from installing a plugin.
+    pub(super) fn set_install_note(&mut self, note: Option<String>) {
+        self.install_note = note;
+    }
+
+    /// Records a status line under source `id` in Preferences.
+    pub(super) fn set_said(&mut self, id: &str, text: String) {
+        self.said.insert(id.to_string(), text);
+    }
+
     /// Puts back sources a scan that failed did not get to.
     pub(super) fn put_back(&mut self, left: Vec<String>) {
         self.left.extend(left);
     }
 
+    /// Forgets cached account and settings state for a removed source.
+    pub(super) fn forget(&mut self, id: &str) {
+        self.known.remove(id);
+        self.said.remove(id);
+        self.settings.remove(id);
+        self.refused.remove(id);
+    }
+
     /// Starts `work` on a thread, which ends by saying the one thing `work` gives of the
     /// source `id`. A source that breaks on the way is said to have.
-    fn start<Work>(&mut self, id: &str, work: Work) -> Option<JoinHandle<()>>
+    pub(super) fn start<Work>(&mut self, id: &str, work: Work) -> Option<JoinHandle<()>>
     where
         Work: FnOnce() -> News + Send + 'static,
     {
@@ -217,6 +275,17 @@ impl App {
                 News::Asked(source.account(), source.settings().ok())
             });
         }
+    }
+
+    /// Asks a single newly added source for its account status and settings.
+    pub(super) fn ask_source_account(&mut self, id: &str) {
+        let Some(source) = self.source(id) else {
+            return;
+        };
+        let key = id.to_string();
+        self.accounts.start(&key, move || {
+            News::Asked(source.account(), source.settings().ok())
+        });
     }
 
     /// Sets the setting `setting` of the source `id` to `value`, spelled as a row's value
@@ -308,12 +377,19 @@ impl App {
         }
     }
 
-    /// Signs the listener in to the source `id`: the source does it and says what it
-    /// needs on the way, which the Preferences show. One sign-in runs at a time.
+    /// Signs the listener in to the source `id`: opens a form dialog when the source asks
+    /// for fields, or runs the source's interactive sign-in steps otherwise. One sign-in
+    /// runs at a time.
     pub fn sign_in(&mut self, id: &str) {
         let Some(source) = self.source(id).filter(|_| self.accounts.signing.is_none()) else {
             return;
         };
+        let fields = source.sign_in_fields();
+        if !fields.is_empty() {
+            let name = source.name().to_string();
+            self.ask_sign_in(id, &name, &fields);
+            return;
+        }
         let stop = Arc::new(AtomicBool::new(false));
         let (stopping, telling) = (stop.clone(), self.accounts.telling());
         let key = id.to_string();
@@ -321,6 +397,23 @@ impl App {
             let done = source.sign_in(&stopping, &mut |step| {
                 let _ = telling.send((key.clone(), News::Step(step)));
             });
+            News::In(done, source.account(), source.settings().ok())
+        });
+        if let Some(thread) = started {
+            self.accounts.said.remove(id);
+            self.accounts.signing = Some((id.to_string(), stop, thread));
+            self.panels_stale = true;
+        }
+    }
+
+    /// Submits filled-in sign-in field values to source `id` on a background thread.
+    pub fn submit_sign_in(&mut self, id: &str, values: Vec<(String, String)>) {
+        let Some(source) = self.source(id).filter(|_| self.accounts.signing.is_none()) else {
+            return;
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let started = self.accounts.start(id, move || {
+            let done = source.sign_in_with(&values);
             News::In(done, source.account(), source.settings().ok())
         });
         if let Some(thread) = started {
@@ -414,6 +507,7 @@ impl App {
                     self.accounts.said.remove(&id);
                     self.accounts.known.insert(id.clone(), account);
                     self.take_settings(&id, settings);
+                    self.finish_sign_in_dialog(&id, &done, stopped);
                     match done {
                         Ok(()) => self.signed(None),
                         // what the listener gave up needs no word
@@ -441,14 +535,52 @@ impl App {
                         }
                     }
                 }
+                News::Installed(done) => self.finish_plugin_install(done),
+                News::UpdateCheck(done) => self.finish_update_check(id, done),
+                News::AppUpdate(status) => self.accounts.app_update = status,
+                News::MuseumPage {
+                    seq,
+                    append,
+                    query,
+                    result,
+                } => self.finish_museum_page(seq, append, query, result),
+                News::MuseumInstalled { name, result } => {
+                    self.finish_museum_install(&name, result);
+                }
             }
             self.accounts.busy = self.accounts.busy.saturating_sub(1);
         }
     }
 
+    fn finish_plugin_install(&mut self, done: Result<super::install::Installed, String>) {
+        match done {
+            Ok(installed) => {
+                let note = match installed.tag {
+                    Some(tag) => format!("Installed {} ({tag})", installed.name),
+                    None => format!("Installed {}", installed.name),
+                };
+                self.accounts.install_note = Some(note);
+                self.reload_sources();
+                self.signed(None);
+            }
+            Err(why) => {
+                self.accounts.install_note = Some(why);
+            }
+        }
+    }
+
+    fn finish_update_check(&mut self, id: String, done: Result<Option<String>, String>) {
+        let text = match done {
+            Ok(Some(tag)) => format!("Update available: {tag}"),
+            Ok(None) => "Up to date".into(),
+            Err(why) => why,
+        };
+        self.accounts.said.insert(id, text);
+    }
+
     /// Somebody signed in to a source, or out of the source `left`: what the library's
     /// window asked the sources is asked again, and the library is scanned.
-    fn signed(&mut self, left: Option<String>) {
+    pub(super) fn signed(&mut self, left: Option<String>) {
         self.accounts.left.extend(left);
         self.library_forget_asks();
         self.scan_library();
@@ -524,11 +656,39 @@ impl App {
             if let Some(why) = self.accounts.refused.get(id) {
                 rows.push(text(why, ""));
             }
+            let installed_plugin = !App::is_builtin_source(id)
+                && self
+                    .sources_folder()
+                    .is_some_and(|dir| dir.join(id).exists());
+            if installed_plugin && self.plugin_origin(id).is_some() {
+                rows.push(row(
+                    &format!("source.update.{id}"),
+                    "Check for Update",
+                    Kind::Action,
+                ));
+            }
+            if App::is_builtin_source(id) || installed_plugin {
+                rows.push(row(&format!("source.remove.{id}"), "Remove", Kind::Action));
+            }
         }
         if sources.is_empty() {
             rows.push(text("None yet", ""));
         }
         rows.push(row("", "Folder", Kind::Heading));
+        rows.push(row("sources.add", "Add Source…", Kind::Action));
+        rows.push(row(
+            "sources.install.url",
+            "Install from GitHub…",
+            Kind::Action,
+        ));
+        rows.push(row(
+            "sources.install.file",
+            "Install from File…",
+            Kind::Action,
+        ));
+        if let Some(note) = &self.accounts.install_note {
+            rows.push(text(note, ""));
+        }
         let folder = self.sources_folder();
         let folder = folder.map(|folder| folder.to_string_lossy().into_owned());
         let none = || "No folder on this system".to_string();
@@ -540,7 +700,13 @@ impl App {
     /// Does what a row of the Preferences' page for the sources asks, a source's setting
     /// set to `value`. False for a row that is not one of them.
     pub(super) fn set_source_row(&mut self, id: &str, value: &str) -> bool {
-        if id == "sources.reveal" {
+        if id == "sources.add" {
+            self.ask(super::dialogs::Asked::AddSource);
+        } else if id == "sources.install.url" {
+            self.ask(super::dialogs::Asked::InstallSourceUrl);
+        } else if id == "sources.install.file" {
+            self.request(Request::Ask(super::Ask::SourcePlugin));
+        } else if id == "sources.reveal" {
             if let Some(folder) = self.sources_folder() {
                 // the folder is the listener's to fill: it is there from the first look
                 let _ = std::fs::create_dir_all(&folder);
@@ -550,6 +716,10 @@ impl App {
             self.sign_in(source);
         } else if let Some(source) = id.strip_prefix("source.out.") {
             self.sign_out(source);
+        } else if let Some(source) = id.strip_prefix("source.remove.") {
+            self.remove_source(source);
+        } else if let Some(source) = id.strip_prefix("source.update.") {
+            self.start_check_plugin_update(source);
         } else if id.starts_with("source.cancel.") {
             self.cancel_sign_in();
         } else if let Some(of) = id.strip_prefix(SETS) {

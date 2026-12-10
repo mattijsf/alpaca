@@ -47,6 +47,22 @@ use super::{key_label, over_place, scale, Part};
 /// `CF_UNICODETEXT`: text on the clipboard, as the system's own letters.
 const UNICODE_TEXT: u32 = 13;
 
+/// If another Alpaca instance is already running for this user, forwards `args` over a local
+/// named pipe and returns `true` so this process exits immediately.
+pub(crate) fn handoff(args: &[String]) -> bool {
+    super::windows_ipc::handoff(args)
+}
+
+/// Starts listening on the single-instance named pipe so Explorer file opens reach the running
+/// Alpaca instance.
+pub(crate) fn accept_files(opened: Box<dyn Fn() + Send>) {
+    super::windows_ipc::accept_files(opened);
+}
+
+/// The files forwarded from another Alpaca instance since the last call.
+pub(crate) fn take_opened() -> Vec<String> {
+    super::windows_ipc::take_opened()
+}
 /// A window's handle, as the system's calls take it.
 pub(crate) type Handle = isize;
 
@@ -636,4 +652,16 @@ pub(crate) fn set_clipboard(text: &str) {
         }
         CloseClipboard();
     }
+}
+/// The listener's preferred Windows UI language tag (e.g. `"nl-NL"`, `"de-DE"`).
+pub(crate) fn platform_locale() -> Option<String> {
+    use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
+    let mut buf = [0u16; 85];
+    // SAFETY: `buf` is a writable UTF-16 buffer of length `buf.len()`.
+    let len = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+    if len <= 1 {
+        return None;
+    }
+    let text = String::from_utf16_lossy(&buf[..(len as usize - 1)]);
+    (!text.is_empty()).then_some(text)
 }

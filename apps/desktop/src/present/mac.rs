@@ -348,16 +348,7 @@ pub(crate) fn let_go(main: Handle, other: Handle) {
     }
 }
 
-/// Makes a window OpenGL draws in a pixel for each point, which is what a Milkdrop preset
-/// costs least at: it fills every pixel many times over.
-pub(crate) fn plain_pixels(window: &Window) {
-    if let Some(view) = view(handle(window)) {
-        #[expect(deprecated, reason = "OpenGL on the Mac is deprecated as a whole")]
-        view.setWantsBestResolutionOpenGLSurface(false);
-    }
-}
-
-/// The size OpenGL draws at in `window`, in pixels: its points, see [`plain_pixels`].
+/// The size Milkdrop draws at in `window`, in pixels: one pixel per point.
 pub(crate) fn gl_size(window: &Window) -> (u32, u32) {
     let size = window.inner_size().to_logical::<f64>(window.scale_factor());
     (size.width.round() as u32, size.height.round() as u32)
@@ -603,10 +594,15 @@ const CORE_EVENTS: u32 = u32::from_be_bytes(*b"aevt");
 const OPEN_DOCUMENTS: u32 = u32::from_be_bytes(*b"odoc");
 const DIRECT_OBJECT: u32 = u32::from_be_bytes(*b"----");
 
+/// Single-instance handoff: `AppKit` already routes file opens to the running app.
+pub(crate) fn handoff(_args: &[String]) -> bool {
+    false
+}
+
 /// Has the system hand over the files it asks the app to open, at the start and later, and
 /// calls `opened` each time some came ([`take_opened`] gives them). To be called before the
 /// event loop runs, so that a start with files is not missed.
-pub(crate) fn accept_files(opened: Box<dyn Fn()>) {
+pub(crate) fn accept_files(opened: Box<dyn Fn() + Send>) {
     ON_OPENED.set(Some(opened));
     let target: Retained<OpenTarget> =
         unsafe { msg_send![main_thread().alloc::<OpenTarget>(), init] };
@@ -697,4 +693,11 @@ pub(crate) fn ask(picker: &Picker, _owner: Handle, done: Box<dyn FnOnce(Vec<Stri
         done(picked);
     });
     panel.beginWithCompletionHandler(&answer);
+}
+
+/// The listener's preferred macOS UI language tag (e.g. `"nl-NL"`, `"de-DE"`).
+pub(crate) fn platform_locale() -> Option<String> {
+    let key = NSString::from_str("AppleLanguages");
+    let langs = NSUserDefaults::standardUserDefaults().stringArrayForKey(&key)?;
+    langs.firstObject().map(|s| s.to_string())
 }

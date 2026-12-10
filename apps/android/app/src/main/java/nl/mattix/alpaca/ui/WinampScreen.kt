@@ -5,12 +5,18 @@ package nl.mattix.alpaca.ui
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -370,6 +376,35 @@ internal fun PlayerSurface(
                 Welcome(vm, skin)
             }
 
+            // Full-screen Media Library: outside the status bar inset so its surface extends
+            // edge-to-edge behind the status bar and gesture bar.
+            AnimatedVisibility(
+                visible = vm.state.libraryOpen && vm.listStyleStore.coreLibrary,
+                enter =
+                    slideInVertically(
+                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                        initialOffsetY = { it / 12 },
+                    ) +
+                        fadeIn(animationSpec = tween(durationMillis = 200)) +
+                        scaleIn(
+                            initialScale = 0.97f,
+                            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                        ),
+                exit =
+                    slideOutVertically(
+                        animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing),
+                        targetOffsetY = { it / 12 },
+                    ) +
+                        fadeOut(animationSpec = tween(durationMillis = 160)) +
+                        scaleOut(
+                            targetScale = 0.97f,
+                            animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing),
+                        ),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                CoreLibrary(vm, libraryAccess, Modifier.fillMaxSize())
+            }
+
             // last in the box, so on top: over the windows and outside the inset they sit in
             if (fullscreen) MilkdropSurface(vm, Modifier.fillMaxSize())
         }
@@ -533,9 +568,7 @@ private fun FloatingWindows(
                 }
 
                 WindowStore.LIBRARY -> {
-                    if (s.libraryOpen && vm.listStyleStore.coreLibrary) {
-                        CoreLibrary(vm, libraryAccess, Modifier.fillMaxSize().zIndex(z))
-                    } else if (s.libraryOpen) {
+                    if (s.libraryOpen && !vm.listStyleStore.coreLibrary) {
                         LibraryWindow(vm, skin, scale, libraryAccess, Modifier.fillMaxSize().zIndex(z))
                     }
                 }

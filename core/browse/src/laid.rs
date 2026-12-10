@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use alpaca_library::{Index, Scope, View, FILES};
 use alpaca_shelves::{side_rows, Asked};
-use alpaca_ui::browser::{Head, Pane};
+use alpaca_ui::browser::{Chip, Head, Pane};
 use alpaca_ui::icon::Icon;
 use alpaca_ui::list::Column;
 
@@ -261,16 +261,92 @@ impl Window {
         });
         let folds = folds.collect();
         self.browser.set_folds(folds);
+        // Populate compact filter chips (direct browsing) and source switcher
+        let chip_label = |place: Place| match place {
+            Place::Albums => Some("Albums"),
+            Place::Audio => Some("Music"),
+            Place::Folders => Some("Folders"),
+            Place::Genres => Some("Genres"),
+            Place::Playlists => Some("Playlists"),
+            Place::Added => Some("Recent"),
+            Place::MostPlayed => Some("Most Played"),
+            Place::LastPlayed => Some("History"),
+            Place::Unplayed => Some("Unplayed"),
+            _ => None,
+        };
+        let mut chips: Vec<Chip> = self
+            .side
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, row)| {
+                let SideRow::At(place, _) = row else {
+                    return None;
+                };
+                Some(Chip {
+                    row: idx,
+                    label: chip_label(*place)?.to_string(),
+                })
+            })
+            .collect();
+        // Put Albums first so opening the mobile library lands directly on album artwork
+        if let Some(pos) = chips.iter().position(|c| c.label == "Albums") {
+            let albums = chips.remove(pos);
+            chips.insert(0, albums);
+        }
+        let local_row = chips.first().map_or(1, |c| c.row);
+        let named_sources: Vec<Chip> = self
+            .side
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, row)| {
+                let SideRow::At(Place::Source(id), name) = row else {
+                    return None;
+                };
+                let is_phone = name.eq_ignore_ascii_case("phone")
+                    || self
+                        .sources
+                        .iter()
+                        .any(|s| s.row == *id && s.key.eq_ignore_ascii_case("phone"));
+                let label = if is_phone {
+                    "This Phone".to_string()
+                } else {
+                    name.clone()
+                };
+                Some(Chip { row: idx, label })
+            })
+            .collect();
+        // Only show the source switcher when more than one source is present;
+        // with just local music, the nav bar shows the plain Library title instead.
+        let sources = if named_sources.len() > 1 {
+            let mut all = Vec::with_capacity(named_sources.len() + 1);
+            all.push(Chip {
+                row: local_row,
+                label: "All Sources".to_string(),
+            });
+            all.extend(named_sources);
+            all
+        } else {
+            Vec::new()
+        };
+        self.browser.set_chips(chips, sources);
         let at = |place| {
             let is = |row: &SideRow| matches!(row, SideRow::At(at, ..) if *at == place);
             self.side.iter().position(is)
         };
-        let (row, kept) = match at(picked) {
+        let initial = if first && self.browser.compact() && picked == Place::Audio {
+            Place::Albums
+        } else {
+            picked
+        };
+        let (row, kept) = match at(initial) {
             Some(row) => (row, !first),
             None => (at(Place::Audio).unwrap_or(1), false),
         };
         if self.browser.list(Pane::Side).chosen() != Some(row) {
             self.browser.choose(Pane::Side, Some(row));
+        }
+        if first && initial == Place::Albums {
+            self.browser.set_panes(alpaca_ui::browser::Narrow::Tiles);
         }
         kept
     }
@@ -298,12 +374,18 @@ impl Window {
             Some((at, turned))
         });
         tracks.sorted = sorted;
-        // albums as tiles say all that the card would
+        // albums as tiles say all that the card would on desktop; on mobile the tiles leave
+        // the screen when opening an album, so keep the album info card on top
         let tiles = self.browser.list(Pane::Albums).tiles();
-        self.browser.head = self.head(index).filter(|_| !tiles);
-        self.browser.placeholder = match self.place_name() {
-            "" => "Search".to_string(),
-            name => format!("Search {name}"),
+        self.browser.head = self
+            .head(index)
+            .filter(|_| !tiles || self.browser.compact());
+        self.browser.placeholder = match self.place() {
+            Place::Source(_) => match self.place_name() {
+                "" => "Search".to_string(),
+                name => format!("Search {name}"),
+            },
+            _ => "Search library".to_string(),
         };
     }
 

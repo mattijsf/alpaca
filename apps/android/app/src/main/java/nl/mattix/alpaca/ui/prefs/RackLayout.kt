@@ -11,10 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,6 +23,8 @@ import nl.mattix.alpaca.core.model.EffectSpec
 import nl.mattix.alpaca.core.model.ParamSpec
 import nl.mattix.alpaca.core.model.RackSlot
 import nl.mattix.alpaca.core.model.UiNode
+import nl.mattix.alpaca.mobile.AlpacaChip
+import nl.mattix.alpaca.mobile.AlpacaSwitch
 import nl.mattix.alpaca.state.DspOps
 
 /**
@@ -101,7 +101,7 @@ private fun GroupCard(
                         modifier = Modifier.weight(1f),
                     )
                     if (gate != null) {
-                        Switch(
+                        AlpacaSwitch(
                             checked = on,
                             enabled = enabled,
                             onCheckedChange = { dsp.setValue(spec.id, gate.id, if (it) 1f else 0f) },
@@ -156,12 +156,12 @@ private fun Presets(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         spec.presets.forEach { preset ->
-            // a filter chip, lit while the values match the preset; the match is re-derived, so
+            // a chip, lit while the values match the preset; the match is re-derived, so
             // editing a slider unlights it
-            FilterChip(
+            AlpacaChip(
+                label = preset.name,
                 selected = RackDigest.matches(spec, slot.params, preset),
                 onClick = { dsp.apply(spec.id, preset.values) },
-                label = { Text(preset.name, maxLines = 1) },
                 modifier = Modifier.testTag("dsp.${spec.id}.preset.${preset.name.lowercase()}"),
             )
         }

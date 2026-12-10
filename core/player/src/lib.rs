@@ -32,8 +32,11 @@ pub mod decode;
 pub mod device;
 mod entry;
 mod heard;
+#[cfg(feature = "http")]
+mod http_range;
 pub mod output;
 mod playlist;
+pub mod rack;
 mod transport;
 
 pub use entry::{location_kind, Entry, LocationKind, AUDIO_TYPES, LIST_TYPES, SKIN_TYPES};
@@ -47,7 +50,7 @@ use rustfft::{Fft, FftPlanner};
 use alpaca_sources::MusicSource;
 use decode::Stream;
 use output::{Output, Shared};
-use rackkit::rack::Rack;
+use rack::Rack;
 
 /// The volume a player starts at, of 255.
 const FIRST_VOLUME: i32 = 200;
@@ -87,6 +90,9 @@ struct Next {
     stream: Option<Arc<Stream>>,
     /// Its ring while there is no output to queue it in.
     unheard: Option<rtrb::Consumer<f32>>,
+    /// Its ring until its sample rate is known and it can be queued on the same output (or
+    /// handed over on transition when its sample rate differs).
+    waiting: Option<rtrb::Consumer<f32>>,
 }
 
 /// The player.
@@ -131,10 +137,12 @@ pub struct Player {
     pub rack: Rack,
     /// Up to where the visualizer window has taken the samples heard.
     wave_cursor: usize,
-    /// The files of the playlist that are being read on a thread, as they are read.
-    reading: Option<std::sync::mpsc::Receiver<Entry>>,
+    /// The files of the playlist that are being read on background threads, as they are read.
+    reading: Vec<std::sync::mpsc::Receiver<Entry>>,
     /// Set when entries that were not read were, until it is asked.
     filled: bool,
+    /// Moves whenever `playlist` or an entry's shown title or length changes.
+    playlist_version: u64,
 }
 
 impl Player {
@@ -179,9 +187,20 @@ impl Player {
             open: None,
             rack: Rack::default(),
             wave_cursor: 0,
-            reading: None,
+            reading: Vec::new(),
             filled: false,
+            playlist_version: 0,
         }
+    }
+
+    /// A number that moves whenever the playlist or any entry's title or length changes, so
+    /// the skin engine reads the playlist once per change instead of on every tick.
+    pub fn playlist_version(&self) -> u64 {
+        self.playlist_version
+    }
+
+    pub(crate) fn playlist_changed(&mut self) {
+        self.playlist_version = self.playlist_version.wrapping_add(1);
     }
 }
 

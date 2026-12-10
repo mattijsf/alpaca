@@ -792,9 +792,8 @@ fn finger(browser: &mut Browser, at: (i32, i32), to: (i32, i32)) -> Outcome {
 fn phone_row(browser: &Browser, row: i32) -> (i32, i32) {
     let pane = browser.front();
     let at = browser.rect(pane);
-    let head = if pane == Pane::Side { 0 } else { HEAD_H };
     let high = browser.list(pane).row_height();
-    (at.left + 20, at.top + head + row * high + high / 2)
+    (at.left + 20, at.top + 6 + row * high + high / 2)
 }
 
 #[test]
@@ -835,7 +834,7 @@ fn on_a_phone_one_list_shows_at_a_time_and_a_tap_goes_on_to_the_next() {
     let at = phone_row(&browser, 0);
     assert_eq!(finger(&mut browser, at, at), Outcome::Picked(Pane::Albums));
     assert_eq!(browser.front(), Pane::Tracks);
-    // a tap on a track plays from it
+    // a tap on a track starts playback from it
     let at = phone_row(&browser, 3);
     assert_eq!(finger(&mut browser, at, at), Outcome::Start);
     assert_eq!(
@@ -843,9 +842,9 @@ fn on_a_phone_one_list_shows_at_a_time_and_a_tap_goes_on_to_the_next() {
         (Pane::Tracks, Some(3))
     );
 
-    // Back goes one list back, and from the places closes
+    // Back goes one list back, and from the places closes on key("back")
     let mut fonts = UiFonts::new(None, None);
-    let back = (8 + 20, 56 / 2);
+    let back = (16 - 6 + 20, 56 / 2);
     assert_eq!(browser.spot(back.0, back.1), Some(Spot::Back));
     browser.press(&mut fonts, back.0, back.1, 1.0);
     assert_eq!(browser.release(back.0, back.1, false), Outcome::Changed);
@@ -853,12 +852,106 @@ fn on_a_phone_one_list_shows_at_a_time_and_a_tap_goes_on_to_the_next() {
     assert_eq!(browser.key("back"), Outcome::Changed);
     assert_eq!(browser.key("back"), Outcome::Changed);
     assert_eq!(browser.front(), Pane::Side);
-    assert_eq!(
-        browser.spot(back.0, back.1),
-        Some(Spot::Field),
-        "no Back at the places: the field is there"
-    );
+    assert_eq!(browser.spot(back.0, back.1), None);
     assert_eq!(browser.key("back"), Outcome::Close);
+}
+
+#[test]
+fn on_a_phone_back_slides_and_close_closes_from_any_list() {
+    let mut browser = phone();
+    let mut fonts = UiFonts::new(None, None);
+    let at = phone_row(&browser, 1);
+    assert_eq!(finger(&mut browser, at, at), Outcome::Picked(Pane::Side));
+    assert!(browser.moving(), "moving forward starts a slide transition");
+    browser.animate(Instant::now() + Duration::from_millis(250));
+    assert!(!browser.moving(), "slide transition finishes");
+
+    assert_eq!(browser.key("back"), Outcome::Changed);
+    assert_eq!(browser.front(), Pane::Side);
+    assert!(browser.moving(), "back starts a slide transition");
+    browser.animate(Instant::now() + Duration::from_millis(250));
+    assert!(!browser.moving(), "slide transition finishes");
+
+    // Close button in the top-right nav bar closes from any pane
+    let close = (400 - 16 - 18, 56 / 2);
+    assert_eq!(browser.spot(close.0, close.1), Some(Spot::Close));
+    browser.press(&mut fonts, close.0, close.1, 1.0);
+    assert_eq!(browser.release(close.0, close.1, false), Outcome::Close);
+}
+
+#[test]
+fn on_a_phone_the_search_caret_blinks_only_while_keyboard_is_active() {
+    let mut browser = phone();
+    assert!(!browser.blinking(), "caret is off before keyboard opens");
+    let now = Instant::now();
+    assert!(!browser.animate(now + Duration::from_millis(600)));
+
+    browser.set_searching(true);
+    assert!(browser.blinking(), "caret blinks while accepting input");
+    assert!(
+        browser.animate(now + Duration::from_millis(600)),
+        "caret toggles off after half a blink period"
+    );
+    assert!(
+        browser.animate(now + Duration::from_millis(1200)),
+        "caret toggles back on after a full blink period"
+    );
+
+    browser.set_searching(false);
+    assert!(!browser.blinking(), "caret stops when keyboard closes");
+    assert!(!browser.animate(now + Duration::from_millis(1800)));
+}
+
+#[test]
+fn on_a_phone_each_track_has_an_overflow_menu_to_play_or_enqueue_it() {
+    let mut browser = phone_tracks();
+    let mut fonts = UiFonts::new(None, None);
+    let rect = browser.rect(Pane::Tracks);
+    let high = browser.list(Pane::Tracks).row_height();
+    let more = (rect.right() - 16, rect.top + 6 + 3 * high + high / 2);
+    assert_eq!(
+        browser.spot(more.0, more.1),
+        Some(Spot::In(Pane::Tracks, Hit::More(3)))
+    );
+    // Tapping the per-track overflow opens the track menu without starting playback
+    assert_eq!(finger(&mut browser, more, more), Outcome::Changed);
+    // Enqueue (row 1 of the track menu) picks row 3 and emits Outcome::Enqueue
+    let enqueue_y = more.1 + 23;
+    let menu_x = rect.right() - 90;
+    assert_eq!(browser.spot(menu_x, enqueue_y), Some(Spot::MenuItem(1)));
+    browser.press(&mut fonts, menu_x, enqueue_y, 1.0);
+    assert_eq!(browser.release(menu_x, enqueue_y, false), Outcome::Enqueue);
+    assert_eq!(browser.list(Pane::Tracks).chosen(), Some(3));
+}
+
+#[test]
+fn on_a_phone_long_press_back_goes_straight_to_root_and_playing_viz_animates() {
+    let mut browser = phone();
+    let mut fonts = UiFonts::new(None, None);
+    // Drill down to Tracks: Side -> Artists -> Albums -> Tracks
+    for _ in 0..3 {
+        let at = phone_row(&browser, 1);
+        finger(&mut browser, at, at);
+    }
+    assert_eq!(browser.front(), Pane::Tracks);
+    browser.animate(Instant::now() + Duration::from_millis(250));
+    assert!(!browser.moving());
+
+    // Playing viz animates only while actively playing with a marked track
+    browser.list_mut(Pane::Tracks).mark(&[2]);
+    browser.set_playing_active(true);
+    assert!(browser.moving());
+    assert!(browser.animate(Instant::now() + Duration::from_millis(50)));
+    browser.set_playing_active(false);
+    assert!(!browser.moving());
+
+    // Long-press Back (450 ms) jumps straight from Tracks to root (Side)
+    let back = (16 - 6 + 20, 56 / 2);
+    let now = Instant::now();
+    browser.touch_down(&mut fonts, (back.0 as f32, back.1 as f32), 1.0, now);
+    assert!(browser.moving(), "holding Back waits for long press");
+    assert!(browser.animate(now + Duration::from_millis(500)));
+    assert_eq!(browser.front(), Pane::Side);
 }
 
 #[test]
@@ -962,7 +1055,7 @@ fn on_a_phone_a_finger_takes_the_rows_along_by_part_of_a_row() {
     assert!(!browser.moving());
     assert_eq!(browser.list(Pane::Tracks).chosen(), None);
     // a tap a quarter row down is on the second row, half of which went up out of sight
-    let top = browser.rect(Pane::Tracks).top as f32;
+    let top = (browser.rect(Pane::Tracks).top + 6) as f32;
     browser.touch_down(&mut fonts, (x, top + 0.25 * high), 1.0, now);
     let tapped = browser.touch_up((x, top + 0.25 * high), now);
     assert_eq!(tapped, Outcome::Start);
@@ -1065,7 +1158,7 @@ fn on_a_phone_a_finger_drags_a_list_along_and_a_tap_is_no_drag() {
     let from = phone_row(&browser, 1);
     finger(&mut browser, from, (from.0, from.1 + 10 * high));
     assert_eq!(browser.list(Pane::Tracks).shown(height).0, 0);
-    // a finger that moves less than a little taps
+    // a finger that moves less than a little taps to start playback
     let at = phone_row(&browser, 2);
     assert_eq!(
         finger(&mut browser, at, (at.0 + 3, at.1 - 4)),
@@ -1078,27 +1171,126 @@ fn on_a_phone_a_finger_drags_a_list_along_and_a_tap_is_no_drag() {
 fn on_a_phone_the_field_asks_for_the_keyboard_and_the_buttons_share_the_bottom() {
     let mut browser = phone();
     let mut fonts = UiFonts::new(None, None);
-    let field = (200, 56 / 2);
+    // Search bar is collapsed until the top-right search button is tapped
+    let search = (400 - 16 - 36 - 8 - 36 - 8 - 18, 56 / 2);
+    assert_eq!(browser.spot(search.0, search.1), Some(Spot::SearchToggle));
+    browser.press(&mut fonts, search.0, search.1, 1.0);
+    assert_eq!(browser.release(search.0, search.1, false), Outcome::Write);
+    let field = (200, 56 + 2 + 20);
     assert_eq!(browser.spot(field.0, field.1), Some(Spot::Field));
     browser.press(&mut fonts, field.0, field.1, 1.0);
     assert_eq!(browser.release(field.0, field.1, false), Outcome::Write);
-    // Enqueue and Play, side by side along the bottom, and the one the place offers too
-    let bottom = 760 - 30;
-    assert_eq!(browser.spot(100, bottom), Some(Spot::Enqueue));
-    assert_eq!(browser.spot(300, bottom), Some(Spot::Play));
+    // ClearSearch button appears when text is typed and clears the query on tap
+    assert_eq!(browser.typed("blue"), Outcome::Typed);
+    let clear = (400 - 16 - 20, 56 + 2 + 20);
+    assert_eq!(browser.spot(clear.0, clear.1), Some(Spot::ClearSearch));
+    browser.press(&mut fonts, clear.0, clear.1, 1.0);
+    assert_eq!(browser.release(clear.0, clear.1, false), Outcome::Typed);
+    assert_eq!(browser.field.text(), "");
+    // Overflow (⋮) menu in the top nav bar offers Play All, Enqueue All, and optional Extra
+    let overflow = (400 - 16 - 36 - 8 - 18, 56 / 2);
+    assert_eq!(browser.spot(overflow.0, overflow.1), Some(Spot::Overflow));
+    browser.press(&mut fonts, overflow.0, overflow.1, 1.0);
+    assert_eq!(
+        browser.release(overflow.0, overflow.1, false),
+        Outcome::Changed
+    );
+    let item0 = (400 - 16 - 90, 56 + 6 + 23);
+    let item1 = (400 - 16 - 90, 56 + 6 + 46 + 23);
+    assert_eq!(browser.spot(item0.0, item0.1), Some(Spot::MenuItem(0)));
+    assert_eq!(browser.spot(item1.0, item1.1), Some(Spot::MenuItem(1)));
+    browser.press(&mut fonts, item0.0, item0.1, 1.0);
+    assert_eq!(browser.release(item0.0, item0.1, false), Outcome::Play);
+    // Extra item appears in the overflow menu when offered
     browser.extra = Some("Refresh".into());
-    assert_eq!(browser.spot(60, bottom), Some(Spot::Extra));
-    assert_eq!(browser.spot(200, bottom), Some(Spot::Enqueue));
-    assert_eq!(browser.spot(340, bottom), Some(Spot::Play));
-    browser.press(&mut fonts, 340, bottom, 1.0);
-    assert_eq!(browser.release(340, bottom, false), Outcome::Play);
-    // no title to drag it by, no corner to size it by, no close button
-    assert_eq!(browser.spot(396, 750), None);
+    browser.press(&mut fonts, overflow.0, overflow.1, 1.0);
+    assert_eq!(
+        browser.release(overflow.0, overflow.1, false),
+        Outcome::Changed
+    );
+    let item2 = (400 - 16 - 90, 56 + 6 + 2 * 46 + 23);
+    assert_eq!(browser.spot(item2.0, item2.1), Some(Spot::MenuItem(2)));
+    browser.press(&mut fonts, item2.0, item2.1, 1.0);
+    assert_eq!(browser.release(item2.0, item2.1, false), Outcome::Extra);
+    // no title to drag it by, no corner to size it by
+    assert_eq!(browser.edge(396, 750), None);
     assert_eq!(browser.spot(396, 4), None);
     // a desktop again: its least size, and the mouse picks as it presses
     browser.set_compact(false);
     assert!(!browser.compact());
     assert_eq!(browser.list(Pane::Tracks).row_height(), ROW_H);
+}
+
+#[test]
+fn on_a_phone_filter_chips_and_source_switcher_drive_navigation() {
+    use alpaca_ui::browser::{Chip, Head};
+    let mut browser = phone();
+    let mut fonts = UiFonts::new(None, None);
+    browser.set_chips(
+        vec![
+            Chip {
+                row: 0,
+                label: "Albums".into(),
+            },
+            Chip {
+                row: 1,
+                label: "Music".into(),
+            },
+        ],
+        vec![
+            Chip {
+                row: 0,
+                label: "This Phone".into(),
+            },
+            Chip {
+                row: 2,
+                label: "Cloud".into(),
+            },
+        ],
+    );
+    browser.list_mut(Pane::Side).choose(Some(0), 600);
+    browser.set_panes(Narrow::Tiles);
+    // Top-left source switcher opens the sources dropdown
+    let source = (50, 54 / 2);
+    assert_eq!(browser.spot(source.0, source.1), Some(Spot::Source));
+    browser.press(&mut fonts, source.0, source.1, 1.0);
+    assert_eq!(browser.release(source.0, source.1, false), Outcome::Changed);
+    let item1 = (80, 54 + 6 + 46 + 23);
+    assert_eq!(browser.spot(item1.0, item1.1), Some(Spot::MenuItem(1)));
+    browser.press(&mut fonts, item1.0, item1.1, 1.0);
+    assert_eq!(
+        browser.release(item1.0, item1.1, false),
+        Outcome::Picked(Pane::Side)
+    );
+    assert_eq!(browser.list(Pane::Side).chosen(), Some(2));
+    // Tapping a filter chip selects its side row
+    let chip1_x = (16..380)
+        .find(|&x| browser.spot(x, 54 + 18) == Some(Spot::Chip(1)))
+        .expect("chip 1 hit rect");
+    browser.press(&mut fonts, chip1_x, 54 + 18, 1.0);
+    assert_eq!(
+        browser.release(chip1_x, 54 + 18, false),
+        Outcome::Picked(Pane::Side)
+    );
+    assert_eq!(browser.list(Pane::Side).chosen(), Some(1));
+    // Editorial album header exposes Play and + Queue pills
+    browser.show(Pane::Tracks);
+    browser.head = Some(Head {
+        title: "Album".into(),
+        detail: "Artist · 1991".into(),
+        pictured: true,
+    });
+    let pill_y = 54 + 12 + 54 + 15;
+    let play_x = (100..300)
+        .find(|&x| browser.spot(x, pill_y) == Some(Spot::Play))
+        .expect("Play pill");
+    let queue_x = (100..380)
+        .find(|&x| browser.spot(x, pill_y) == Some(Spot::Enqueue))
+        .expect("Queue pill");
+    browser.press(&mut fonts, play_x, pill_y, 1.0);
+    assert_eq!(browser.release(play_x, pill_y, false), Outcome::Play);
+    browser.press(&mut fonts, queue_x, pill_y, 1.0);
+    assert_eq!(browser.release(queue_x, pill_y, false), Outcome::Enqueue);
 }
 
 #[test]

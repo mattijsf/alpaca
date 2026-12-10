@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use crate::decode::Stream;
 use crate::device::{Device, Open};
-use rackkit::rack::RackVoice;
+use crate::rack::RackVoice;
 
 /// The equalizer's bands, as Winamp has them, in Hz.
 pub const EQ_BANDS: [f32; 10] = [
@@ -46,43 +46,49 @@ impl AtomicF32 {
     }
 }
 
-/// The last samples heard, both channels mixed, for the visualizer. The audio thread writes,
-/// the main thread reads; a read that overlaps a write gets a sample or two out of place,
-/// which a spectrum does not show.
+/// The last stereo frames heard before volume/balance, for the visualizer. The audio thread
+/// writes, readers on any thread read; a read that overlaps a write gets a sample or two out of
+/// place, which a spectrum or Milkdrop does not show.
 pub struct Tap {
-    samples: Box<[AtomicU32]>,
+    left: Box<[AtomicU32]>,
+    right: Box<[AtomicU32]>,
     at: AtomicUsize,
 }
 
 impl Tap {
     fn new() -> Self {
         Tap {
-            samples: (0..TAP_SAMPLES).map(|_| AtomicU32::new(0)).collect(),
+            left: (0..TAP_SAMPLES).map(|_| AtomicU32::new(0)).collect(),
+            right: (0..TAP_SAMPLES).map(|_| AtomicU32::new(0)).collect(),
             at: AtomicUsize::new(0),
         }
     }
 
     #[inline]
-    fn push(&self, at: &mut usize, v: f32) {
-        self.samples[*at % TAP_SAMPLES].store(v.to_bits(), Ordering::Relaxed);
+    fn push(&self, at: &mut usize, l: f32, r: f32) {
+        let idx = *at % TAP_SAMPLES;
+        self.left[idx].store(l.to_bits(), Ordering::Relaxed);
+        self.right[idx].store(r.to_bits(), Ordering::Relaxed);
         *at = at.wrapping_add(1);
     }
 
-    /// The last `n` samples, oldest first.
+    /// The last `n` mono-mixed samples, oldest first.
     pub fn last(&self, n: usize) -> Vec<f32> {
         let n = n.min(TAP_SAMPLES);
         let end = self.at.load(Ordering::Relaxed);
         (0..n)
             .map(|i| {
                 let at = end.wrapping_sub(n).wrapping_add(i) % TAP_SAMPLES;
-                f32::from_bits(self.samples[at].load(Ordering::Relaxed))
+                let l = f32::from_bits(self.left[at].load(Ordering::Relaxed));
+                let r = f32::from_bits(self.right[at].load(Ordering::Relaxed));
+                f32::midpoint(l, r)
             })
             .collect()
     }
 
-    /// The samples heard since `cursor` was last here, oldest first, at most `max` of them (the
-    /// newest when there were more); `cursor` moves on to now. For a visualizer that wants
-    /// every sample once.
+    /// The mono-mixed samples heard since `cursor` was last here, oldest first, at most `max` of
+    /// them (the newest when there were more); `cursor` moves on to now. For a visualizer that
+    /// wants every sample once.
     pub fn since(&self, cursor: &mut usize, max: usize) -> Vec<f32> {
         let end = self.at.load(Ordering::Relaxed);
         let fresh = end.wrapping_sub(*cursor).min(TAP_SAMPLES).min(max);
@@ -90,15 +96,36 @@ impl Tap {
         (0..fresh)
             .map(|i| {
                 let at = end.wrapping_sub(fresh).wrapping_add(i) % TAP_SAMPLES;
-                f32::from_bits(self.samples[at].load(Ordering::Relaxed))
+                let l = f32::from_bits(self.left[at].load(Ordering::Relaxed));
+                let r = f32::from_bits(self.right[at].load(Ordering::Relaxed));
+                f32::midpoint(l, r)
             })
             .collect()
     }
 
+    /// Copies interleaved pre-volume stereo samples (`[L, R, L, R, ...]`) heard since `cursor`
+    /// into `out`, returning the number of `f32` values written (always even).
+    pub fn since_stereo(&self, cursor: &mut usize, out: &mut [f32]) -> usize {
+        let max_frames = out.len() / 2;
+        if max_frames == 0 {
+            return 0;
+        }
+        let end = self.at.load(Ordering::Relaxed);
+        let fresh = end.wrapping_sub(*cursor).min(TAP_SAMPLES).min(max_frames);
+        *cursor = end;
+        for i in 0..fresh {
+            let at = end.wrapping_sub(fresh).wrapping_add(i) % TAP_SAMPLES;
+            out[i * 2] = f32::from_bits(self.left[at].load(Ordering::Relaxed));
+            out[i * 2 + 1] = f32::from_bits(self.right[at].load(Ordering::Relaxed));
+        }
+        fresh * 2
+    }
+
     /// Forgets what was heard.
     pub fn clear(&self) {
-        for s in &self.samples {
-            s.store(0, Ordering::Relaxed);
+        for (l, r) in self.left.iter().zip(&self.right) {
+            l.store(0, Ordering::Relaxed);
+            r.store(0, Ordering::Relaxed);
         }
     }
 }
@@ -363,7 +390,7 @@ impl Voice {
         let (mut peak_left, mut peak_right) = (0f32, 0f32);
         let mut at = self.tap_at;
         for frame in heard.chunks_exact(2) {
-            shared.tap.push(&mut at, f32::midpoint(frame[0], frame[1]));
+            shared.tap.push(&mut at, frame[0], frame[1]);
             peak_left = peak_left.max(frame[0].abs());
             peak_right = peak_right.max(frame[1].abs());
         }

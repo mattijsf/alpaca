@@ -9,11 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +23,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaDialogCard
+import nl.mattix.alpaca.mobile.AlpacaSecondaryButton
+import nl.mattix.alpaca.mobile.AlpacaTokens
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.SkinEntry
+import nl.mattix.alpaca.ui.menu.AmpDialog
 
 /**
  * A row that names a chosen skin and opens the list to choose from: Default, which is the
@@ -56,10 +58,16 @@ internal fun SkinPickRow(
         onClick = { choosing = true },
     )
     if (!choosing) return
-    AlertDialog(
-        onDismissRequest = { choosing = false },
-        title = { Text(heading) },
-        text = {
+    AmpDialog(onDismiss = { choosing = false }) {
+        AlpacaDialogCard(
+            title = heading,
+            actions = {
+                AlpacaSecondaryButton(
+                    text = stringResource(R.string.prefs_skin_close),
+                    onClick = { choosing = false },
+                )
+            },
+        ) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 SkinChoice(default, selected = worn == null, tag = "$tag.default") {
                     onPick(null)
@@ -72,9 +80,8 @@ internal fun SkinPickRow(
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { choosing = false }) { Text(stringResource(R.string.prefs_skin_close)) } },
-    )
+        }
+    }
 }
 
 /**
@@ -88,6 +95,7 @@ private fun SkinChoice(
     tag: String,
     onPick: () -> Unit,
 ) {
+    val palette = LocalAlpacaPalette.current
     Row(
         Modifier
             .fillMaxWidth()
@@ -97,6 +105,11 @@ private fun SkinChoice(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = selected, onClick = null)
-        Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 8.dp))
+        Text(
+            name,
+            color = palette.text,
+            fontSize = AlpacaTokens.Type.rowTitle,
+            modifier = Modifier.padding(start = 8.dp),
+        )
     }
 }

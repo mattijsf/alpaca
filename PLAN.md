@@ -283,10 +283,70 @@ they come back in this order (What to do next has it too):
     to pick and a switch to play softly. Seen on the Mac in the shell with `tones`. Not
     yet: a number in a range, text the listener types; a setting that changes what a
     source lists shows in the library after the next scan, not at once.
-  - [ ] Open: a source that stays running (a program per question means a new session
-    with a service for every question and every track), Add Source… that unpacks a
-    downloaded source into the folder, the App Store's sandbox (ExtensionKit there,
-    `spikes/`), and the version check.
+  - [x] A source that stays running (2026-12-03): a plugin, asked in frames (see the log).
+  - [x] Built-in sources and HTTP stream playback with seeking (2026-12-03): Subsonic is
+    built into the player through `alpaca-sources-builtin` (named only in the root
+    `Cargo.toml`, so player code stays party-agnostic). Built-in sources stay hidden until
+    added through Preferences > Sources > Add Source…, sign in through a player-drawn form
+    dialog with masked secrets, keep credentials in a user-only file under `Source Data/`,
+    and hand over HTTP stream addresses that the player decodes over `ureq` + Symphonia
+    with HTTP `Range` seeking (or server-side `timeOffset` / `StartTimeTicks` when
+    transcoding). Verified on the Mac with `--dump` and against live Navidrome 0.65.0 and
+    Jellyfin 12.4.0 containers in Docker (44.1 kHz FLAC, 48 kHz FLAC, 192 kbps MP3,
+    seeking, cover art, playlists, folders, genres, and 128 kbps transcoding).
+  - [x] Jellyfin built into the desktop player (2026-12-03): `alpaca-source-jellyfin`
+    added in `alpaca-sources` (`fcb9e53`) and enabled in `Cargo.toml` alongside Subsonic
+    (`features = ["subsonic", "jellyfin"]`), with zero service names in `.rs` files. Uses
+    `MediaBrowser` token authentication (`Users/AuthenticateByName`, `Sessions/Logout`,
+    token stored with `0600` permissions on Unix, password never written to disk),
+    server-paged library queries, cover art with album fallback, and `Sound::Stream`
+    direct play and MP3 transcoding with `StartTimeTicks`. Verified with `--dump` and
+    end-to-end against a live Jellyfin 12.4.0 Docker container.
+  - [x] Plex built into the desktop player (2026-12-03): `alpaca-source-plex` added in
+    `alpaca-sources` (`ee6dac2`) and enabled in `Cargo.toml` alongside Subsonic and
+    Jellyfin (`features = ["subsonic", "jellyfin", "plex"]`), with zero service names in
+    `.rs` files. Uses plex.tv PIN linking (`Step::Open("https://plex.tv/link")` +
+    `Step::Say` code), server & music library discovery (local-first probing with plain
+    HTTP fallback for `plex.direct`, switchable in Preferences), `DELETE /api/v2/users/signout`
+    on sign-out, `0600` token storage, server-paged library queries, cover art, and
+    `Sound::Stream` direct play and MP3 transcoding with `offset` seeking. Verified with
+    recorded-response tests, conformance, and `--dump` on the Mac (not run against a live
+    plex.tv account).
+  - [x] Rust music source plugin template (2026-12-03): `alpaca-source-template` added
+    under `template/` in `alpaca-sources` (`#4`, `0b05265`), with a working `MusicSource`
+    implementation, `alpaca_sources::plugin::serve` binary entry point, `source.txt`,
+    `README.md`, and conformance tests covering both direct calls and compiled-binary
+    discovery via `alpaca_sources::find`.
+  - [x] Installing desktop plugins by GitHub address or archive file (2026-12-04):
+    Preferences > Sources now offers **Install from GitHub…** (accepts `owner/repo`,
+    `https://github.com/owner/repo`, or a release `.zip` URL; picks the archive for the
+    current OS and CPU architecture; verifies the published SHA-256 digest before
+    unpacking; records `origin.txt` and offers **Check for Update**), **Install from
+    File…** (prompts for a `.zip` archive, shows where it comes from and that a plugin
+    runs as a program on this computer before unpacking without carrying quarantine
+    flags), and **Remove** for installed plugins. Unpacking validates `source.txt` (and
+    its contract major version), blocks zip-slip paths and symlinks, and sets execute
+    permissions on Unix (`core/app/src/install.rs`).
+  - [x] App version check (2026-12-04): Preferences > About offers **Check for
+    Updates**, which fetches `https://alpaca.fm/update.json` off the main thread
+    (bounded to 16 KiB, matching Android's `SourceUpdates` schema: `version` +
+    `https://` `page`), compares versions numerically, and shows **Download Update…**
+    (opening the page in the browser; no automatic install) when a newer release exists
+    (`core/app/src/update.rs`).
+  - [x] Built-in Rust music sources on Android (`core/android` JNI + `:core:shared`,
+    2026-12-04): `core/android/src/sources.rs` exposes `alpaca-sources-builtin` (the same
+    built-in sources enabled in root `Cargo.toml`, with zero service names in `.rs` or
+    `.kt` files) via `SourcesNative` and `SourceAuthNative`, wrapped in
+    `apps/android/core/shared` (`BuiltinSources`, `BuiltinSource`, `SignInCancellation`).
+    Builds for `arm64-v8a`, `x86_64`, and host JVM test fixtures; verified with JVM unit
+    tests against the compiled native library. Wired into `apps/android/app` and
+    `:backend:media3` (`BuiltinSourceRegistry`, `BuiltinExtraSource`, `BuiltinBrowseSource`,
+    `BuiltinSourcePage`, `SourcesPrefs` add-builtin dialog, and `streamMedia3Backend` with
+    per-track HTTP stream & header resolution): built-in sources stay hidden until added in
+    Preferences > Music sources, support form and browser/code sign-in, settings, library
+    browsing, and Media3 playback with EQ/balance/DSP/visualizer tap. Not yet tested live on
+    a phone against a server.
+  - [ ] Open: the App Store's sandbox (ExtensionKit there, `spikes/`).
 - [ ] 9. The Media Library: every song the listener has, and later what the sources have,
   by artist, album, genre and folder, searched as one types, played or enqueued from
   there, for hundreds of thousands of tracks. Decided with the owner on 2026-11-30: an
@@ -632,8 +692,9 @@ they come back in this order (What to do next has it too):
     now), and 1 to 8 ms for the artists and the albums; every album 17 and 27 ms.
     The first listing is the cost to look at next: the window could show what the index
     has while it is listed, as the desktop's does. Still Kotlin: what is kept of a source behind a server (`LibraryIndex`), all
-    the sources as one (`AllLibrary`), the plays (`PlayLog`), and the phone's folders,
-    which come from its media index since the shared index files folders for files only.
+    the sources as one (`AllLibrary`), and the plays (`PlayLog`). Catalog tracks now also
+    file their folder (`Read::folder`, 2026-12-04), so the shared index and the core-drawn
+    Media Library populate the Folders place on Android without a schema version bump.
 
 - [x] One repository for every app, named Alpaca (formerly Andamp): the core in `core/`, what
   every app brings in `core/resources/`, the Mac's app in `apps/mac/`, the Android app in
@@ -709,14 +770,15 @@ they come back in this order (What to do next has it too):
   too short to see, as a tap on a trackpad, still shows the button pressed for a moment. On
   the Mac the skin's windows are one group around the main one, which Mission Control shows
   as one, and the app has Alpaca's icon.
-- [x] A kept playlist comes back at the start without its files being opened (2026-12-02).
+- [x] A kept playlist comes back at the start without its files being opened (2026-12-02),
+  and songs, folders and playlist files added by hand (open, drop, Add Files/Folder,
+  playlist files, and the Media Library) are read off the main thread too (2026-12-03).
   The settings keep each file's title and length beside the list (`songs.shown`), as
-  Winamp's list keeps them; a file is read when it plays, on the decoder's thread, or when
-  its file info is asked. A list kept before that is read on a thread after the start. A
-  file no longer there stays in the list, as in Winamp, and is passed over when its turn
-  comes. Before, every file was opened on the main thread at the start: one in a folder
-  the system guards held the start until the system's question was answered, and a long
-  list made the start slow.
+  Winamp's list keeps them; a file is read on the background reader (`alpaca-read`), when
+  it plays on the decoder's thread, or when its file info is asked. Overlapping drops keep
+  all background batches alive, and playing from the Media Library uses the title, artist
+  and length SQLite already holds without opening the files on the main thread. A file no
+  longer there stays in a kept list, as in Winamp, and is passed over when its turn comes.
 - [x] The Mac's shell tells the app where its screens are, and again when one comes, goes or
   changes (`alpaca_app_set_screens`).
 - [ ] A shell for Windows and Linux (`apps/desktop`, Rust, on `alpaca_core::app::App` as a
@@ -886,23 +948,31 @@ they come back in this order (What to do next has it too):
 
 ### What to do next, in this order
 
-0. What the Swift shell did and the desktop shell does not, in the order at the top of
-   Status.
-1. Looked at, by the owner on 2026-11-24, with the build of that day: dragging, docking and
-   snapping feel right; a click on a clear corner of a shaped window reaches what is under it;
-   it sounds right, and the equalizer and an effect do what they should; the Effects and
-   Visualizer windows are fine as plain Mac windows, so Milkdrop in a skin's own window can
-   wait.
-2. What the engine could offer, since the rest of the cost is its own: a tick that says what
-   changed without building the draw lists; the playlist as something that says when it
-   changed (it is asked for whole, several times a tick).
-3. Milkdrop's cost further: the
-   rest is projectM's arithmetic and the system's OpenGL, which a shell cannot reach. What
-   was tried and is not worth it is in the log, ANGLE included. The coarser warp mesh is a
-   choice in Preferences. Left: a Metal renderer for projectM, which is a port of its own.
-4. Step 7, the App Store: the sandbox (files by bookmark, the network for radio), signing.
+As of 2026-12-03:
+
+1. Music sources on every system, by the cross-platform sources design (decided with the
+   owner on 2026-12-03): the contract in the `alpaca-sources` repository (step 1, done),
+   a desktop plugin that stays running (step 2, done), Librespot as a plugin on every
+   desktop (step 3, merged; the owner's sign-in and playback in the Windows VM and the
+   Linux container are not checked yet), Subsonic, Jellyfin and Plex built into the
+   player on the desktop and the Rust plugin template in `alpaca-sources` (done), and
+   Android (step 5: built-in Rust sources bridged and wired into Preferences, library
+   browsing, and Media3 HTTP stream playback; live device test against a server still to
+   do). A service's name goes in one build file only; the player stays party agnostic.
+2. The library the core draws on the phones: Folders on Android now populated through
+   `Read::folder` (2026-12-04); covers still to verify with real music on the Pixel, then
+   iOS on the same crates.
+3. What the engine could offer, since the rest of the cost is its own: done (2026-12-04) —
+   `alpaca-player` + `SkinPlayer` now expose `playlist_version()` so `walkit` caches the
+   playlist per change instead of reading it whole on every tick, and `alpaca-skin`
+   (`Skin::step`) now uses `walkit`'s `changed_windows()` / `draw_changed_windows()` to skip
+   unchanged windows.
+4. Milkdrop's cost further: the rest is projectM's arithmetic and the system's OpenGL,
+   which a shell cannot reach. What was tried and is not worth it is in the log, ANGLE
+   included. Left: a Metal renderer for projectM, which is a port of its own.
+5. Step 7, the App Store: the sandbox (files by bookmark, the network for radio), signing.
    The plug-in folder and the settings are already under the app's own names.
-5. AVS.
+6. AVS.
 
 What comes with the app: walkit-classic (the skin shown first, and the one under every
 classic skin) and walkit-modern, walkit's example skins; Alpaca's own element set under modern
@@ -910,6 +980,550 @@ skins (`core/resources/wasabi`, from Alpaca's `defaultset`); the stand-in fonts,
 where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
+
+- 2026-12-10, unified `main` with `origin/main` (`#311`–`#368`), docked-cluster desktop parity
+  (macOS/Windows/Linux), and the DSP migration from `core/dsp` to `rackkit` (with new
+  `pitch_shifter.lua`, `tremolo.lua`, and `vinyl.lua` plug-ins, updated `karaoke.lua` and
+  `reverb.lua`, logarithmic slider taper, and `test-release` test profile). Preserved the
+  stereo-linked `-1 dBFS` output peak limiter, live peak telemetry, signal-chain reordering, and
+  batch parameter updates over `rackkit` in `alpaca_player::rack` for both desktop and mobile.
+
+- 2026-12-08, shipped desktop polish across macOS, Windows, and Linux: fixed multi-monitor DPI
+  scale switching in `apps/desktop/src/shell.rs` and `core/app/src/panels.rs` (`sync_scale` on
+  `ScaleFactorChanged` and cross-monitor `Moved` events, refreshing display bounds and redrawing
+  open panels/dialogs at the new resolution); added real bold font lookup across macOS (`SF Pro` /
+  `Arial Bold`), Windows (`Segoe UI Semibold`/`Bold`), and Linux (`Inter`/`Noto`/`Ubuntu`/
+  `Cantarell`/`DejaVu`/`Liberation`), plus on-demand system CJK fallback fonts for `zh-CN` in
+  `core/app/src/ui_fonts.rs` (zero memory impact on Latin locales); added Linux single-instance
+  Unix socket file forwarding (`apps/desktop/src/present/other/ipc.rs`), expanded
+  `apps/desktop/linux/alpaca.desktop` MIME types, and added per-user Linux `install.sh` /
+  `uninstall.sh` XDG installer bundled by `tools/package.sh linux`; and added macOS Hardened
+  Runtime entitlements (`apps/mac/Entitlements.plist`), Developer ID signing in
+  `tools/bundle-mac.sh`, `.dmg` + optional notarization packaging in `tools/package.sh macos`, and
+  `.m3u`/`.pls`/`.milk`/`.lua` + 5-locale declarations in `apps/mac/Info.plist`.
+
+- 2026-12-07, shipped M6 unified localization across all 4 platforms (`en`, `de`, `fr`, `nl`,
+  `zh-CN`): created `design/strings/{en,de,fr,nl,zh-CN}.json` (331 keys) as the single source of
+  truth alongside `design/tokens.json`, added `tools/check-locales.py` (`--check` wired into
+  `tools/gate.sh`, `--sync` generating `mobile/shared-ui/.../AlpacaStrings.kt`), and filled the 10
+  missing built-in source translations in Android's `values-{de,fr,nl,zh-rCN}/strings_prefs.xml`;
+  added zero-dependency `[portable]` `core/i18n` (`alpaca-i18n`) compiling static lookup tables at
+  build time (`wasm32` + `android` verified); wired OS locale detection (`NSUserDefaults`
+  `AppleLanguages` on macOS, `GetUserDefaultLocaleName` on Windows, `LC_ALL`/`LANG` on Linux, plus
+  `--locale`) and a live **Look > Language** preference into `apps/desktop` and `core/app`
+  (`menu.rs`, `prefs.rs`, `effects.rs`); persisted normalized `SettingsVm.locale` in `core/mobile`,
+  provided `LocalAlpacaStrings` via `systemLocaleTag()` on Android (`CoreLibrary.kt`) and iOS
+  (`AlpacaIosHost.kt`), localized `AlpacaContextMenu.kt`, `LibraryScreen.kt`,
+  `AlpacaPreferencesScreen.kt` (with live Language selector), `SourceSettingsScreen.kt`, and
+  `AlpacaAbout.kt`, and declared `knownRegions` / `CFBundleLocalizations` for all 5 languages in
+  `apps/ios/project.yml`.
+
+- 2026-12-07, shipped M5 CI parity, `--prod` build verification across all 4 platforms, real-device
+  iOS benchmark tooling, and Windows ARM64 Milkdrop compatibility fallback: added `--prod`
+  (`--no-default-features`) support to `tools/bundle-mac.sh` and `tools/package.sh` (Windows and
+  Linux), wired `-Pprod=true` into `.github/workflows/android-apk.yml` and
+  `apps/android/tools/release.py` so Android releases also exclude `alpaca-dev-synth`, and added
+  `tools/verify-prod.sh` to verify all desktop and mobile crates build cleanly without `dev-music`
+  and carry zero `alpaca_dev_synth` symbols; added `.github/workflows/ios-ci.yml`
+  (`workflow_dispatch`, running Rust mobile core tests, `--prod` XCFramework build, and Simulator
+  `xcodebuild`), updated `.github/workflows/desktop-ci.yml` to verify `--prod` builds on macOS,
+  Windows, and Linux, expanded `tools/gate.sh` to run `actionlint` across every workflow file
+  (`.github/workflows/*.yml`), and added `tools/bench-ios.sh` wrapping `xcrun xctrace record` for
+  repeatable on-device Animation Hitches and Time Profiler traces; and hardened
+  `apps/desktop/src/milkdrop/canvas.rs` with default OpenGL context fallback, `GL_VENDOR` /
+  `GL_RENDERER` diagnostics, and actionable Windows ARM64 OpenGL compatibility guidance, verified
+  by cross-compiling `vis/lib/windows-arm64/{libprojectM-4.dll,glew32.dll}` and installing and
+  running the `--prod` Windows ARM64 package on the Windows 11 ARM VM.
+
+- 2026-12-07, shipped M4 mobile shelves & shared-UI convergence: wired `alpaca-shelves` into
+  `core/mobile` (`tools/layers.txt`, `core/mobile/Cargo.toml`, `core/mobile/src/library.rs`,
+  `lib.rs`, `vm.rs`, `sources.rs`) so iOS and Android share Desktop's smart shelves (`Most Played`
+  and `History` scoped to `Scope::Played`, `Unplayed` to `Scope::Unplayed`, `Recent` to
+  `Sort::Added`) with automatic play-count recording on track playback (`set_playing` ->
+  `Index::played`), `FILES` local-device source switching, remote source **Playlists** (`Playlists`
+  chip + `Drill::Playlist`), and live remote source search (`Question::Search` merging remote
+  artists, albums, and tracks with `OpenRemoteArtist` / `OpenRemoteAlbum` drill-in); updated
+  `mobile/shared-ui` (`Models.kt`, `LibraryScreen.kt`) to render playlists, remote drill-in, and
+  demand-driven `PollShelves` polling; and converged Android's `CoreLibrary.kt`,
+  `CoreLibraryPlay.kt`, and `AndroidMobileBridge.kt` onto shared source-data storage, `source:`
+  URI normalization, and `MobileCoreBridge` sign-in flow methods.
+
+- 2026-12-07, shipped M3 desktop parity (macOS & Windows effects peak limiter & chain reordering,
+  online Winamp Skin Museum browser, and Milkdrop starter packs & preset manager): added a
+  lock-free stereo-linked `-1 dBFS` output peak limiter with live gain-reduction and clip telemetry
+  to `alpaca-dsp` (`Rack`/`RackVoice`), preserving both effect order and limiter state across
+  `Rack::state`/`Rack::restore`; added an Output peak-limiter page and Move Up / Move Down
+  reordering controls to the desktop Effects window and Preferences (`core/app/src/effects.rs`,
+  `prefs.rs`); added an off-main-thread Winamp Skin Museum browser (`core/app/src/skin_museum.rs`,
+  `dialogs.rs`, Skins menu, Preferences > Look) supporting live search, golden-ratio catalog
+  shuffle, pagination, and one-click `.wsz` download + immediate skin wear into `Skins/`; and
+  added managed Milkdrop preset packs (`core/app/src/milkdrop_packs.rs`, `visualizer.rs`,
+  `dialogs.rs`) that auto-seed the 6 built-in Alpaca Starter presets out-of-the-box, import `.zip`
+  preset packs (with zip-slip protection) and standalone `.milk` files, star favorites (`f` /
+  `Ctrl+F`), and browse presets in a searchable dialog.
+
+- 2026-12-07, shipped M2 Windows parity (single-instance file forwarding, installer, and file
+  associations): added per-user local named-pipe IPC (`apps/desktop/src/present/windows_ipc.rs`)
+  so double-clicking associated audio, playlist, skin, Milkdrop, or Lua plugin files forwards paths
+  to the running `alpaca.exe` instance and focuses its window (while bypassing `--dump`/`--bench`
+  CLI runs); added Inno Setup installer (`apps/desktop/windows/alpaca.iss`) and zero-dependency
+  PowerShell installer/uninstaller (`apps/desktop/windows/install.ps1`, `uninstall.ps1`) bundled by
+  `tools/package.sh windows`, registering Start Menu shortcuts, App Paths, Default Apps capabilities,
+  and `.mp3`/`.flac`/`.ogg`/`.wav`/`.m4a`/`.aac`/`.opus`/`.m3u`/`.m3u8`/`.pls`/`.wsz`/`.wal`/`.milk`/`.lua`
+  file associations; and added `PROD=1` (`--no-default-features`) support to `tools/build-windows.sh`.
+
+- 2026-12-07, shipped M1 iOS daily-driver parity: enabled portrait/landscape/iPad orientations in
+  `apps/ios/project.yml`, 2-column landscape phone layout & iPad free-windows presentation in
+  `core/mobile/src/skin_host.rs` and `AlpacaSkinPlayerScreen.kt` (with horizontal safe-area insets);
+  added persistent security-scoped music folder bookmarks in `IosCoreBridge.swift` so picked folders
+  are restored and scanned across restarts without copying files; wired asynchronous browser/PIN
+  OAuth sign-in (`start_source_sign_in`, `poll_source_sign_in`, `cancel_source_sign_in`) across
+  `core/mobile`, `core/mobile-ffi`, `IosCoreBridge.swift`, and `AlpacaPreferencesScreen.kt`; added
+  M3U/M3U8/PLS playlist import & export (`load_playlist_file`, `save_playlist_file`, plus Open-In
+  handling), Winamp `Jump to File…` and `Jump to Time…` dialogs (`AlpacaJumpToFileDialog`,
+  `AlpacaJumpToTimeDialog`), and automatic per-track EQ auto-load (`maybe_apply_auto_eq`) on track
+  change.
+
+- 2026-12-07, profiled fast scrolling on Preferences on physical iPhone SE (3rd gen) via `xctrace`
+  Animation Hitches & Time Profiler and cut Main Thread CPU load by 57.4% (793 -> 338 samples
+  over a 4.5 s fast-scroll sweep at locked 60 FPS with 0 hitches): enabled `parallelRendering = true`
+  and `opaque = true` on `ComposeUIViewController` in `AlpacaIosHost.kt` to move Skia Metal command
+  encoding off the Main Thread; added `SkinHost::poll_now_playing` / `AlpacaSkinSession::poll_now_playing`
+  so paused overlay polling skips `walkit` stepping and eliminates 48 ms of redundant 400 KB BGRA
+  UniFFI buffer copies during scrolling; hid the background skin `Canvas` (`hidden = skinCovered`)
+  once full-screen Library/Preferences settle to remove full-screen texture overdraw; moved
+  `milkdropBridge.state()` in `AlpacaPreferencesScreen.kt` and `rackEffects`/`peakReading` polling
+  in `AlpacaRackScreen.kt` onto `Dispatchers.Default`; replaced per-frame analytic `.shadow()` on
+  `AlpacaSwitch` with a crisp hairline border; and replaced shared `mutableStateMapOf` thumbnails in
+  `AlpacaOnlineSkinsScreen.kt` with a non-snapshot LRU cache so each thumbnail decode only recomposes
+  its own card.
+
+- 2026-12-07, enabled live Playlist & Milkdrop window resizing and eliminated iOS animation
+  hitches: set `presentation.stretch_last = false` and enlarged grip touch slop in
+  `core/mobile/src/skin_host.rs` so `walkit` keeps both classic Playlist (`pledit`) and Milkdrop
+  (`avs` / `gen.bmp`) resize grips live; added a 24 pt bottom-right corner pass-through notch
+  (`EmbeddedMilkdropHitShape`) on the embedded Milkdrop SwiftUI overlay so corner drags reach
+  `walkit` cleanly; latched drag transform (`dragScale`/`dragOriginX`/`dragOriginY`) across
+  `pointerInput` in `AlpacaSkinPlayerScreen.kt` so resize gestures are never canceled mid-drag;
+  replaced the byte-by-byte `toKotlinByteArray` loop in `IosCoreBridge.swift` with zero-loop
+  `NSData` + `platform.posix.memcpy` in `AlpacaIosHost.kt`; throttled `MPNowPlayingInfoCenter`
+  and `IosPlaybackController` updates to state/metadata changes; synchronized skin polling with
+  display VSync (`withFrameMillis`) and paused BGRA decoding during full-screen Library /
+  Preferences transitions; moved initial Library and Preferences FFI reads off Frame 1 onto
+  `Dispatchers.Default`; and upgraded `MTKView.preferredFramesPerSecond` to follow the display's
+  maximum refresh rate (up to 120 Hz ProMotion).
+
+- 2026-12-07, added double-tap detection (`450 ms`, `12` layout-px slop, monotonic touch ID) in
+  `core/mobile/src/skin_host.rs` forwarding `s.runtime.double_tap(x, y, touch)` to `walkit` so
+  double-tapping a Playlist Editor row starts playing that track (and double-tapping a title bar
+  shades/unshades the window), verified live on the iOS Simulator.
+
+- 2026-12-07, fixed mobile visualizer volume independence, About screen transitions, EQ Presets
+  Android parity, and `SettingValueVm` JSON decoding: upgraded `alpaca-player`'s lock-free
+  pre-volume `Tap` to stereo (`since_stereo`) and switched `core/mobile/src/audio_out.rs` to
+  drain Milkdrop PCM directly from pre-volume track output instead of post-volume audio; added
+  `@JsonClassDiscriminator("kind")` on `SettingValueVm` in `Models.kt` to fix the crash when
+  opening Preferences / Milkdrop Presets with sources that expose settings; added smooth scrim
+  fade + spring scale enter/exit transitions to `AlpacaAboutOverlay`; and added full Winamp 2.x
+  `Load` / `Save` / `Delete` EQ preset parity (`core/mobile/src/eq_presets.rs`, `AlpacaPresetPickerDialog`,
+  `AlpacaNamePromptDialog`, and `buildEqPresetsMenu`), verified live on the iOS Simulator.
+
+- 2026-12-07, added `core/dev-synth` (`alpaca-dev-synth`), a zero-asset pure-Rust procedural
+  synthesizer music source gated behind the `dev-music` Cargo feature (omitted from production
+  builds via `--no-default-features`, `./tools/build-ios.sh --prod`, or Gradle `-Pprod=true`):
+  14 multi-section stereo tracks across 5 albums/genres (Synthwave, Lo-Fi, Chiptune, Electronic,
+  Ambient) rendered live at 44.1 kHz with analog pads, FM electric piano, plucks, resonant bass,
+  8-bit PWM/triangle, drum machine, tempo-synced stereo ping-pong delay, and procedural 128×128
+  PNG covers; auto-seeded once on first mobile dev launch (`AlpacaMobile::open`) and removable/
+  re-addable in Preferences; fixed `SkinHost::make_entry` to normalize `<scheme>:<id>` library
+  tracks for `alpaca-player` and fixed `IosAudioPlayer` to connect `AVAudioSourceNode` with
+  non-interleaved float32 stereo (`interleaved: false`), verified live on the iOS Simulator.
+
+- 2026-12-07, added directional forward/backward slide + fade transitions and smooth spring
+  size-morphing (`AnimatedContent` + `SizeTransform`) to shared `AlpacaContextMenuPopup` in
+  `mobile/shared-ui` so cascading context submenus animate cleanly on both iOS and Android.
+
+- 2026-12-07, switched macOS desktop Milkdrop onto our shared Apple Metal backend (Milestone 3),
+  dropping deprecated macOS OpenGL (`glutin`, `glutin-winit`, `NSOpenGL`, `OpenGL.framework`)
+  completely from both `alpaca-desktop` and `vis/lib/libprojectM-4.dylib`: added
+  `vis/metal/macos_canvas.mm` (`CAMetalLayer` host + `--dump` blit readback), registered
+  `alpaca-milkdrop-shader` dynamically via `alpaca_metal_set_glsl_compiler`, updated
+  `vis/build-projectm.sh` to build shared `libprojectM-4.dylib` linked against `Metal.framework`,
+  added `apps/desktop/src/milkdrop/metal.rs`, and verified live HLSL + idle preset rendering and
+  `--bench 5 --show-vis` (5.5% CPU, 1.10 ms/frame at 30 fps, 54 MB — down from 12.8% CPU,
+  3.5 ms/frame, 68 MB on deprecated OpenGL).
+
+- 2026-12-07, shipped Milkdrop preset management, shared preset/settings UI, and the embedded
+  skin visualizer window (Milestone 2): added `core/mobile/src/milkdrop.rs` (`MilkdropStore`)
+  with a bundled 6-preset `Alpaca Starter` pack, `.zip`/`.milk` import with texture directory
+  discovery, favorites, shuffle, lock, and auto-cycle persistence; exposed `vis_area` / `vis_open`
+  from `core/mobile/src/skin_host.rs` and `core/mobile-ffi`; built shared `AlpacaMilkdropScreen.kt`
+  (live preview, Now Showing transport bar, search, source chips, favorites, pack import/settings);
+  wired the single Metal `MTKView` seamlessly across the Winamp `gen.bmp` Milkdrop window, the
+  preset picker preview, and the fullscreen HUD in `apps/ios`; and visually verified all three
+  modes on iOS Simulator.
+
+- 2026-12-06, built native Apple Metal Milkdrop rendering (Milestone 1) on top of unmodified
+  `third_party/projectm` 4.1.8: added leaf crate `core/milkdrop-shader` (`naga 29`) compiling
+  GLSL 330/ES 3.00 shaders (including HLSL-transpiled warp/comp shaders, blur passes, motion
+  vectors, and transition shaders) to MSL 2.4 with std140 uniform reflection; implemented a
+  67-function OpenGL-to-Metal shim (`vis/metal/gl_metal.mm`, `vis/metal/alpaca_milkdrop_bridge.mm`,
+  `vis/metal/include/OpenGL/gl3.h`) and iOS XCFramework build (`vis/build-projectm-ios.sh`);
+  added live stereo PCM tapping in `core/mobile/src/audio_out.rs`; wired **Visualization ->
+  Milkdrop** in `mobile/shared-ui` and `apps/ios/AlpacaApp/AlpacaMilkdropView.swift` (`MTKView`);
+  and visually verified live animated Milkdrop rendering across HLSL warp+comp, classic spiral
+  wave + motion vectors, smooth transitions, and projectM's built-in idle preset on iOS Simulator.
+
+- 2026-12-06, consolidated Android's `AboutDialog`, `AboutAnimation`, `TrackInfoDialog`,
+  `LimiterCard`, and `RackSection` node badges onto shared `mobile/shared-ui` components
+  (`AlpacaAbout.kt`, `AlpacaAboutAnimation.kt`, `AlpacaTrackInfoBody`, `AlpacaPeakLimiterCard`,
+  `AlpacaRackNodeBadge`) so iOS gets the exact Winamp-warped Alpaca ↔ mattix.nl About dialog
+  and identical Track Info table; added Plug-ins manager (`user_plugins`, `remove_user_plugin`)
+  and live Player display preferences (`skin_list_font`, `row_height`, `tap_assist`) in
+  `core/mobile`, `core/mobile-ffi`, and `AlpacaPreferencesScreen.kt`; and added iOS Lock Screen
+  artwork (`MPMediaItemArtwork`), scrubbing (`changePlaybackPositionCommand` -> `seek_to_ms`),
+  audio interruption / headphone-unplug handling, and Open-In file associations (`.wsz`, `.wal`,
+  `.lua`, audio) in `apps/ios`.
+
+- 2026-12-06, brought the shared Effects Rack (`AlpacaRackScreen.kt` + `AlpacaRackDrag.kt`)
+  to full visual and functional parity with Android's `EffectsPage` / `RackSection` /
+  `RackLayout` / `RackControls` / `LimiterCard`: added `Rack::move_effect` and
+  `Rack::set_values` in `core/dsp`, a realtime `-1 dBFS` output peak limiter with live
+  gain-reduction and clip telemetry in `core/mobile/src/audio_out.rs`, full Lua `ui` tree /
+  per-effect presets / remembered snapshots / pinned Input stage in `core/mobile` and
+  `core/mobile-ffi`, consolidated Android's `RackDrag.kt` onto shared `AlpacaRackDrag`, and
+  visually verified the new expandable signal-chain cards, presets, nested groups, and Peak
+  limiter card on iOS Simulator.
+
+- 2026-12-06, brought Online Skins Museum polish (`Museum` / `Shuffled` golden-ratio coprime
+  stepping / `Installed` filter chips, Uninstall action, and monospaced `readme_text` card)
+  into `core/mobile/src/skin_museum.rs`, `core/mobile-ffi`, and shared
+  `AlpacaOnlineSkinsScreen.kt`, and consolidated Android's `AmpContextMenu` in
+  `apps/android/app/src/main/java/nl/mattix/alpaca/ui/menu/AmpModals.kt` onto the shared
+  `AlpacaContextMenuPopup` in `mobile/shared-ui/src/commonMain/`.
+
+- 2026-12-06, brought iOS full-screen Winamp player layout and hierarchical menus to visual
+  and behavioral parity with Android: enabled `walkit`'s `stretch_last`, `view_size`, `touch`,
+  and `list_row_extra` presentation in `core/mobile/src/skin_host.rs` so Main + EQ + Playlist
+  fill the iPhone screen cleanly over a pure black safe-area canvas, lifted Android's
+  hierarchical `AlpacaContextMenu` (`Play`, `View file info`, `Bookmarks`, `Playlist Editor`,
+  `Equalizer`, `Media Library`, `Options`, `Playback`, `Visualization`, `Skins`, `About`)
+  plus `EQ_PRESETS` and `PLAYLIST` button menus into `mobile/shared-ui/src/commonMain/`,
+  and aligned `AlpacaPreferencesScreen.kt` to Android's section order.
+
+- 2026-12-06, added cross-platform Internet Radio / Open URL playback, Bookmarks, Track
+  Info, Playlist Tools (Sort/Randomize/Reverse/Deduplicate/Stop After Current/Clear),
+  Crossfade, custom `.wsz`/`.wal` skin & `.lua` DSP plugin file imports, and About Alpaca
+  in `core/mobile`, `core/mobile-ffi`, `mobile/shared-ui` (`AlpacaModals.kt`), and `apps/ios`.
+
+- 2026-12-06, replaced the temporary iOS `AVPlayer` wrapper with desktop's full Rust
+  `alpaca-player` + `alpaca-dsp` engine inside `core/mobile` (`audio_out.rs`, `skin_host.rs`)
+  and `core/mobile-ffi` (`alpaca_mobile_audio_fill`), bringing live 75-band FFT spectrum,
+  waveform, VU meters, 10-band Winamp EQ + 18 EQ presets, and all 11 bundled Lua DSP effects
+  to iOS via a thin `AVAudioEngine`/`AVAudioSourceNode` output host, plus shared
+  `AlpacaRackScreen.kt` in `mobile/shared-ui` (`commonMain`).
+
+- 2026-12-06, reused desktop's `alpaca-tags` and `alpaca-library` scanner in `core/mobile`
+  (`sync_library` + embedded/folder `cover_bytes`) and `core/mobile-ffi` so local audio
+  files and signed-in music sources index together with zero duplicated tag parsing, enabled
+  iOS Files app sharing (`UIFileSharingEnabled` / `LSSupportsOpeningDocumentsInPlace`), and
+  added a "Local Music" Files importer to `AlpacaPreferencesScreen.kt` and `apps/ios`.
+
+- 2026-12-06, added the cross-platform Winamp Skin Museum client, screenshot disk cache,
+  installed `.wsz`/`.wal` skin loader, and persisted active skin selection to `core/mobile`
+  (`skin_museum.rs`, `skin_host.rs`) and `core/mobile-ffi`, built shared
+  `AlpacaOnlineSkinsScreen.kt` in `mobile/shared-ui` (`commonMain`), and wired it into
+  `AlpacaPreferencesScreen.kt` and `apps/ios`.
+
+- 2026-12-06, added live playlist queue syncing (`sync_playlist` in `core/mobile/src/skin_host.rs`
+  and `core/mobile-ffi`), immediate slider drag redraws on `PointerMove`, and full Winamp skin
+  transport/volume/seek/shuffle/repeat/playlist-track wiring in `AlpacaIosHost.kt`,
+  `IosAudioPlayer.swift`, `IosCoreBridge.swift`, and `AlpacaApp.swift`.
+
+- 2026-12-06, wired authenticated stream resolution (`AVURLAssetHTTPHeaderFieldsKey`),
+  background music-source catalog syncing on launch and after sign-in, and 250 ms live
+  playback clock/title synchronization into the Winamp skin host in `apps/ios`
+  (`IosCoreBridge.swift`, `IosAudioPlayer.swift`, `AlpacaApp.swift`).
+
+- 2026-12-06, added the cross-platform `walkit` Winamp skin host to `core/mobile`
+  (`skin_host.rs`) and `core/mobile-ffi` (`AlpacaSkinSession` via UniFFI) with docked
+  mobile stack mode (`free_windows = false`, `doublesize = true`, `touch_slop = 6`),
+  built shared `AlpacaSkinPlayerScreen.kt` and `AlpacaPreferencesScreen.kt` in
+  `mobile/shared-ui` (`commonMain`), wired both into `apps/ios`, and upgraded
+  `tools/ios-sim-remote.py` to 30 FPS raw BGRA→`ffmpeg` over WebSocket.
+
+- 2026-12-06, scaffolded the thin iOS shell (`apps/ios`, `tools/build-ios.sh`,
+  `mobile/shared-ui/src/iosMain/kotlin/nl/mattix/alpaca/mobile/AlpacaIosHost.kt`) linking
+  `AlpacaMobileFFI.xcframework` (Rust UniFFI) and `AlpacaSharedUI.xcframework` (Compose
+  Multiplatform 120 Hz Metal UI) into `Alpaca.app` with `CADisableMinimumFrameDurationOnPhone`,
+  added `tools/ios-sim-remote.py` for low-latency remote iOS Simulator control, and fixed
+  `SkinViewer.kt` upright scrolling and status/navigation bar insets.
+
+- 2026-12-06, prevented the skin stack from refitting or shifting the Main Window when the
+  soft keyboard opens inside a modal dialog, clamped connected docked skin window groups
+  rigidly inside the viewport (`SurfaceScreen.kt`, `FloatingWindow.kt`, `WalLayer.kt`,
+  `WalEngine.kt`), and unified all remaining cross-platform dialogs, context menus,
+  Welcome, Milkdrop preset manager, Online Skins Museum, Plugins, Effects Rack, and
+  Preferences sub-pages onto `AlpacaTokens` (`AlpacaControls.kt`, `AlpacaDialogs.kt`,
+  `PrefsChrome.kt`, `AmpModals.kt`, `PresetPickerDialog.kt`, `ChoiceSheetDialog.kt`,
+  `TrackInfoDialog.kt`, `BookmarkSheetDialog.kt`, `SkinSettingsDialog.kt`, `AboutDialog.kt`,
+  `WelcomeScreen.kt`, `MilkdropScreen.kt`, `OnlineSkinsScreen.kt`, `PluginsSection.kt`,
+  `RowFormatPage.kt`, `ListPrefs.kt`, `RackSection.kt`, `RackLayout.kt`, `LimiterCard.kt`).
+
+- 2026-12-06, unified Preferences, Effects, Dialogs, and Online Skins onto custom
+  `AlpacaTokens` Compose Multiplatform UI in `mobile/shared-ui` (`PrefsChrome.kt`,
+  `AlpacaControls.kt`, `AlpacaDialogs.kt`, `SourceSettingsScreen.kt`, `LibraryScreen.kt`,
+  `PreferencesScreen.kt`, `PrefsTopBar.kt`, `PrefsRows.kt`, `RackSection.kt`, `RackControls.kt`,
+  `RackLayout.kt`, `LimiterCard.kt`, `EffectsPage.kt`, `PluginsSection.kt`, `SourcesPrefs.kt`,
+  `AmpDialog.kt`, `OnlineSkinsScreen.kt`). Replaced stock Material3 switches, sliders,
+  segmented pickers, popup menus, snackbars, buttons, text fields, and dialogs with custom
+  120 Hz spring-animated components shared between Android and iOS.
+
+- 2026-12-05, moved built-in music source settings UI into `mobile/shared-ui`
+  (`SourceSettingsScreen.kt`, `Models.kt`, `MobileCoreBridge.kt`, `AndroidMobileBridge.kt`,
+  `BuiltinSourcePage.kt`) and removed the superseded CPU-drawn `CoreLibraryView.kt` and
+  `PhoneCovers.kt`. Built-in source account status, form/browser sign-in, source settings
+  toggles/choices, and source removal now render from shared Compose Multiplatform
+  `commonMain` code for both Android and iOS.
+
+- 2026-12-05, built the shared 120 Hz Compose Multiplatform mobile UI (`mobile/shared-ui`,
+  `apps/android/core/shared/build.gradle.kts`, `AndroidMobileBridge.kt`, `CoreLibrary.kt`,
+  `WinampScreen.kt`). `mobile/shared-ui` compiles for `android`, `iosArm64`, and
+  `iosSimulatorArm64` (`AlpacaSharedUI.framework`) from `commonMain`, rendering the Direction B
+  Media Library (filter chips, source switcher, 2-column album grid, editorial split album
+  header, 60dp track rows with 120 Hz equalizer bars, bounded LRU GPU cover cache, and
+  zero-flicker preloaded page snapshots) backed by `core/mobile-ffi` (`UniFFI` 0.28).
+
+- 2026-12-05, added the shared cross-platform mobile core, `UniFFI` bindings, and design
+  tokens (`design/tokens.json`, `core/mobile`, `core/mobile-ffi`, `tools/uniffi-bindgen`,
+  `Cargo.toml`). `core/mobile` (`alpaca-mobile`) implements a pure unidirectional
+  `Action -> (ViewModel, Vec<Effect>)` state machine owning Media Library navigation, filter
+  chips, search, virtualized SQLite paging, party-agnostic built-in music source lifecycle,
+  and persisted app settings; `core/mobile-ffi` (`alpaca-mobile-ffi`) exposes
+  `AlpacaMobileSession` via `UniFFI` 0.28 for Kotlin (Android) and Swift (iOS) shells; and
+  `design/tokens.json` defines the shared dark/light palette, spacing, radii, typography, and
+  120 Hz spring motion tokens.
+
+- 2026-12-05, wired built-in music sources into Android's core-drawn Media Library, made it
+  the default, and fixed dynamic source navigation in Preferences (`core/android/src/screen.rs`,
+  `core/android/src/sources.rs`, `core/android/src/covers.rs`, `ScreenNative.kt`,
+  `LibraryScreen.kt`, `BuiltinSources.kt`, `BuiltinExtraSource.kt`, `IndexedPhoneLibrary.kt`,
+  `Libraries.kt`, `PhoneCovers.kt`, `CoreLibrary.kt`, `CoreLibraryPlay.kt`,
+  `ListStyleStore.kt`, `PreferencesScreen.kt`). `Screen` now receives live built-in source
+  handles and signed-out state, `IndexedPhoneLibrary` scans signed-in built-in source catalogs
+  into `music-index.db` alongside local music, `PhoneCovers` decodes remote source covers,
+  `CoreLibraryPlay` routes remote `<scheme>:` tracks to Media3, `coreLibrary` defaults to
+  `true`, and `PreferencesScreen` uses a parameterized `source/{id}` route so adding a source
+  never crashes navigation.
+
+- 2026-12-05, polished the mobile Media Library (`core/browse/src/laid.rs`,
+  `core/browse/src/art.rs`, `core/ui/src/paint.rs`, `core/ui/src/list.rs`,
+  `core/ui/src/browser.rs`, `core/ui/src/browser/draw.rs`, `core/ui/src/browser/finger.rs`,
+  `core/android/src/screen.rs`, `WinampScreen.kt`, `CoreLibrary.kt`, `CoreLibraryView.kt`,
+  `LibraryScreen.kt`, `ScreenNative.kt`). Deduplicated the source switcher (plain `Library`
+  title for a single local source; `All Sources`, `This Phone`, and external sources when
+  multiple sources exist); removed the compact bottom status bar so lists scroll edge-to-edge
+  behind the gesture pill with bottom scroll padding; added interior scanline fast paths to
+  `gradient()` and `image()` for smooth 2-column album grid scrolling; kept a consistent cover
+  cache size in compact mode so switching between Albums and Tracks reuses cached covers
+  without reloading; added horizontal fling inertia to the filter chip strip; and added smooth
+  transitions for screen enter/exit, gliding active chip pill, directional tab slides,
+  crossfading search bar, and popover dropdown menus.
+
+- 2026-12-05, redesigned mobile Media Library navigation with filter chips, source switcher,
+  collapsible search, full-bleed lists, bold 2-column album art grid, and editorial split
+  album header (`core/ui/src/browser.rs`, `core/ui/src/browser/draw.rs`,
+  `core/ui/src/browser/finger.rs`, `core/ui/src/list.rs`, `core/ui/src/list/draw.rs`,
+  `core/browse/src/laid.rs`, `core/ui/tests/browser.rs`, `core/ui/tests/golden.rs`,
+  `core/android/src/screen.rs`). Compact mode now opens directly on Albums (2-column cover
+  art grid with 12dp rounded corners) with a horizontally scrollable filter chip strip
+  (`Albums`, `Music`, `Folders`, `Genres`, `Playlists`, `Recent`, `Most Played`, `History`,
+  `Unplayed`), a top-left source switcher pill (`This Phone ▾` + external sources), a
+  top-right `⌕` toggle for the inline search bar, edge-to-edge full-bleed lists without outer
+  card boxes, and an editorial split album header (`84dp` art + title/subtitle + `▶ Play`
+  and `+ Queue` pills over a hairline divider).
+
+- 2026-12-04, added animated 3-bar playing equalizer indicator, richer 46dp cover / 60dp
+  mobile track row layout, and long-press Back to root (`core/ui/src/list.rs`,
+  `core/ui/src/list/draw.rs`, `core/ui/src/browser.rs`, `core/ui/src/browser/finger.rs`,
+  `core/browse/src/art.rs`, `core/android/src/screen.rs`, `ScreenNative.kt`,
+  `LibraryScreen.kt`, `CoreLibrary.kt`, `CoreLibraryView.kt`). Mobile track rows now draw
+  an animated 3-bar equalizer (`┃┃┃`) in accent color before the playing track's title
+  (dancing while `Transport.Playing`, resting calmly when paused), request sharp 46dp
+  thumbnails in 60dp rows with 15.5px/13px typography, and jump straight to the root Places
+  list when Back (`←`) is held for 450 ms.
+
+- 2026-12-04, added fallback symbol fonts, `.notdef` tofu suppression, and top/bottom touch
+  list padding (`core/ui/src/text.rs`, `core/ui/src/list.rs`, `core/android/src/screen.rs`).
+  `UiFonts::with_fallbacks` now falls back to Android's `NotoSansSymbols` fonts for missing
+  glyphs and cleanly skips unrenderable characters (e.g. color emojis) instead of drawing
+  `.notdef` tofu boxes. Added `TOUCH_PAD = 6` top/bottom internal padding inside touch list
+  cards so the first and last rows have clean breathing room from the rounded card edge.
+
+- 2026-12-04, vertically centered track duration in mobile stacked rows
+  (`core/ui/src/list/draw.rs`) so it aligns with the per-track `⋮` overflow button, and
+  clipped the subtitle line to the same width so long subtitles never collide with the
+  duration. Regenerated and visually verified `browser-compact-tracks-dark-1x.png`.
+
+- 2026-12-04, added per-track overflow (`⋮`) menus to the mobile Media Library
+  (`core/ui/src/list.rs`, `core/ui/src/list/draw.rs`, `core/ui/src/browser.rs`,
+  `core/ui/src/browser/draw.rs`, `core/browse/src/screen.rs`). Each compact track row now
+  shows a right-edge `⋮` button (`Hit::More(row)`) that opens an anchored dropdown menu
+  with **Play** and **Enqueue** for that single track (clearing selection immediately after).
+  Verified with `alpaca-ui` and `alpaca-android` tests, visually inspected the updated
+  compact tracks golden picture, and passed `tools/gate.sh`.
+
+- 2026-12-04, highlighted the currently playing track and streamlined the mobile Media
+  Library (`core/android/src/screen.rs`, `LibraryScreen.kt`, `ScreenNative.kt`,
+  `CoreLibrary.kt`, `CoreLibraryView.kt`, `core/browse/src/laid.rs`,
+  `core/browse/src/screen.rs`, `core/ui/src/browser.rs`, `core/ui/src/browser/draw.rs`,
+  `core/ui/src/list/draw.rs`). Wired `vm.state.currentTrack?.uri` through
+  `LibraryScreen.playing(location)` into `Window::shows`, adding a subtle accent tint behind
+  the playing track row on touch lists. Replaced the bottom Play/Enqueue bar with a top-bar
+  overflow (`⋮`) menu (`Play All`, `Enqueue All`, optional `Refresh`) to give lists full
+  vertical room, restored single-tap track playback without lingering selection, removed
+  track numbers from mobile track rows, kept the album info card visible on mobile when
+  opening an album from the tile grid, and updated the local search placeholder to
+  `Search library`. Verified with `alpaca-ui` and `alpaca-android` tests, visually inspected
+  compact golden pictures, `tools/gate.sh`, and `./gradlew gate`.
+
+- 2026-12-04, wired compact search caret visibility and blinking to keyboard state
+  (`core/ui/src/browser.rs`, `core/ui/src/browser/draw.rs`, `core/ui/src/browser/finger.rs`,
+  `core/android/src/screen.rs`, `LibraryScreen.kt`, `CoreLibrary.kt`, `CoreLibraryView.kt`).
+  The search caret and focus ring now hide whenever the soft keyboard is dismissed
+  (`WindowInsets.ime` / `Typing.done()` / window focus loss), and blink at a 530 ms cadence
+  driven by `LibraryScreen.BLINKING` while the keyboard is accepting input.
+
+- 2026-12-04, polished mobile Media Library proportions, spacing, and visual balance
+  (`core/ui/src/browser.rs`, `core/ui/src/browser/draw.rs`, `core/ui/src/list.rs`,
+  `core/ui/src/list/draw.rs`). Standardized on a 16dp outer horizontal grid, 12dp corner
+  radii, generous breathing room around the list card and bottom action bar (16dp bottom
+  margin, solid play triangle), a calm mobile search bar with a magnifying-glass icon that
+  only shows its focus ring and caret while actively searching, symmetric touch row pills
+  with a sleek 3px scroll indicator, and proper initial Places focus highlight. Verified
+  with updated browser/Android tests, visually inspected golden pictures, and `tools/gate.sh`.
+
+- 2026-12-04, redesigned the compact/mobile Media Library UX (`core/ui/src/browser.rs`,
+  `core/ui/src/browser/draw.rs`, `core/ui/src/browser/finger.rs`, `core/browse/src/screen.rs`).
+  Added a two-row mobile header with a navigation bar (Back arrow, screen title, always-visible
+  Close button) above a full-width search bar with a one-tap clear button, smooth 180 ms
+  ease-out horizontal slide transitions when moving forward or back between lists, and
+  tap-to-select/deselect on track rows instead of single-tap auto-play (with a clear `▶ Play`
+  button and hairline-separated bottom action bar). Updated compact browser/Android tests and
+  visually verified all three regenerated compact golden pictures.
+
+- 2026-12-04, wired `walkit`'s change-only window draws and playlist version caching into
+  Alpaca (`core/player`, `core/app/src/skin_player.rs`, `core/skin/src/lib.rs`).
+  `Player::playlist_version` now bumps on every playlist or entry title/length mutation and
+  is exposed through `SkinPlayer::playlist_version`, so `walkit` reads the playlist once per
+  change instead of cloning it every tick and row. `Skin::step` now queries
+  `SkinRuntime::changed_windows()` (`Nothing` / `Placed` / `Windows` / `All`) and calls
+  `draw_changed_windows()` so unchanged windows keep their pixels without diffing. Verified
+  with `alpaca-player`, `alpaca-skin`, `alpaca-app` tests, and full `tools/gate.sh`.
+
+- 2026-12-04, catalog folders in `alpaca-library` and the core-drawn Media Library on
+  Android (`core/library`, `core/android`, `:core:shared`, `apps/android/app`). Added
+  `Read::folder` so catalog tracks (such as Android's MediaStore tracks) file their folder
+  row (`root = -1`, pruned when emptied, no SQLite schema bump) while keeping `place + name`
+  locations for playback, `Index::at`, `Index::played`, and cover loading. Passed
+  `PhoneFile.folder` through `ListedTrack` / `PhoneListing` and bumped
+  `IndexedPhoneLibrary.SHELF_VERSION` to 3 so existing phones populate Folders on next open.
+  Verified with `alpaca-library` and `alpaca-android` Rust tests, `:core:shared` JVM tests
+  against the rebuilt native library, `tools/gate.sh`, and `./gradlew gate`.
+
+- 2026-12-04, built-in Rust music sources wired into the Android app (`apps/android/app`,
+  `:backend:media3`). Added `ResolvedStream` + `streamMedia3Backend` in `:backend:media3`
+  (resolving `<source>:<track>` URIs to HTTP stream URLs and auth headers on Media3's
+  loading thread through `ResolvingDataSource`, keeping EQ/balance/DSP/visualizer tap),
+  `BuiltinBrowseSource`, `BuiltinExtraSource`, `BuiltinSourceRegistry` (hidden until added
+  in Preferences > Music sources, persisted privately), and `BuiltinSourcePage` (form and
+  browser/code sign-in, settings, remove). Verified with `:backend:media3` unit tests,
+  `BuiltinSourceRegistryTest`, `NamesNoServiceTest`, `SourcesPrefsTest`, and full
+  `./gradlew gate` (not yet run live on a phone against a server).
+
+- 2026-12-04, built-in Rust music sources bridged to Android (`core/android/src/sources.rs`,
+  `apps/android/core/shared`). Added packed-buffer JNI bindings (`SourcesNative` and
+  `SourceAuthNative`, plus ProGuard keep rules for `SignInSteps`) exposing
+  `alpaca-sources-builtin` (discovery, opening, account state, form/OAuth sign-in with
+  cancellation, sign-out, settings, queries, stream URLs/headers, and cover art) with zero
+  service names in `.rs` or `.kt` files. Wrapped in Kotlin (`BuiltinSources`,
+  `BuiltinSource`, `SignInCancellation`) and verified with `cargo ndk` (`arm64-v8a`,
+  `x86_64`), `:core:shared:testDebugUnitTest` against the compiled native library,
+  `detekt`, and `tools/gate.sh`.
+
+- 2026-12-04, desktop app version check (`core/app/src/update.rs`). Preferences > About
+  adds **Check for Updates**, fetching `https://alpaca.fm/update.json` off the main
+  thread (matching Android's `SourceUpdates` two-field schema), comparing numeric version
+  parts, and offering **Download Update…** to open the release page in the browser when a
+  newer version is published. Verified with unit tests, `--dump` on the Mac, and
+  `tools/gate.sh`.
+
+- 2026-12-04, installing desktop music source plugins from GitHub or a local `.zip`
+  archive (`core/app/src/install.rs`). Preferences > Sources adds **Install from
+  GitHub…** (resolves the latest release asset for the current OS/arch, verifies its
+  published SHA-256 digest via GitHub's asset `digest` or checksum file, unpacks safely
+  into `Sources/<id>/`, records `origin.txt` for **Check for Update**), **Install from
+  File…** (opens a confirmation dialog warning that a plugin runs as a program on this
+  computer, unpacks fresh files without carrying quarantine flags), and **Remove** for
+  installed plugins. Verified with unit tests (NIST SHA-256 vectors, zip-slip and bad
+  API rejection, GitHub asset selection, SHA-256 mismatch, update checks), app
+  integration tests, `--dump` on the Mac, and `tools/gate.sh`.
+
+- 2026-12-03, Rust music source plugin template added in `alpaca-sources` (`#4`,
+  `0b05265`). `template/` provides a starter `MusicSource` crate, `plugin::serve` binary,
+  `source.txt`, `README.md`, and conformance tests verifying both direct execution and
+  discovery via `alpaca_sources::find`.
+
+- 2026-12-03, Plex built into the desktop player. Added `alpaca-source-plex` and the
+  `plex` feature on `alpaca-sources-builtin` in `alpaca-sources` (`#3`, `ee6dac2`), then
+  enabled `features = ["subsonic", "jellyfin", "plex"]` in root `Cargo.toml` (keeping
+  `.rs` files free of service names). Supports plex.tv PIN linking, server & music
+  library discovery and switching in Preferences, server-paged library queries, cover
+  art, and direct/transcoded HTTP streaming with `X-Plex-Token` in headers. Verified with
+  recorded-response tests, conformance, `--dump` on the Mac, and `tools/gate.sh`.
+
+- 2026-12-03, Jellyfin built into the desktop player. Added `alpaca-source-jellyfin` and
+  the `jellyfin` feature on `alpaca-sources-builtin` in `alpaca-sources` (`#2`, `fcb9e53`),
+  then enabled `features = ["subsonic", "jellyfin"]` in root `Cargo.toml` (keeping `.rs`
+  files free of service names). Verified recorded-response tests and conformance, visual
+  `--dump` of Add a music source and Sign in to Jellyfin on the Mac, and end-to-end
+  sign-in, library scan, 44.1 kHz / 48 kHz FLAC and MP3 playback, HTTP `Range` seeking,
+  and 128 kbps MP3 transcoding with `StartTimeTicks` against a live Jellyfin 12.4.0 Docker
+  container.
+
+- 2026-12-03, songs, folders and playlist files added by hand (open, drop, Add
+  Files/Folder, `.m3u`/`.m3u8`/`.pls`, and playing from the Media Library) no longer open
+  audio files on the main thread. `Player::add_location`, `add_locations` and `add_list`
+  append `Entry::unread` entries immediately (using `#EXTINF` title and length when
+  present) and read their tags on a background `alpaca-read` thread; `read_later` now
+  tracks multiple concurrent batches so a second drop never cancels the first, and
+  `clear` drops pending readers. `play_library` adds local tracks directly from the
+  SQLite metadata without reopening files. `Player::seek_to` no longer clamps to 0 when
+  seeking an unread file whose duration is not yet loaded. Covered by player and app
+  tests.
+
+- 2026-12-03, built-in music sources and HTTP stream playback with Range seeking (step 4
+  of the cross-platform sources design): the contract (`alpaca-sources` v1.2) gained
+  `Sound::Stream` / `StreamAddress` and form sign-in fields (`Field`, `sign_in_fields`,
+  `sign_in_with`), plus the `alpaca-source-subsonic` and feature-gated
+  `alpaca-sources-builtin` crates. The player decodes HTTP stream sources through a
+  seekable `ureq` `MediaSource` (`HttpRangeSource`) with lazy `Range` requests, skips
+  range seeking for server-sought transcodes, and handles mixed sample-rate transitions
+  cleanly. `alpaca-ui` gained masked password inputs and multi-field form dialogs, and
+  Preferences > Sources gained Add Source… and Remove for built-in sources while keeping
+  player Rust code party-agnostic (the feature is named only in the root `Cargo.toml`).
+  Verified with recorded tests, conformance checks, `--dump` captures of the Add Source,
+  Sign In form, and Sources preferences windows on the Mac, and a live Navidrome 0.65.0
+  Docker container (FLAC 44.1/48 kHz, MP3, Range seek, 128 kbps transcode, covers,
+  playlists, folders, genres).
+
+- 2026-12-03, a source's program is found on Windows: `run` in `source.txt` names the
+  program without `.exe`, and the contract now looks for it with the system's suffix too,
+  so one `source.txt` serves every system. Before, the player on Windows started no
+  plugin, and the Sources page showed the source with no account. A source's program now
+  starts with no console window on Windows, where one opened over the player before. A
+  plugin request that panics is now answered as failed instead of left waiting. Seen in
+  the Windows VM with a plugin installed in `%APPDATA%\Alpaca\Sources`.
 
 - 2026-12-03, a music source can be a plugin: a program that stays running (`kind plugin` in
   its `source.txt`), started the first time it is asked and asked in frames over its

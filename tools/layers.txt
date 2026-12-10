@@ -10,31 +10,37 @@
 #             off: no thread, file, process, clock, device or network of their own.
 
 [uses]
+alpaca-dev-synth:
+alpaca-i18n:
 alpaca-tags:
 alpaca-library:
+alpaca-milkdrop-shader:
 alpaca-shelves: alpaca-library
 alpaca-browse: alpaca-library alpaca-shelves alpaca-ui
 alpaca-player: alpaca-tags
 alpaca-audio: alpaca-player
 alpaca-ui:
 alpaca-skin:
-alpaca-app: alpaca-library alpaca-shelves alpaca-browse alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
-alpaca-desktop: alpaca-app alpaca-player
+alpaca-app: alpaca-dev-synth alpaca-i18n alpaca-library alpaca-shelves alpaca-browse alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
+alpaca-desktop: alpaca-app alpaca-player alpaca-milkdrop-shader
 alpaca-android: alpaca-browse alpaca-library alpaca-shelves alpaca-ui
+alpaca-mobile: alpaca-dev-synth alpaca-i18n alpaca-library alpaca-player alpaca-shelves alpaca-skin alpaca-tags
+alpaca-mobile-ffi: alpaca-mobile alpaca-milkdrop-shader
+alpaca-uniffi-bindgen:
 # for tests only: every crate may name it under its dev-dependencies
 alpaca-scratch:
 
 [only]
-rackkit: alpaca-app alpaca-player
-walkit: alpaca-app alpaca-skin alpaca-ui
+rackkit: alpaca-app alpaca-player alpaca-mobile
+walkit: alpaca-app alpaca-skin alpaca-ui alpaca-mobile
 symphonia: alpaca-player alpaca-tags
-rusqlite: alpaca-library
+rusqlite: alpaca-library alpaca-mobile
 rustfft: alpaca-player
-ureq: alpaca-player
+ureq: alpaca-player alpaca-app alpaca-mobile
 cpal: alpaca-audio
 coreaudio-rs: alpaca-audio
 image: alpaca-skin
-zip: alpaca-skin
+zip: alpaca-skin alpaca-app alpaca-mobile
 winit: alpaca-desktop
 softbuffer: alpaca-desktop
 windows-sys: alpaca-desktop
@@ -42,6 +48,7 @@ objc2: alpaca-desktop
 jni: alpaca-android
 
 [portable]
+alpaca-i18n
 alpaca-ui
 # builds for both; it still asks the clock for its timings and looks for the system's
 # Arial and Tahoma by path (PLAN.md)

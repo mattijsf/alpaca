@@ -2,7 +2,10 @@
 
 package nl.mattix.alpaca.ui.welcome
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,21 +18,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaMobileTheme
+import nl.mattix.alpaca.mobile.AlpacaPrimaryButton
+import nl.mattix.alpaca.mobile.AlpacaSecondaryButton
+import nl.mattix.alpaca.mobile.AlpacaTokens
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.online.OnlineSkin
 import nl.mattix.alpaca.ui.menu.AmpDialog
 import nl.mattix.alpaca.ui.online.MuseumTiles
@@ -45,10 +52,15 @@ import nl.mattix.alpaca.ui.online.SkinShot
 fun WelcomeDialog(choice: WelcomeChoice) {
     // closes only through one of its two answers: no press outside and no back gesture
     AmpDialog(onDismiss = null) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
+        val palette = LocalAlpacaPalette.current
+        val shape = RoundedCornerShape(AlpacaTokens.Radius.card)
+        Box(
+            modifier =
+                Modifier
+                    .shadow(16.dp, shape)
+                    .clip(shape)
+                    .background(palette.card)
+                    .border(1.dp, palette.edge, shape),
         ) {
             WelcomeScreen(choice)
         }
@@ -57,39 +69,53 @@ fun WelcomeDialog(choice: WelcomeChoice) {
 
 @Composable
 fun WelcomeScreen(choice: WelcomeChoice) {
-    Column(
-        Modifier
-            // not an intrinsic width: the preview is a SubcomposeLayout, and asking one for its
-            // intrinsic size throws
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-    ) {
-        Text(stringResource(R.string.welcome_pick_a_look), style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            stringResource(R.string.welcome_skins_in_the_menu),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(16.dp))
-        OwnSkinCard(choice)
-        Spacer(Modifier.height(20.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(20.dp))
-        MuseumCard(choice)
+    AlpacaMobileTheme(darkTheme = isSystemInDarkTheme()) {
+        val palette = LocalAlpacaPalette.current
+        Column(
+            Modifier
+                // not an intrinsic width: the preview is a SubcomposeLayout, and asking one for its
+                // intrinsic size throws
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+        ) {
+            Text(
+                stringResource(R.string.welcome_pick_a_look),
+                color = palette.text,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.welcome_skins_in_the_menu),
+                color = palette.dim,
+                fontSize = AlpacaTokens.Type.rowSubtitle,
+            )
+            Spacer(Modifier.height(16.dp))
+            OwnSkinCard(choice)
+            Spacer(Modifier.height(20.dp))
+            HorizontalDivider(color = palette.edge.copy(alpha = 0.6f))
+            Spacer(Modifier.height(20.dp))
+            MuseumCard(choice)
+        }
     }
 }
 
 @Composable
 private fun OwnSkinCard(choice: WelcomeChoice) {
+    val palette = LocalAlpacaPalette.current
     Column(Modifier.fillMaxWidth().testTag("welcome.alpaca")) {
-        Text(stringResource(R.string.welcome_own_skin), style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(R.string.welcome_own_skin),
+            color = palette.text,
+            fontSize = AlpacaTokens.Type.rowTitle,
+            fontWeight = FontWeight.SemiBold,
+        )
         Spacer(Modifier.height(4.dp))
         Text(
             stringResource(R.string.welcome_own_skin_summary),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = palette.dim,
+            fontSize = AlpacaTokens.Type.rowSubtitle,
         )
         Spacer(Modifier.height(12.dp))
         Box(
@@ -106,18 +132,18 @@ private fun OwnSkinCard(choice: WelcomeChoice) {
         }
         Spacer(Modifier.height(12.dp))
         // the quieter of the two buttons: it keeps what is already on screen
-        OutlinedButton(
+        AlpacaSecondaryButton(
+            text = stringResource(R.string.welcome_keep_this),
             onClick = choice.onKeep,
             modifier = Modifier.fillMaxWidth().testTag("welcome.keep"),
-        ) {
-            Text(stringResource(R.string.welcome_keep_this))
-        }
+        )
     }
 }
 
 /** The museum's front row: the first tiles of the catalog, arranged by [firstRow]. */
 @Composable
 private fun MuseumCard(choice: WelcomeChoice) {
+    val palette = LocalAlpacaPalette.current
     // the whole block opens the museum, not just the button under it
     Column(
         Modifier
@@ -126,7 +152,12 @@ private fun MuseumCard(choice: WelcomeChoice) {
             .clickable(onClick = choice.onBrowse)
             .testTag("welcome.museum"),
     ) {
-        Text(stringResource(R.string.welcome_classic_skin), style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(R.string.welcome_classic_skin),
+            color = palette.text,
+            fontSize = AlpacaTokens.Type.rowTitle,
+            fontWeight = FontWeight.SemiBold,
+        )
         Spacer(Modifier.height(4.dp))
         Text(
             // a floor until the museum answers with the real count, formatted the same way so the
@@ -136,18 +167,17 @@ private fun MuseumCard(choice: WelcomeChoice) {
             } else {
                 stringResource(R.string.welcome_classic_skins_at_least, "%,d".format(MUSEUM_FLOOR))
             },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = palette.dim,
+            fontSize = AlpacaTokens.Type.rowSubtitle,
         )
         Spacer(Modifier.height(12.dp))
         MuseumGrid(choice.tiles)
         Spacer(Modifier.height(12.dp))
-        Button(
+        AlpacaPrimaryButton(
+            text = stringResource(R.string.welcome_browse_the_museum),
             onClick = choice.onBrowse,
             modifier = Modifier.fillMaxWidth().testTag("welcome.browse"),
-        ) {
-            Text(stringResource(R.string.welcome_browse_the_museum))
-        }
+        )
     }
 }
 

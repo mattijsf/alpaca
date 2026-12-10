@@ -607,3 +607,28 @@ fn the_menus_are_as_kept() {
         insta::assert_snapshot!(name, app.menu(menu));
     }
 }
+
+#[test]
+fn locales_translate_menus_preferences_and_effects_across_all_five_languages() {
+    let mut app = start("", &scratch("locales-desktop"));
+    app.set_system_locale("nl-NL");
+    assert!(app.menu(Menu::Bar).contains("Voorkeuren…"));
+    assert_eq!(app.preference_pages()[0].title, "Uiterlijk");
+
+    app.set_preference("locale", "de");
+    assert!(app.menu(Menu::Bar).contains("Einstellungen…"));
+    assert_eq!(app.preference_pages()[0].title, "Aussehen");
+    assert!(app.effect_pages().iter().any(|p| p.title == "Ausgang"));
+
+    app.set_preference("locale", "fr");
+    assert!(app.menu(Menu::Bar).contains("Préférences…"));
+    assert_eq!(app.preference_pages()[1].title, "Lecture");
+
+    app.set_preference("locale", "zh-CN");
+    assert!(app.menu(Menu::Bar).contains("首选项…"));
+    assert_eq!(app.preference_pages()[0].title, "外观");
+
+    // Returning to system default follows the OS tag again.
+    app.set_preference("locale", "system");
+    assert!(app.menu(Menu::Bar).contains("Voorkeuren…"));
+}

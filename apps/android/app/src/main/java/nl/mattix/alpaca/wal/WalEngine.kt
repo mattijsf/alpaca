@@ -15,6 +15,7 @@ import nl.mattix.walkit.Rect
 import nl.mattix.walkit.SkinMenu
 import nl.mattix.walkit.SkinRuntime
 import nl.mattix.walkit.TouchControl
+import nl.mattix.walkit.WindowId
 import nl.mattix.walkit.WindowPlan
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -776,6 +777,7 @@ internal class WalEngine(
         pendingWork = 0
         val t0 = host.menus.workClock
         appliedFit?.let { fitting.refit(runtime, it, baseW) }
+        clampFreeWindows(runtime)
         publishing = true
         val planned = runtime.planNanos
         val fullPlans = runtime.fullPlans
@@ -828,6 +830,92 @@ internal class WalEngine(
 
         /** How far ahead a tick places a slide at most, in ms: a few display frames. */
         private const val MAX_SLIDE_LEAD_MS = 50L
+
+        /** Minimum skin pixels of a free window kept grabbable inside the viewport. */
+        private const val MIN_VISIBLE_SKIN_PX = 36
+
+        /** Tolerance in skin pixels for treating two windows as docked together. */
+        private const val DOCK_TOLERANCE_PX = 2
+
+        private fun clampFreeWindows(runtime: SkinRuntime) {
+            if (!runtime.presentation.freeWindows) return
+            val (viewW, viewH) = runtime.presentation.viewSize ?: return
+            if (viewW <= 0 || viewH <= 0) return
+            val rects = runtime.windowIds.associateWith(runtime::windowRect)
+            if (rects.isEmpty()) return
+
+            val visited = HashSet<WindowId>(rects.size)
+            for (seed in rects.keys) {
+                if (!visited.add(seed)) continue
+                val group = collectDockedGroup(seed, rects, visited)
+                clampGroup(runtime, group, rects, viewW, viewH)
+            }
+        }
+
+        private fun collectDockedGroup(
+            seed: WindowId,
+            rects: Map<WindowId, Rect>,
+            visited: MutableSet<WindowId>,
+        ): List<WindowId> {
+            val group = ArrayList<WindowId>()
+            val queue = ArrayDeque<WindowId>()
+            queue.add(seed)
+            while (queue.isNotEmpty()) {
+                val cur = queue.removeFirst()
+                group.add(cur)
+                val a = rects.getValue(cur)
+                rects.entries
+                    .filter { (otherId, b) -> otherId !in visited && rectsTouch(a, b) }
+                    .forEach { (otherId, _) ->
+                        visited.add(otherId)
+                        queue.add(otherId)
+                    }
+            }
+            return group
+        }
+
+        private fun rectsTouch(
+            a: Rect,
+            b: Rect,
+        ): Boolean =
+            a.left <= b.right + DOCK_TOLERANCE_PX &&
+                a.right >= b.left - DOCK_TOLERANCE_PX &&
+                a.top <= b.bottom + DOCK_TOLERANCE_PX &&
+                a.bottom >= b.top - DOCK_TOLERANCE_PX
+
+        private fun clampGroup(
+            runtime: SkinRuntime,
+            group: List<WindowId>,
+            rects: Map<WindowId, Rect>,
+            viewW: Int,
+            viewH: Int,
+        ) {
+            var left = Int.MAX_VALUE
+            var top = Int.MAX_VALUE
+            var right = Int.MIN_VALUE
+            var bottom = Int.MIN_VALUE
+            for (id in group) {
+                val r = rects.getValue(id)
+                if (r.left < left) left = r.left
+                if (r.top < top) top = r.top
+                if (r.right > right) right = r.right
+                if (r.bottom > bottom) bottom = r.bottom
+            }
+            val w = right - left
+            val h = bottom - top
+            val keepX = minOf(MIN_VISIBLE_SKIN_PX, w).coerceAtLeast(1)
+            val keepY = minOf(MIN_VISIBLE_SKIN_PX, h).coerceAtLeast(1)
+            val minX = -(w - keepX)
+            val maxX = (viewW - keepX).coerceAtLeast(minX)
+            val maxY = (viewH - keepY).coerceAtLeast(0)
+            val dx = left.coerceIn(minX, maxX) - left
+            val dy = top.coerceIn(0, maxY) - top
+            if (dx == 0 && dy == 0) return
+            for (id in group) {
+                val r = rects.getValue(id)
+                runtime.placeWindow(id, r.left + dx, r.top + dy)
+            }
+        }
 
         private fun overrunFailure(budgetMs: Long) = TimeoutException("took longer than $budgetMs ms to load")
 

@@ -440,28 +440,71 @@ fn gradient(
     (from, to): (Color, Color),
 ) {
     let w = canvas.w;
-    let reach = (at.w + at.h).max(1.0);
-    let channel = |c: Color, shift: u32| ((c.0 >> shift) & 0xff) as f32;
-    for y in area.top..area.bottom() {
-        let py = y as f32 + 0.5;
-        for x in area.left..area.right() {
+    let r = radius.min(at.w / 2.0).min(at.h / 2.0).max(0.0);
+    let inv_reach = 1.0 / (at.w + at.h).max(1.0);
+    let ch = |c: Color, shift: u32| ((c.0 >> shift) & 0xff) as f32;
+    let (fr, fg, fb, fa) = (ch(from, 16), ch(from, 8), ch(from, 0), ch(from, 24));
+    let (dr, dg, db, da) = (
+        ch(to, 16) - fr,
+        ch(to, 8) - fg,
+        ch(to, 0) - fb,
+        ch(to, 24) - fa,
+    );
+    let opaque = from.a() == 255 && to.a() == 255;
+    let (x0, x1) = (area.left, area.right());
+    let paint_edge = |pixels: &mut [u32], row: usize, xs: std::ops::Range<i32>, py: f32| {
+        for x in xs {
             let px = x as f32 + 0.5;
-            let covered = cover(distance(at, radius, px, py));
+            let covered = cover(distance(at, r, px, py));
             if covered <= 0.0 {
                 continue;
             }
-            let t = ((px - at.x + py - at.y) / reach).clamp(0.0, 1.0);
-            let mix = |shift: u32| {
-                let c = channel(from, shift) + (channel(to, shift) - channel(from, shift)) * t;
-                (c.round() as u32) << shift
-            };
-            let alpha = channel(from, 24) + (channel(to, 24) - channel(from, 24)) * t;
-            let rgb = mix(16) | mix(8) | mix(0);
-            over(
-                &mut canvas.pixels[(y * w + x) as usize],
-                rgb,
-                (covered * alpha + 0.5) as u32,
-            );
+            let t = ((px - at.x + py - at.y) * inv_reach).clamp(0.0, 1.0);
+            let rgb = (((fr + dr * t).round() as u32) << 16)
+                | (((fg + dg * t).round() as u32) << 8)
+                | ((fb + db * t).round() as u32);
+            let alpha = (covered * (fa + da * t) + 0.5) as u32;
+            over(&mut pixels[row + x as usize], rgb, alpha);
+        }
+    };
+    for y in area.top..area.bottom() {
+        let py = y as f32 + 0.5;
+        let corner = py < at.y + r + 1.0 || py > at.y + at.h - r - 1.0;
+        let edge_w = if corner { r.ceil() as i32 + 2 } else { 2 };
+        let inner_left = ((at.x.floor() as i32) + edge_w).clamp(x0, x1);
+        let inner_right = (((at.x + at.w).ceil() as i32) - edge_w).clamp(inner_left, x1);
+        let row = (y * w) as usize;
+        paint_edge(&mut canvas.pixels, row, x0..inner_left, py);
+        paint_edge(&mut canvas.pixels, row, inner_right..x1, py);
+        if inner_left >= inner_right {
+            continue;
+        }
+        let inside = cover(distance(at, r, (inner_left + inner_right) as f32 / 2.0, py));
+        if inside <= 0.0 {
+            continue;
+        }
+        let run = &mut canvas.pixels[row + inner_left as usize..row + inner_right as usize];
+        let mut t_raw = (inner_left as f32 + 0.5 - at.x + py - at.y) * inv_reach;
+        if opaque && inside >= 1.0 {
+            // Fast path: opaque interior scanline with zero SDF/sqrt or alpha blending
+            for dst in run {
+                let t = t_raw.clamp(0.0, 1.0);
+                *dst = 0xff00_0000
+                    | (((fr + dr * t).round() as u32) << 16)
+                    | (((fg + dg * t).round() as u32) << 8)
+                    | ((fb + db * t).round() as u32);
+                t_raw += inv_reach;
+            }
+        } else {
+            for dst in run {
+                let t = t_raw.clamp(0.0, 1.0);
+                let rgb = (((fr + dr * t).round() as u32) << 16)
+                    | (((fg + dg * t).round() as u32) << 8)
+                    | ((fb + db * t).round() as u32);
+                let alpha = (inside * (fa + da * t) + 0.5) as u32;
+                over(dst, rgb, alpha);
+                t_raw += inv_reach;
+            }
         }
     }
 }
@@ -476,19 +519,65 @@ fn image(canvas: &mut Canvas, area: Rect, at: Bounds, radius: f32, picture: &Pic
         return;
     }
     let w = canvas.w;
+    let r = radius.min(at.w / 2.0).min(at.h / 2.0).max(0.0);
+    let scale_x = picture.w as f32 / at.w;
+    let scale_y = picture.h as f32 / at.h;
+    let max_col = picture.w - 1;
+    let max_row = picture.h - 1;
+    let (x0, x1) = (area.left, area.right());
     for y in area.top..area.bottom() {
         let py = y as f32 + 0.5;
-        let row = (((py - at.y) / at.h * picture.h as f32) as i32).clamp(0, picture.h - 1);
-        for x in area.left..area.right() {
-            let px = x as f32 + 0.5;
-            let covered = cover(distance(at, radius, px, py));
-            if covered <= 0.0 {
-                continue;
+        let src_y = (((py - at.y) * scale_y) as i32).clamp(0, max_row);
+        let src_row =
+            &picture.pixels[(src_y * picture.w) as usize..((src_y + 1) * picture.w) as usize];
+        let corner = py < at.y + r + 1.0 || py > at.y + at.h - r - 1.0;
+        let edge_w = if corner { r.ceil() as i32 + 2 } else { 2 };
+        let inner_left = ((at.x.floor() as i32) + edge_w).clamp(x0, x1);
+        let inner_right = (((at.x + at.w).ceil() as i32) - edge_w).clamp(inner_left, x1);
+        let dst_row = (y * w) as usize;
+        for xs in [x0..inner_left, inner_right..x1] {
+            for x in xs {
+                let px = x as f32 + 0.5;
+                let covered = cover(distance(at, r, px, py));
+                if covered <= 0.0 {
+                    continue;
+                }
+                let col = (((px - at.x) * scale_x) as i32).clamp(0, max_col);
+                let pixel = src_row[col as usize];
+                let alpha = (covered * (pixel >> 24) as f32 + 0.5) as u32;
+                over(&mut canvas.pixels[dst_row + x as usize], pixel, alpha);
             }
-            let column = (((px - at.x) / at.w * picture.w as f32) as i32).clamp(0, picture.w - 1);
-            let pixel = picture.pixels[(row * picture.w + column) as usize];
-            let alpha = (covered * (pixel >> 24) as f32 + 0.5) as u32;
-            over(&mut canvas.pixels[(y * w + x) as usize], pixel, alpha);
+        }
+        if inner_left >= inner_right {
+            continue;
+        }
+        let inside = cover(distance(at, r, (inner_left + inner_right) as f32 / 2.0, py));
+        if inside <= 0.0 {
+            continue;
+        }
+        let run = &mut canvas.pixels[dst_row + inner_left as usize..dst_row + inner_right as usize];
+        let mut u = (inner_left as f32 + 0.5 - at.x) * scale_x;
+        if inside >= 1.0 {
+            // Fast path: interior scanline with zero SDF/sqrt and direct copy for opaque pixels
+            for dst in run {
+                let col = (u as i32).clamp(0, max_col);
+                let pixel = src_row[col as usize];
+                let a = pixel >> 24;
+                if a == 0xff {
+                    *dst = pixel;
+                } else if a > 0 {
+                    over(dst, pixel, a);
+                }
+                u += scale_x;
+            }
+        } else {
+            for dst in run {
+                let col = (u as i32).clamp(0, max_col);
+                let pixel = src_row[col as usize];
+                let alpha = (inside * (pixel >> 24) as f32 + 0.5) as u32;
+                over(dst, pixel, alpha);
+                u += scale_x;
+            }
         }
     }
 }

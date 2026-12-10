@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use super::{Hit, Link, List, BAR_W, FOLD_W, HEAD_H, INSET, THUMB, TILE_PAD};
+use super::{Hit, Link, List, BAR_W, FOLD_W, HEAD_H, INSET, MORE_W, THUMB, TILE_PAD};
 use crate::icon::{self, Icon};
 use crate::paint::{Color, Picture};
 use crate::panel::Palette;
@@ -38,7 +38,9 @@ impl List {
         let high = self.row_height();
         let (x, y) = (at.left as f32, at.top as f32);
         let (w, h) = (at.width as f32, at.height as f32);
-        out.fill(x, y, w, h, 6.0, p.card);
+        // On touch screens, lists are full-bleed on the window surface (no outer card box).
+        let card_bg = if self.touch { Color(0) } else { p.card };
+        out.fill(x, y, w, h, 6.0, card_bg);
         let spans = self.spans(at.width);
         if self.titled() {
             self.draw_head(out, at, p, over, &spans);
@@ -68,21 +70,16 @@ impl List {
             let head = there && self.is_head(index);
             let chosen = there && self.is_picked(index);
             let under = there && over.and_then(Hit::row) == Some(index);
+            let marked = there && self.marked.contains(&index);
             let back = match (chosen, lit, under) {
                 (true, true, _) => p.accent,
                 (true, false, _) => p.select,
                 (false, _, true) => p.hover,
+                (false, _, false) if self.touch && marked => p.accent.alpha(32),
                 (false, _, false) => Color(0),
             };
-            out.fill(
-                x + 3.0,
-                top + 1.0,
-                w - 6.0 - BAR_W as f32,
-                high as f32 - 2.0,
-                4.0,
-                back,
-            );
-            let bright = chosen && lit;
+            self.draw_row_back(out, (x, top, w, high as f32), back);
+            let bright = !self.touch && chosen && lit;
             // the picture, or the place of one
             let has = self.pictured() && there;
             let like = self.pictured_as(index);
@@ -95,10 +92,9 @@ impl List {
                 let row = (x, top, w, high as f32);
                 self.draw_marks(out, p, row, (index, there, bright), over);
             }
-            let marked = there && self.marked.contains(&index);
             if self.stacked() {
                 let row = (x, top, w, high as f32);
-                self.draw_stacked(out, p, row, &cells, (bright, marked, main));
+                self.draw_stacked(out, p, row, &cells, (there, bright, marked, main));
                 continue;
             }
             for (place, (column, (left, wide))) in self.columns.iter().zip(&spans).enumerate() {
@@ -129,8 +125,9 @@ impl List {
                 } else {
                     0
                 };
-                let room = (*wide - 2 * INSET - taken - mark).max(0) as f32;
-                let from = x + (*left + INSET + taken) as f32;
+                let inset = if self.touch { 14 } else { INSET };
+                let room = (*wide - 2 * inset - taken - mark).max(0) as f32;
+                let from = x + (*left + inset + taken) as f32;
                 // a column that is left out says nothing
                 let said = if *wide > 0 { said } else { "" };
                 let (start, drawn) = if head {
@@ -169,6 +166,22 @@ impl List {
         self.draw_bar(out, at, p, over);
     }
 
+    /// Background pill behind a row.
+    fn draw_row_back(&self, out: &mut Pen, (x, top, w, high): (f32, f32, f32, f32), back: Color) {
+        if self.touch {
+            out.fill(x + 8.0, top + 2.0, w - 16.0, high - 4.0, 10.0, back);
+        } else {
+            out.fill(
+                x + 3.0,
+                top + 1.0,
+                w - 6.0 - BAR_W as f32,
+                high - 2.0,
+                4.0,
+                back,
+            );
+        }
+    }
+
     /// A row's picture at its start, the row's left edge and top at `at`: whether the row
     /// has a place for one, and the picture, or nothing yet. Always one shape.
     fn draw_picture(
@@ -181,8 +194,9 @@ impl List {
     ) {
         let side = self.side() as f32;
         let edge = (self.row_height() as f32 - side) / 2.0;
-        let round = if self.picture > THUMB { 4.0 } else { 3.0 };
-        let at = (x + INSET as f32, top + edge);
+        let round = if self.side() > THUMB { 4.0 } else { 3.0 };
+        let inset = if self.touch { 16 } else { INSET };
+        let at = (x + inset as f32, top + edge);
         Self::draw_cover(out, p, (at.0, at.1, side, round), (has, shown), name);
     }
 
@@ -225,11 +239,18 @@ impl List {
         p: &Palette,
         (x, top, w, high): (f32, f32, f32, f32),
         cells: &[String],
-        (bright, marked, main): (bool, bool, usize),
+        (there, bright, marked, main): (bool, bool, bool, usize),
     ) {
         let said = |at: usize| cells.get(at).map_or("", String::as_str);
-        let from = x + (INSET + self.lead()) as f32;
-        let end = x + w - (BAR_W + INSET) as f32;
+        let inset = if self.touch { 16 } else { INSET };
+        let from = x + (inset + self.lead()) as f32;
+        let end = if self.touch && self.more {
+            x + w - MORE_W as f32 - 2.0
+        } else if self.touch {
+            x + w - inset as f32
+        } else {
+            x + w - (BAR_W + INSET) as f32
+        };
         let (ink, dim) = match (bright, marked) {
             (true, _) => (p.knob, p.knob),
             (false, true) => (p.accent, p.dim),
@@ -247,20 +268,53 @@ impl List {
         let (first, second) = if under.is_empty() {
             (middle, middle)
         } else {
-            (middle - 9.0, middle + 10.0)
+            (middle - 9.5, middle + 10.5)
         };
         let last = self.columns.iter().rposition(|c| c.right && kept(c));
-        let lead = self.columns.iter().take(main).position(|c| c.right);
-        let names = match lead.map(said).filter(|number| !number.is_empty()) {
-            Some(number) => format!("{number}  {}", said(main)),
-            None => said(main).to_string(),
-        };
+        let names = said(main);
         let (size, small) = (self.text(), self.small());
         let room = (end - from).max(0.0);
-        let tail = out.text_right(last.map_or("", said), end, first, size, dim, room / 3.0);
+        let tail = out.text_right(last.map_or("", said), end, middle, size, dim, room / 3.0);
         let left = (room - tail - INSET as f32).max(0.0);
-        out.text(&names, from, first, size, marked, ink, left, Cut::End);
-        out.text(&under, from, second, small, false, dim, room, Cut::End);
+        // 3-bar playing equalizer indicator right in front of the playing track's title
+        let viz_color = if there && marked { ink } else { Color(0) };
+        let (bar_w, bar_gap, max_h, min_h) = (2.2_f32, 1.6_f32, 11.0_f32, 3.0_f32);
+        let base_y = first + 5.0;
+        let levels = if self.viz_phase == 0.0 {
+            [0.65_f32, 1.0, 0.45]
+        } else {
+            let t = self.viz_phase;
+            [
+                0.5 + 0.5 * (t * 5.2).sin(),
+                0.5 + 0.5 * (t * 6.8 + 1.9).sin(),
+                0.5 + 0.5 * (t * 4.4 + 3.7).sin(),
+            ]
+        };
+        for (i, level) in levels.iter().enumerate() {
+            let bh = min_h + (max_h - min_h) * level;
+            let bx = from + i as f32 * (bar_w + bar_gap);
+            out.fill(bx, base_y - bh, bar_w, bh, 1.0, viz_color);
+        }
+        let viz_shift = if there && marked { 15.0 } else { 0.0 };
+        let title_left = (left - viz_shift).max(0.0);
+        out.text(
+            names,
+            from + viz_shift,
+            first,
+            size,
+            marked,
+            ink,
+            title_left,
+            Cut::End,
+        );
+        out.text(&under, from, second, small, false, dim, left, Cut::End);
+        if self.more {
+            let dot_ink = if there { dim } else { Color(0) };
+            let mx = x + w - MORE_W as f32 / 2.0 - 2.0;
+            for dy in [-4.5, 0.0, 4.5] {
+                out.fill(mx - 1.4, middle + dy - 1.4, 2.8, 2.8, 1.4, dot_ink);
+            }
+        }
     }
 
     /// What a row of a list with icons starts and ends with: its icon, and the mark that
@@ -277,7 +331,8 @@ impl List {
     ) {
         let ink = if bright { p.knob } else { p.dim };
         let edge = (high - icon::SIDE) / 2.0;
-        let from = x + (INSET + self.nest(index)) as f32 + 2.0;
+        let inset = if self.touch { 14 } else { INSET };
+        let from = x + (inset + self.nest(index)) as f32 + 2.0;
         match self.icons.get(index).copied().flatten().filter(|_| there) {
             Some(icon) => icon.draw(out, from, top + edge, ink),
             None => Icon::blank(out),
@@ -311,7 +366,12 @@ impl List {
             (true, false) => p.dim.alpha(110),
         };
         let right = (at.left + at.width) as f32;
-        out.fill(right - 8.0, top as f32, 4.0, tall as f32, 2.0, bar);
+        if self.touch {
+            let touch_bar = if tall > 0 { p.dim.alpha(80) } else { Color(0) };
+            out.fill(right - 5.0, top as f32, 3.0, tall as f32, 1.5, touch_bar);
+        } else {
+            out.fill(right - 8.0, top as f32, 4.0, tall as f32, 2.0, bar);
+        }
     }
 
     /// The rows as tiles: each a picture, or the place of one, with the row's first cell
@@ -331,18 +391,23 @@ impl List {
         let (_, nudge) = self.top(at.height);
         let (across, wide, high) = (self.across(), self.tile_width(), self.row_height());
         let side = self.tile_picture() as f32;
+        let tile_edge = if self.touch { 8 } else { 0 };
         for n in 0..self.drawn(at.height) {
             let (index, there) = (first + n, n < showing);
             let cells = if there { row(index) } else { Vec::new() };
-            let left = (rows.left + (n % across) as i32 * wide) as f32;
+            let left = (rows.left + tile_edge + (n % across) as i32 * wide) as f32;
             let top = (rows.top + (n / across) as i32 * high) as f32 - nudge;
             let chosen = there && self.is_picked(index);
             let under = there && over.and_then(Hit::row) == Some(index);
-            let back = match (chosen, lit, under) {
-                (true, true, _) => p.accent,
-                (true, false, _) => p.select,
-                (false, _, true) => p.hover,
-                (false, _, false) => Color(0),
+            let back = if self.touch {
+                Color(0)
+            } else {
+                match (chosen, lit, under) {
+                    (true, true, _) => p.accent,
+                    (true, false, _) => p.select,
+                    (false, _, true) => p.hover,
+                    (false, _, false) => Color(0),
+                }
             };
             let (w, h) = (wide as f32 - 4.0, high as f32 - 4.0);
             out.fill(left + 2.0, top + 2.0, w, h, 6.0, back);
@@ -352,7 +417,8 @@ impl List {
             let pad = TILE_PAD as f32;
             // a tile with no picture, or none yet, has a record in its place
             let bare = shown.as_ref().is_some_and(Option::is_none);
-            let square = (left + pad, top + pad, side, 5.0);
+            let round = if self.touch { 12.0 } else { 5.0 };
+            let square = (left + pad, top + pad, side, round);
             Self::draw_cover(
                 out,
                 p,
@@ -373,7 +439,7 @@ impl List {
             } else {
                 Icon::blank(out);
             }
-            let bright = chosen && lit;
+            let bright = !self.touch && chosen && lit;
             let said = |cell: usize| cells.get(cell).map_or("", String::as_str);
             let (ink, dim) = if bright {
                 (p.knob, p.knob)

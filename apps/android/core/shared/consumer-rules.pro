@@ -4,3 +4,7 @@
 -keepclassmembers class * implements nl.mattix.alpaca.core.shared.Lister {
     byte[] page(java.lang.String, int);
 }
+-keep class nl.mattix.alpaca.core.shared.SignInSteps { *; }
+-keepclassmembers class * implements nl.mattix.alpaca.core.shared.SignInSteps {
+    void onStep(int, java.lang.String);
+}

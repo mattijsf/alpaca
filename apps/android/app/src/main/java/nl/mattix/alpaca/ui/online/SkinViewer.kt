@@ -22,16 +22,16 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +62,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaPrimaryButton
+import nl.mattix.alpaca.mobile.AlpacaSecondaryButton
 import nl.mattix.alpaca.state.online.OnlineSkin
 import nl.mattix.alpaca.ui.BackPull
 
@@ -119,21 +121,6 @@ internal fun SkinViewer(
                         onClick = onClose,
                     ),
             )
-            IconButton(
-                onClick = onClose,
-                modifier =
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(GAP.dp)
-                        .then(leaving)
-                        .testTag("$TAG.close"),
-            ) {
-                Icon(
-                    Icons.Filled.Close,
-                    contentDescription = stringResource(R.string.museum_back_to_the_grid),
-                    tint = Color.White,
-                )
-            }
             val stage: @Composable () -> Unit = {
                 SkinStage(
                     skin,
@@ -149,40 +136,59 @@ internal fun SkinViewer(
             val facts: @Composable (Alignment.Horizontal) -> Unit = { side ->
                 SkinFacts(skin, installed, busy, side, leaving, onInstall, onUninstall)
             }
-            val note: @Composable () -> Unit = { live?.readme?.let { Readme(it) } }
+            val note: @Composable (Boolean) -> Unit = { scrollable ->
+                live?.readme?.let { Readme(it, scrollable = scrollable) }
+            }
             if (wide) Sideways(stage, facts, note, leaving) else Upright(stage, facts, note, leaving)
+            IconButton(
+                onClick = onClose,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(GAP.dp)
+                        .background(Color.Black.copy(alpha = READ_WASH), CircleShape)
+                        .then(leaving)
+                        .testTag("$TAG.close"),
+            ) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.museum_back_to_the_grid),
+                    tint = Color.White,
+                )
+            }
         }
     }
 }
 
 /**
  * The page on a screen taller than it is wide: the skin, and under it its name, the buttons and the
- * note.
+ * note. The whole page scrolls vertically as one surface so long readmes are easy to read and clear
+ * the bottom gesture bar.
  */
 @Composable
 private fun Upright(
     stage: @Composable () -> Unit,
     facts: @Composable (Alignment.Horizontal) -> Unit,
-    note: @Composable () -> Unit,
+    note: @Composable (Boolean) -> Unit,
     leaving: Modifier,
 ) {
-    // the skin's place is set by the space above it, and the note gets what is left underneath, so
-    // a note arriving does not move the skin
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.weight(ABOVE))
-        Column(
-            // no padding around the skin itself: it arrives from a list where it filled the width
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(GAP.dp),
-        ) {
-            stage()
-            facts(Alignment.CenterHorizontally)
-        }
-        // the note gets the remaining space and scrolls inside it
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(top = CLOSE_BAND.dp, bottom = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(GAP.dp),
+    ) {
+        stage()
+        facts(Alignment.CenterHorizontally)
         Box(
-            Modifier.weight(BELOW).padding(top = GAP.dp).then(leaving),
+            Modifier.fillMaxWidth().padding(top = 4.dp).then(leaving),
             contentAlignment = Alignment.TopCenter,
-        ) { note() }
+        ) { note(false) }
     }
 }
 
@@ -194,10 +200,10 @@ private fun Upright(
 private fun Sideways(
     stage: @Composable () -> Unit,
     facts: @Composable (Alignment.Horizontal) -> Unit,
-    note: @Composable () -> Unit,
+    note: @Composable (Boolean) -> Unit,
     leaving: Modifier,
 ) {
-    Row(Modifier.fillMaxSize()) {
+    Row(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         // under the button that closes the page, which sits in this half's corner
         Box(
             Modifier.weight(1f).fillMaxHeight().padding(top = CLOSE_BAND.dp, bottom = GAP.dp),
@@ -211,7 +217,7 @@ private fun Sideways(
             Box(
                 Modifier.weight(BELOW).padding(vertical = GAP.dp).then(leaving),
                 contentAlignment = Alignment.TopStart,
-            ) { note() }
+            ) { note(true) }
         }
     }
 }
@@ -257,21 +263,18 @@ private fun SkinFacts(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (installed) {
-                FilledTonalButton(
+                AlpacaSecondaryButton(
+                    text = stringResource(R.string.museum_uninstall),
                     onClick = onUninstall,
-                    colors =
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        ),
                     modifier = Modifier.testTag("$TAG.uninstall.${skin.md5}"),
-                ) { Text(stringResource(R.string.museum_uninstall)) }
+                )
             } else {
-                Button(
-                    onClick = onInstall,
+                AlpacaPrimaryButton(
+                    text = stringResource(if (busy) R.string.museum_installing else R.string.museum_install),
                     enabled = !busy,
+                    onClick = onInstall,
                     modifier = Modifier.testTag("$TAG.install.${skin.md5}"),
-                ) { Text(stringResource(if (busy) R.string.museum_installing else R.string.museum_install)) }
+                )
             }
             skin.museumUrl?.let { url ->
                 TextButton(
@@ -294,11 +297,14 @@ private fun SkinFacts(
  * inside it, so its length does not move the skin.
  */
 @Composable
-private fun Readme(text: String) {
+private fun Readme(
+    text: String,
+    scrollable: Boolean,
+) {
     Surface(
         color = Color.Black.copy(alpha = READ_WASH),
         shape = RoundedCornerShape(GAP.dp),
-        modifier = Modifier.padding(horizontal = GAP.dp).testTag("$TAG.readme"),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = GAP.dp).testTag("$TAG.readme"),
     ) {
         Text(
             text,
@@ -307,7 +313,7 @@ private fun Readme(text: String) {
             color = Color.White.copy(alpha = FADED),
             modifier =
                 Modifier
-                    .verticalScroll(rememberScrollState())
+                    .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                     .padding(GAP.dp),
         )
     }

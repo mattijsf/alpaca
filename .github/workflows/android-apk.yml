@@ -108,18 +108,18 @@ jobs:
           printf 'storeFile=%s\nkeyAlias=%s\n' "$RUNNER_TEMP/apk.keystore" "$KEY_ALIAS" > keystore.properties
 
       # assembleRelease also reads the packaged APK back and fails if the Play Billing Library is
-      # in it (verifyReleaseApkCarriesNoBilling).
+      # in it (verifyReleaseApkCarriesNoBilling). -Pprod=true leaves out alpaca-dev-synth.
       - name: Build the APKs
         env:
           RT_STORE_PASSWORD: ${{ secrets.APK_KEYSTORE_PASSWORD }}
           RT_KEY_PASSWORD: ${{ secrets.APK_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease :androidauto:assembleRelease -Palpaca.store=none
+        run: ./gradlew :app:assembleRelease :androidauto:assembleRelease -Palpaca.store=none -Pprod=true
 
       - name: Name them and check their signatures
         id: apk
         run: |
           version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
-          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           named() {
             cp "$1" "$2"
             "$tools/apksigner" verify --print-certs "$2" 2>&1 | tee signed.txt

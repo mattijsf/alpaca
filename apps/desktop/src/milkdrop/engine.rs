@@ -53,6 +53,52 @@ impl Glew {
     }
 }
 
+/// Metal surface and GLSL-to-MSL callback symbols exported by our macOS Metal build of
+/// `libprojectM-4.dylib`.
+#[cfg(target_os = "macos")]
+pub(crate) struct MetalApi {
+    pub(crate) create_surface: unsafe extern "C" fn(*mut c_void, u32, u32) -> *mut c_void,
+    pub(crate) attach: unsafe extern "C" fn(*mut c_void, *mut c_void, u32, u32),
+    pub(crate) resize: unsafe extern "C" fn(*mut c_void, u32, u32),
+    pub(crate) begin_frame: unsafe extern "C" fn(*mut c_void, u32, u32) -> bool,
+    pub(crate) present: unsafe extern "C" fn(*mut c_void),
+    pub(crate) present_and_read_bgra: unsafe extern "C" fn(*mut c_void, *mut u32, u32, u32) -> bool,
+    pub(crate) destroy_surface: unsafe extern "C" fn(*mut c_void),
+}
+
+#[cfg(target_os = "macos")]
+type GlslCompileFn = unsafe extern "C" fn(*const c_char, *const c_char) -> *mut c_char;
+#[cfg(target_os = "macos")]
+type GlslFreeFn = unsafe extern "C" fn(*mut c_char);
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" fn compile_glsl_for_metal(
+    vert_glsl: *const c_char,
+    frag_glsl: *const c_char,
+) -> *mut c_char {
+    let result = if vert_glsl.is_null() || frag_glsl.is_null() {
+        Err("null GLSL shader source".to_string())
+    } else {
+        let v = unsafe { std::ffi::CStr::from_ptr(vert_glsl) }.to_string_lossy();
+        let f = unsafe { std::ffi::CStr::from_ptr(frag_glsl) }.to_string_lossy();
+        alpaca_milkdrop_shader::compile_program(&v, &f)
+    };
+    let json = match result {
+        Ok(program) => serde_json::json!({ "ok": program }).to_string(),
+        Err(msg) => serde_json::json!({ "err": msg }).to_string(),
+    };
+    CString::new(json)
+        .map(CString::into_raw)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" fn free_glsl_string(ptr: *mut c_char) {
+    if !ptr.is_null() {
+        let _ = unsafe { CString::from_raw(ptr) };
+    }
+}
+
 /// The library's C functions.
 pub(crate) struct Library {
     create: unsafe extern "C" fn() -> Handle,
@@ -67,6 +113,8 @@ pub(crate) struct Library {
     set_mesh_size: unsafe extern "C" fn(Handle, usize, usize),
     set_soft_cut: unsafe extern "C" fn(Handle, f64),
     set_preset_duration: unsafe extern "C" fn(Handle, f64),
+    #[cfg(target_os = "macos")]
+    metal: MetalApi,
     #[cfg(windows)]
     glew: Option<Glew>,
     /// Keeps the functions above in memory.
@@ -88,11 +136,33 @@ impl Library {
             .map(Rc::new)
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn metal(&self) -> &MetalApi {
+        &self.metal
+    }
+
     fn load(file: &Path) -> Option<Library> {
         // loading runs the library's own start-up code: it is the one built for the app
         let loaded = unsafe { libloading::Library::new(file) }.ok()?;
         // each name is a function of projectM 4's C interface with the type given here
         unsafe {
+            #[cfg(target_os = "macos")]
+            let metal = {
+                let set_compiler: unsafe extern "C" fn(GlslCompileFn, GlslFreeFn) =
+                    *loaded.get(b"alpaca_metal_set_glsl_compiler\0").ok()?;
+                set_compiler(compile_glsl_for_metal, free_glsl_string);
+                MetalApi {
+                    create_surface: *loaded.get(b"alpaca_metal_macos_create_surface\0").ok()?,
+                    attach: *loaded.get(b"alpaca_metal_macos_attach\0").ok()?,
+                    resize: *loaded.get(b"alpaca_metal_macos_resize\0").ok()?,
+                    begin_frame: *loaded.get(b"alpaca_metal_macos_begin_frame\0").ok()?,
+                    present: *loaded.get(b"alpaca_metal_macos_present\0").ok()?,
+                    present_and_read_bgra: *loaded
+                        .get(b"alpaca_metal_macos_present_and_read_bgra\0")
+                        .ok()?,
+                    destroy_surface: *loaded.get(b"alpaca_metal_macos_destroy_surface\0").ok()?,
+                }
+            };
             Some(Library {
                 create: *loaded.get(b"projectm_create\0").ok()?,
                 destroy: *loaded.get(b"projectm_destroy\0").ok()?,
@@ -104,6 +174,8 @@ impl Library {
                 set_mesh_size: *loaded.get(b"projectm_set_mesh_size\0").ok()?,
                 set_soft_cut: *loaded.get(b"projectm_set_soft_cut_duration\0").ok()?,
                 set_preset_duration: *loaded.get(b"projectm_set_preset_duration\0").ok()?,
+                #[cfg(target_os = "macos")]
+                metal,
                 #[cfg(windows)]
                 glew: Glew::beside(file),
                 _loaded: loaded,

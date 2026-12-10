@@ -2,33 +2,33 @@
 
 package nl.mattix.alpaca.ui.menu
 
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaDialogCard
+import nl.mattix.alpaca.mobile.AlpacaMobileTheme
+import nl.mattix.alpaca.mobile.AlpacaSecondaryButton
+import nl.mattix.alpaca.mobile.AlpacaTokens
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.wal.WalSurface
 import nl.mattix.walkit.SkinOptions
 
@@ -55,32 +55,27 @@ fun SkinSettingsBody(
     onDismiss: () -> Unit,
 ) {
     val (subtitle, rows) = settingRows(options)
-    Surface(
-        shape = RoundedCornerShape(CORNER),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = ELEVATION,
-        modifier = Modifier.widthIn(max = WIDTH),
-    ) {
-        Column(Modifier.padding(PAD)) {
-            Text(
-                stringResource(R.string.menu_skin_settings),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
+    AlpacaMobileTheme(darkTheme = isSystemInDarkTheme()) {
+        val palette = LocalAlpacaPalette.current
+        AlpacaDialogCard(
+            title = stringResource(R.string.menu_skin_settings),
+            actions = {
+                AlpacaSecondaryButton(
+                    text = stringResource(R.string.menu_close),
+                    onClick = onDismiss,
+                )
+            },
+        ) {
             subtitle?.let {
                 Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = it,
+                    color = palette.dim,
+                    fontSize = AlpacaTokens.Type.rowSubtitle,
                     modifier = Modifier.testTag("settings.subtitle"),
                 )
             }
-            // no taller than the screen leaves for it: the button under it stays in reach
-            LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = LIST_MAX).padding(top = GAP)) {
+            LazyColumn(Modifier.heightIn(max = LIST_MAX).padding(top = GAP)) {
                 itemsIndexed(rows) { i, row -> SettingLine(row, first = i == 0, onToggle) }
-            }
-            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
-                Text(stringResource(R.string.menu_close))
             }
         }
     }
@@ -139,10 +134,6 @@ private fun SettingLine(
     }
 }
 
-private val CORNER = 16.dp
-private val ELEVATION = 6.dp
-private val WIDTH = 400.dp
-private val PAD = 20.dp
 private val GAP = 12.dp
 private val LIST_MAX = 480.dp
 private val INDENT = 16.dp

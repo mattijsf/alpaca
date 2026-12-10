@@ -11,22 +11,30 @@ rust-version.workspace = true
 name = "alpaca"
 path = "src/main.rs"
 
+[features]
+default = ["dev-music"]
+# Built-in procedural synthesizer music source for development/testing; omit on prod builds.
+dev-music = ["alpaca-app/dev-music"]
+
 [dependencies]
 alpaca-app = { workspace = true }
 # the status the shell reads while no window is in sight
 alpaca-player = { workspace = true }
 winit = { version = "0.30.12", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
-# the Milkdrop window: an OpenGL context in a winit window, and libprojectM, which is
-# loaded when it is beside the app
+# libprojectM, loaded when it is beside the app
+libloading = "0.8"
+
+# Windows and Linux draw Milkdrop with OpenGL via glutin; macOS uses Metal directly
+[target.'cfg(not(target_os = "macos"))'.dependencies]
 glutin = { version = "0.32", default-features = false, features = ["egl", "glx", "wgl", "x11", "wayland"] }
 glutin-winit = { version = "0.5", default-features = false, features = ["egl", "glx", "wgl", "x11", "wayland"] }
-libloading = "0.8"
 
 # Windows shows the pixels through layered windows: per-pixel alpha, and a click on a clear
 # pixel goes to the window under it
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
+    "Win32_Globalization",
     "Win32_Graphics_Gdi",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
@@ -37,8 +45,12 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_DataExchange",
     "Win32_System_Memory",
     "Win32_System_ProcessStatus",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
 ] }
 
 # the song in the system's media controls, and their keys
@@ -48,6 +60,8 @@ default-features = false
 
 # the Mac shows them through a layer the window server scales, and draws its menus with AppKit
 [target.'cfg(target_os = "macos")'.dependencies]
+alpaca-milkdrop-shader = { workspace = true }
+serde_json = { workspace = true }
 objc2 = "0.6"
 objc2-foundation = "0.3"
 objc2-app-kit = "0.3"

@@ -20,21 +20,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -63,6 +58,13 @@ import kotlinx.coroutines.launch
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.core.model.EffectSpec
 import nl.mattix.alpaca.core.model.RackSlot
+import nl.mattix.alpaca.mobile.AlpacaMenu
+import nl.mattix.alpaca.mobile.AlpacaMenuDivider
+import nl.mattix.alpaca.mobile.AlpacaMenuItem
+import nl.mattix.alpaca.mobile.AlpacaRackNodeBadge
+import nl.mattix.alpaca.mobile.AlpacaSwitch
+import nl.mattix.alpaca.mobile.AlpacaTokens
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.DspOps
 import nl.mattix.alpaca.ui.rememberWords
 
@@ -128,15 +130,14 @@ private fun EffectCard(
     scope: CoroutineScope,
 ) {
     val carried = drag.carried == spec.id
+    val palette = LocalAlpacaPalette.current
+    val shape = RoundedCornerShape(AlpacaTokens.Radius.card)
     // tone says heard or not; the controls stay live either way
     val tone by animateColorAsState(
-        if (slot.enabled) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
+        if (slot.enabled) palette.card else palette.window,
         label = "cardTone",
     )
+    val borderColor = if (slot.enabled) palette.accent.copy(alpha = 0.45f) else palette.edge.copy(alpha = 0.7f)
     val headerDoes = stringResource(if (open) R.string.prefs_rack_hide_controls else R.string.prefs_rack_show_controls)
     Column(
         Modifier
@@ -146,16 +147,17 @@ private fun EffectCard(
             .graphicsLayer { translationY = if (carried) drag.offset else 0f },
     ) {
         Spacer(Modifier.height(12.dp))
-        Card(
-            colors = CardDefaults.cardColors(containerColor = tone),
+        Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .shadow(
                         elevation = if (carried) CARRIED_LIFT else 0.dp,
-                        shape = CardDefaults.shape,
+                        shape = shape,
                         clip = false,
-                    ),
+                    ).clip(shape)
+                    .background(tone)
+                    .border(1.dp, borderColor, shape),
         ) {
             // the whole header is the tap target; the switch, menu and handle sit on top and take
             // their own presses first
@@ -167,7 +169,7 @@ private fun EffectCard(
                         .testTag("dsp.${spec.id}.expand")
                         .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             ) {
-                NodeBadge(position, slot.enabled)
+                AlpacaRackNodeBadge(position, slot.enabled)
                 Spacer(Modifier.size(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -187,7 +189,7 @@ private fun EffectCard(
                     DragHandle(spec, dsp, drag)
                 }
                 CardMenu(spec, slot, dsp, first || dsp.pinned(spec.id), last || dsp.pinned(spec.id), snackbars, scope)
-                Switch(
+                AlpacaSwitch(
                     checked = slot.enabled,
                     onCheckedChange = {
                         dsp.setEnabled(spec.id, it)
@@ -215,34 +217,6 @@ private fun EffectCard(
                 }
             }
         }
-    }
-}
-
-/** The effect's position in the chain: filled when the effect is heard, hollow when it is off. */
-@Composable
-private fun NodeBadge(
-    position: String,
-    enabled: Boolean,
-) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        modifier =
-            Modifier
-                .size(24.dp)
-                .then(
-                    if (enabled) {
-                        Modifier.background(colors.primary, CircleShape)
-                    } else {
-                        Modifier.border(1.5.dp, colors.outline, CircleShape)
-                    },
-                ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            position,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (enabled) colors.onPrimary else colors.onSurfaceVariant,
-        )
     }
 }
 
@@ -364,9 +338,9 @@ private fun CardMenu(
                     .semantics { contentDescription = moreFor }
                     .testTag("dsp.${spec.id}.menu"),
         ) { Icon(Icons.Filled.MoreVert, contentDescription = null) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.prefs_rack_move_up)) },
+        AlpacaMenu(expanded = open, onDismissRequest = { open = false }) {
+            AlpacaMenuItem(
+                text = stringResource(R.string.prefs_rack_move_up),
                 enabled = !first,
                 onClick = {
                     dsp.moveUp(spec.id)
@@ -374,8 +348,8 @@ private fun CardMenu(
                 },
                 modifier = Modifier.testTag("dsp.${spec.id}.up"),
             )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.prefs_rack_move_down)) },
+            AlpacaMenuItem(
+                text = stringResource(R.string.prefs_rack_move_down),
                 enabled = !last,
                 onClick = {
                     dsp.moveDown(spec.id)
@@ -383,9 +357,9 @@ private fun CardMenu(
                 },
                 modifier = Modifier.testTag("dsp.${spec.id}.down"),
             )
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.prefs_rack_save_settings)) },
+            AlpacaMenuDivider()
+            AlpacaMenuItem(
+                text = stringResource(R.string.prefs_rack_save_settings),
                 onClick = {
                     dsp.remember(spec.id)
                     open = false
@@ -393,14 +367,14 @@ private fun CardMenu(
                 },
                 modifier = Modifier.testTag("dsp.${spec.id}.menu.keep"),
             )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.prefs_rack_restore_settings)) },
+            AlpacaMenuItem(
+                text = stringResource(R.string.prefs_rack_restore_settings),
                 enabled = dsp.hasRemembered(spec.id),
                 onClick = { replacing(restored) { dsp.restore(spec.id) } },
                 modifier = Modifier.testTag("dsp.${spec.id}.menu.restore"),
             )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.prefs_rack_reset)) },
+            AlpacaMenuItem(
+                text = stringResource(R.string.prefs_rack_reset),
                 onClick = { replacing(resetDone) { dsp.reset(spec.id) } },
                 modifier = Modifier.testTag("dsp.${spec.id}.menu.reset"),
             )

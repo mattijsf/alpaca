@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,8 +21,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaCard
+import nl.mattix.alpaca.mobile.AlpacaPrimaryButton
+import nl.mattix.alpaca.mobile.AlpacaTokens
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.Tip
 import nl.mattix.alpaca.state.TipNote
 import nl.mattix.alpaca.state.TipShelf
@@ -106,12 +110,11 @@ private fun OutsideSupport(
     Spacer(Modifier.height(8.dp))
     Note(stringResource(R.string.prefs_support_outside_intro))
     Spacer(Modifier.height(8.dp))
-    FilledTonalButton(
+    AlpacaPrimaryButton(
+        text = stringResource(R.string.prefs_support_open_site, page.substringAfter("://").substringBefore('/')),
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("prefs.support.outside"),
-    ) {
-        Text(stringResource(R.string.prefs_support_open_site, page.substringAfter("://").substringBefore('/')))
-    }
+    )
 }
 
 @Composable
@@ -119,12 +122,29 @@ private fun TipButton(
     tip: Tip,
     onClick: () -> Unit,
 ) {
-    FilledTonalButton(
+    val palette = LocalAlpacaPalette.current
+    AlpacaCard(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("prefs.support.tip.${tip.id}"),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("prefs.support.tip.${tip.id}"),
     ) {
-        Text(tip.name, modifier = Modifier.weight(1f))
-        Text(tip.price)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                tip.name,
+                color = palette.text,
+                fontSize = AlpacaTokens.Type.rowTitle,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                tip.price,
+                color = palette.accent,
+                fontSize = AlpacaTokens.Type.rowTitle,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
 

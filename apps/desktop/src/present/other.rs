@@ -25,12 +25,30 @@ mod ask;
 #[allow(unsafe_code)]
 mod child;
 mod copy;
+mod ipc;
 mod menu;
 mod reveal;
 mod x11;
 
 pub(crate) use menu::{look, popup};
 pub(crate) use reveal::reveal;
+
+/// If another Alpaca instance is already running for this user, forwards `args` over a local
+/// Unix socket and returns `true` so this process exits immediately.
+pub(crate) fn handoff(args: &[String]) -> bool {
+    ipc::handoff(args)
+}
+
+/// Starts listening on the single-instance Unix socket so file manager launches reach the running
+/// Alpaca instance.
+pub(crate) fn accept_files(opened: Box<dyn Fn() + Send>) {
+    ipc::accept_files(opened);
+}
+
+/// The files forwarded from another Alpaca instance since the last call.
+pub(crate) fn take_opened() -> Vec<String> {
+    ipc::take_opened()
+}
 
 /// A window, as the calls here take it: the number X has for it, and 0 for a window that
 /// is not an X window.
@@ -608,6 +626,11 @@ pub(crate) fn set_clipboard(text: &str) {
     if x11::server().is_some() {
         copy::copy(text);
     }
+}
+
+/// Linux relies on `LC_ALL`, `LC_MESSAGES`, and `LANG`, checked by [`super::system_locale`].
+pub(crate) fn platform_locale() -> Option<String> {
+    None
 }
 
 #[cfg(test)]

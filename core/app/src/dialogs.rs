@@ -7,10 +7,16 @@
 
 use std::time::{Duration, Instant};
 
+use super::accounts::News;
+use super::commands::any_number;
 use super::screens::Area;
-use super::{is_url, App};
+use super::skin_museum::{self, MuseumPage, MuseumSkin};
+use super::sources::SourceChoice;
+use super::{is_url, App, Request};
 use alpaca_skin as skin;
-use alpaca_ui::dialog::{Dialog, Entry, Outcome, Spot};
+use alpaca_sources::Field as SourceField;
+use alpaca_ui::dialog::{Dialog, Entry, Input, Outcome, Spot};
+use alpaca_ui::field::Field;
 use alpaca_ui::paint::{damage, draw, Shape};
 use alpaca_ui::{Canvas, Rect};
 
@@ -19,8 +25,24 @@ pub const DIALOG_WINDOW: u32 = 0x8000_0004;
 
 /// How soon a second press on a row follows the first to count as a double click.
 const TWICE: Duration = Duration::from_millis(500);
+/// How long to wait after typing before querying the Winamp Skin Museum.
+const MUSEUM_DEBOUNCE: Duration = Duration::from_millis(350);
+/// How many skins to fetch per Winamp Skin Museum page.
+const MUSEUM_PAGE_SIZE: u32 = 40;
 /// How many rows the wheel moves the list a notch.
 const ROWS_A_NOTCH: f32 = 3.0;
+
+/// Live state for the Winamp Skin Museum browser dialog.
+#[derive(Default)]
+struct MuseumState {
+    items: Vec<MuseumSkin>,
+    more: bool,
+    offset: u32,
+    seed: Option<u32>,
+    query: String,
+    seq: u64,
+    pending: Option<(String, Instant)>,
+}
 
 /// What a dialog asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,8 +55,20 @@ pub(super) enum Asked {
     JumpToTime,
     /// A skin, looked through in a list and worn as it is chosen.
     Skin,
+    /// Online Winamp Skin Museum browser: search, shuffle, download and wear skins.
+    SkinMuseum,
+    /// Searchable Milkdrop preset browser with live favorite toggling.
+    MilkdropPresets,
     /// The bookmarks, to play one or to take one out.
     Bookmarks,
+    /// Available built-in sources and installed plugins, to add a source.
+    AddSource,
+    /// A GitHub repository or release .zip URL to download and install as a plugin.
+    InstallSourceUrl,
+    /// Confirmation showing where a local plugin archive comes from before installing it.
+    ConfirmInstallFile,
+    /// Fields a music source asks for to sign in (such as server address, user, password).
+    SignIn,
 }
 
 /// The dialog as the app shows it.
@@ -59,6 +93,17 @@ pub(super) struct DialogWindow {
     found: Vec<usize>,
     /// For the skins: their files' names as the list shows them.
     skins: Vec<String>,
+    /// For "Add Source…": the built-in sources and installed plugins listed.
+    sources: Vec<SourceChoice>,
+    /// For form-based sign-in: the source's id and the ordered field ids.
+    sign_in_source: String,
+    sign_in_fields: Vec<String>,
+    /// For confirming a local plugin archive install: the chosen `.zip` path.
+    install_file: Option<std::path::PathBuf>,
+    /// For the online Winamp Skin Museum dialog.
+    museum: MuseumState,
+    /// For the Milkdrop preset browser: the loaded preset files in order.
+    preset_files: Vec<std::path::PathBuf>,
     /// The row last pressed, and when.
     last_row: Option<(usize, Instant)>,
 }
@@ -103,10 +148,9 @@ fn length(ms: i32) -> String {
 }
 
 impl App {
-    /// Opens the dialog that asks for `asked`, in place of one that is open.
-    pub(super) fn ask(&mut self, asked: Asked) {
+    fn dialog_for(&self, asked: Asked) -> Option<Dialog> {
         let palette = self.palette();
-        let mut dialog = match asked {
+        let dialog = match asked {
             Asked::Url => {
                 let hint = "The address of the stream, starting with http:// or https://";
                 let mut dialog = Dialog::new("Add a radio stream", hint, "Add", false, palette);
@@ -123,10 +167,34 @@ impl App {
                 dialog.cancel = false;
                 dialog
             }
+            Asked::SkinMuseum => {
+                let hint = "Type to search, Return wears skin, Ctrl+R shuffles";
+                let mut dialog = Dialog::new("Winamp Skin Museum", hint, "Wear", true, palette);
+                dialog.placeholder = "Search 100,000+ skins…".into();
+                dialog.busy = true;
+                dialog.status = "Loading Winamp Skin Museum…".into();
+                dialog
+            }
+            Asked::MilkdropPresets => {
+                let hint = "Type to find, Return loads preset, Ctrl+F toggles favorite";
+                Dialog::new("Milkdrop presets", hint, "Load", true, palette)
+            }
             Asked::Bookmarks => {
                 let hint = "Return plays one; Delete, with nothing typed, takes it out";
                 Dialog::new("Bookmarks", hint, "Play", true, palette)
             }
+            Asked::AddSource => {
+                let hint = "Pick a built-in source to add, or see installed plugins";
+                Dialog::new("Add a music source", hint, "Add", true, palette)
+            }
+            Asked::InstallSourceUrl => {
+                let hint = "GitHub repo or .zip URL — runs as a program on this computer";
+                let mut dialog =
+                    Dialog::new("Install a music source", hint, "Install", false, palette);
+                dialog.placeholder = "https://github.com/owner/repo".into();
+                dialog
+            }
+            Asked::ConfirmInstallFile | Asked::SignIn => return None,
             Asked::JumpToTime => {
                 let player = self.player.borrow();
                 let hint = format!(
@@ -138,8 +206,27 @@ impl App {
                 dialog
             }
         };
+        Some(dialog)
+    }
+
+    /// Opens the dialog that asks for `asked`, in place of one that is open.
+    pub(super) fn ask(&mut self, asked: Asked) {
+        let Some(mut dialog) = self.dialog_for(asked) else {
+            return;
+        };
         let skins = match asked {
             Asked::Skin => self.skins(),
+            _ => Vec::new(),
+        };
+        let preset_files = match asked {
+            Asked::MilkdropPresets => {
+                self.ensure_presets_loaded();
+                self.presets.files().to_vec()
+            }
+            _ => Vec::new(),
+        };
+        let sources = match asked {
+            Asked::AddSource => self.source_choices(),
             _ => Vec::new(),
         };
         let names: Vec<String> = match asked {
@@ -152,15 +239,30 @@ impl App {
                 player.entries().iter().map(named).collect()
             }
             Asked::Skin => skins.iter().map(|skin| skin.to_lowercase()).collect(),
+            Asked::MilkdropPresets => preset_files
+                .iter()
+                .map(|file| super::milkdrop_packs::preset_title(file).to_lowercase())
+                .collect(),
             Asked::Bookmarks => self.bookmark_names(),
+            Asked::AddSource => sources
+                .iter()
+                .map(|choice| format!("{} {}", choice.name, choice.aside).to_lowercase())
+                .collect(),
             _ => Vec::new(),
         };
         let all: Vec<usize> = (0..names.len()).collect();
         dialog.set_rows(all.len());
-        // the skin worn is the one chosen at first
+        // the skin worn or preset shown is the one chosen at first
         let worn = self.skin_name();
         if let Some(row) = skins.iter().position(|skin| *skin == worn) {
             dialog.choose_row(row);
+        }
+        if asked == Asked::MilkdropPresets {
+            if let Some(cur) = self.presets.current() {
+                if let Some(row) = preset_files.iter().position(|p| p == cur) {
+                    dialog.choose_row(row);
+                }
+            }
         }
         // in the middle of the screen the main window is on
         let look = self.panel_look;
@@ -185,10 +287,373 @@ impl App {
             names,
             found: all,
             skins,
+            sources,
+            sign_in_source: String::new(),
+            sign_in_fields: Vec::new(),
+            install_file: None,
+            museum: MuseumState::default(),
+            preset_files,
             last_row: None,
         });
         self.panel_focus(DIALOG_WINDOW);
         self.dialog_moved = true;
+        if asked == Asked::SkinMuseum {
+            self.start_museum_fetch("", 0, false, None);
+        }
+    }
+
+    /// Opens a form dialog asking the listener for `fields` to sign in to source `source_id`.
+    pub(super) fn ask_sign_in(
+        &mut self,
+        source_id: &str,
+        source_name: &str,
+        fields: &[SourceField],
+    ) {
+        let palette = self.palette();
+        let field_ids: Vec<String> = fields.iter().map(|f| f.id.clone()).collect();
+        let inputs: Vec<Input> = fields
+            .iter()
+            .map(|f| Input::new(&f.label, &f.placeholder, f.secret, &f.value))
+            .collect();
+        let title = format!("Sign in to {source_name}");
+        let dialog = Dialog::form(
+            &title,
+            "Tab moves between fields",
+            "Sign In",
+            inputs,
+            palette,
+        );
+        let look = self.panel_look;
+        let (w, h) = dialog.pixels(look.scale);
+        let (w, h) = (look.points(w), look.points(h));
+        let view = self.view;
+        let at = (
+            view.x + (view.w - w).max(0) / 2,
+            view.y + (view.h - h).max(0) / 3,
+        );
+        self.dialog = Some(DialogWindow {
+            asked: Asked::SignIn,
+            dialog,
+            at,
+            canvas: Canvas::new(0, 0),
+            shapes: Vec::new(),
+            generation: 0,
+            changed: Rect::new(0, 0, 0, 0),
+            grab: None,
+            pressed: false,
+            focused: true,
+            names: Vec::new(),
+            found: Vec::new(),
+            skins: Vec::new(),
+            sources: Vec::new(),
+            sign_in_source: source_id.to_string(),
+            sign_in_fields: field_ids,
+            install_file: None,
+            museum: MuseumState::default(),
+            preset_files: Vec::new(),
+            last_row: None,
+        });
+        self.panel_focus(DIALOG_WINDOW);
+        self.dialog_moved = true;
+    }
+
+    /// Opens a confirmation dialog showing where `archive` comes from and warning that a
+    /// plugin runs as a program on this computer before installing it.
+    pub(super) fn ask_confirm_install_file(&mut self, archive: &std::path::Path) {
+        let palette = self.palette();
+        let path_str = archive.to_string_lossy().into_owned();
+        let hint = "A plugin runs as a program on this computer.";
+        let dialog = Dialog::form(
+            "Install music source?",
+            hint,
+            "Install",
+            vec![Input::new("Archive", "", false, &path_str)],
+            palette,
+        );
+        let look = self.panel_look;
+        let (w, h) = dialog.pixels(look.scale);
+        let (w, h) = (look.points(w), look.points(h));
+        let view = self.view;
+        let at = (
+            view.x + (view.w - w).max(0) / 2,
+            view.y + (view.h - h).max(0) / 3,
+        );
+        self.dialog = Some(DialogWindow {
+            asked: Asked::ConfirmInstallFile,
+            dialog,
+            at,
+            canvas: Canvas::new(0, 0),
+            shapes: Vec::new(),
+            generation: 0,
+            changed: Rect::new(0, 0, 0, 0),
+            grab: None,
+            pressed: false,
+            focused: true,
+            names: Vec::new(),
+            found: Vec::new(),
+            skins: Vec::new(),
+            sources: Vec::new(),
+            sign_in_source: String::new(),
+            sign_in_fields: Vec::new(),
+            install_file: Some(archive.to_path_buf()),
+            museum: MuseumState::default(),
+            preset_files: Vec::new(),
+            last_row: None,
+        });
+        self.panel_focus(DIALOG_WINDOW);
+        self.dialog_moved = true;
+    }
+
+    /// Starts a background Winamp Skin Museum fetch for `query` at `offset`.
+    fn start_museum_fetch(&mut self, query: &str, offset: u32, append: bool, seed: Option<u32>) {
+        let Some(window) = self
+            .dialog
+            .as_mut()
+            .filter(|w| w.asked == Asked::SkinMuseum)
+        else {
+            return;
+        };
+        window.museum.seq = window.museum.seq.wrapping_add(1);
+        let seq = window.museum.seq;
+        window.museum.pending = None;
+        window.museum.seed = seed;
+        window.dialog.busy = true;
+        window.dialog.status = if query.is_empty() {
+            if append {
+                "Loading more skins…".into()
+            } else if seed.is_some() {
+                "Shuffling skins…".into()
+            } else {
+                "Loading Winamp Skin Museum…".into()
+            }
+        } else {
+            format!("Searching for \"{query}\"…")
+        };
+        let query_arg = query.to_string();
+        self.accounts.start("", move || {
+            let result = skin_museum::fetch_page(
+                (!query_arg.is_empty()).then_some(query_arg.as_str()),
+                offset,
+                MUSEUM_PAGE_SIZE,
+                seed,
+            );
+            News::MuseumPage {
+                seq,
+                append,
+                query: query_arg,
+                result,
+            }
+        });
+    }
+
+    /// Updates the Winamp Skin Museum dialog when a browse or search request completes.
+    pub(super) fn finish_museum_page(
+        &mut self,
+        seq: u64,
+        append: bool,
+        query: String,
+        result: Result<MuseumPage, String>,
+    ) {
+        let Some(window) = self
+            .dialog
+            .as_mut()
+            .filter(|w| w.asked == Asked::SkinMuseum && w.museum.seq == seq)
+        else {
+            return;
+        };
+        window.dialog.busy = false;
+        match result {
+            Ok(page) => {
+                window.museum.query = query;
+                window.museum.more = page.more;
+                window.museum.offset = page.offset.saturating_add(page.items.len() as u32);
+                if append {
+                    window.museum.items.extend(page.items);
+                } else {
+                    window.museum.items = page.items;
+                }
+                let rows = window.museum.items.len() + usize::from(window.museum.more);
+                window.dialog.set_rows(rows);
+                window.dialog.status = if window.museum.items.is_empty() {
+                    "No skins found".into()
+                } else if window.museum.query.is_empty() {
+                    format!(
+                        "Showing {} of {} skins",
+                        window.museum.items.len(),
+                        page.total
+                    )
+                } else {
+                    format!(
+                        "{} skins matching \"{}\"",
+                        window.museum.items.len(),
+                        window.museum.query
+                    )
+                };
+            }
+            Err(why) => {
+                window.dialog.status = why;
+            }
+        }
+    }
+
+    /// Wears a skin downloaded from the Winamp Skin Museum and refreshes menus and panels.
+    pub(super) fn finish_museum_install(
+        &mut self,
+        name: &str,
+        result: Result<std::path::PathBuf, String>,
+    ) {
+        let status = match result {
+            Ok(path) => {
+                if self.wear(&path) {
+                    self.request(Request::Menu);
+                    self.panels_stale = true;
+                    format!("Wearing {name}")
+                } else {
+                    format!("Could not open {name}")
+                }
+            }
+            Err(why) => why,
+        };
+        if let Some(window) = self
+            .dialog
+            .as_mut()
+            .filter(|w| w.asked == Asked::SkinMuseum)
+        {
+            window.dialog.busy = false;
+            window.dialog.status = status;
+        }
+    }
+
+    /// Handles Return / Wear inside the Winamp Skin Museum dialog without closing it.
+    fn museum_submit(&mut self) {
+        let action = self.dialog.as_ref().and_then(|w| {
+            if w.asked != Asked::SkinMuseum {
+                return None;
+            }
+            let typed = w.dialog.field.text().trim().to_string();
+            if w.museum.pending.is_some() || typed != w.museum.query {
+                return Some((Some(typed), None, false));
+            }
+            let row = w.dialog.chosen()?;
+            if row == w.museum.items.len() && w.museum.more {
+                return Some((None, None, true));
+            }
+            w.museum
+                .items
+                .get(row)
+                .cloned()
+                .map(|skin| (None, Some(skin), false))
+        });
+        let Some((new_query, skin, load_more)) = action else {
+            return;
+        };
+        if let Some(query) = new_query {
+            self.start_museum_fetch(&query, 0, false, None);
+            return;
+        }
+        if load_more {
+            let (query, offset, seed) = self.dialog.as_ref().map_or_else(
+                || (String::new(), 0, None),
+                |w| (w.museum.query.clone(), w.museum.offset, w.museum.seed),
+            );
+            self.start_museum_fetch(&query, offset, true, seed);
+            return;
+        }
+        let Some(skin) = skin else {
+            return;
+        };
+        let Some(dir) = self.skins_folder() else {
+            if let Some(w) = self.dialog.as_mut() {
+                w.dialog.status = "No Skins folder on this system".into();
+            }
+            return;
+        };
+        let local = dir.join(skin_museum::safe_skin_filename(&skin.filename, &skin.md5));
+        if local.is_file() {
+            if self.wear(&local) {
+                self.request(Request::Menu);
+                self.panels_stale = true;
+                if let Some(w) = self.dialog.as_mut() {
+                    w.dialog.status = format!("Wearing {}", skin.display_name);
+                }
+            }
+            return;
+        }
+        if let Some(w) = self.dialog.as_mut() {
+            w.dialog.busy = true;
+            w.dialog.status = format!("Downloading {}…", skin.display_name);
+        }
+        let name = skin.display_name.clone();
+        self.accounts.start("", move || {
+            let result = skin_museum::download_skin(&dir, &skin);
+            News::MuseumInstalled { name, result }
+        });
+    }
+
+    /// Shuffles the Winamp Skin Museum catalog with a fresh random seed.
+    fn museum_shuffle(&mut self) -> bool {
+        let Some(window) = self
+            .dialog
+            .as_mut()
+            .filter(|w| w.asked == Asked::SkinMuseum)
+        else {
+            return false;
+        };
+        window.dialog.field = Field::default();
+        let seed = ((any_number() as u32) ^ 0x9E37_79B9).max(1);
+        self.start_museum_fetch("", 0, false, Some(seed));
+        true
+    }
+
+    /// Toggles the favorite star on the highlighted preset in the Milkdrop preset browser.
+    fn toggle_dialog_preset_favorite(&mut self) -> bool {
+        let chosen = self.dialog.as_ref().and_then(|w| {
+            if w.asked != Asked::MilkdropPresets {
+                return None;
+            }
+            let row = w.dialog.chosen()?;
+            let idx = *w.found.get(row)?;
+            w.preset_files.get(idx).cloned()
+        });
+        let Some(path) = chosen else {
+            return false;
+        };
+        let starred = self.toggle_favorite_preset(&path);
+        let title = super::milkdrop_packs::preset_title(&path);
+        if let Some(w) = self.dialog.as_mut() {
+            w.dialog.status = if starred {
+                format!("Starred {title}")
+            } else {
+                format!("Unstarred {title}")
+            };
+        }
+        true
+    }
+
+    /// Updates or closes the sign-in form dialog when source `source_id`'s sign-in finishes.
+    pub(super) fn finish_sign_in_dialog(
+        &mut self,
+        source_id: &str,
+        done: &Result<(), String>,
+        stopped: bool,
+    ) {
+        let matches = self
+            .dialog
+            .as_ref()
+            .is_some_and(|w| w.asked == Asked::SignIn && w.sign_in_source == source_id);
+        if !matches {
+            return;
+        }
+        match done {
+            Ok(()) => self.close_dialog(),
+            Err(_) if stopped => self.close_dialog(),
+            Err(why) => {
+                if let Some(window) = self.dialog.as_mut() {
+                    window.dialog.busy = false;
+                    window.dialog.status.clone_from(why);
+                }
+            }
+        }
     }
 
     /// Whether the dialog is open.
@@ -227,12 +692,16 @@ impl App {
         true
     }
 
-    /// The text selected in the dialog's field, for a shell to copy; empty for none.
+    /// The text selected in the dialog's field, for a shell to copy; empty for none or
+    /// when a secret (password) field has focus.
     pub fn selected_text(&self) -> String {
-        let dialogs = self
-            .dialog
-            .as_ref()
-            .map(|window| window.dialog.field.selected().to_string());
+        let dialogs = self.dialog.as_ref().map(|window| {
+            if window.dialog.active_secret() {
+                String::new()
+            } else {
+                window.dialog.active_field().selected().to_string()
+            }
+        });
         dialogs
             .or_else(|| self.library_selected())
             .unwrap_or_default()
@@ -250,48 +719,123 @@ impl App {
             }
             Outcome::Typed => {
                 if let Some(window) = self.dialog.as_mut() {
-                    if !window.names.is_empty() {
+                    if window.asked == Asked::SkinMuseum {
+                        let query = window.dialog.field.text().trim().to_string();
+                        window.museum.pending = Some((query, Instant::now()));
+                    } else if !window.names.is_empty() {
                         window.found = found(&window.names, window.dialog.field.text());
                         window.dialog.set_rows(window.found.len());
                     }
                 }
             }
             Outcome::Cancel => {
+                let was_signing = self
+                    .dialog
+                    .as_ref()
+                    .is_some_and(|w| w.asked == Asked::SignIn && w.dialog.busy);
                 self.close_dialog();
+                if was_signing {
+                    self.cancel_sign_in();
+                }
             }
             Outcome::Done => {
+                if self
+                    .dialog
+                    .as_ref()
+                    .is_some_and(|w| w.asked == Asked::SkinMuseum)
+                {
+                    self.museum_submit();
+                    return;
+                }
+                if self
+                    .dialog
+                    .as_ref()
+                    .is_some_and(|w| w.asked == Asked::SignIn)
+                {
+                    let submitted = self.dialog.as_mut().map(|window| {
+                        window.dialog.busy = true;
+                        window.dialog.status = "Signing in…".into();
+                        let pairs: Vec<(String, String)> = window
+                            .sign_in_fields
+                            .iter()
+                            .cloned()
+                            .zip(window.dialog.values())
+                            .collect();
+                        (window.sign_in_source.clone(), pairs)
+                    });
+                    if let Some((source_id, pairs)) = submitted {
+                        self.submit_sign_in(&source_id, pairs);
+                    }
+                    return;
+                }
                 let Some(window) = self.dialog.take() else {
                     return;
                 };
                 self.dialog_moved = true;
-                let typed = window.dialog.field.text().trim().to_string();
-                match window.asked {
-                    Asked::Url => self.add_url(&typed),
-                    Asked::JumpToFile => {
-                        let row = window.dialog.chosen().and_then(|row| window.found.get(row));
-                        if let Some(index) = row {
-                            self.player.borrow_mut().play_index(*index);
-                        }
-                    }
-                    Asked::JumpToTime => {
-                        if let Some(ms) = time_typed(&typed) {
-                            self.player.borrow_mut().seek_to(ms);
-                        }
-                    }
-                    Asked::Skin => {
-                        let row = window.dialog.chosen().and_then(|row| window.found.get(row));
-                        if let Some(skin) = row.and_then(|index| window.skins.get(*index)) {
-                            self.wear_named(&skin.clone());
-                        }
-                    }
-                    Asked::Bookmarks => {
-                        let row = window.dialog.chosen().and_then(|row| window.found.get(row));
-                        if let Some(index) = row {
-                            self.play_bookmark(*index);
+                self.finish_dialog(window);
+            }
+        }
+    }
+
+    /// Applies the accepted answer of a closed dialog `window`.
+    fn finish_dialog(&mut self, window: DialogWindow) {
+        let typed = window.dialog.field.text().trim().to_string();
+        match window.asked {
+            Asked::Url => self.add_url(&typed),
+            Asked::JumpToFile => {
+                let row = window.dialog.chosen().and_then(|row| window.found.get(row));
+                if let Some(index) = row {
+                    self.player.borrow_mut().play_index(*index);
+                }
+            }
+            Asked::JumpToTime => {
+                if let Some(ms) = time_typed(&typed) {
+                    self.player.borrow_mut().seek_to(ms);
+                }
+            }
+            Asked::Skin => {
+                let row = window.dialog.chosen().and_then(|row| window.found.get(row));
+                if let Some(skin) = row.and_then(|index| window.skins.get(*index)) {
+                    self.wear_named(&skin.clone());
+                }
+            }
+            Asked::MilkdropPresets => {
+                let row = window.dialog.chosen().and_then(|row| window.found.get(row));
+                if let Some(path) = row.and_then(|index| window.preset_files.get(*index)) {
+                    if self.presets.select_path(path) {
+                        if self.vis_running() {
+                            self.show_preset(true);
+                        } else {
+                            self.toggle_visualizer();
                         }
                     }
                 }
             }
+            Asked::Bookmarks => {
+                let row = window.dialog.chosen().and_then(|row| window.found.get(row));
+                if let Some(index) = row {
+                    self.play_bookmark(*index);
+                }
+            }
+            Asked::AddSource => {
+                let row = window.dialog.chosen().and_then(|row| window.found.get(row));
+                if let Some(choice) = row.and_then(|index| window.sources.get(*index)) {
+                    if choice.addable && self.add_builtin_source(&choice.id) {
+                        self.sign_in(&choice.id);
+                    }
+                }
+            }
+            Asked::InstallSourceUrl => {
+                if !typed.is_empty() {
+                    self.start_install_source_github(&typed);
+                }
+            }
+            Asked::ConfirmInstallFile => {
+                if let Some(path) = window.install_file {
+                    self.install_source_from_file(&path);
+                }
+            }
+            Asked::SignIn | Asked::SkinMuseum => {}
         }
     }
 
@@ -364,6 +908,16 @@ impl App {
         if std::mem::take(&mut self.dialog_moved) {
             flags |= skin::MOVED;
         }
+        let due_museum = self.dialog.as_ref().and_then(|w| {
+            if w.asked != Asked::SkinMuseum {
+                return None;
+            }
+            let (query, at) = w.museum.pending.as_ref()?;
+            (at.elapsed() >= MUSEUM_DEBOUNCE).then(|| query.clone())
+        });
+        if let Some(query) = due_museum {
+            self.start_museum_fetch(&query, 0, false, None);
+        }
         let Some(mut window) = self.dialog.take() else {
             return flags;
         };
@@ -375,46 +929,7 @@ impl App {
             None => self.ui_fonts(),
         };
         let (w, h) = window.dialog.pixels(scale);
-        let shapes = {
-            let player = self.player.borrow();
-            let entries = player.entries();
-            let (found, skins) = (&window.found, &window.skins);
-            let song = |row: usize| {
-                let entry = found
-                    .get(row)
-                    .and_then(|index| Some((index, entries.get(*index)?)));
-                entry.map_or(Entry::default(), |(index, entry)| Entry {
-                    text: format!("{}. {}", index + 1, entry.title),
-                    aside: length(entry.info.length_ms),
-                })
-            };
-            // a skin by its name, with which of Winamp's two kinds it is
-            let skin = |row: usize| {
-                let file = found.get(row).and_then(|index| skins.get(*index));
-                file.map_or(Entry::default(), |file| {
-                    let (name, kind) = file.rsplit_once('.').unwrap_or((file, ""));
-                    let modern = kind.eq_ignore_ascii_case("wal");
-                    Entry {
-                        text: name.to_string(),
-                        aside: if modern { "modern" } else { "classic" }.to_string(),
-                    }
-                })
-            };
-            let bookmarks = &self.bookmarks;
-            let bookmark = |row: usize| {
-                let kept = found.get(row).and_then(|index| bookmarks.get(*index));
-                kept.map_or(Entry::default(), |kept| Entry {
-                    text: kept.title.clone(),
-                    aside: String::new(),
-                })
-            };
-            let row: &dyn Fn(usize) -> Entry = match window.asked {
-                Asked::Skin => &skin,
-                Asked::Bookmarks => &bookmark,
-                _ => &song,
-            };
-            window.dialog.draw(&mut fonts, active, scale, row)
-        };
+        let shapes = self.dialog_shapes(&mut window, &mut fonts, active, scale);
         let whole = window.canvas.w != w || window.canvas.h != h || window.generation == 0;
         if whole {
             window.canvas = Canvas::new(w, h);
@@ -441,6 +956,101 @@ impl App {
         self.ui_fonts = Some(fonts);
         self.dialog = Some(window);
         flags
+    }
+
+    /// Renders the vector shapes for `window`'s dialog list and controls.
+    fn dialog_shapes(
+        &self,
+        window: &mut DialogWindow,
+        fonts: &mut alpaca_ui::text::UiFonts,
+        active: bool,
+        scale: f32,
+    ) -> Vec<Shape> {
+        let player = self.player.borrow();
+        let entries = player.entries();
+        let (found, skins) = (&window.found, &window.skins);
+        let song = |row: usize| {
+            let entry = found
+                .get(row)
+                .and_then(|index| Some((index, entries.get(*index)?)));
+            entry.map_or(Entry::default(), |(index, entry)| Entry {
+                text: format!("{}. {}", index + 1, entry.title),
+                aside: length(entry.info.length_ms),
+            })
+        };
+        let skin = |row: usize| {
+            let file = found.get(row).and_then(|index| skins.get(*index));
+            file.map_or(Entry::default(), |file| {
+                let (name, kind) = file.rsplit_once('.').unwrap_or((file, ""));
+                let modern = kind.eq_ignore_ascii_case("wal");
+                Entry {
+                    text: name.to_string(),
+                    aside: if modern { "modern" } else { "classic" }.to_string(),
+                }
+            })
+        };
+        let bookmarks = &self.bookmarks;
+        let bookmark = |row: usize| {
+            let kept = found.get(row).and_then(|index| bookmarks.get(*index));
+            kept.map_or(Entry::default(), |kept| Entry {
+                text: kept.title.clone(),
+                aside: String::new(),
+            })
+        };
+        let sources = &window.sources;
+        let source = |row: usize| {
+            let choice = found.get(row).and_then(|index| sources.get(*index));
+            choice.map_or(Entry::default(), |choice| Entry {
+                text: choice.name.clone(),
+                aside: choice.aside.clone(),
+            })
+        };
+        let skins_dir = self.skins_folder();
+        let museum_items = &window.museum.items;
+        let museum_more = window.museum.more;
+        let museum = |row: usize| {
+            if row == museum_items.len() && museum_more {
+                return Entry {
+                    text: "Load more skins…".into(),
+                    aside: "next page".into(),
+                };
+            }
+            museum_items.get(row).map_or(Entry::default(), |item| {
+                let installed = skins_dir.as_ref().is_some_and(|dir| {
+                    dir.join(skin_museum::safe_skin_filename(&item.filename, &item.md5))
+                        .is_file()
+                });
+                Entry {
+                    text: item.display_name.clone(),
+                    aside: if installed { "installed" } else { "museum" }.into(),
+                }
+            })
+        };
+        let favs = if window.asked == Asked::MilkdropPresets {
+            self.milkdrop_favorites()
+        } else {
+            Vec::new()
+        };
+        let preset_files = &window.preset_files;
+        let milkdrop_preset = |row: usize| {
+            let file = found.get(row).and_then(|index| preset_files.get(*index));
+            file.map_or(Entry::default(), |file| {
+                let starred = favs.iter().any(|p| p == file);
+                Entry {
+                    text: super::milkdrop_packs::preset_title(file),
+                    aside: if starred { "★" } else { "" }.into(),
+                }
+            })
+        };
+        let row: &dyn Fn(usize) -> Entry = match window.asked {
+            Asked::Skin => &skin,
+            Asked::SkinMuseum => &museum,
+            Asked::MilkdropPresets => &milkdrop_preset,
+            Asked::Bookmarks => &bookmark,
+            Asked::AddSource => &source,
+            _ => &song,
+        };
+        window.dialog.draw(fonts, active, scale, row)
     }
 
     /// The dialog as a window for the shell: its id, its frame, its pixels.
@@ -636,6 +1246,12 @@ impl App {
             return false;
         }
         if key == "delete" && self.delete_bookmark_chosen() {
+            return true;
+        }
+        if key == "ctrl+r" && self.museum_shuffle() {
+            return true;
+        }
+        if key == "ctrl+f" && self.toggle_dialog_preset_favorite() {
             return true;
         }
         let outcome = self

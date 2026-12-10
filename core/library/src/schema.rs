@@ -337,7 +337,7 @@ impl Index {
             .db
             .execute(
                 "UPDATE track SET plays = plays + 1, last_played = ?2
-                 WHERE folder = 0 AND (source, name) IN (
+                 WHERE source <> 0 AND (source, name) IN (
                     SELECT s.id, substr(?1, length(s.place) + 1) FROM source s
                     WHERE substr(?1, 1, length(s.place)) = s.place)",
                 params![location.to_string_lossy(), at],
@@ -355,7 +355,7 @@ impl Index {
     /// Says why the file could not be read.
     pub fn holds(&self, location: &str) -> Result<bool, String> {
         let sql = "SELECT EXISTS (SELECT 1 FROM track
-                   WHERE folder = 0 AND (source, name) IN (
+                   WHERE source <> 0 AND (source, name) IN (
                       SELECT s.id, substr(?1, length(s.place) + 1) FROM source s
                       WHERE substr(?1, 1, length(s.place)) = s.place))";
         self.db
@@ -432,6 +432,26 @@ impl Index {
                 .map_err(said)?;
         }
         Ok(id)
+    }
+
+    /// The row of a catalog track's folder `path`, made when there is none (`root = -1`,
+    /// distinct from picked desktop folders whose `root > 0`).
+    pub(crate) fn catalog_folder(&self, path: &str) -> Result<i64, String> {
+        let found = self
+            .db
+            .prepare_cached("SELECT id FROM folder WHERE path = ?1")
+            .and_then(|mut asked| asked.query_row([path], |row| row.get(0)).optional())
+            .map_err(said)?;
+        if let Some(id) = found {
+            return Ok(id);
+        }
+        self.db
+            .execute(
+                "INSERT INTO folder (path, root) VALUES (?1, -1)",
+                params![path],
+            )
+            .map_err(said)?;
+        Ok(self.db.last_insert_rowid())
     }
 
     /// The files of `folder` the index has, by their names.

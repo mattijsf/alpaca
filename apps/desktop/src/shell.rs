@@ -207,6 +207,9 @@ impl Shell {
             .copied()
             .unwrap_or(Area::new(0, 0, 1280, 800));
         let mut app = App::new(&self.args, &self.resources, (main.w, main.h));
+        if let Some(tag) = present::system_locale() {
+            app.set_system_locale(&tag);
+        }
         app.set_screens(&screens);
         // the app's windows are at the screen's pixels, dark or light as the system is
         let scale = event_loop
@@ -420,6 +423,42 @@ impl Shell {
         }
     }
 
+    /// Applies a new monitor DPI scale factor across `App`, popup menus, and all open windows,
+    /// refreshing display bounds so mixed-DPI multi-monitor moves stay sharp on macOS, Windows,
+    /// and Linux.
+    fn sync_scale(&mut self, event_loop: &ActiveEventLoop, scale_factor: f64) {
+        if !scale_factor.is_finite() || scale_factor <= 0.0 {
+            return;
+        }
+        let screens = present::screens(event_loop);
+        if let Some(app) = self.app.as_mut() {
+            app.set_screens(&screens);
+            let density = present::density(scale_factor);
+            app.set_panel_scale(scale_factor as f32, density as f32);
+        }
+        self.look.0 = scale_factor;
+        present::look(&self.resources, self.look.0, self.look.1);
+        self.stale = true;
+    }
+
+    /// Checks whether `window` now resides on a monitor whose scale factor differs from
+    /// `self.look.0` and synchronizes panel/menu DPI when it does.
+    fn check_window_monitor(&mut self, event_loop: &ActiveEventLoop, window: WindowId) {
+        let Some(&id) = self.ids.get(&window) else {
+            return;
+        };
+        let scale = self
+            .shown
+            .get(&id)
+            .and_then(|s| s.window.current_monitor())
+            .map(|m| m.scale_factor());
+        if let Some(scale) = scale {
+            if (scale - self.look.0).abs() > 0.01 {
+                self.sync_scale(event_loop, scale);
+                self.pump(event_loop, true);
+            }
+        }
+    }
     /// Wakes the shell when the app next has something to do by itself; not at all when it
     /// will not. While no window is in sight the app is not stepped, and a song that plays
     /// is only asked now and then whether it is over.
@@ -484,7 +523,13 @@ impl ApplicationHandler<Wake> for Shell {
             Wake::Command(id) => app.guarded((), |app| app.command(id)),
             Wake::Opened => {
                 let files = present::take_opened();
-                app.guarded((), |app| app.open(&files));
+                if !files.is_empty() {
+                    app.guarded((), |app| app.open(&files));
+                }
+                if let Some(main) = self.main() {
+                    main.window.set_minimized(false);
+                    present::give_keys(&main.window);
+                }
             }
             Wake::Media(key) => app.guarded((), |app| app.media_key(key)),
             Wake::Cycle(back) => self.cycle(back),
@@ -562,13 +607,12 @@ impl ApplicationHandler<Wake> for Shell {
             }
             WindowEvent::ModifiersChanged(modifiers) => self.held = modifiers.state(),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                if let Some(app) = self.app.as_mut() {
-                    let density = present::density(scale_factor);
-                    app.set_panel_scale(scale_factor as f32, density as f32);
-                }
-                self.look.0 = scale_factor;
-                present::look(&self.resources, self.look.0, self.look.1);
+                self.sync_scale(event_loop, scale_factor);
                 self.pump(event_loop, true);
+            }
+            WindowEvent::Moved(pos) => {
+                self.window_moved(id, pos);
+                self.check_window_monitor(event_loop, window);
             }
             WindowEvent::ThemeChanged(theme) => {
                 if let Some(app) = self.app.as_mut() {
@@ -581,7 +625,6 @@ impl ApplicationHandler<Wake> for Shell {
             WindowEvent::CursorMoved { position, .. } => {
                 self.pending_cursor = Some((window, id, position));
             }
-            WindowEvent::Moved(pos) => self.window_moved(id, pos),
             WindowEvent::CursorLeft { .. } if !self.pressed => {
                 self.cursors.left();
                 if let Some(app) = self.app.as_mut() {

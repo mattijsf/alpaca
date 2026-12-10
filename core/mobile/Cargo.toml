@@ -1,0 +1,38 @@
+[package]
+name = "alpaca-mobile"
+description = "Unidirectional cross-platform mobile core for Alpaca (Android and iOS)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["dev-music"]
+# Built-in procedural synthesizer music source for development/testing; omit on prod builds.
+dev-music = ["dep:alpaca-dev-synth"]
+
+[dependencies]
+alpaca-dev-synth = { workspace = true, optional = true }
+alpaca-i18n = { workspace = true }
+alpaca-library = { workspace = true }
+alpaca-player = { workspace = true }
+alpaca-shelves = { workspace = true }
+alpaca-skin = { workspace = true }
+alpaca-sources = { workspace = true }
+alpaca-sources-builtin = { workspace = true }
+alpaca-tags = { workspace = true }
+rackkit = { workspace = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+ureq = "3"
+walkit = { workspace = true }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+alpaca-scratch = { workspace = true }
+
+[lints]
+workspace = true

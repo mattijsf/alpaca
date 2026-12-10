@@ -1,0 +1,130 @@
+name: Alpaca
+options:
+  bundleIdPrefix: nl.mattix
+  deploymentTarget:
+    iOS: "17.0"
+  knownRegions:
+    - en
+    - de
+    - fr
+    - nl
+    - zh-Hans
+settings:
+  base:
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+targets:
+  AlpacaFFI:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: Generated/alpaca_mobile_ffi.swift
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        SWIFT_INSTALL_OBJC_HEADER: NO
+    dependencies:
+      - framework: Frameworks/AlpacaMobileFFI.xcframework
+        embed: false
+
+  Alpaca:
+    type: application
+    platform: iOS
+    info:
+      path: AlpacaApp/Info.plist
+      properties:
+        CFBundleDisplayName: Alpaca
+        CFBundleLocalizations:
+          - en
+          - de
+          - fr
+          - nl
+          - zh-Hans
+        CADisableMinimumFrameDurationOnPhone: true
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UIBackgroundModes:
+          - audio
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSAppleMusicUsageDescription: "Alpaca reads your local music library so you can browse and play your tracks."
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: "Winamp Classic Skin"
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - nl.mattix.alpaca.wsz
+          - CFBundleTypeName: "Winamp Modern Skin"
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - nl.mattix.alpaca.wal
+          - CFBundleTypeName: "Alpaca DSP Plug-in"
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - nl.mattix.alpaca.lua-plugin
+          - CFBundleTypeName: "Milkdrop Preset"
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - nl.mattix.alpaca.milk
+          - CFBundleTypeName: "Audio File"
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.audio
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: nl.mattix.alpaca.wsz
+            UTTypeDescription: "Winamp Classic Skin"
+            UTTypeConformsTo:
+              - public.zip-archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - wsz
+          - UTTypeIdentifier: nl.mattix.alpaca.wal
+            UTTypeDescription: "Winamp Modern Skin"
+            UTTypeConformsTo:
+              - public.zip-archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - wal
+          - UTTypeIdentifier: nl.mattix.alpaca.lua-plugin
+            UTTypeDescription: "Alpaca DSP Plug-in"
+            UTTypeConformsTo:
+              - public.source-code
+              - public.plain-text
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - lua
+          - UTTypeIdentifier: nl.mattix.alpaca.milk
+            UTTypeDescription: "Milkdrop Preset"
+            UTTypeConformsTo:
+              - public.plain-text
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - milk
+    sources:
+      - path: AlpacaApp
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        PRODUCT_BUNDLE_IDENTIFIER: nl.mattix.alpaca.ios
+    dependencies:
+      - target: AlpacaFFI
+      - framework: Frameworks/AlpacaMobileFFI.xcframework
+        embed: false
+      - framework: Frameworks/AlpacaSharedUI.xcframework
+        embed: false
+      - framework: Frameworks/AlpacaMilkdropMetal.xcframework
+        embed: false
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: libc++.tbd

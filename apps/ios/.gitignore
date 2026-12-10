@@ -1,0 +1,5 @@
+Alpaca.xcodeproj/
+Frameworks/
+Generated/
+AlpacaApp/Info.plist
+build/

@@ -221,6 +221,7 @@ class ModernPlayerSurfaceTest {
 
     @Test
     fun `the library opens over the skin and takes the touches inside it`() {
+        vm.listStyleStore.coreLibrary = false
         // the stack fills the whole box, so the library is over it wherever it opens
         surface.layoutFor = stackOf(450, 799, 2f)
         show()
@@ -443,6 +444,7 @@ class ModernPlayerSurfaceTest {
 
     @Test
     fun `the Library's search caret blinks over a modern skin`() {
+        vm.listStyleStore.coreLibrary = false
         show()
         vm.state.setWindowOpen(WindowStore.LIBRARY, true) { vm.state.libraryOpen = it }
         frames()

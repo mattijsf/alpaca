@@ -165,12 +165,12 @@ pub(crate) fn track(row: &Row) -> rusqlite::Result<Track> {
     let folder: Option<String> = row.get(1)?;
     let name: String = row.get(2)?;
     let place: Option<String> = row.get(12)?;
-    let location = match (folder, place) {
-        (Some(folder), _) => Path::new(&folder)
+    let location = match (place, folder) {
+        (Some(place), _) => place + &name,
+        (None, Some(folder)) => Path::new(&folder)
             .join(&name)
             .to_string_lossy()
             .into_owned(),
-        (None, Some(place)) => place + &name,
         (None, None) => name,
     };
     Ok(Track {
@@ -265,7 +265,7 @@ pub(crate) fn conditions(view: &View, part: Part) -> (Vec<String>, Vec<Value>) {
         Scope::Artist(id) => Some(("t.artist_id = ?", Some(id))),
         Scope::Album(id) => Some(("t.album_id = ?", Some(id))),
         Scope::Genre(id) => Some(("t.genre_id = ?", Some(id))),
-        Scope::Folder(id) => Some(("t.source = 0 AND t.folder = ?", Some(id))),
+        Scope::Folder(id) => Some(("t.folder = ?", Some(id))),
         // every track is looked at for these: the index of the plays would be the
         // longer way round
         Scope::Played => Some(("+t.plays > 0", None)),
@@ -446,7 +446,7 @@ impl Index {
                    AND t.folder = (SELECT id FROM folder WHERE path = ?1)
                  UNION ALL
                  SELECT t.id FROM track t
-                 WHERE t.folder = 0 AND (t.source, t.name) IN (
+                 WHERE t.source <> 0 AND (t.source, t.name) IN (
                     SELECT s.id, substr(?3, length(s.place) + 1) FROM source s
                     WHERE substr(?3, 1, length(s.place)) = s.place)",
             )
@@ -513,7 +513,7 @@ impl Index {
         self.run(&format!(
             "INSERT INTO found_of
                  SELECT t.artist_id, t.album_id, t.genre_id,
-                        CASE WHEN t.source = 0 THEN t.folder END
+                        CASE WHEN t.folder > 0 THEN t.folder END
                  FROM found_place f CROSS JOIN track t ON {place} = f.pos;
              INSERT OR IGNORE INTO found_artist SELECT artist FROM found_of;
              INSERT OR IGNORE INTO found_album SELECT album FROM found_of;

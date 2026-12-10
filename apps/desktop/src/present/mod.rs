@@ -13,6 +13,9 @@
 #[allow(unsafe_code)]
 mod windows;
 #[cfg(windows)]
+#[allow(unsafe_code)]
+mod windows_ipc;
+#[cfg(windows)]
 pub(crate) use self::windows::*;
 
 #[cfg(target_os = "macos")]
@@ -84,8 +87,22 @@ pub(crate) fn drop_point() -> Option<(i32, i32)> {
     cursor()
 }
 
-/// Defaults shared by Windows and Linux (where the desktop counts in pixels and the menu bar,
-/// app-level file open events and key monitor belong to macOS).
+/// Detects the active OS locale tag, respecting `ALPACA_LANG`, `LC_ALL`, `LC_MESSAGES`,
+/// and `LANG` overrides before querying the native desktop platform.
+pub(crate) fn system_locale() -> Option<String> {
+    for var in ["ALPACA_LANG", "LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(val) = std::env::var(var) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() && trimmed != "C" && trimmed != "POSIX" {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    platform_locale()
+}
+
+/// Defaults shared by Windows and Linux (where the desktop counts in pixels and the menu bar
+/// and key monitor belong to macOS).
 #[cfg(not(target_os = "macos"))]
 mod non_mac {
     use alpaca_app::MenuItem;
@@ -112,15 +129,6 @@ mod non_mac {
 
     /// What is set before the app starts: nothing here.
     pub(crate) fn prepare() {}
-
-    /// Files the system asks a running app to open: on this system they come on the command
-    /// line of a new start.
-    pub(crate) fn accept_files(_opened: Box<dyn Fn()>) {}
-
-    /// The files the system asked the app to open since the last call: none here.
-    pub(crate) fn take_opened() -> Vec<String> {
-        Vec::new()
-    }
 
     /// The menu bar: this system has none for the player, whose menus are popups.
     pub(crate) fn menu_bar(_items: &[MenuItem], _picked: Box<dyn Fn(i32)>) {}

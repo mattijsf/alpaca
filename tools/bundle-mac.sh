@@ -7,6 +7,7 @@
 # this Mac's processor.
 #
 #   tools/bundle-mac.sh         target/Alpaca.app
+#   tools/bundle-mac.sh --prod  target/Alpaca.app without the dev-music synthesizer
 #   tools/bundle-mac.sh --dev   target/Alpaca Dev.app, with an id of its own, to run beside
 #                               the app in use; give it its own HOME as well, or it reads
 #                               and writes the same settings
@@ -16,12 +17,28 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 name="Alpaca"
 id="nl.mattix.alpaca.mac"
-if [ "${1:-}" = "--dev" ]; then
-    name="Alpaca Dev"
-    id="nl.mattix.alpaca.desktop.dev"
-fi
+prod="${PROD:-0}"
+for arg in "$@"; do
+    case "$arg" in
+        --dev)
+            name="Alpaca Dev"
+            id="nl.mattix.alpaca.desktop.dev"
+            ;;
+        --prod)
+            prod=1
+            ;;
+        *)
+            echo "bundle-mac.sh: unknown option: $arg" >&2
+            exit 1
+            ;;
+    esac
+done
 
-cargo build --release -p alpaca-desktop
+if [ "$prod" = "1" ]; then
+    cargo build --release --no-default-features -p alpaca-desktop
+else
+    cargo build --release -p alpaca-desktop
+fi
 app="target/$name.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -42,5 +59,15 @@ plist="$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" "$plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleName $name" "$plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $name" "$plist"
-codesign --force --sign - "$app" >/dev/null 2>&1
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+    if [ -f "$app/Contents/Frameworks/libprojectM-4.dylib" ]; then
+        codesign --force --options runtime --timestamp \
+            --sign "$SIGN_IDENTITY" "$app/Contents/Frameworks/libprojectM-4.dylib"
+    fi
+    codesign --force --options runtime --timestamp \
+        --entitlements apps/mac/Entitlements.plist \
+        --sign "$SIGN_IDENTITY" "$app"
+else
+    codesign --force --sign - "$app" >/dev/null 2>&1
+fi
 echo "$(pwd)/$app"

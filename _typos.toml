@@ -5,6 +5,11 @@ extend-exclude = [
     "apps/android/",
     "apps/web/",
     "core/resources/",
+    "design/strings/de.json",
+    "design/strings/fr.json",
+    "design/strings/nl.json",
+    "design/strings/zh-CN.json",
+    "mobile/shared-ui/src/commonMain/kotlin/nl/mattix/alpaca/mobile/AlpacaStrings.kt",
     "third_party/",
     "spikes/",
     "vis/",
@@ -20,3 +25,7 @@ seeked = "seeked"
 # ID3's names for the artist (TPE1, TPE2) and the disc (TPOS)
 tpe = "tpe"
 tpos = "tpos"
+# Apple's iOS device identifier (simctl / axe --udid)
+udid = "udid"
+# GLSL level-of-detail (textureLod)
+lod = "lod"

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use walkit::draw::Rect;
 
+use super::milkdrop_packs::{self, PackInfo, STARTER_PACK_NAME};
 use super::{seen, App, Area, Request};
 use crate::vis;
 use alpaca_skin::VIS_CONTAINER;
@@ -258,18 +259,224 @@ impl App {
         self.unsettled = true;
     }
 
-    /// The visualizer starts showing: the presets are read and the first one shows.
-    fn start_vis(&mut self) {
-        let kept = || {
-            self.settings
-                .get("presets")
-                .map(PathBuf::from)
-                .filter(|folder| folder.exists())
+    /// Folder where managed Milkdrop preset packs are stored (`<config>/Milkdrop`).
+    pub(super) fn milkdrop_root(&self) -> Option<PathBuf> {
+        self.config.as_ref().map(|config| config.join("Milkdrop"))
+    }
+
+    /// Ensures the built-in starter pack is seeded on disk and returns all installed packs.
+    pub(super) fn milkdrop_packs(&self) -> Vec<PackInfo> {
+        let Some(root) = self.milkdrop_root() else {
+            return Vec::new();
         };
-        if let Some(folder) = self.options.presets.clone().or_else(kept) {
-            self.presets.read(&folder);
+        let _ = milkdrop_packs::ensure_starter_pack(&root);
+        milkdrop_packs::list_packs(&root)
+    }
+
+    /// Starred Milkdrop preset paths that still exist on disk.
+    pub(super) fn milkdrop_favorites(&self) -> Vec<PathBuf> {
+        self.settings
+            .get("milk.favorites")
+            .map(|raw| {
+                raw.lines()
+                    .filter(|line| !line.trim().is_empty())
+                    .map(PathBuf::from)
+                    .filter(|path| path.is_file())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Whether `path` is starred as a favorite Milkdrop preset.
+    pub(super) fn is_favorite_preset(&self, path: &Path) -> bool {
+        self.milkdrop_favorites().iter().any(|p| p == path)
+    }
+
+    /// Stars or unstars `path` in the Milkdrop favorites list. Returns the new starred state.
+    pub(super) fn toggle_favorite_preset(&mut self, path: &Path) -> bool {
+        let mut favs = self.milkdrop_favorites();
+        let starred = if let Some(pos) = favs.iter().position(|p| p == path) {
+            favs.remove(pos);
+            false
+        } else if path.is_file() {
+            favs.push(path.to_path_buf());
+            favs.sort_by(|a, b| vis::by_name(&a.to_string_lossy(), &b.to_string_lossy()));
+            true
+        } else {
+            return false;
+        };
+        let joined: Vec<String> = favs
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        let joined = joined.join("\n");
+        self.settings.set(
+            "milk.favorites",
+            if joined.is_empty() {
+                None
+            } else {
+                Some(&joined)
+            },
+        );
+        if self.settings.get("milk.source") == Some("favorites") {
+            if favs.is_empty() {
+                self.settings
+                    .set("milk.source", Some(&format!("pack:{STARTER_PACK_NAME}")));
+            }
+            self.load_active_presets();
+            if self.vis_running() {
+                self.show_preset(false);
+            }
+        }
+        self.panels_stale = true;
+        starred
+    }
+
+    /// Stars or unstars the currently shown Milkdrop preset.
+    pub(super) fn toggle_favorite_current_preset(&mut self) {
+        if let Some(current) = self.presets.current().map(Path::to_path_buf) {
+            self.toggle_favorite_preset(&current);
+        }
+    }
+
+    /// Active preset source identifier: `"custom"`, `"favorites"`, or `"pack:<name>"`.
+    pub(super) fn milkdrop_source_id(&self) -> String {
+        if self.options.presets.is_some() {
+            return "custom".into();
+        }
+        if let Some(saved) = self.settings.get("milk.source") {
+            if saved == "favorites" && !self.milkdrop_favorites().is_empty() {
+                return "favorites".into();
+            }
+            if saved == "custom" && self.settings.get("presets").is_some() {
+                return "custom".into();
+            }
+            if let Some(pack) = saved.strip_prefix("pack:") {
+                if self.milkdrop_packs().iter().any(|p| p.name == pack) {
+                    return saved.to_string();
+                }
+            }
+        }
+        if self
+            .settings
+            .get("presets")
+            .map(PathBuf::from)
+            .is_some_and(|p| p.exists())
+        {
+            return "custom".into();
+        }
+        format!("pack:{STARTER_PACK_NAME}")
+    }
+
+    /// Loads presets from the active source into [`App::presets`] without changing the
+    /// currently playing preset if it is still part of that source.
+    pub(super) fn load_active_presets(&mut self) {
+        let prev = self.presets.current().map(Path::to_path_buf);
+        if let Some(cli) = self.options.presets.clone() {
+            self.presets.read(&cli);
+        } else {
+            let source = self.milkdrop_source_id();
+            if source == "favorites" {
+                self.presets.set_files(self.milkdrop_favorites());
+            } else if source == "custom" {
+                if let Some(folder) = self
+                    .settings
+                    .get("presets")
+                    .map(PathBuf::from)
+                    .filter(|f| f.exists())
+                {
+                    self.presets.read(&folder);
+                }
+            } else if let Some(pack_name) = source.strip_prefix("pack:") {
+                if let Some(pack) = self
+                    .milkdrop_packs()
+                    .into_iter()
+                    .find(|p| p.name == pack_name)
+                {
+                    self.presets.read(&pack.dir);
+                }
+            }
+        }
+        if let Some(prev) = prev {
+            self.presets.select_path(&prev);
         }
         self.presets.random = self.vis_random();
+    }
+
+    /// Ensures presets are loaded before browsing them in a dialog.
+    pub(super) fn ensure_presets_loaded(&mut self) {
+        if self.presets.is_empty() {
+            self.load_active_presets();
+        }
+    }
+
+    /// Switches the active Milkdrop preset source and shows its first preset if Milkdrop is open.
+    pub(super) fn set_milkdrop_source(&mut self, source: &str) {
+        self.settings.set("milk.source", Some(source));
+        self.load_active_presets();
+        self.presets.go(0);
+        if self.vis_running() {
+            self.show_preset(false);
+        }
+        self.panels_stale = true;
+    }
+
+    /// Imports a `.zip` preset pack or standalone `.milk` file into `<config>/Milkdrop/`,
+    /// switches to it, and shows it in Milkdrop.
+    pub(super) fn import_milkdrop_pack(&mut self, path: &Path) {
+        let Some(root) = self.milkdrop_root() else {
+            self.request(Request::Error("No settings folder on this system".into()));
+            return;
+        };
+        let is_milk = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("milk"));
+        let imported = if is_milk {
+            milkdrop_packs::import_milk_file(&root, path).map(|(pack, file)| (pack, Some(file)))
+        } else {
+            milkdrop_packs::import_zip(&root, path).map(|(pack, _, _)| (pack, None))
+        };
+        match imported {
+            Ok((pack, chosen_file)) => {
+                self.settings
+                    .set("milk.source", Some(&format!("pack:{pack}")));
+                self.load_active_presets();
+                if let Some(file) = chosen_file {
+                    self.presets.select_path(&file);
+                } else {
+                    self.presets.go(0);
+                }
+                self.panels_stale = true;
+                if self.vis_running() {
+                    self.show_preset(false);
+                } else {
+                    self.toggle_visualizer();
+                }
+            }
+            Err(why) => self.request(Request::Error(why)),
+        }
+    }
+
+    /// Deletes the currently selected user-imported Milkdrop pack and falls back to the starter pack.
+    pub(super) fn delete_selected_milkdrop_pack(&mut self) {
+        let Some(root) = self.milkdrop_root() else {
+            return;
+        };
+        let source = self.milkdrop_source_id();
+        let Some(pack_name) = source.strip_prefix("pack:") else {
+            return;
+        };
+        if let Err(why) = milkdrop_packs::delete_pack(&root, pack_name) {
+            self.request(Request::Error(why));
+            return;
+        }
+        self.set_milkdrop_source(&format!("pack:{STARTER_PACK_NAME}"));
+    }
+
+    /// The visualizer starts showing: the presets are read and the first one shows.
+    fn start_vis(&mut self) {
+        self.load_active_presets();
         self.show_preset(false);
     }
 
@@ -310,6 +517,10 @@ impl App {
     /// A key for the visualizer, by its name ([`vis::Presets::key`]). False for a key that is
     /// not one of its own.
     pub fn vis_key(&mut self, key: &str) -> bool {
+        if key == "f" {
+            self.toggle_favorite_current_preset();
+            return true;
+        }
         match self.presets.key(key) {
             vis::Key::Changed => self.show_preset(true),
             vis::Key::Taken => {}

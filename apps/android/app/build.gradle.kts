@@ -367,6 +367,8 @@ dependencies {
     implementation(project(":core:skinplayer"))
     // the core shared with the desktop apps, in native code: the Media Library's index
     implementation(project(":core:shared"))
+    // shared 120 Hz Compose Multiplatform mobile UI (Android + iOS)
+    implementation(project(":mobile-shared-ui"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)

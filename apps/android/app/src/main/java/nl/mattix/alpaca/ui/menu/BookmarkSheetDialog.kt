@@ -2,25 +2,20 @@
 
 package nl.mattix.alpaca.ui.menu
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,11 +23,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaDialogCard
+import nl.mattix.alpaca.mobile.AlpacaMobileTheme
+import nl.mattix.alpaca.mobile.AlpacaPrimaryButton
+import nl.mattix.alpaca.mobile.AlpacaSecondaryButton
+import nl.mattix.alpaca.mobile.AlpacaTextField
+import nl.mattix.alpaca.mobile.AlpacaTokens
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.state.BookmarkSheet
 
 /**
@@ -59,44 +62,35 @@ fun BookmarkSheetBody(
     var typed by remember(sheet) { mutableStateOf("") }
 
     if (picked != null && rows.none { it.key == picked }) picked = null
-    Surface(
-        shape = RoundedCornerShape(CORNER.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = ELEVATION.dp,
-        modifier = Modifier.widthIn(max = DIALOG_MAX.dp).fillMaxWidth().testTag(TAG),
-    ) {
-        Column(Modifier.padding(PADDING.dp)) {
-            Text(
-                stringResource(if (renaming == null) R.string.menu_bookmarks else R.string.menu_rename_bookmark),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(bottom = GAP.dp),
-            )
+    AlpacaMobileTheme(darkTheme = isSystemInDarkTheme()) {
+        val palette = LocalAlpacaPalette.current
+        AlpacaDialogCard(
+            title = stringResource(if (renaming == null) R.string.menu_bookmarks else R.string.menu_rename_bookmark),
+            modifier = Modifier.testTag(TAG),
+        ) {
             when {
                 renaming != null -> {
-                    OutlinedTextField(
+                    AlpacaTextField(
                         value = typed,
                         onValueChange = { typed = it },
-                        singleLine = true,
-                        shape = RoundedCornerShape(FIELD_CORNER.dp),
-                        label = { Text(stringResource(R.string.menu_name)) },
-                        modifier = Modifier.fillMaxWidth().testTag("$TAG.name"),
+                        label = stringResource(R.string.menu_name),
+                        inputTag = "$TAG.name",
                     )
                 }
 
                 rows.isEmpty() -> {
                     Text(
-                        stringResource(R.string.menu_no_bookmarks_yet),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = stringResource(R.string.menu_no_bookmarks_yet),
+                        color = palette.dim,
+                        fontSize = AlpacaTokens.Type.rowSubtitle,
+                        lineHeight = 19.sp,
                     )
                 }
 
                 else -> {
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(ROW_GAP.dp),
-                        // no taller than the screen leaves for it: the buttons under it stay in reach
-                        modifier = Modifier.weight(1f, fill = false).heightIn(max = LIST_MAX.dp),
+                        modifier = Modifier.heightIn(max = LIST_MAX.dp),
                     ) {
                         items(rows, key = { it.key }) { entry ->
                             Row(
@@ -109,26 +103,31 @@ fun BookmarkSheetBody(
                 }
             }
             FlowRow(
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth().padding(top = GAP.dp),
             ) {
                 if (renaming != null) {
-                    TextButton(onClick = { renaming = null }, modifier = Modifier.testTag("$TAG.rename.cancel")) {
-                        Text(stringResource(R.string.menu_cancel))
-                    }
-                    Button(
+                    AlpacaSecondaryButton(
+                        text = stringResource(R.string.menu_cancel),
+                        onClick = { renaming = null },
+                        modifier = Modifier.testTag("$TAG.rename.cancel"),
+                    )
+                    AlpacaPrimaryButton(
+                        text = stringResource(R.string.menu_save),
                         enabled = typed.isNotBlank(),
-                        shape = RoundedCornerShape(FIELD_CORNER.dp),
                         onClick = {
                             renaming?.let { sheet.onRename(it, typed.trim()) }
                             renaming = null
                         },
                         modifier = Modifier.testTag("$TAG.rename.save"),
-                    ) { Text(stringResource(R.string.menu_save)) }
+                    )
                 } else {
-                    TextButton(onClick = onDismiss, modifier = Modifier.testTag("$TAG.close")) {
-                        Text(stringResource(R.string.menu_close))
-                    }
+                    AlpacaSecondaryButton(
+                        text = stringResource(R.string.menu_close),
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("$TAG.close"),
+                    )
                     Action(stringResource(R.string.menu_edit), picked, "$TAG.edit") { key ->
                         typed = sheet.nameOf(key)
                         renaming = key
@@ -141,20 +140,15 @@ fun BookmarkSheetBody(
                         sheet.onOpen(it)
                         onDismiss()
                     }
-                    Button(
+                    AlpacaPrimaryButton(
+                        text = stringResource(R.string.menu_remove),
                         enabled = picked != null,
-                        shape = RoundedCornerShape(FIELD_CORNER.dp),
-                        colors =
-                            ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            ),
                         onClick = {
                             picked?.let(sheet.onRemove)
                             picked = null
                         },
                         modifier = Modifier.testTag("$TAG.remove"),
-                    ) { Text(stringResource(R.string.menu_remove)) }
+                    )
                 }
             }
         }
@@ -168,11 +162,12 @@ private fun Action(
     tag: String,
     onPick: (String) -> Unit,
 ) {
-    TextButton(
+    AlpacaSecondaryButton(
+        text = label,
         enabled = picked != null,
         onClick = { picked?.let(onPick) },
         modifier = Modifier.testTag(tag),
-    ) { Text(label) }
+    )
 }
 
 @Composable
@@ -182,29 +177,34 @@ private fun Row(
     tag: String,
     onChoose: () -> Unit,
 ) {
-    Surface(
-        color =
-            if (chosen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-        shape = RoundedCornerShape(FIELD_CORNER.dp),
-        modifier = Modifier.fillMaxWidth().selectable(chosen, onClick = onChoose).testTag(tag),
+    val palette = LocalAlpacaPalette.current
+    val shape = RoundedCornerShape(AlpacaTokens.Radius.row)
+    val bg = if (chosen) palette.accentSoft else palette.control
+    val borderColor = if (chosen) palette.accent.copy(alpha = 0.65f) else palette.edge.copy(alpha = 0.6f)
+    androidx.compose.foundation.layout.Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(bg)
+                .border(1.dp, borderColor, shape)
+                .selectable(chosen, onClick = onChoose)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .testTag(tag),
     ) {
-        androidx.compose.foundation.layout.Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(ROW_PADDING.dp),
-        ) {
-            RadioButton(selected = chosen, onClick = null)
-            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = ROW_GAP.dp))
-        }
+        RadioButton(selected = chosen, onClick = null)
+        Text(
+            text = label,
+            color = if (chosen) palette.accent else palette.text,
+            fontSize = AlpacaTokens.Type.rowTitle,
+            lineHeight = 20.sp,
+            modifier = Modifier.padding(start = 8.dp),
+        )
     }
 }
 
 private const val TAG = "bookmarks"
-private const val CORNER = 28
-private const val FIELD_CORNER = 16
-private const val ELEVATION = 6
-private const val DIALOG_MAX = 420
-private const val PADDING = 24
 private const val GAP = 12
 private const val ROW_GAP = 8
-private const val ROW_PADDING = 12
 private const val LIST_MAX = 320

@@ -7,6 +7,7 @@ use std::path::Path;
 use walkit::classic::vis::VisMode;
 
 use super::{command, App, Menu};
+use alpaca_i18n::Key;
 use alpaca_player::EQ_PRESETS;
 
 /// A menu being spelled out, a line for each item. In the menu bar, whose keys go with the
@@ -156,7 +157,7 @@ impl App {
             Menu::Bar => self.bar(&mut m),
             Menu::Popup => self.main_menu(&mut m),
             Menu::Equalizer => {
-                m.item(command::EQ_PRESET, "Flat", "", false);
+                m.item(command::EQ_PRESET, self.tr(Key::MenuEqFlat), "", false);
                 m.separator();
                 for (n, (name, _, _)) in EQ_PRESETS.iter().enumerate() {
                     m.item(command::EQ_PRESET + 1 + n as i32, name, "", false);
@@ -166,58 +167,126 @@ impl App {
             Menu::Visualization => self.visualization(&mut m),
             // the playlist's buttons, each a stack in Winamp, top to bottom
             Menu::PlaylistAdd => {
-                m.item(command::ADD_URL, "Add URL...", "ctrl+l", false);
-                m.item(command::ADD_FOLDER, "Add folder...", "shift+l", false);
-                m.item(command::ADD_FILES, "Add file(s)...", "l", false);
+                m.item(command::ADD_URL, self.tr(Key::MenuAddUrl), "ctrl+l", false);
+                m.item(
+                    command::ADD_FOLDER,
+                    self.tr(Key::MenuAddFolderPl),
+                    "shift+l",
+                    false,
+                );
+                m.item(command::ADD_FILES, self.tr(Key::MenuAddFilesPl), "l", false);
             }
             Menu::PlaylistRemove => self.removals(&mut m, picked, some),
             Menu::PlaylistSelect => {
-                m.keyed(command::SELECT_INVERT, "Invert selection", "ctrl+i", some);
-                m.keyed(command::SELECT_NONE, "Select none", "", picked);
-                m.keyed(command::SELECT_ALL, "Select all", "ctrl+a", some);
+                m.keyed(
+                    command::SELECT_INVERT,
+                    self.tr(Key::MenuInvertSelection),
+                    "ctrl+i",
+                    some,
+                );
+                m.keyed(
+                    command::SELECT_NONE,
+                    self.tr(Key::MenuSelectNone),
+                    "",
+                    picked,
+                );
+                m.keyed(
+                    command::SELECT_ALL,
+                    self.tr(Key::MenuSelectAll),
+                    "ctrl+a",
+                    some,
+                );
             }
             Menu::PlaylistMisc => {
-                m.sub("Sort list");
-                Self::sorts(&mut m, rows > 1);
+                m.sub(self.tr(Key::MenuSortList));
+                self.sorts(&mut m, rows > 1);
                 m.end();
-                m.keyed(command::FILE_INFO, "File info...", "alt+3", some);
-                m.sub("Misc options");
-                Self::misc_options(&mut m, some);
+                m.keyed(
+                    command::FILE_INFO,
+                    self.tr(Key::MenuFileInfoDots),
+                    "alt+3",
+                    some,
+                );
+                m.sub(self.tr(Key::MenuMiscOptions));
+                self.misc_options(&mut m, some);
                 m.end();
             }
             Menu::PlaylistList => {
-                m.keyed(command::CLEAR, "New list", "ctrl+n", some);
-                m.keyed(command::SAVE_LIST, "Save list...", "ctrl+s", some);
-                m.item(command::LOAD_LIST, "Load list...", "ctrl+o", false);
-            }
-            Menu::PlaylistRow => {
-                m.keyed(command::PLAY_SELECTED, "Play item(s)", "return", picked);
-                m.separator();
-                m.keyed(command::REMOVE_SELECTED, "Remove item(s)", "delete", picked);
-                m.keyed(command::CROP, "Crop files", "ctrl+delete", picked);
-                m.separator();
-                m.keyed(command::FILE_INFO, "View file info...", "alt+3", picked);
-                m.separator();
+                m.keyed(command::CLEAR, self.tr(Key::MenuNewList), "ctrl+n", some);
                 m.keyed(
-                    command::REVEAL,
-                    "Explore item(s) folder",
-                    "ctrl+f",
-                    self.selected_file().is_some(),
+                    command::SAVE_LIST,
+                    self.tr(Key::MenuSaveList),
+                    "ctrl+s",
+                    some,
+                );
+                m.item(
+                    command::LOAD_LIST,
+                    self.tr(Key::MenuLoadList),
+                    "ctrl+o",
+                    false,
                 );
             }
-            Menu::Sort => Self::sorts(&mut m, rows > 1),
-            Menu::RemoveMisc => Self::remove_misc(&mut m, some, rows > 1),
-            Menu::MiscOptions => Self::misc_options(&mut m, some),
+            Menu::PlaylistRow => self.playlist_row(&mut m, picked),
+            Menu::Sort => self.sorts(&mut m, rows > 1),
+            Menu::RemoveMisc => self.remove_misc(&mut m, some, rows > 1),
+            Menu::MiscOptions => self.misc_options(&mut m, some),
             Menu::LibraryRow => {
                 // Return plays a track's list from the track on, which this does not
-                m.keyed(command::LIBRARY_PLAY, "Play", "", true);
-                m.keyed(command::LIBRARY_ENQUEUE, "Enqueue", "shift+return", true);
+                m.keyed(command::LIBRARY_PLAY, self.tr(Key::MenuPlay), "", true);
+                m.keyed(
+                    command::LIBRARY_ENQUEUE,
+                    self.tr(Key::CommonEnqueue),
+                    "shift+return",
+                    true,
+                );
                 m.separator();
                 let file = self.library_picked_file().is_some();
-                m.keyed(command::LIBRARY_REVEAL, "Show in Folder", "", file);
+                m.keyed(
+                    command::LIBRARY_REVEAL,
+                    self.tr(Key::MenuShowInFolder),
+                    "",
+                    file,
+                );
             }
         }
         m.0
+    }
+
+    /// Context menu for selected rows in the playlist editor.
+    fn playlist_row(&self, m: &mut Lines, picked: bool) {
+        m.keyed(
+            command::PLAY_SELECTED,
+            self.tr(Key::MenuPlayItems),
+            "return",
+            picked,
+        );
+        m.separator();
+        m.keyed(
+            command::REMOVE_SELECTED,
+            self.tr(Key::MenuRemoveItems),
+            "delete",
+            picked,
+        );
+        m.keyed(
+            command::CROP,
+            self.tr(Key::MenuCropFiles),
+            "ctrl+delete",
+            picked,
+        );
+        m.separator();
+        m.keyed(
+            command::FILE_INFO,
+            self.tr(Key::MenuViewFileInfoDots),
+            "alt+3",
+            picked,
+        );
+        m.separator();
+        m.keyed(
+            command::REVEAL,
+            self.tr(Key::MenuExploreFolder),
+            "ctrl+f",
+            self.selected_file().is_some(),
+        );
     }
 
     /// The menu bar of a system that has one: the app's menu, File, Play, Options, Skins.
@@ -227,17 +296,32 @@ impl App {
         let some = rows > 0;
         let picked = !self.selection().is_empty();
         m.sub("Alpaca");
-        m.item(command::ABOUT, "About Alpaca", "", false);
+        m.item(command::ABOUT, self.tr(Key::MenuAboutAlpaca), "", false);
         m.separator();
-        m.item(command::PREFERENCES, "Preferences…", ",", false);
+        m.item(
+            command::PREFERENCES,
+            self.tr(Key::MenuPreferencesEllipsis),
+            ",",
+            false,
+        );
         m.separator();
-        m.item(command::QUIT, "Quit Alpaca", "q", false);
+        m.item(command::QUIT, self.tr(Key::MenuQuitAlpaca), "q", false);
         m.end();
-        m.sub("File");
-        m.item(command::OPEN_FILES, "Open Files…", "o", false);
-        m.item(command::ADD_FILES, "Add Files…", "l", false);
-        m.item(command::ADD_FOLDER, "Add Folder…", "shift+l", false);
-        m.item(command::ADD_URL, "Add Radio Stream…", "u", false);
+        m.sub(self.tr(Key::MenuFile));
+        m.item(command::OPEN_FILES, self.tr(Key::MenuOpenFiles), "o", false);
+        m.item(command::ADD_FILES, self.tr(Key::MenuAddFiles), "l", false);
+        m.item(
+            command::ADD_FOLDER,
+            self.tr(Key::MenuAddFolder),
+            "shift+l",
+            false,
+        );
+        m.item(
+            command::ADD_URL,
+            self.tr(Key::MenuAddRadioStream),
+            "u",
+            false,
+        );
         // each music source the listener has: everything it has, played
         for (n, name) in self
             .source_names()
@@ -247,68 +331,139 @@ impl App {
         {
             m.item(
                 command::SOURCE + n as i32,
-                &format!("Play {name}"),
+                &self.tr1(Key::MenuPlaySource, name),
                 "",
                 false,
             );
         }
         m.separator();
-        m.item(command::LOAD_LIST, "Load Playlist…", "", false);
-        m.item(command::SAVE_LIST, "Save Playlist…", "s", false);
+        m.item(
+            command::LOAD_LIST,
+            self.tr(Key::MenuLoadPlaylist),
+            "",
+            false,
+        );
+        m.item(
+            command::SAVE_LIST,
+            self.tr(Key::MenuSavePlaylist),
+            "s",
+            false,
+        );
         m.separator();
-        m.item(command::OPEN_SKIN, "Open Skin…", "shift+o", false);
+        m.item(
+            command::OPEN_SKIN,
+            self.tr(Key::MenuOpenSkin),
+            "shift+o",
+            false,
+        );
         m.separator();
         self.bookmark_items(m, some);
         m.end();
         // Winamp's keys, with the command key: Z X C V B
-        m.sub("Play");
-        m.item(command::PREVIOUS, "Previous", "z", false);
-        m.item(command::PLAY, "Play", "x", false);
-        m.item(command::PAUSE, "Pause", "c", false);
-        m.item(command::STOP, "Stop", "v", false);
-        m.item(command::NEXT, "Next", "b", false);
+        m.sub(self.tr(Key::MenuPlay));
+        m.item(command::PREVIOUS, self.tr(Key::MenuPrevious), "z", false);
+        m.item(command::PLAY, self.tr(Key::MenuPlay), "x", false);
+        m.item(command::PAUSE, self.tr(Key::MenuPause), "c", false);
+        m.item(command::STOP, self.tr(Key::MenuStop), "v", false);
+        m.item(command::NEXT, self.tr(Key::MenuNext), "b", false);
         m.separator();
-        m.item(command::JUMP_TO_FILE, "Jump to File…", "j", false);
-        m.item(command::JUMP_TO_TIME, "Jump to Time…", "shift+j", false);
+        m.item(
+            command::JUMP_TO_FILE,
+            self.tr(Key::MenuJumpToFileBar),
+            "j",
+            false,
+        );
+        m.item(
+            command::JUMP_TO_TIME,
+            self.tr(Key::MenuJumpToTimeBar),
+            "shift+j",
+            false,
+        );
         m.separator();
         self.modes(m, "r", "shift+s");
         m.end();
-        m.sub("Playlist");
-        m.item(command::SELECT_ALL, "Select All", "a", false);
-        m.item(command::SELECT_NONE, "Select None", "shift+a", false);
-        m.item(command::SELECT_INVERT, "Invert Selection", "i", false);
+        m.sub(self.tr(Key::MenuPlaylist));
+        m.item(
+            command::SELECT_ALL,
+            self.tr(Key::MenuSelectAllBar),
+            "a",
+            false,
+        );
+        m.item(
+            command::SELECT_NONE,
+            self.tr(Key::MenuSelectNoneBar),
+            "shift+a",
+            false,
+        );
+        m.item(
+            command::SELECT_INVERT,
+            self.tr(Key::MenuInvertSelectionBar),
+            "i",
+            false,
+        );
         m.separator();
         self.removals(m, picked, some);
         m.separator();
-        m.sub("Sort");
-        Self::sorts(m, rows > 1);
+        m.sub(self.tr(Key::MenuSort));
+        self.sorts(m, rows > 1);
         m.end();
-        m.plain(command::FILE_INFO, "File Info…", some);
+        m.plain(command::FILE_INFO, self.tr(Key::MenuFileInfoBar), some);
         m.end();
-        m.sub("Skins");
-        m.item(command::SKIN_BROWSER, "Skin Browser…", "", false);
+        self.bar_skins_and_view(m);
+    }
+
+    /// Skins and View submenus of the menu bar.
+    fn bar_skins_and_view(&self, m: &mut Lines) {
+        m.sub(self.tr(Key::MenuSkins));
+        m.item(
+            command::SKIN_BROWSER,
+            self.tr(Key::MenuSkinBrowserBar),
+            "",
+            false,
+        );
+        m.item(
+            command::SKIN_MUSEUM,
+            self.tr(Key::MenuSkinMuseumBar),
+            "",
+            false,
+        );
         m.separator();
         self.skin_items(m);
         m.end();
-        m.sub("View");
-        m.item(command::DOUBLE_SIZE, "Double Size", "d", self.zoom > 1);
-        m.item(command::ON_TOP, "Always on Top", "t", self.on_top);
+        m.sub(self.tr(Key::MenuView));
+        m.item(
+            command::DOUBLE_SIZE,
+            self.tr(Key::MenuDoubleSize),
+            "d",
+            self.zoom > 1,
+        );
+        m.item(
+            command::ON_TOP,
+            self.tr(Key::MenuAlwaysOnTopBar),
+            "t",
+            self.on_top,
+        );
         self.opacities(m);
         m.separator();
-        m.item(command::EFFECTS, "Effects…", "e", false);
+        m.item(
+            command::EFFECTS,
+            self.tr(Key::MenuEffectsEllipsis),
+            "e",
+            false,
+        );
         m.item(
             command::LIBRARY,
-            "Media Library",
+            self.tr(Key::MenuMediaLibrary),
             "alt+l",
             self.library_shown(),
         );
         m.item(
             command::VISUALIZER,
-            "Visualizer",
+            self.tr(Key::MenuVisualizer),
             "shift+k",
             self.vis_running(),
         );
-        m.sub("Visualization");
+        m.sub(self.tr(Key::MenuVisualization));
         self.visualization(m);
         m.end();
         m.end();
@@ -318,12 +473,17 @@ impl App {
     /// of its own.
     fn main_menu(&self, m: &mut Lines) {
         let some = !self.player.borrow().entries().is_empty();
-        m.item(command::ABOUT, "Alpaca...", "", false);
+        m.item(command::ABOUT, self.tr(Key::MenuAlpacaDots), "", false);
         m.separator();
-        m.sub("Play");
-        m.item(command::OPEN_FILES, "File...", "l", false);
-        m.item(command::ADD_URL, "URL...", "ctrl+l", false);
-        m.item(command::ADD_FOLDER, "Folder...", "shift+l", false);
+        m.sub(self.tr(Key::MenuPlay));
+        m.item(command::OPEN_FILES, self.tr(Key::MenuFileDots), "l", false);
+        m.item(command::ADD_URL, self.tr(Key::MenuUrlDots), "ctrl+l", false);
+        m.item(
+            command::ADD_FOLDER,
+            self.tr(Key::MenuFolderDots),
+            "shift+l",
+            false,
+        );
         // each music source the listener has: everything it has, played
         let sources = self.source_names();
         if !sources.is_empty() {
@@ -335,7 +495,12 @@ impl App {
         m.separator();
         self.bookmark_items(m, some);
         m.end();
-        m.keyed(command::FILE_INFO, "View file info...", "alt+3", some);
+        m.keyed(
+            command::FILE_INFO,
+            self.tr(Key::MenuViewFileInfoDots),
+            "alt+3",
+            some,
+        );
         m.separator();
         let shown = |container: &str| {
             self.skin.as_ref().is_some_and(|skin| {
@@ -345,47 +510,73 @@ impl App {
         };
         m.item(
             command::PLAYLIST_EDITOR,
-            "Playlist Editor",
+            self.tr(Key::MenuPlaylistEditor),
             "alt+e",
             shown("pledit"),
         );
         m.item(
             command::LIBRARY,
-            "Media Library",
+            self.tr(Key::MenuMediaLibrary),
             "alt+l",
             self.library_shown(),
         );
-        m.item(command::EQUALIZER, "Equalizer", "alt+g", shown("equalizer"));
-        m.item(command::EFFECTS, "Effects", "", self.effects_shown());
+        m.item(
+            command::EQUALIZER,
+            self.tr(Key::MenuEqualizer),
+            "alt+g",
+            shown("equalizer"),
+        );
+        m.item(
+            command::EFFECTS,
+            self.tr(Key::MenuEffects),
+            "",
+            self.effects_shown(),
+        );
         m.separator();
-        m.sub("Options");
+        m.sub(self.tr(Key::MenuOptions));
         self.options(m);
         m.end();
-        m.sub("Playback");
+        m.sub(self.tr(Key::MenuPlayback));
         self.playback(m);
         m.end();
-        m.sub("Visualization");
+        m.sub(self.tr(Key::MenuVisualization));
         self.visualization(m);
         m.end();
-        m.sub("Skins");
-        m.item(command::OPEN_SKIN, "Load skin...", "", false);
-        m.item(command::SKIN_BROWSER, "Skin browser...", "alt+s", false);
+        m.sub(self.tr(Key::MenuSkins));
+        m.item(command::OPEN_SKIN, self.tr(Key::MenuLoadSkin), "", false);
+        m.item(
+            command::SKIN_BROWSER,
+            self.tr(Key::MenuSkinBrowserDots),
+            "alt+s",
+            false,
+        );
+        m.item(
+            command::SKIN_MUSEUM,
+            self.tr(Key::MenuSkinMuseumDots),
+            "",
+            false,
+        );
         m.separator();
         self.skin_items(m);
         m.end();
         m.separator();
-        m.item(command::QUIT, "Exit", "alt+f4", false);
+        m.item(command::QUIT, self.tr(Key::MenuExit), "alt+f4", false);
     }
 
     /// Winamp's Bookmarks menu: bookmark what plays, the list to edit, and the bookmarks
     /// themselves to play.
     fn bookmark_items(&self, m: &mut Lines, some: bool) {
-        m.sub("Bookmarks");
-        m.keyed(command::BOOKMARK_ADD, "Bookmark current", "alt+i", some);
+        m.sub(self.tr(Key::MenuBookmarks));
+        m.keyed(
+            command::BOOKMARK_ADD,
+            self.tr(Key::MenuBookmarkCurrent),
+            "alt+i",
+            some,
+        );
         let any = !self.bookmarks().is_empty();
         m.keyed(
             command::BOOKMARKS_EDIT,
-            "Edit bookmarks...",
+            self.tr(Key::MenuEditBookmarks),
             "ctrl+alt+i",
             any,
         );
@@ -421,7 +612,7 @@ impl App {
 
     /// The Opacity submenu: 100 % down to 40 %.
     fn opacities(&self, m: &mut Lines) {
-        m.sub("Opacity");
+        m.sub(self.tr(Key::MenuOpacity));
         for step in 0..=6 {
             let percent = 100 - step * 10;
             m.item(
@@ -437,28 +628,74 @@ impl App {
     /// Repeat and shuffle, with the keys given.
     fn modes(&self, m: &mut Lines, repeat: &str, shuffle: &str) {
         let player = self.player.borrow();
-        m.item(command::REPEAT, "Repeat", repeat, player.repeat());
-        m.item(command::SHUFFLE, "Shuffle", shuffle, player.shuffle());
+        m.item(
+            command::REPEAT,
+            self.tr(Key::MenuRepeat),
+            repeat,
+            player.repeat(),
+        );
+        m.item(
+            command::SHUFFLE,
+            self.tr(Key::MenuShuffle),
+            shuffle,
+            player.shuffle(),
+        );
     }
 
     /// Winamp's Options: the preferences, the skins, the time shown, the size, and shuffle
     /// and repeat.
     fn options(&self, m: &mut Lines) {
-        m.item(command::PREFERENCES, "Preferences...", "ctrl+p", false);
-        m.sub("Skins");
-        m.item(command::OPEN_SKIN, "Load skin...", "", false);
-        m.item(command::SKIN_BROWSER, "Skin browser...", "alt+s", false);
+        m.item(
+            command::PREFERENCES,
+            self.tr(Key::MenuPreferencesDots),
+            "ctrl+p",
+            false,
+        );
+        m.sub(self.tr(Key::MenuSkins));
+        m.item(command::OPEN_SKIN, self.tr(Key::MenuLoadSkin), "", false);
+        m.item(
+            command::SKIN_BROWSER,
+            self.tr(Key::MenuSkinBrowserDots),
+            "alt+s",
+            false,
+        );
+        m.item(
+            command::SKIN_MUSEUM,
+            self.tr(Key::MenuSkinMuseumDots),
+            "",
+            false,
+        );
         m.separator();
         self.skin_items(m);
         m.end();
         m.separator();
         // Winamp's Ctrl+T goes to the other of the two
         let left = self.time_remaining();
-        m.item(command::TIME_ELAPSED, "Time elapsed", "", !left);
-        m.item(command::TIME_REMAINING, "Time remaining", "", left);
+        m.item(
+            command::TIME_ELAPSED,
+            self.tr(Key::MenuTimeElapsed),
+            "",
+            !left,
+        );
+        m.item(
+            command::TIME_REMAINING,
+            self.tr(Key::MenuTimeRemaining),
+            "",
+            left,
+        );
         m.separator();
-        m.item(command::ON_TOP, "Always On Top", "ctrl+a", self.on_top);
-        m.item(command::DOUBLE_SIZE, "Double Size", "ctrl+d", self.zoom > 1);
+        m.item(
+            command::ON_TOP,
+            self.tr(Key::MenuAlwaysOnTop),
+            "ctrl+a",
+            self.on_top,
+        );
+        m.item(
+            command::DOUBLE_SIZE,
+            self.tr(Key::MenuDoubleSize),
+            "ctrl+d",
+            self.zoom > 1,
+        );
         self.opacities(m);
         m.separator();
         self.modes(m, "r", "s");
@@ -466,101 +703,161 @@ impl App {
 
     /// Winamp's Playback: the transport, and the ways through the song and the list.
     fn playback(&self, m: &mut Lines) {
-        m.item(command::PREVIOUS, "Previous", "z", false);
-        m.item(command::PLAY, "Play", "x", false);
-        m.item(command::PAUSE, "Pause", "c", false);
-        m.item(command::STOP, "Stop", "v", false);
-        m.item(command::NEXT, "Next", "b", false);
+        m.item(command::PREVIOUS, self.tr(Key::MenuPrevious), "z", false);
+        m.item(command::PLAY, self.tr(Key::MenuPlay), "x", false);
+        m.item(command::PAUSE, self.tr(Key::MenuPause), "c", false);
+        m.item(command::STOP, self.tr(Key::MenuStop), "v", false);
+        m.item(command::NEXT, self.tr(Key::MenuNext), "b", false);
         m.separator();
         let after = self.player.borrow().stop_after_current();
-        m.item(command::STOP_FADE, "Stop w/ fadeout", "shift+v", false);
+        m.item(
+            command::STOP_FADE,
+            self.tr(Key::MenuStopFade),
+            "shift+v",
+            false,
+        );
         m.item(
             command::STOP_AFTER_CURRENT,
-            "Stop after current",
+            self.tr(Key::MenuStopAfterCurrent),
             "ctrl+v",
             after,
         );
-        m.item(command::BACK_5, "Back 5 seconds", "left", false);
-        m.item(command::FORWARD_5, "Fwd 5 seconds", "right", false);
-        m.item(command::START_OF_LIST, "Start of list", "ctrl+z", false);
-        m.item(command::END_OF_LIST, "End of list", "ctrl+b", false);
-        m.item(command::TRACKS_BACK, "10 tracks back", "num1", false);
-        m.item(command::TRACKS_FORWARD, "10 tracks fwd", "num3", false);
-        m.item(command::JUMP_TO_TIME, "Jump to time...", "ctrl+j", false);
-        m.item(command::JUMP_TO_FILE, "Jump to file...", "j", false);
+        m.item(
+            command::BACK_5,
+            self.tr(Key::MenuBack5Seconds),
+            "left",
+            false,
+        );
+        m.item(
+            command::FORWARD_5,
+            self.tr(Key::MenuFwd5Seconds),
+            "right",
+            false,
+        );
+        m.item(
+            command::START_OF_LIST,
+            self.tr(Key::MenuStartOfList),
+            "ctrl+z",
+            false,
+        );
+        m.item(
+            command::END_OF_LIST,
+            self.tr(Key::MenuEndOfList),
+            "ctrl+b",
+            false,
+        );
+        m.item(
+            command::TRACKS_BACK,
+            self.tr(Key::MenuTenTracksBack),
+            "num1",
+            false,
+        );
+        m.item(
+            command::TRACKS_FORWARD,
+            self.tr(Key::MenuTenTracksFwd),
+            "num3",
+            false,
+        );
+        m.item(
+            command::JUMP_TO_TIME,
+            self.tr(Key::MenuJumpToTime),
+            "ctrl+j",
+            false,
+        );
+        m.item(
+            command::JUMP_TO_FILE,
+            self.tr(Key::MenuJumpToFile),
+            "j",
+            false,
+        );
     }
 
     /// What takes entries out of the playlist: Winamp's Remove stack, top to bottom.
     fn removals(&self, m: &mut Lines, picked: bool, some: bool) {
         let rows = self.player.borrow().entries().len();
-        m.sub("Remove misc");
-        Self::remove_misc(m, some, rows > 1);
+        m.sub(self.tr(Key::MenuRemoveMisc));
+        self.remove_misc(m, some, rows > 1);
         m.end();
-        m.keyed(command::CLEAR, "Remove all", "ctrl+shift+delete", some);
-        m.keyed(command::CROP, "Crop selected", "ctrl+delete", picked);
+        m.keyed(
+            command::CLEAR,
+            self.tr(Key::MenuRemoveAll),
+            "ctrl+shift+delete",
+            some,
+        );
+        m.keyed(
+            command::CROP,
+            self.tr(Key::MenuCropSelected),
+            "ctrl+delete",
+            picked,
+        );
         m.keyed(
             command::REMOVE_SELECTED,
-            "Remove selected",
+            self.tr(Key::MenuRemoveSelected),
             "delete",
             picked,
         );
     }
 
     /// The playlist's less common removals.
-    fn remove_misc(m: &mut Lines, some: bool, several: bool) {
+    fn remove_misc(&self, m: &mut Lines, some: bool, several: bool) {
         m.keyed(
             command::REMOVE_DEAD,
-            "Remove all dead files",
+            self.tr(Key::MenuRemoveDead),
             "alt+delete",
             some,
         );
         m.keyed(
             command::REMOVE_DUPLICATES,
-            "Remove duplicate entries",
+            self.tr(Key::MenuRemoveDuplicates),
             "",
             several,
         );
     }
 
     /// The ways to sort the playlist.
-    fn sorts(m: &mut Lines, enabled: bool) {
+    fn sorts(&self, m: &mut Lines, enabled: bool) {
         m.keyed(
             command::SORT_TITLE,
-            "Sort list by title",
+            self.tr(Key::MenuSortByTitle),
             "ctrl+shift+1",
             enabled,
         );
         m.keyed(
             command::SORT_FILENAME,
-            "Sort list by filename",
+            self.tr(Key::MenuSortByFilename),
             "ctrl+shift+2",
             enabled,
         );
         m.keyed(
             command::SORT_PATH,
-            "Sort list by path and filename",
+            self.tr(Key::MenuSortByPath),
             "ctrl+shift+3",
             enabled,
         );
         m.separator();
-        m.keyed(command::REVERSE, "Reverse list", "ctrl+r", enabled);
+        m.keyed(
+            command::REVERSE,
+            self.tr(Key::MenuReverseList),
+            "ctrl+r",
+            enabled,
+        );
         m.keyed(
             command::RANDOMIZE,
-            "Randomize list",
+            self.tr(Key::MenuRandomizeList),
             "ctrl+shift+r",
             enabled,
         );
     }
 
     /// The playlist's other options.
-    fn misc_options(m: &mut Lines, some: bool) {
+    fn misc_options(&self, m: &mut Lines, some: bool) {
         m.keyed(
             command::HTML_LIST,
-            "Generate HTML playlist",
+            self.tr(Key::MenuGenerateHtml),
             "ctrl+alt+g",
             some,
         );
-        m.keyed(command::REREAD, "Read extended info on selection", "", some);
+        m.keyed(command::REREAD, self.tr(Key::MenuRereadInfo), "", some);
     }
 
     /// The command the key `key` stands for in `menu` and the menus inside it, when the
@@ -589,40 +886,57 @@ impl App {
         let mode = self.vis_mode();
         m.winamp(
             command::VISUALIZER,
-            "Start/Stop plug-in",
+            self.tr(Key::MenuStartStopPlugin),
             "ctrl+shift+k",
             self.vis_running(),
         );
         m.separator();
         m.item(
             command::VIS_ANALYZER,
-            "Spectrum Analyzer",
+            self.tr(Key::MenuSpectrumAnalyzerCap),
             "",
             mode == VisMode::Analyzer,
         );
         m.item(
             command::VIS_SCOPE,
-            "Oscilloscope",
+            self.tr(Key::MenuOscilloscope),
             "",
             mode == VisMode::Scope,
         );
-        m.item(command::VIS_OFF, "Off", "", mode == VisMode::Off);
+        m.item(
+            command::VIS_OFF,
+            self.tr(Key::CommonOff),
+            "",
+            mode == VisMode::Off,
+        );
         m.separator();
         m.item(
             command::MILKDROP_WINDOW,
-            "Milkdrop Window",
+            self.tr(Key::MenuMilkdropWindow),
             "",
             self.milkdrop_shown(),
         );
         m.item(
             command::RANDOM_PRESETS,
-            "Random Presets",
+            self.tr(Key::MenuRandomPresets),
             "",
             self.vis_random(),
         );
         m.item(
+            command::MILKDROP_PRESETS,
+            self.tr(Key::MenuBrowseMilkdropPresets),
+            "",
+            false,
+        );
+        m.item(
+            command::IMPORT_PRESET_PACK,
+            self.tr(Key::MenuImportPresetPack),
+            "",
+            false,
+        );
+        m.item(
             command::CHOOSE_PRESETS,
-            "Choose Milkdrop presets...",
+            self.tr(Key::MenuChooseMilkdropPresets),
             "",
             false,
         );

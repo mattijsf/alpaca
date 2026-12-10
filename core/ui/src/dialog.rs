@@ -27,6 +27,9 @@ const PAD: i32 = 20;
 const HINT_H: i32 = 22;
 const FIELD_H: i32 = 30;
 const GAP: i32 = 12;
+/// The label over each field in a form dialog, and the room under each field.
+const LABEL_H: i32 = 20;
+const STATUS_H: i32 = 24;
 /// A row of the list, and how many show at once.
 const ROW_H: i32 = 24;
 const ROWS: usize = 10;
@@ -41,6 +44,37 @@ const RADIUS: f32 = 10.0;
 const SMALL_RADIUS: f32 = 6.0;
 /// The size of the title's text.
 const TITLE: f32 = 14.0;
+
+/// One labeled text input of a form dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Input {
+    /// The label shown above the input.
+    pub label: String,
+    /// Example text shown while the input is empty.
+    pub placeholder: String,
+    /// Whether characters are masked with bullets (as for a password).
+    pub secret: bool,
+    /// The text field itself.
+    pub field: Field,
+    pub(super) scroll: i32,
+}
+
+impl Input {
+    /// A new labeled form input, prefilled with `value` (caret at the end).
+    pub fn new(label: &str, placeholder: &str, secret: bool, value: &str) -> Input {
+        let mut field = Field::default();
+        if !value.is_empty() {
+            field.insert(value);
+        }
+        Input {
+            label: label.to_string(),
+            placeholder: placeholder.to_string(),
+            secret,
+            field,
+            scroll: 0,
+        }
+    }
+}
 
 /// A row of the list: what it says, and what it says at its right end.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -58,8 +92,10 @@ pub enum Spot {
     Title,
     /// The close button.
     Close,
-    /// The field.
+    /// The single field of a plain or list dialog.
     Field,
+    /// One input of a form dialog, by index.
+    Input(usize),
     /// A row of the list, counted from the first row there is.
     Row(usize),
     /// The button that takes the answer.
@@ -83,7 +119,7 @@ pub enum Outcome {
     Cancel,
 }
 
-/// A window that asks for a line of text, a row of a list, or both.
+/// A window that asks for a line of text, a row of a list, both, or a form of labeled inputs.
 pub struct Dialog {
     /// The window's title.
     pub title: String,
@@ -95,10 +131,18 @@ pub struct Dialog {
     pub done: String,
     /// Whether the dialog also shows a Cancel button beside [`Dialog::done`].
     pub cancel: bool,
-    /// The field.
+    /// The field of a plain or list dialog.
     pub field: Field,
+    /// Status or error line shown under the inputs of a form dialog; empty for none.
+    pub status: String,
+    /// Whether the form is currently waiting for an answer (disables submitting again).
+    pub busy: bool,
     /// The colors it draws in.
     pub palette: Palette,
+    /// Labeled inputs for a form dialog; empty for a single-field or list dialog.
+    inputs: Vec<Input>,
+    /// Index of the focused input in a form dialog.
+    active_input: usize,
     /// How many rows the list has; `None` for a dialog with no list.
     rows: Option<usize>,
     /// The row chosen, and the first row shown.
@@ -122,7 +166,11 @@ impl Dialog {
             done: done.to_string(),
             cancel: true,
             field: Field::default(),
+            status: String::new(),
+            busy: false,
             palette,
+            inputs: Vec::new(),
+            active_input: 0,
             rows: list.then_some(0),
             chosen: 0,
             first: 0,
@@ -131,6 +179,69 @@ impl Dialog {
             hover: None,
             close_left: cfg!(target_os = "macos"),
         }
+    }
+
+    /// A form dialog with several labeled [`Input`] fields, cycled with Tab and Shift+Tab.
+    pub fn form(
+        title: &str,
+        hint: &str,
+        done: &str,
+        inputs: Vec<Input>,
+        palette: Palette,
+    ) -> Dialog {
+        // start focus on the first empty input so a listener with server/user prefilled
+        // lands straight on the password field
+        let active_input = inputs
+            .iter()
+            .position(|input| input.field.text().is_empty())
+            .unwrap_or(0);
+        Dialog {
+            title: title.to_string(),
+            hint: hint.to_string(),
+            placeholder: String::new(),
+            done: done.to_string(),
+            cancel: true,
+            field: Field::default(),
+            status: String::new(),
+            busy: false,
+            palette,
+            inputs,
+            active_input,
+            rows: None,
+            chosen: 0,
+            first: 0,
+            scroll: 0,
+            pressed: None,
+            hover: None,
+            close_left: cfg!(target_os = "macos"),
+        }
+    }
+
+    /// Whether this dialog is a multi-field form.
+    pub fn is_form(&self) -> bool {
+        !self.inputs.is_empty()
+    }
+
+    /// The current text of each input in a form dialog, in order.
+    pub fn values(&self) -> Vec<String> {
+        self.inputs
+            .iter()
+            .map(|input| input.field.text().to_string())
+            .collect()
+    }
+
+    /// The active field (focused form input, or the single field).
+    pub fn active_field(&self) -> &Field {
+        self.inputs
+            .get(self.active_input)
+            .map_or(&self.field, |input| &input.field)
+    }
+
+    /// Whether the currently focused field holds a secret (and should not be copied out).
+    pub fn active_secret(&self) -> bool {
+        self.inputs
+            .get(self.active_input)
+            .is_some_and(|input| input.secret)
     }
 
     /// Puts the close button at the top left, as a Mac's windows have it, or at the top
@@ -161,6 +272,10 @@ impl Dialog {
 
     /// The dialog's size in units.
     pub fn size(&self) -> (i32, i32) {
+        if !self.inputs.is_empty() {
+            let fields_h = self.inputs.len() as i32 * (LABEL_H + FIELD_H + GAP);
+            return (WIDTH, TOP + HINT_H + fields_h + STATUS_H + BOTTOM);
+        }
         let list = match self.rows {
             Some(_) => ROWS as i32 * ROW_H + GAP,
             None => 0,
@@ -179,6 +294,23 @@ impl Dialog {
 
     fn field_rect() -> Rect {
         Rect::new(PAD, TOP + HINT_H, WIDTH - 2 * PAD, FIELD_H)
+    }
+
+    fn input_label_top(index: usize) -> i32 {
+        TOP + HINT_H + index as i32 * (LABEL_H + FIELD_H + GAP)
+    }
+
+    fn input_rect(index: usize) -> Rect {
+        Rect::new(
+            PAD,
+            Dialog::input_label_top(index) + LABEL_H,
+            WIDTH - 2 * PAD,
+            FIELD_H,
+        )
+    }
+
+    fn status_top(&self) -> i32 {
+        TOP + HINT_H + self.inputs.len() as i32 * (LABEL_H + FIELD_H + GAP)
     }
 
     fn list_rect() -> Rect {
@@ -212,7 +344,13 @@ impl Dialog {
         if y < TOP {
             return Some(Spot::Title);
         }
-        if inside(Dialog::field_rect(), x, y) {
+        if !self.inputs.is_empty() {
+            for index in 0..self.inputs.len() {
+                if inside(Dialog::input_rect(index), x, y) {
+                    return Some(Spot::Input(index));
+                }
+            }
+        } else if inside(Dialog::field_rect(), x, y) {
             return Some(Spot::Field);
         }
         if inside(self.button_rect(true), x, y) {
@@ -256,6 +394,21 @@ impl Dialog {
         )
     }
 
+    fn place_in_input(&self, index: usize, fonts: &mut UiFonts, x: i32, scale: f32) -> usize {
+        let Some(input) = self.inputs.get(index) else {
+            return 0;
+        };
+        parts::place_at_masked(
+            fonts,
+            &input.field,
+            Dialog::input_rect(index),
+            input.scroll,
+            x,
+            scale,
+            input.secret,
+        )
+    }
+
     /// The mouse went down at `x`, `y`, on a screen of `scale` pixels a unit. Gives the
     /// spot it went down on: in the field the caret goes there, in the list the row is
     /// chosen.
@@ -266,6 +419,13 @@ impl Dialog {
                 let at = self.place_at(fonts, x, scale);
                 self.field.place(at, false);
             }
+            Some(Spot::Input(index)) => {
+                self.active_input = index;
+                let at = self.place_in_input(index, fonts, x, scale);
+                if let Some(input) = self.inputs.get_mut(index) {
+                    input.field.place(at, false);
+                }
+            }
             Some(Spot::Row(row)) => self.chosen = row,
             _ => {}
         }
@@ -275,13 +435,24 @@ impl Dialog {
     /// The mouse moved to `x`, `y` with the button down: a press in the field selects up
     /// to there. True when what shows changed.
     pub fn drag(&mut self, fonts: &mut UiFonts, x: i32, _y: i32, scale: f32) -> bool {
-        if self.pressed != Some(Spot::Field) {
-            return false;
+        match self.pressed {
+            Some(Spot::Field) => {
+                let before = self.field.caret();
+                let at = self.place_at(fonts, x, scale);
+                self.field.place(at, true);
+                before != self.field.caret()
+            }
+            Some(Spot::Input(index)) => {
+                let at = self.place_in_input(index, fonts, x, scale);
+                let Some(input) = self.inputs.get_mut(index) else {
+                    return false;
+                };
+                let before = input.field.caret();
+                input.field.place(at, true);
+                before != input.field.caret()
+            }
+            _ => false,
         }
-        let before = self.field.caret();
-        let at = self.place_at(fonts, x, scale);
-        self.field.place(at, true);
-        before != self.field.caret()
     }
 
     /// The mouse came up at `x`, `y`: a button pressed is done when the mouse is still on
@@ -292,7 +463,7 @@ impl Dialog {
         self.hover = on;
         match pressed {
             Some(spot) if on != Some(spot) => Outcome::Changed,
-            Some(Spot::Done) => Outcome::Done,
+            Some(Spot::Done) if !self.busy => Outcome::Done,
             Some(Spot::Cancel | Spot::Close) => Outcome::Cancel,
             Some(Spot::Row(_)) if again => Outcome::Done,
             Some(_) => Outcome::Changed,
@@ -329,26 +500,47 @@ impl Dialog {
         changed
     }
 
-    /// Answers a key by its name: Return takes the answer and Escape leaves; the up and
-    /// down arrows and the page keys choose in the list; the rest is the field's
-    /// ([`Field::key`]).
+    /// Answers a key by its name: Return takes the answer and Escape leaves; in a form
+    /// dialog Tab and Shift+Tab move between inputs; in a list dialog the arrows and page
+    /// keys choose rows; the rest goes to the focused [`Field::key`].
     pub fn key(&mut self, key: &str) -> Outcome {
         let page = ROWS as i64 - 1;
         let chosen = self.chosen as i64;
         match key {
-            "return" => return Outcome::Done,
+            "return" => {
+                return if self.busy {
+                    Outcome::Nothing
+                } else {
+                    Outcome::Done
+                };
+            }
             "escape" => return Outcome::Cancel,
-            "up" => self.choose(chosen - 1),
-            "down" => self.choose(chosen + 1),
-            "pageup" => self.choose(chosen - page),
-            "pagedown" => self.choose(chosen + page),
+            "tab" if !self.inputs.is_empty() => {
+                self.active_input = (self.active_input + 1) % self.inputs.len();
+                return Outcome::Changed;
+            }
+            "shift+tab" if !self.inputs.is_empty() => {
+                self.active_input = (self.active_input + self.inputs.len() - 1) % self.inputs.len();
+                return Outcome::Changed;
+            }
+            "up" if self.inputs.is_empty() => self.choose(chosen - 1),
+            "down" if self.inputs.is_empty() => self.choose(chosen + 1),
+            "pageup" if self.inputs.is_empty() => self.choose(chosen - page),
+            "pagedown" if self.inputs.is_empty() => self.choose(chosen + page),
             _ => {
-                let before = self.field.text().len();
-                let was = self.field.text().to_string();
-                if !self.field.key(key) {
+                if self.busy {
                     return Outcome::Nothing;
                 }
-                return if before != self.field.text().len() || was != self.field.text() {
+                let field = self
+                    .inputs
+                    .get_mut(self.active_input)
+                    .map_or(&mut self.field, |input| &mut input.field);
+                let before = field.text().len();
+                let was = field.text().to_string();
+                if !field.key(key) {
+                    return Outcome::Nothing;
+                }
+                return if before != field.text().len() || was != field.text() {
                     Outcome::Typed
                 } else {
                     Outcome::Changed
@@ -358,11 +550,18 @@ impl Dialog {
         Outcome::Changed
     }
 
-    /// The listener typed `text`: it goes into the field.
+    /// The listener typed `text`: it goes into the focused field.
     pub fn typed(&mut self, text: &str) -> Outcome {
-        let was = self.field.text().to_string();
-        self.field.insert(text);
-        if was == self.field.text() {
+        if self.busy {
+            return Outcome::Nothing;
+        }
+        let field = self
+            .inputs
+            .get_mut(self.active_input)
+            .map_or(&mut self.field, |input| &mut input.field);
+        let was = field.text().to_string();
+        field.insert(text);
+        if was == field.text() {
             Outcome::Nothing
         } else {
             Outcome::Typed

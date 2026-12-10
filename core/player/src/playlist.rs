@@ -17,13 +17,32 @@ impl Player {
     /// Says why the file could not be read as audio.
     pub fn add(&mut self, path: &Path) -> Result<usize, String> {
         self.playlist.push(Entry::read(path)?);
+        self.playlist_changed();
         Ok(self.playlist.len() - 1)
     }
 
     /// Adds whatever `location` is to the end of the playlist: a song, a radio stream by its
     /// address, the songs a playlist file names, or the songs of a folder and the folders
-    /// under it, by name. Gives how many entries joined.
+    /// under it, by name. Files join unread and have their tags and length read on a
+    /// background thread ([`Player::take_filled`]). Gives how many entries joined.
     pub fn add_location(&mut self, location: &Path) -> usize {
+        self.add_locations(&[location])
+    }
+
+    /// Adds every location in `locations` to the end of the playlist in one batch, reading
+    /// all added files on a single background thread so dropping or opening a large folder
+    /// never pauses the main thread. Gives how many entries joined.
+    pub fn add_locations(&mut self, locations: &[&Path]) -> usize {
+        let mut to_read = Vec::new();
+        let added: usize = locations
+            .iter()
+            .map(|location| self.add_location_into(location, &mut to_read))
+            .sum();
+        self.read_later(to_read);
+        added
+    }
+
+    fn add_location_into(&mut self, location: &Path, to_read: &mut Vec<PathBuf>) -> usize {
         if decode::is_url(location) {
             return usize::from(self.add(location).is_ok());
         }
@@ -43,13 +62,21 @@ impl Player {
                         && (path.is_dir()
                             || ending.is_some_and(|e| AUDIO_TYPES.contains(&e.as_str())))
                 })
-                .map(|path| self.add_location(path))
+                .map(|path| self.add_location_into(path, to_read))
                 .sum();
         }
-        match location_kind(location) {
-            LocationKind::List => self.add_list(location).unwrap_or(0),
-            _ => usize::from(self.add(location).is_ok()),
+        if location_kind(location) == LocationKind::List {
+            return self.add_list_into(location, to_read).unwrap_or(0);
         }
+        if !location.is_file() {
+            return 0;
+        }
+        self.forget_next();
+        self.playlist
+            .push(Entry::unread(location, &Entry::name_of(location), 0));
+        self.playlist_changed();
+        to_read.push(location.to_path_buf());
+        1
     }
 
     /// Answers one of Winamp's keys, by its name: `z` previous, `x` play, `c` or `space`
@@ -74,7 +101,11 @@ impl Player {
     /// Empties the playlist and stops.
     pub fn clear(&mut self) {
         self.stop();
-        self.playlist.clear();
+        if !self.playlist.is_empty() {
+            self.playlist.clear();
+            self.playlist_changed();
+        }
+        self.reading.clear();
         self.index = 0;
         // the songs shuffle went through were this list's
         self.shuffled.clear();
@@ -107,11 +138,15 @@ impl Player {
         let before = (0..self.index.min(self.playlist.len()))
             .filter(|row| keep(*row))
             .count();
+        let was = self.playlist.len();
         let mut row = 0;
         self.playlist.retain(|_| {
             row += 1;
             keep(row - 1)
         });
+        if self.playlist.len() != was {
+            self.playlist_changed();
+        }
         self.index = if current_stays {
             before
         } else {
@@ -133,6 +168,7 @@ impl Player {
             self.index = at;
         }
         self.playlist = list.into_iter().map(|(_, entry)| entry).collect();
+        self.playlist_changed();
         self.shuffled.clear();
     }
 
@@ -225,6 +261,7 @@ impl Player {
             };
             if let Ok(entry) = Entry::read(&path) {
                 self.playlist[row] = entry;
+                self.playlist_changed();
             }
         }
     }
@@ -252,37 +289,48 @@ impl Player {
                 }
             });
         if spawned.is_ok() {
-            self.reading = Some(read);
+            self.reading.push(read);
         }
     }
 
     /// Whether files of the playlist are being read on a thread.
     pub fn reading(&self) -> bool {
-        self.reading.is_some()
+        !self.reading.is_empty()
     }
 
     /// Takes over the files read since this was last asked, and says whether an entry
     /// shows something else now: a file read on the thread, or one that was opened to play.
     pub fn take_filled(&mut self) -> bool {
-        if let Some(reading) = &self.reading {
+        let mut active = Vec::with_capacity(self.reading.len());
+        for reading in std::mem::take(&mut self.reading) {
+            let mut alive = true;
             loop {
                 match reading.try_recv() {
                     Ok(read) => {
+                        let mut updated = false;
                         for entry in &mut self.playlist {
                             if !entry.read && entry.path == read.path {
                                 *entry = read.clone();
                                 self.filled = true;
+                                updated = true;
                             }
+                        }
+                        if updated {
+                            self.playlist_changed();
                         }
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => break,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        self.reading = None;
+                        alive = false;
                         break;
                     }
                 }
             }
+            if alive {
+                active.push(reading);
+            }
         }
+        self.reading = active;
         std::mem::take(&mut self.filled)
     }
 
@@ -341,16 +389,37 @@ impl Player {
     }
 
     /// Adds the songs a playlist file names (`.m3u`, `.m3u8` or `.pls`); how many joined.
+    /// Local files join unread and are read on a background thread.
     ///
     /// # Errors
     /// Says why the list file could not be read.
     pub fn add_list(&mut self, list: &Path) -> Result<usize, String> {
+        let mut to_read = Vec::new();
+        let added = self.add_list_into(list, &mut to_read)?;
+        self.read_later(to_read);
+        Ok(added)
+    }
+
+    fn add_list_into(&mut self, list: &Path, to_read: &mut Vec<PathBuf>) -> Result<usize, String> {
         let text = std::fs::read(list).map_err(|e| e.to_string())?;
         let text = String::from_utf8_lossy(&text);
         let folder = list.parent().unwrap_or(Path::new("."));
         let mut added = 0;
+        let mut pending_info: Option<(i32, String)> = None;
         for line in text.lines() {
             let line = line.trim().trim_start_matches('\u{feff}');
+            if let Some(rest) = line.strip_prefix("#EXTINF:") {
+                if let Some((secs, title)) = rest.split_once(',') {
+                    let ms = secs
+                        .trim()
+                        .parse::<i32>()
+                        .ok()
+                        .filter(|&s| s > 0)
+                        .map_or(0, |s| s.saturating_mul(1000));
+                    pending_info = Some((ms, title.trim().to_string()));
+                }
+                continue;
+            }
             // a .pls names its files as File1=..., an .m3u one to a line, with # for comments
             let name = match line.split_once('=') {
                 Some((key, value)) if key.to_ascii_lowercase().starts_with("file") => value.trim(),
@@ -358,17 +427,31 @@ impl Player {
                 _ if line.contains('=') && !Path::new(line).exists() => continue,
                 _ => line,
             };
+            let extinf = pending_info.take();
             // a radio stream by its address, a file beside the list or by its whole path
-            let path = if decode::is_url(Path::new(name)) {
-                PathBuf::from(name)
-            } else if name.contains("://") {
+            if decode::is_url(Path::new(name)) {
+                if self.add(Path::new(name)).is_ok() {
+                    added += 1;
+                }
                 continue;
-            } else {
-                folder.join(name)
-            };
-            if self.add(&path).is_ok() {
-                added += 1;
             }
+            if name.contains("://") {
+                continue;
+            }
+            let path = folder.join(name);
+            if !path.is_file() {
+                continue;
+            }
+            let (ms, title) = match extinf {
+                Some((ms, title)) if !title.is_empty() => (ms, title),
+                Some((ms, _)) => (ms, Entry::name_of(&path)),
+                None => (0, Entry::name_of(&path)),
+            };
+            self.forget_next();
+            self.playlist.push(Entry::unread(&path, &title, ms));
+            self.playlist_changed();
+            to_read.push(path);
+            added += 1;
         }
         Ok(added)
     }

@@ -27,8 +27,11 @@ pub const THUMB: i32 = 16;
 pub const ICON_H: i32 = 26;
 /// The least a tile is wide, in a list whose rows are tiles ([`List::set_tiles`]).
 pub const TILE: i32 = 112;
+/// On touch screens, tiles use a bold 2-column phone grid (3+ on tablets).
+const TOUCH_TILE: i32 = 160;
 /// The side of the picture a tile is given: no tile's picture shows larger than that.
 pub const TILE_PICTURE: i32 = 136;
+const TOUCH_TILE_PICTURE: i32 = 180;
 /// The room around a tile's picture, and under it for the tile's two lines.
 const TILE_PAD: i32 = 8;
 const TILE_LINES: i32 = 40;
@@ -41,6 +44,8 @@ pub const NEST: i32 = 14;
 /// How much of a row's end the mark takes that shows or hides the rows under it
 /// ([`List::set_folds`]).
 pub const FOLD_W: i32 = 22;
+/// How much of a touch row's end the per-row overflow (`⋮`) button takes ([`List::set_more`]).
+pub const MORE_W: i32 = 36;
 /// The strip at the right the list is scrolled by, and the least its handle is high.
 const BAR_W: i32 = 12;
 const HANDLE_LEAST: i32 = 24;
@@ -51,10 +56,16 @@ const TEXT: f32 = 13.0;
 const SMALL: f32 = 11.0;
 /// For a finger ([`List::set_touch`]): how much higher a row is, how much larger its
 /// picture, and the sizes of the text.
-const TOUCH_HIGHER: i32 = 30;
+const TOUCH_HIGHER: i32 = 24;
 const TOUCH_LARGER: i32 = 14;
-const TOUCH_TEXT: f32 = 15.0;
-const TOUCH_SMALL: f32 = 12.0;
+/// On touch screens, track rows use a 46dp cover inside a 60dp row (matching mobile players).
+const TOUCH_THUMB: i32 = 46;
+const TOUCH_THUMB_H: i32 = 60;
+const TOUCH_TEXT: f32 = 15.5;
+const TOUCH_SMALL: f32 = 13.0;
+/// Top and bottom internal padding inside a touch list card so the first and last rows
+/// do not kiss the rounded card edge.
+pub const TOUCH_PAD: i32 = 6;
 
 /// A column of a list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,6 +144,8 @@ pub enum Hit {
     /// ([`List::set_folds`]), by the row. It is not on its row: a press on it picks
     /// nothing.
     Fold(usize),
+    /// The overflow (`⋮`) button at the end of a touch row ([`List::set_more`]), by the row.
+    More(usize),
     /// The strip the list is scrolled by.
     Bar,
 }
@@ -142,7 +155,7 @@ impl Hit {
     pub fn row(self) -> Option<usize> {
         match self {
             Hit::Row(row) | Hit::Link(row, _) => Some(row),
-            Hit::Head(_) | Hit::Fold(_) | Hit::Bar => None,
+            Hit::Head(_) | Hit::Fold(_) | Hit::More(_) | Hit::Bar => None,
         }
     }
 }
@@ -179,6 +192,9 @@ pub struct List {
     row_h: i32,
     /// Whether the rows are for a finger: higher, with larger pictures and text.
     touch: bool,
+    /// Extra bottom scroll padding (in units) so content scrolls behind a system gesture bar
+    /// while still clearing it when scrolled to the bottom.
+    bottom_inset: i32,
     /// The rows that are headings over the rows after them: they cannot be chosen.
     heads: Vec<usize>,
     /// What each row starts with, for a list whose rows start with an icon; empty for a
@@ -217,6 +233,10 @@ pub struct List {
     /// The cells in sight that lead somewhere, as they were last drawn: only what the
     /// listener sees a name in answers as one.
     links: Vec<Link>,
+    /// Whether touch rows show a per-row overflow (`⋮`) button on their right edge.
+    more: bool,
+    /// Animation phase (seconds) for the 3-bar playing equalizer indicator; 0.0 when static.
+    viz_phase: f32,
 }
 
 impl List {
@@ -231,6 +251,7 @@ impl List {
             stand_in: None,
             row_h: ROW_H,
             touch: false,
+            bottom_inset: 0,
             heads: Vec::new(),
             icons: Vec::new(),
             nested: Vec::new(),
@@ -248,6 +269,8 @@ impl List {
             marked: Vec::new(),
             held: None,
             links: Vec::new(),
+            more: false,
+            viz_phase: 0.0,
         }
     }
 
@@ -299,6 +322,26 @@ impl List {
         self.touch = touch;
     }
 
+    /// Shows or hides a per-row overflow (`⋮`) button at the right edge of touch rows.
+    pub fn set_more(&mut self, more: bool) {
+        self.more = more;
+    }
+
+    /// Sets the animation phase (in seconds) for the 3-bar playing indicator on marked rows.
+    pub fn set_viz_phase(&mut self, phase: f32) {
+        self.viz_phase = phase;
+    }
+
+    /// Whether any row in the list is marked (e.g. currently playing).
+    pub fn has_marked(&self) -> bool {
+        !self.marked.is_empty()
+    }
+
+    /// The side of a row's picture as it shows, in units; 0 for none.
+    pub fn picture_side(&self) -> i32 {
+        self.side()
+    }
+
     /// Whether the line of column titles shows: not for a finger, whose rows say what
     /// the columns would in two lines.
     fn titled(&self) -> bool {
@@ -314,6 +357,7 @@ impl List {
     fn side(&self) -> i32 {
         match (self.picture, self.touch) {
             (0, _) => 0,
+            (THUMB, true) => TOUCH_THUMB,
             (side, true) => side + TOUCH_LARGER,
             (side, false) => side,
         }
@@ -414,26 +458,42 @@ impl List {
     /// How many rows stand side by side: one, or as many tiles as the width holds.
     pub fn across(&self) -> usize {
         if self.tiles {
-            ((self.wide - BAR_W) / TILE).max(1) as usize
+            let (room, min_w) = if self.touch {
+                (self.wide - 16, TOUCH_TILE)
+            } else {
+                (self.wide - BAR_W, TILE)
+            };
+            (room / min_w).max(1) as usize
         } else {
             1
         }
     }
 
-    /// The side of a tile's picture as it shows, in units: [`TILE_PICTURE`] at most.
+    /// The side of a tile's picture as it shows, in units.
     pub fn tile_picture(&self) -> i32 {
-        (self.tile_width() - 2 * TILE_PAD).clamp(1, TILE_PICTURE)
+        let cap = if self.touch {
+            TOUCH_TILE_PICTURE
+        } else {
+            TILE_PICTURE
+        };
+        (self.tile_width() - 2 * TILE_PAD).clamp(1, cap)
     }
 
     /// How wide a tile is: the width shared among those side by side.
     fn tile_width(&self) -> i32 {
-        ((self.wide - BAR_W) / self.across() as i32).max(1)
+        let room = if self.touch {
+            self.wide - 16
+        } else {
+            self.wide - BAR_W
+        };
+        (room / self.across() as i32).max(1)
     }
 
     /// How high a row is, or a line of tiles.
     pub fn row_height(&self) -> i32 {
         match (self.tiles, self.touch) {
             (true, _) => self.tile_width() + TILE_LINES,
+            (false, true) if self.row_h == THUMB_H => TOUCH_THUMB_H,
             (false, true) => self.row_h + TOUCH_HIGHER,
             (false, false) => self.row_h,
         }
@@ -441,10 +501,15 @@ impl List {
 
     /// How much of a row's start its picture or icon takes, with the room after it.
     fn lead(&self) -> i32 {
+        let gap = if self.touch && self.side() > 0 {
+            12
+        } else {
+            INSET
+        };
         match (self.side(), self.icons.is_empty()) {
             (0, true) => 0,
             (0, false) => icon::SIDE as i32 + INSET,
-            (side, _) => side + INSET,
+            (side, _) => side + gap,
         }
     }
 
@@ -525,11 +590,17 @@ impl List {
         lines as f32 * self.row_height() as f32 + self.nudge
     }
 
+    /// Sets extra bottom scroll padding (in units) so content scrolls behind a system
+    /// navigation/gesture bar while still allowing the last row to clear it.
+    pub fn set_bottom_inset(&mut self, inset: i32) {
+        self.bottom_inset = inset.max(0);
+    }
+
     /// The furthest the rows of a list `height` high go up: as far as puts the last line
     /// at the bottom.
     pub fn reach(&self, height: i32) -> f32 {
         let lines = self.count.div_ceil(self.across());
-        let all = lines as f32 * self.row_height() as f32;
+        let all = lines as f32 * self.row_height() as f32 + self.bottom_pad() as f32;
         (all - self.rows_rect(Rect::new(0, 0, 0, height)).height as f32).max(0.0)
     }
 
@@ -674,10 +745,26 @@ impl List {
         }
     }
 
+    fn pad(&self) -> i32 {
+        if self.touch {
+            TOUCH_PAD
+        } else {
+            0
+        }
+    }
+
+    fn bottom_pad(&self) -> i32 {
+        if self.touch {
+            TOUCH_PAD + self.bottom_inset
+        } else {
+            0
+        }
+    }
+
     /// How many whole rows show in a list `height` high: one at least, and of tiles
     /// one line of them.
     pub fn fit(&self, height: i32) -> usize {
-        let rows = height - if self.titled() { HEAD_H } else { 0 };
+        let rows = height - if self.titled() { HEAD_H } else { 0 } - self.pad();
         (rows / self.row_height()).max(1) as usize * self.across()
     }
 
@@ -716,7 +803,13 @@ impl List {
     /// Where the rows are in the list's box `at`.
     fn rows_rect(&self, at: Rect) -> Rect {
         let head = if self.titled() { HEAD_H } else { 0 };
-        Rect::new(at.left, at.top + head, at.width, at.height - head)
+        let pad = self.pad();
+        Rect::new(
+            at.left,
+            at.top + head + pad,
+            at.width,
+            (at.height - head - pad).max(0),
+        )
     }
 
     /// The left edge and the width of every column in a list `width` wide.
@@ -790,20 +883,27 @@ impl List {
         }
         let rows = self.rows_rect(at);
         if y < rows.top {
+            if !self.titled() {
+                return None;
+            }
             let spans = self.spans(at.width);
             let column = spans
                 .iter()
                 .position(|(left, wide)| *wide > 0 && x - at.left < left + wide);
             return column.map(Hit::Head);
         }
-        if x >= at.right() - BAR_W && self.handle(at).is_some() {
+        if y >= rows.bottom() {
+            return None;
+        }
+        if !self.touch && x >= at.right() - BAR_W && self.handle(at).is_some() {
             return Some(Hit::Bar);
         }
         let (first, nudge) = self.top(at.height);
         let across = self.across();
         // of tiles, the one of its line that `x` is on
+        let tile_edge = if self.touch { 8 } else { 0 };
         let beside = if self.tiles {
-            (((x - at.left) / self.tile_width()).max(0) as usize).min(across - 1)
+            (((x - at.left - tile_edge) / self.tile_width()).max(0) as usize).min(across - 1)
         } else {
             0
         };
@@ -815,6 +915,10 @@ impl List {
         // the mark at a row's end that shows or hides the rows under it
         if self.fold(row).is_some() && x >= at.right() - BAR_W - FOLD_W {
             return Some(Hit::Fold(row));
+        }
+        // per-row overflow (⋮) button on touch rows
+        if self.touch && self.more && x >= at.right() - MORE_W {
+            return Some(Hit::More(row));
         }
         // on what the row says in a column that leads somewhere
         let across = x - at.left;

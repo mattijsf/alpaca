@@ -257,8 +257,9 @@ class WinampViewModel
                 LibrarySourceStore(app),
                 // a source whose app is not installed is left out, so its rows are labeled
                 // missing and not signed out
-                MusicSource.present(PackSources.found.filter { it.reachable(app) }.map { it.source }),
-                PackSources.found
+                MusicSource.present(BuiltinSourceRegistry.allExtras().filter { it.reachable(app) }.map { it.source }),
+                BuiltinSourceRegistry
+                    .allExtras()
                     .filter { it.reachable(app) && it.looksSignedIn(app) }
                     .map { it.source }
                     .toSet(),

@@ -21,7 +21,7 @@ mod finger;
 use std::sync::Arc;
 use std::time::Instant;
 
-use self::finger::{Fling, Touch};
+use self::finger::{Fling, Touch, Transition};
 use crate::field::Field;
 use crate::icon::Icon;
 use crate::list::{Column, Hit, List, HEAD_H};
@@ -78,15 +78,38 @@ const PANES_PART: f32 = 0.42;
 const PANES_LEAST: i32 = 112;
 /// The part tiles take: more, a tile being as high as several rows.
 const TILES_PART: f32 = 0.66;
-/// The compact layout: the bar on top, the field and Back in it, the buttons along the
-/// bottom and the line over them, and the room at the sides.
-const BAR: i32 = 56;
-const BAR_FIELD: i32 = 40;
-const BACK: i32 = 40;
-const FOOT: i32 = 60;
-const FOOT_BUTTON: i32 = 44;
-const STATUS: i32 = 24;
-const SIDES: i32 = 8;
+/// The compact layout: top navigation bar (Source pill or Back + title, Search toggle,
+/// Overflow menu, Close), collapsible search bar, horizontal filter chip strip on root
+/// views, full-bleed list, and a slim status footer.
+const NAV: i32 = 54;
+pub(super) const SEARCH: i32 = 48;
+pub(super) const BAR_FIELD: i32 = 38;
+pub(super) const CHIPS_H: i32 = 44;
+pub(super) const CHIP_H: i32 = 32;
+const CHIP_GAP: i32 = 8;
+const BACK: i32 = 38;
+const CLOSE_BTN: i32 = 34;
+const NAV_BTN_GAP: i32 = 8;
+const COMPACT_HEAD: i32 = 112;
+const COMPACT_HEAD_COVER: i32 = 84;
+const HEAD_PILL_H: i32 = 30;
+const SIDES: i32 = 16;
+const MENU_W: i32 = 196;
+const MENU_ROW_H: i32 = 46;
+const MENU_PAD: i32 = 6;
+/// Maximum filter chip slots drawn (constant shape count for damage-diffing).
+pub(crate) const MAX_CHIPS: usize = 12;
+/// Maximum overflow/source menu rows drawn (constant shape count for damage-diffing).
+pub(crate) const MAX_MENU_ITEMS: usize = 6;
+
+/// One pill in the compact filter chip bar or source switcher, linked to a `Pane::Side` row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chip {
+    /// Row index in `Pane::Side`.
+    pub row: usize,
+    /// Short display label.
+    pub label: String,
+}
 
 /// One of the window's four lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,6 +161,29 @@ pub enum Spot {
     Edge(u8),
     /// In the compact layout, the button that goes one list back.
     Back,
+    /// In the compact layout, the button that clears the search field.
+    ClearSearch,
+    /// In the compact layout, the overflow (⋮) menu button in the navigation bar.
+    Overflow,
+    /// In the compact layout, an item inside the open overflow menu (0=Play All, 1=Enqueue All, 2=Extra).
+    MenuItem(usize),
+    /// In the compact layout, the top-bar search toggle button (⌕).
+    SearchToggle,
+    /// In the compact layout, the top-left source switcher pill on root views.
+    Source,
+    /// In the compact layout, filter chip `index` in the horizontal chip strip.
+    Chip(usize),
+}
+
+/// Which compact overflow menu is currently open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Menu {
+    /// Top-bar overflow menu: Play All, Enqueue All, optional Extra.
+    Bar,
+    /// Per-track overflow menu for `row`, anchored at `y` in window units.
+    Track { row: usize, y: i32 },
+    /// Top-left source switcher dropdown menu.
+    Sources,
 }
 
 /// An edge or a corner the mouse holds: its sides, where the mouse took it and the
@@ -277,6 +323,49 @@ pub struct Browser {
     touch: Option<Touch>,
     /// In the compact layout, a list a finger threw, while it moves.
     fling: Option<Fling>,
+    /// In the compact layout, a slide transition when switching lists.
+    transition: Option<Transition>,
+    /// Whether the compact search bar is actively focused for typing.
+    pub(crate) searching: bool,
+    /// When the compact search caret started its current blink cycle, and whether it is visible.
+    pub(crate) caret_since: Option<Instant>,
+    pub(crate) caret_shown: bool,
+    /// Which compact overflow menu is currently open, if any.
+    pub(crate) menu: Option<Menu>,
+    /// Whether the currently marked track is actively playing (animates the 3-bar viz).
+    pub(crate) playing_active: bool,
+    pub(crate) viz_since: Option<Instant>,
+    /// When the user pressed down on the compact Back button (for long-press to root).
+    pub(crate) back_held: Option<Instant>,
+    /// Filter chips for direct browsing in compact mode (Direction B).
+    pub(crate) chips: Vec<Chip>,
+    /// Source switcher entries in compact mode (`This Phone` + external sources).
+    pub(crate) sources: Vec<Chip>,
+    /// Horizontal scroll offset of the compact filter chip strip, in units.
+    pub(crate) chip_scroll: f32,
+    /// Active horizontal drag on the compact filter chip strip.
+    pub(crate) chip_touch: Option<finger::ChipTouch>,
+    /// Active horizontal fling inertia on the compact filter chip strip: `(speed, at)`.
+    pub(crate) chip_fling: Option<(f32, Instant)>,
+    /// Smoothly gliding active chip pill indicator between tabs.
+    pub(crate) chip_pill_anim: Option<finger::ChipPillAnim>,
+    /// Smoothly auto-scrolling the chip strip to keep a tapped chip in view.
+    pub(crate) chip_scroll_anim: Option<(f32, f32, Instant)>,
+    /// Whether the collapsible search bar is currently expanded in compact mode.
+    pub(crate) search_open: bool,
+    /// Animated expand/collapse progress (0.0..=1.0) of the compact search bar.
+    pub(crate) search_progress: f32,
+    /// Active search bar expand/collapse animation: `(from, to, started)`.
+    pub(crate) search_anim: Option<(f32, f32, Instant)>,
+    /// Last menu shown (kept while fading out after `menu` becomes `None`).
+    pub(crate) menu_shown: Option<Menu>,
+    /// Animated pop-in / fade-out progress (0.0..=1.0) of the compact menu.
+    pub(crate) menu_progress: f32,
+    /// Active menu animation: `(from, to, started)`.
+    pub(crate) menu_anim: Option<(f32, f32, Instant)>,
+    /// Extra bottom scroll padding (in units) for compact edge-to-edge scrolling behind
+    /// the system gesture indicator.
+    bottom_inset: i32,
 }
 
 impl Browser {
@@ -323,6 +412,28 @@ impl Browser {
             front: Pane::Side,
             touch: None,
             fling: None,
+            transition: None,
+            searching: false,
+            caret_since: None,
+            caret_shown: false,
+            menu: None,
+            playing_active: false,
+            viz_since: None,
+            back_held: None,
+            chips: Vec::new(),
+            sources: Vec::new(),
+            chip_scroll: 0.0,
+            chip_touch: None,
+            chip_fling: None,
+            chip_pill_anim: None,
+            chip_scroll_anim: None,
+            search_open: false,
+            search_progress: 0.0,
+            search_anim: None,
+            menu_shown: None,
+            menu_progress: 0.0,
+            menu_anim: None,
+            bottom_inset: 0,
         }
     }
 
@@ -333,9 +444,118 @@ impl Browser {
         for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
             self.list_mut(pane).set_touch(compact);
         }
-        (self.front, self.touch, self.fling) = (Pane::Side, None, None);
+        self.tracks.set_more(compact);
+        (self.front, self.touch, self.fling, self.transition) = (Pane::Side, None, None, None);
+        self.menu = None;
+        self.menu_shown = None;
+        self.menu_progress = 0.0;
+        self.menu_anim = None;
+        self.back_held = None;
+        self.chip_touch = None;
+        self.chip_fling = None;
+        self.chip_pill_anim = None;
+        self.chip_scroll_anim = None;
+        self.search_open = false;
+        self.search_progress = 0.0;
+        self.search_anim = None;
+        self.set_searching(false);
+        if compact {
+            let root = self.root_pane();
+            (self.front, self.focus) = (root, root);
+        }
         let (w, h) = self.size;
         self.set_size(w, h);
+    }
+
+    /// Sets extra bottom scroll padding (in units) for compact lists so content scrolls
+    /// underneath a system navigation/gesture bar while clearing it at the bottom.
+    pub fn set_bottom_inset(&mut self, inset: i32) {
+        let inset = inset.max(0);
+        self.bottom_inset = inset;
+        for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
+            self.list_mut(pane).set_bottom_inset(inset);
+        }
+    }
+
+    /// Sets the filter chips and source switcher items for direct browsing in compact mode.
+    pub fn set_chips(&mut self, chips: Vec<Chip>, sources: Vec<Chip>) {
+        self.chips = chips;
+        self.sources = sources;
+        self.chip_scroll = self.chip_scroll.clamp(0.0, self.chip_reach());
+        if self.compact && !self.chips.is_empty() && self.front == Pane::Side {
+            let root = self.root_pane();
+            (self.front, self.focus) = (root, root);
+        }
+    }
+
+    /// Whether the compact browser is using direct filter-chip navigation.
+    pub fn has_chips(&self) -> bool {
+        !self.chips.is_empty()
+    }
+
+    /// The top-level pane in compact mode: the first content pane when filter chips are active,
+    /// or `Pane::Side` otherwise.
+    pub(crate) fn root_pane(&self) -> Pane {
+        if self.compact && self.has_chips() {
+            self.order().get(1).copied().unwrap_or(Pane::Tracks)
+        } else {
+            Pane::Side
+        }
+    }
+
+    /// Whether the compact browser is currently on its top-level root view.
+    pub(crate) fn at_root(&self) -> bool {
+        self.front == self.root_pane()
+    }
+
+    /// Whether the current view has a filter chip strip (ignoring search open state).
+    pub(crate) fn has_root_chips(&self) -> bool {
+        self.compact && self.has_chips() && self.at_root()
+    }
+
+    /// Whether the compact filter chip strip is currently interactive.
+    pub(crate) fn chips_visible(&self) -> bool {
+        self.has_root_chips() && !self.search_open
+    }
+
+    /// Height of the compact top chrome (nav + smoothly interpolated chips/search bar).
+    pub(crate) fn compact_top(&self) -> i32 {
+        let t = self.search_progress;
+        let chrome = if self.has_root_chips() {
+            (CHIPS_H as f32 * (1.0 - t) + SEARCH as f32 * t).round() as i32
+        } else {
+            (SEARCH as f32 * t).round() as i32
+        };
+        NAV + chrome
+    }
+
+    /// Opens a compact dropdown menu with a pop-in transition.
+    pub(crate) fn open_menu(&mut self, menu: Menu) {
+        self.menu = Some(menu);
+        self.menu_shown = Some(menu);
+        self.menu_progress = 0.0;
+        self.menu_anim = Some((0.0, 1.0, Instant::now()));
+    }
+
+    /// Closes the compact dropdown menu with a quick fade-out transition.
+    pub(crate) fn close_menu(&mut self) {
+        if self.menu.take().is_some() && self.menu_progress > 0.01 {
+            self.menu_anim = Some((self.menu_progress, 0.0, Instant::now()));
+        }
+    }
+
+    /// Expands or collapses the compact search bar, optionally animating the transition.
+    pub(crate) fn set_search_open(&mut self, open: bool, animate: bool) {
+        self.search_open = open;
+        let target = if open { 1.0 } else { 0.0 };
+        if animate && self.compact {
+            if (self.search_progress - target).abs() > 0.01 {
+                self.search_anim = Some((self.search_progress, target, Instant::now()));
+            }
+        } else {
+            self.search_progress = target;
+            self.search_anim = None;
+        }
     }
 
     /// Whether the window is laid out for a phone.
@@ -352,16 +572,70 @@ impl Browser {
     pub fn show(&mut self, pane: Pane) {
         if self.order().contains(&pane) {
             (self.front, self.focus) = (pane, pane);
+            self.transition = None;
         }
     }
 
-    /// In the compact layout, goes one list back. False at the places, where there is
+    /// Sets whether the compact search field is currently accepting keyboard input.
+    /// When true, resets the caret blink timer to visible; when false, hides the caret.
+    pub fn set_searching(&mut self, searching: bool) {
+        self.searching = searching;
+        if searching {
+            self.caret_since = Some(Instant::now());
+            self.caret_shown = true;
+        } else {
+            self.caret_since = None;
+            self.caret_shown = false;
+        }
+    }
+
+    /// Whether the compact search field's caret is blinking and needs periodic stepping.
+    pub fn blinking(&self) -> bool {
+        self.compact && self.searching
+    }
+
+    /// Tells the compact browser whether playback is actively running so the playing track's
+    /// 3-bar equalizer indicator animates while playing and rests calmly when paused.
+    pub fn set_playing_active(&mut self, active: bool) {
+        if self.playing_active == active {
+            return;
+        }
+        self.playing_active = active;
+        if active {
+            self.viz_since = Some(Instant::now());
+        } else {
+            self.viz_since = None;
+            self.tracks.set_viz_phase(0.0);
+        }
+    }
+
+    /// In the compact layout, jumps straight back to the root view.
+    pub fn to_root(&mut self) -> bool {
+        let root = self.root_pane();
+        if self.front == root {
+            return false;
+        }
+        (self.front, self.focus) = (root, root);
+        self.close_menu();
+        self.set_searching(false);
+        self.start_transition(-1.0);
+        true
+    }
+
+    /// In the compact layout, goes one list back. False at the root view, where there is
     /// none before.
     pub fn back(&mut self) -> bool {
+        let root = self.root_pane();
+        if self.front == root {
+            return false;
+        }
         let order = self.order();
+        let min_at = order.iter().position(|pane| *pane == root).unwrap_or(0);
         match order.iter().position(|pane| *pane == self.front) {
-            Some(at) if at > 0 => {
+            Some(at) if at > min_at => {
                 (self.front, self.focus) = (order[at - 1], order[at - 1]);
+                self.set_searching(false);
+                self.start_transition(-1.0);
                 true
             }
             _ => false,
@@ -375,6 +649,8 @@ impl Browser {
         let at = order.iter().position(|shown| *shown == pane);
         if let Some(next) = at.and_then(|at| order.get(at + 1)) {
             (self.front, self.focus) = (*next, *next);
+            self.set_searching(false);
+            self.start_transition(1.0);
         }
     }
 
@@ -401,6 +677,9 @@ impl Browser {
         let tracks = self.rect(Pane::Tracks);
         if self.head.is_none() {
             return Rect::new(tracks.left, tracks.top, 0, 0);
+        }
+        if self.compact {
+            return Rect::new(0, tracks.top - COMPACT_HEAD, self.size.0, COMPACT_HEAD);
         }
         Rect::new(tracks.left, tracks.top - GAP - HEAD, tracks.width, HEAD)
     }
@@ -429,8 +708,12 @@ impl Browser {
     pub fn set_panes(&mut self, panes: Narrow) {
         self.panes = panes;
         self.lay();
-        // a list the place does not have makes way for the first it has after the places
-        if self.compact && !self.order().contains(&self.front) {
+        // a list the place does not have makes way for the first it has after the places;
+        // with compact filter chips, switching places always lands on the new place's root pane
+        if self.compact && self.has_chips() {
+            let root = self.root_pane();
+            (self.front, self.focus) = (root, root);
+        } else if self.compact && !self.order().contains(&self.front) {
             let first = self.order().get(1).copied().unwrap_or(Pane::Side);
             (self.front, self.focus) = (first, first);
         }
@@ -507,13 +790,14 @@ impl Browser {
     pub fn rect(&self, pane: Pane) -> Rect {
         let (w, h) = self.size;
         if self.compact {
+            let top = self.compact_top();
             let head = if self.head.is_some() && pane == Pane::Tracks {
-                HEAD + GAP
+                COMPACT_HEAD
             } else {
                 0
             };
-            let high = h - BAR - FOOT - STATUS - head;
-            return Rect::new(SIDES, BAR + head, w - 2 * SIDES, high);
+            let high = (h - top - head).max(0);
+            return Rect::new(0, top + head, w, high);
         }
         let left = PAD + SIDE_W + GAP;
         let wide = w - left - PAD;
@@ -579,7 +863,12 @@ impl Browser {
 
     fn close_rect(&self) -> Rect {
         if self.compact {
-            return Rect::default();
+            return Rect::new(
+                self.size.0 - SIDES - CLOSE_BTN,
+                (NAV - CLOSE_BTN) / 2,
+                CLOSE_BTN,
+                CLOSE_BTN,
+            );
         }
         if self.close_left {
             Rect::new(18, (TOP - CLOSE_DOT) / 2, CLOSE_DOT, CLOSE_DOT)
@@ -588,20 +877,111 @@ impl Browser {
         }
     }
 
-    /// The button that goes one list back, in the compact layout away from the places.
+    /// The button that goes one list back, in the compact layout when drilled past root.
     fn back_rect(&self) -> Rect {
-        if !self.compact || self.front == Pane::Side {
+        if !self.compact || self.at_root() {
             return Rect::default();
         }
-        Rect::new(SIDES, (BAR - BACK) / 2, BACK, BACK)
+        Rect::new(SIDES - 4, (NAV - BACK) / 2, BACK, BACK)
+    }
+
+    /// The top-left source switcher pill in compact root views.
+    pub(crate) fn source_rect(&self) -> Rect {
+        if !self.compact || !self.at_root() || self.sources.is_empty() {
+            return Rect::default();
+        }
+        let label = self.active_source_label();
+        let w = (label.chars().count() as i32 * 8 + 42).clamp(96, 176);
+        Rect::new(SIDES, (NAV - CLOSE_BTN) / 2, w, CLOSE_BTN)
+    }
+
+    /// Display label for the currently active source pill.
+    pub(crate) fn active_source_label(&self) -> &str {
+        let chosen = self.side.chosen();
+        if let Some(src) = self.sources.iter().skip(1).find(|s| Some(s.row) == chosen) {
+            return &src.label;
+        }
+        self.sources
+            .first()
+            .map_or(self.title.as_str(), |s| s.label.as_str())
+    }
+
+    /// The search toggle (⌕) button in the compact navigation bar, left of Overflow.
+    pub(crate) fn search_toggle_rect(&self) -> Rect {
+        if !self.compact {
+            return Rect::default();
+        }
+        let ov = self.overflow_rect();
+        Rect::new(
+            ov.left - NAV_BTN_GAP - CLOSE_BTN,
+            ov.top,
+            CLOSE_BTN,
+            CLOSE_BTN,
+        )
+    }
+
+    /// The horizontal filter chip strip box, when present on a root view.
+    pub(crate) fn chips_rect(&self) -> Rect {
+        if !self.has_root_chips() {
+            return Rect::default();
+        }
+        Rect::new(0, NAV, self.size.0, CHIPS_H)
+    }
+
+    /// Width of filter chip `index` in units.
+    pub(crate) fn chip_width(&self, index: usize) -> i32 {
+        self.chips
+            .get(index)
+            .map_or(0, |c| (c.label.chars().count() as i32 * 8 + 28).max(58))
+    }
+
+    /// Furthest horizontal scroll offset of the filter chip strip.
+    pub(crate) fn chip_reach(&self) -> f32 {
+        let total: i32 = (0..self.chips.len().min(MAX_CHIPS))
+            .map(|i| self.chip_width(i) + CHIP_GAP)
+            .sum::<i32>()
+            .saturating_sub(CHIP_GAP)
+            + 2 * SIDES;
+        (total - self.size.0).max(0) as f32
+    }
+
+    /// Unscrolled `(x, width)` of filter chip `index` in content coordinates.
+    pub(crate) fn chip_content_span(&self, index: usize) -> (f32, f32) {
+        let mut x = SIDES;
+        for i in 0..index {
+            x += self.chip_width(i) + CHIP_GAP;
+        }
+        (x as f32, self.chip_width(index) as f32)
+    }
+
+    /// Box of filter chip `index` inside the chip strip.
+    pub(crate) fn chip_rect(&self, index: usize) -> Rect {
+        if !self.has_root_chips() || index >= self.chips.len().min(MAX_CHIPS) {
+            return Rect::default();
+        }
+        let (cx, cw) = self.chip_content_span(index);
+        let x = (cx - self.chip_scroll).round() as i32;
+        let top = NAV + (CHIPS_H - CHIP_H) / 2;
+        Rect::new(x, top, cw as i32, CHIP_H)
+    }
+
+    /// The button inside the compact search field that clears what is typed (or closes search).
+    fn clear_search_rect(&self) -> Rect {
+        if !self.compact || !self.search_open {
+            return Rect::default();
+        }
+        let field = self.field_rect();
+        let size = BAR_FIELD;
+        Rect::new(field.right() - size, field.top, size, size)
     }
 
     fn field_rect(&self) -> Rect {
         if self.compact {
-            let back = self.back_rect().width;
-            let left = SIDES + if back > 0 { back + GAP } else { 0 };
-            let wide = self.size.0 - left - SIDES;
-            return Rect::new(left, (BAR - BAR_FIELD) / 2, wide, BAR_FIELD);
+            if !self.search_open {
+                return Rect::default();
+            }
+            let wide = (self.size.0 - 2 * SIDES).max(0);
+            return Rect::new(SIDES, NAV + (SEARCH - BAR_FIELD) / 2, wide, BAR_FIELD);
         }
         let right = if self.close_left {
             PAD
@@ -616,19 +996,98 @@ impl Browser {
         )
     }
 
-    /// The buttons of the compact layout, which share the width: the one the place
-    /// offers, Enqueue, Play; `at` is the place of one of them from the right.
-    fn foot_rect(&self, at: i32) -> Rect {
-        let (w, h) = self.size;
-        let count = if self.extra.is_some() { 3 } else { 2 };
-        let wide = (w - 2 * SIDES - (count - 1) * GAP) / count;
-        let left = w - SIDES - (at + 1) * wide - at * GAP;
-        Rect::new(left, h - FOOT + (FOOT - FOOT_BUTTON) / 2, wide, FOOT_BUTTON)
+    /// The overflow (⋮) button in the compact navigation bar, left of Close.
+    pub(crate) fn overflow_rect(&self) -> Rect {
+        if !self.compact {
+            return Rect::default();
+        }
+        let close = self.close_rect();
+        Rect::new(
+            close.left - NAV_BTN_GAP - CLOSE_BTN,
+            close.top,
+            CLOSE_BTN,
+            CLOSE_BTN,
+        )
+    }
+
+    /// How many rows a given compact overflow/source menu has.
+    pub(crate) fn menu_count_for(&self, menu: Option<Menu>) -> usize {
+        match menu {
+            Some(Menu::Track { .. }) => 2,
+            Some(Menu::Bar) => {
+                if self.extra.is_some() {
+                    3
+                } else {
+                    2
+                }
+            }
+            Some(Menu::Sources) => self.sources.len().min(MAX_MENU_ITEMS),
+            None => 0,
+        }
+    }
+
+    /// How many rows the open compact overflow menu has.
+    pub(crate) fn menu_count(&self) -> usize {
+        self.menu_count_for(self.menu)
+    }
+
+    /// The box of `menu`, anchored under its trigger.
+    pub(crate) fn menu_rect_for(&self, menu: Option<Menu>) -> Rect {
+        let Some(menu) = menu else {
+            return Rect::default();
+        };
+        let count = self.menu_count_for(Some(menu));
+        if !self.compact || count == 0 {
+            return Rect::default();
+        }
+        let rows = count as i32;
+        let h = rows * MENU_ROW_H + 2 * MENU_PAD;
+        let w = MENU_W.min(self.size.0 - 2 * SIDES);
+        let (left, top) = match menu {
+            Menu::Bar => (self.size.0 - SIDES - w, NAV),
+            Menu::Sources => (SIDES, NAV),
+            Menu::Track { y, .. } => {
+                let min_top = self.compact_top();
+                let max_top = (self.size.1 - self.bottom_inset - 8 - h).max(min_top);
+                (self.size.0 - SIDES - w, (y - h / 2).clamp(min_top, max_top))
+            }
+        };
+        Rect::new(left, top, w, h)
+    }
+
+    /// The box of row `index` inside `menu`.
+    pub(crate) fn menu_item_rect_for(&self, menu: Option<Menu>, index: usize) -> Rect {
+        let rect = self.menu_rect_for(menu);
+        if rect.width == 0 || index >= self.menu_count_for(menu) {
+            return Rect::default();
+        }
+        Rect::new(
+            rect.left,
+            rect.top + MENU_PAD + index as i32 * MENU_ROW_H,
+            rect.width,
+            MENU_ROW_H,
+        )
+    }
+
+    /// The box of row `index` inside the open compact overflow menu.
+    pub(crate) fn menu_item_rect(&self, index: usize) -> Rect {
+        self.menu_item_rect_for(self.menu, index)
     }
 
     fn button_rect(&self, play: bool) -> Rect {
         if self.compact {
-            return self.foot_rect(i32::from(!play));
+            if self.front != Pane::Tracks || self.head.is_none() {
+                return Rect::default();
+            }
+            let head = self.head_rect();
+            let text_left = SIDES + COMPACT_HEAD_COVER + 14;
+            let pill_y = head.top + 14 + COMPACT_HEAD_COVER - HEAD_PILL_H;
+            let (play_w, queue_w) = (82, 88);
+            return if play {
+                Rect::new(text_left, pill_y, play_w, HEAD_PILL_H)
+            } else {
+                Rect::new(text_left + play_w + 8, pill_y, queue_w, HEAD_PILL_H)
+            };
         }
         let (w, h) = self.size;
         let top = h - BOTTOM + (BOTTOM - BUTTON_H) / 2;
@@ -639,13 +1098,10 @@ impl Browser {
     /// Where the third button is, wider than the two for a few words; nowhere without
     /// one.
     fn extra_rect(&self) -> Rect {
-        let play = self.button_rect(true);
-        if self.extra.is_none() {
+        if self.compact || self.extra.is_none() {
             return Rect::new(0, 0, 0, 0);
         }
-        if self.compact {
-            return self.foot_rect(2);
-        }
+        let play = self.button_rect(true);
         Rect::new(play.left - GAP - EXTRA_W, play.top, EXTRA_W, BUTTON_H)
     }
 
@@ -707,8 +1163,26 @@ impl Browser {
         if x < 0 || y < 0 || x >= w || y >= h {
             return None;
         }
+        if self.compact && self.menu.is_some() {
+            for i in 0..self.menu_count() {
+                if inside(self.menu_item_rect(i), x, y) {
+                    return Some(Spot::MenuItem(i));
+                }
+            }
+            if inside(self.overflow_rect(), x, y) {
+                return Some(Spot::Overflow);
+            }
+            if inside(self.source_rect(), x, y) {
+                return Some(Spot::Source);
+            }
+            return None;
+        }
         let fixed = [
             (self.close_rect(), Spot::Close),
+            (self.overflow_rect(), Spot::Overflow),
+            (self.search_toggle_rect(), Spot::SearchToggle),
+            (self.source_rect(), Spot::Source),
+            (self.clear_search_rect(), Spot::ClearSearch),
             (self.field_rect(), Spot::Field),
             (self.grip_rect(), Spot::Grip),
             (self.button_rect(true), Spot::Play),
@@ -718,6 +1192,14 @@ impl Browser {
         ];
         if let Some((_, spot)) = fixed.iter().find(|(rect, _)| inside(*rect, x, y)) {
             return Some(*spot);
+        }
+        if self.chips_visible() && inside(self.chips_rect(), x, y) {
+            for i in 0..self.chips.len().min(MAX_CHIPS) {
+                if inside(self.chip_rect(i), x, y) {
+                    return Some(Spot::Chip(i));
+                }
+            }
+            return None;
         }
         if let Some(sides) = self.edge_at(x, y) {
             return Some(Spot::Edge(sides));
@@ -750,6 +1232,11 @@ impl Browser {
     /// the caret goes there; in a list a row is chosen and the keys go to that list.
     pub fn press(&mut self, fonts: &mut UiFonts, x: i32, y: i32, scale: f32) -> Outcome {
         self.pressed = self.spot(x, y);
+        if self.compact && self.pressed == Some(Spot::Back) {
+            self.back_held = Some(Instant::now());
+        } else {
+            self.back_held = None;
+        }
         // a finger on a list picks nothing yet: it may go on to scroll the list
         if let (true, Some(Spot::In(pane, _))) = (self.compact, self.pressed) {
             let offset = self.list(pane).offset();
@@ -844,6 +1331,12 @@ impl Browser {
             return self.lift(x, y);
         }
         let pressed = self.pressed.take();
+        self.back_held = None;
+        if let Some(ct) = self.chip_touch.take() {
+            if ct.dragged {
+                return Outcome::Changed;
+            }
+        }
         for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
             self.list_mut(pane).release();
         }
@@ -932,8 +1425,77 @@ impl Browser {
     /// on to the list after, and on a track plays from it; a tap on a button or the field
     /// does what a click does, Back goes one list back. A finger that scrolled did that
     /// and nothing more.
+    fn lift_menu(&mut self, menu: Menu, pressed: Option<Spot>, spot: Option<Spot>) -> Outcome {
+        match (menu, pressed) {
+            (Menu::Bar, Some(Spot::MenuItem(0))) if spot == Some(Spot::MenuItem(0)) => {
+                Outcome::Play
+            }
+            (Menu::Bar, Some(Spot::MenuItem(1))) if spot == Some(Spot::MenuItem(1)) => {
+                Outcome::Enqueue
+            }
+            (Menu::Bar, Some(Spot::MenuItem(2))) if spot == Some(Spot::MenuItem(2)) => {
+                Outcome::Extra
+            }
+            (Menu::Track { row, .. }, Some(Spot::MenuItem(0)))
+                if spot == Some(Spot::MenuItem(0)) =>
+            {
+                self.tracks.pick_alone(row);
+                Outcome::Play
+            }
+            (Menu::Track { row, .. }, Some(Spot::MenuItem(1)))
+                if spot == Some(Spot::MenuItem(1)) =>
+            {
+                self.tracks.pick_alone(row);
+                Outcome::Enqueue
+            }
+            (Menu::Sources, Some(Spot::MenuItem(i))) if spot == Some(Spot::MenuItem(i)) => {
+                if let Some(chip) = self.sources.get(i).cloned() {
+                    self.side.pick_alone(chip.row);
+                    self.front = self.root_pane();
+                    self.focus = self.front;
+                    return Outcome::Picked(Pane::Side);
+                }
+                Outcome::Changed
+            }
+            _ => Outcome::Changed,
+        }
+    }
+
+    fn lift_chip(&mut self, i: usize) -> Outcome {
+        let Some(chip) = self.chips.get(i).cloned() else {
+            return Outcome::Changed;
+        };
+        let old_idx = self
+            .chips
+            .iter()
+            .position(|c| Some(c.row) == self.side.chosen());
+        self.set_searching(false);
+        self.side.pick_alone(chip.row);
+        self.front = self.root_pane();
+        self.focus = self.front;
+        if old_idx != Some(i) {
+            let dir = if old_idx.is_some_and(|old| i < old) {
+                -1.0
+            } else {
+                1.0
+            };
+            self.start_transition(dir);
+            if let Some(old) = old_idx {
+                self.start_chip_pill_anim(old, i);
+            }
+            self.scroll_chip_into_view(i);
+        }
+        Outcome::Picked(Pane::Side)
+    }
+
     fn lift(&mut self, x: i32, y: i32) -> Outcome {
         let pressed = self.pressed.take();
+        self.back_held = None;
+        if let Some(ct) = self.chip_touch.take() {
+            if ct.dragged {
+                return Outcome::Changed;
+            }
+        }
         if let Some(touch) = self.touch.take() {
             if touch.scrolled {
                 return Outcome::Changed;
@@ -942,14 +1504,20 @@ impl Browser {
             let hit = self.list(pane).hit(self.rect(pane), x, y);
             return match hit {
                 Some(Hit::Row(row) | Hit::Link(row, _)) => {
-                    self.list_mut(pane).pick_alone(row);
+                    self.set_searching(false);
                     self.focus = pane;
+                    self.list_mut(pane).pick_alone(row);
                     if pane == Pane::Tracks {
                         Outcome::Start
                     } else {
                         self.onward(pane);
                         Outcome::Picked(pane)
                     }
+                }
+                Some(Hit::More(row)) if pane == Pane::Tracks => {
+                    self.set_searching(false);
+                    self.open_menu(Menu::Track { row, y });
+                    Outcome::Changed
                 }
                 Some(Hit::Fold(row)) => Outcome::Folded(pane, row),
                 Some(Hit::Head(column)) => {
@@ -964,16 +1532,71 @@ impl Browser {
                 _ => Outcome::Changed,
             };
         }
+        if let Some(menu) = self.menu {
+            let spot = self.spot(x, y);
+            self.close_menu();
+            return self.lift_menu(menu, pressed, spot);
+        }
         match pressed {
             Some(spot) if self.spot(x, y) != Some(spot) => Outcome::Changed,
+            Some(Spot::Close) => Outcome::Close,
+            Some(Spot::Overflow) => {
+                self.set_searching(false);
+                self.open_menu(Menu::Bar);
+                Outcome::Changed
+            }
+            Some(Spot::Source) => {
+                self.set_searching(false);
+                self.open_menu(Menu::Sources);
+                Outcome::Changed
+            }
+            Some(Spot::SearchToggle) => {
+                if self.search_open {
+                    self.set_search_open(false, true);
+                    self.set_searching(false);
+                    if !self.field.text().is_empty() {
+                        self.field = Field::default();
+                        return Outcome::Typed;
+                    }
+                    Outcome::Changed
+                } else {
+                    self.set_search_open(true, true);
+                    self.set_searching(true);
+                    Outcome::Write
+                }
+            }
+            Some(Spot::Chip(i)) => self.lift_chip(i),
             Some(Spot::Back) => {
                 self.back();
                 Outcome::Changed
             }
-            Some(Spot::Field) => Outcome::Write,
-            Some(Spot::Play) => Outcome::Play,
-            Some(Spot::Enqueue) => Outcome::Enqueue,
-            Some(Spot::Extra) => Outcome::Extra,
+            Some(Spot::ClearSearch) => {
+                let had_text = !self.field.text().is_empty();
+                self.field = Field::default();
+                self.set_searching(false);
+                if had_text {
+                    Outcome::Typed
+                } else {
+                    self.set_search_open(false, true);
+                    Outcome::Changed
+                }
+            }
+            Some(Spot::Field) => {
+                self.set_searching(true);
+                Outcome::Write
+            }
+            Some(Spot::Play) => {
+                self.set_searching(false);
+                Outcome::Play
+            }
+            Some(Spot::Enqueue) => {
+                self.set_searching(false);
+                Outcome::Enqueue
+            }
+            Some(Spot::Extra) => {
+                self.set_searching(false);
+                Outcome::Extra
+            }
             Some(_) => Outcome::Changed,
             None => Outcome::Nothing,
         }
@@ -984,6 +1607,8 @@ impl Browser {
     pub fn let_go(&mut self) {
         self.pressed = None;
         self.touch = None;
+        self.back_held = None;
+        self.chip_touch = None;
         for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
             self.list_mut(pane).release();
         }
@@ -1012,8 +1637,12 @@ impl Browser {
     /// arrows right and left show and hide the rows under the row chosen, where it has
     /// any ([`Outcome::Folded`]). The rest is the field's ([`Field::key`]).
     pub fn key(&mut self, key: &str) -> Outcome {
-        // a phone's Back goes one list back, and from the places closes the window
+        // a phone's Back closes an open overflow menu, goes one list back, or closes the window
         if key == "back" {
+            if self.menu.is_some() {
+                self.close_menu();
+                return Outcome::Changed;
+            }
             return if self.back() {
                 Outcome::Changed
             } else {
@@ -1098,8 +1727,16 @@ impl Browser {
     /// What is typed changed. In the compact layout a search typed at the places shows
     /// the tracks it finds, as the places alone would show nothing of it.
     fn searched(&mut self) -> Outcome {
-        if self.compact && self.front == Pane::Side && !self.field.text().is_empty() {
-            self.show(Pane::Tracks);
+        if self.compact {
+            let active = !self.field.text().is_empty();
+            if active {
+                self.set_search_open(true, false);
+            }
+            self.set_searching(active);
+            if self.front == Pane::Side && active {
+                self.show(Pane::Tracks);
+                self.start_transition(1.0);
+            }
         }
         Outcome::Typed
     }
