@@ -49,11 +49,17 @@ case "${1:-}" in
         ;;
     linux)
         name="$(uname -m)"
+        rm -rf target/linux/tones
+        if [ -d "../alpaca-sources/contract/examples/tones" ]; then
+            mkdir -p target/linux
+            cp -R ../alpaca-sources/contract/examples/tones target/linux/tones
+        fi
         tools/linux-run.sh sh "CARGO_TARGET_DIR=/target/whole cargo build --release --locked -p alpaca-desktop \
             && rm -rf /out/alpaca-linux && mkdir -p /out/alpaca-linux/lib \
             && cp /target/whole/release/alpaca /src/apps/desktop/linux/alpaca.desktop /out/alpaca-linux/ \
             && strip --strip-debug /out/alpaca-linux/alpaca \
             && cp -R /src/core/resources /out/alpaca-linux/resources \
+            && (if [ -d /out/tones ]; then mkdir -p /out/alpaca-linux/resources/sources && cp -R /out/tones /out/alpaca-linux/resources/sources/tones && rm -rf /out/tones; fi) \
             && cp /src/core/resources/icon.png /out/alpaca-linux/alpaca.png \
             && (cp /target/release/lib/libprojectM-4.so /out/alpaca-linux/lib/ 2>/dev/null || rmdir /out/alpaca-linux/lib) \
             && tar -C /out -czf /out/alpaca-linux.tar.gz alpaca-linux && rm -rf /out/alpaca-linux"
