@@ -98,4 +98,10 @@
     <string name="skin_modern_offer_title">Moderne Skins einschalten?</string>
     <string name="skin_modern_offer_body">„%1$s“ ist ein moderner Winamp-Skin. Moderne Skins sind noch in der Betaphase. Einschalten und diesen Skin hinzufügen? Halte einen modernen Skin gedrückt, um das Menü von Alpaca zu öffnen. Du kannst moderne Skins unter Einstellungen&#160;&gt;&#160;Player wieder ausschalten.</string>
     <string name="skin_modern_offer_accept">Einschalten und hinzufügen</string>
+
+    <!-- PickerPrompts.kt -->
+    <string name="picker_unavailable_title">Keine Dateiauswahl</string>
+    <string name="picker_unavailable_body">Auf diesem Gerät gibt es keine Dateiauswahl, die Alpaca öffnen kann.</string>
+    <string name="picker_unavailable_library_body">Auf diesem Gerät gibt es keine Dateiauswahl, die Alpaca öffnen kann. Du kannst deine Musik stattdessen in der Medienbibliothek durchsuchen und abspielen.</string>
+    <string name="picker_open_library">Medienbibliothek öffnen</string>
 </resources>

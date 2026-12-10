@@ -98,4 +98,10 @@
     <string name="skin_modern_offer_title">Activer les skins modernes ?</string>
     <string name="skin_modern_offer_body">« %1$s » est un skin moderne de Winamp. Les skins modernes sont en bêta. Les activer et ajouter ce skin ? Maintenez le doigt sur un skin moderne pour ouvrir le menu d’Alpaca. Vous pouvez désactiver les skins modernes dans Préférences&#160;&gt;&#160;Lecteur.</string>
     <string name="skin_modern_offer_accept">Activer et ajouter</string>
+
+    <!-- PickerPrompts.kt -->
+    <string name="picker_unavailable_title">Aucun sélecteur de fichiers</string>
+    <string name="picker_unavailable_body">Cet appareil ne dispose pas d’un sélecteur de fichiers qu’Alpaca peut ouvrir.</string>
+    <string name="picker_unavailable_library_body">Cet appareil ne dispose pas d’un sélecteur de fichiers qu’Alpaca peut ouvrir. Vous pouvez parcourir et écouter votre musique dans la Médiathèque.</string>
+    <string name="picker_open_library">Ouvrir la Médiathèque</string>
 </resources>

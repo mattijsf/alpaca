@@ -8,7 +8,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +20,8 @@ import nl.mattix.alpaca.MainActivity
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.state.AppViewModels
 import nl.mattix.alpaca.state.CurrentSkin
+import nl.mattix.alpaca.state.LibraryOps
+import nl.mattix.alpaca.state.PickerPrompts
 import nl.mattix.alpaca.state.WinampViewModel
 import nl.mattix.alpaca.state.displayNameOf
 import nl.mattix.alpaca.ui.Screen
@@ -29,6 +30,8 @@ import nl.mattix.alpaca.ui.menu.AmpContextMenu
 import nl.mattix.alpaca.ui.menu.AmpModals
 import nl.mattix.alpaca.ui.menu.widgetMenu
 import nl.mattix.alpaca.ui.prefs.WIDGET_PAGE
+import nl.mattix.alpaca.ui.registerDocumentPicker
+import nl.mattix.alpaca.ui.registerFolderPicker
 import nl.mattix.alpaca.ui.theme.rememberSkinColorScheme
 
 /**
@@ -54,17 +57,42 @@ class WidgetMenuActivity : ComponentActivity() {
         val skin = CurrentSkin.cached(this)
         // an activity result launcher has to be registered before the activity starts, so it is
         // made here and the menu is given a way to fire it
-        val skinPicker = registerForActivityResult(ActivityResultContracts.OpenDocument(), ::skinPicked)
+        val skinPicker =
+            registerDocumentPicker(
+                onUnavailable = {
+                    picking = false
+                    menu = null
+                    player.state.prompt = PickerPrompts.noFilePicker(player.words) { player.state.prompt = null }
+                },
+                onPicked = ::skinPicked,
+            )
         // Winamp's Play file... and Play directory... No permission is asked first: what is picked
         // is granted by the picker itself
         val filePicker =
-            registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            registerDocumentPicker(
+                onUnavailable = {
+                    picking = false
+                    menu = null
+                    player.state.prompt =
+                        PickerPrompts.noFilePicker(
+                            player.words,
+                            onDone = { player.state.prompt = null },
+                            openLibrary = { openLibrary() },
+                        )
+                },
+            ) { uri ->
                 picking = false
                 uri?.let { player.playlistFiles.playAudio(it) }
                 finish()
             }
         val folderPicker =
-            registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            registerFolderPicker(
+                onUnavailable = {
+                    picking = false
+                    menu = null
+                    openLibrary(LibraryOps.Category.LISTS)
+                },
+            ) { uri ->
                 picking = false
                 uri?.let { player.playlistFiles.playFolder(it) }
                 finish()
@@ -76,15 +104,15 @@ class WidgetMenuActivity : ComponentActivity() {
                 onWidgetSettings = { open(Screen.PREFERENCES, page = WIDGET_PAGE) },
                 onPickSkin = {
                     picking = true
-                    skinPicker.launch(arrayOf("*/*"))
+                    skinPicker(arrayOf("*/*"))
                 },
                 onOpenFile = {
                     picking = true
-                    filePicker.launch(arrayOf("audio/*"))
+                    filePicker(arrayOf("audio/*"))
                 },
                 onOpenFolder = {
                     picking = true
-                    folderPicker.launch(null)
+                    folderPicker(null)
                 },
                 onOpen = { where -> open(where) },
                 onExit = {
@@ -146,6 +174,13 @@ class WidgetMenuActivity : ComponentActivity() {
         player.skinOps
             .load(stream, displayNameOf(uri) ?: getString(R.string.skin_picked_name))
             .invokeOnCompletion { importing = false }
+    }
+
+    /** Opens the Media Library inside the app, for devices without a system file/folder picker. */
+    private fun openLibrary(category: LibraryOps.Category? = null) {
+        player.libraryOps.open()
+        if (category != null) player.libraryOps.switchCategory(category)
+        open(Screen.PLAYER)
     }
 
     /** Closes the menu on the way out, so returning here does not reopen it. */

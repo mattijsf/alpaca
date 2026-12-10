@@ -3,8 +3,6 @@
 package nl.mattix.alpaca.ui
 
 import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -62,6 +60,7 @@ import nl.mattix.alpaca.R
 import nl.mattix.alpaca.skin.BundledSkins
 import nl.mattix.alpaca.skin.Skin
 import nl.mattix.alpaca.state.MenuAnchor
+import nl.mattix.alpaca.state.PickerPrompts
 import nl.mattix.alpaca.state.WinampState
 import nl.mattix.alpaca.state.WinampViewModel
 import nl.mattix.alpaca.state.WindowStore
@@ -129,7 +128,11 @@ internal fun WinampScreen(
     val playlistActions = rememberPlaylistActions(vm)
     val libraryAccess = rememberLibraryAccess(vm)
     val skinPicker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        rememberDocumentPicker(
+            onUnavailable = {
+                vm.state.prompt = PickerPrompts.noFilePicker(vm.words) { vm.state.prompt = null }
+            },
+        ) { uri ->
             if (uri != null) {
                 context.contentResolver.openInputStream(uri)?.let { stream ->
                     vm.skinOps.load(stream, context.displayNameOf(uri) ?: context.getString(R.string.skin_picked_name))
@@ -209,7 +212,7 @@ internal fun WinampScreen(
                     skin,
                     playlistActions,
                     libraryAccess,
-                    onPickSkin = { skinPicker.launch(arrayOf("*/*")) },
+                    onPickSkin = { skinPicker(arrayOf("*/*")) },
                     onPreferences = { nav.navigate(Screen.PREFERENCES) },
                     onMuseum = { nav.navigate(Screen.MUSEUM) },
                     onExit = {
@@ -218,7 +221,7 @@ internal fun WinampScreen(
                     },
                     // minimize moves the task to the back; playback continues
                     onMinimize = { (context as? Activity)?.moveTaskToBack(true) },
-                    onOverlaySettings = { context.startActivity(overlaySettingsIntent(context)) },
+                    onOverlaySettings = { tryStart { context.startActivity(overlaySettingsIntent(context)) } },
                     onFloatingChanged = onFloatingChanged,
                     wal = wal,
                 )

@@ -97,4 +97,10 @@
     <string name="skin_modern_offer_title">要开启现代面板吗？</string>
     <string name="skin_modern_offer_body">“%1$s”是 Winamp 现代面板。现代面板目前处于测试阶段。要开启现代面板并添加此面板吗？按住现代面板即可打开 Alpaca 的菜单。您可以在“首选项&#160;&gt;&#160;播放器”中关闭现代面板。</string>
     <string name="skin_modern_offer_accept">开启并添加</string>
+
+    <!-- PickerPrompts.kt -->
+    <string name="picker_unavailable_title">没有文件选择器</string>
+    <string name="picker_unavailable_body">此设备上没有 Alpaca 可以打开的文件选择器。</string>
+    <string name="picker_unavailable_library_body">此设备上没有 Alpaca 可以打开的文件选择器。您可以改用媒体库浏览并播放音乐。</string>
+    <string name="picker_open_library">打开媒体库</string>
 </resources>

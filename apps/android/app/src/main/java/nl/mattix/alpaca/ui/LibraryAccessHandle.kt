@@ -133,7 +133,10 @@ internal fun rememberLibraryAccess(
         }
     val launch: (() -> Unit) -> Unit = { next ->
         then = next
-        launcher.launch(MediaStoreAudio.permission())
+        if (!tryStart { launcher.launch(MediaStoreAudio.permission()) }) {
+            then = null
+            cannotAsk(openSettings)
+        }
     }
     return LibraryAccessHandle(
         status = LibraryAccess.of(granted, canAsk = !refusedForGood),
