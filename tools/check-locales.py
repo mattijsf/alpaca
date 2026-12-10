@@ -51,6 +51,10 @@ def snake_to_camel(key: str) -> str:
     return parts[0] + "".join(p.capitalize() for p in parts[1:])
 
 
+def enum_to_pascal(enum_name: str) -> str:
+    return "".join(p.capitalize() for p in enum_name.lower().split("_"))
+
+
 def kotlin_escape(value: str) -> str:
     return (
         value.replace("\\", "\\\\")
@@ -179,40 +183,51 @@ def render_kotlin(catalogs: dict[str, dict[str, str]]) -> str:
             "",
             "/** Unified localized strings synced from `design/strings/`. */",
             "@Immutable",
-            "data class AlpacaStrings(",
+            "class AlpacaStrings internal constructor(",
             "    val locale: AlpacaLocale,",
+            "    private val values: Array<String>,",
+            ") {",
         ]
     )
-    for key in keys:
-        lines.append(f"    val {snake_to_camel(key)}: String,")
+    for idx, key in enumerate(keys):
+        lines.append(f"    val {snake_to_camel(key)}: String")
+        lines.append(f"        get() = values[{idx}]")
     lines.extend(
         [
-            ")",
+            "",
+            "    override fun equals(other: Any?): Boolean = other is AlpacaStrings && locale == other.locale",
+            "",
+            "    override fun hashCode(): Int = locale.hashCode()",
+            "}",
             "",
             "/** Returns the [AlpacaStrings] table for [locale]. */",
             "fun alpacaStringsFor(locale: AlpacaLocale): AlpacaStrings =",
             "    when (locale) {",
         ]
     )
-    for code, _, enum_name, _ in LOCALES:
-        lines.append(f"        AlpacaLocale.{enum_name} -> Strings{enum_name}")
+    for _, _, enum_name, _ in LOCALES:
+        lines.append(f"        AlpacaLocale.{enum_name} -> strings{enum_to_pascal(enum_name)}")
     lines.extend(
         [
             "    }",
             "",
             "/** CompositionLocal providing the active [AlpacaStrings] across `mobile/shared-ui`. */",
-            "val LocalAlpacaStrings = staticCompositionLocalOf { StringsEN }",
+            "val LocalAlpacaStrings = staticCompositionLocalOf { stringsEn }",
             "",
         ]
     )
 
     for code, _, enum_name, _ in LOCALES:
         cat = catalogs[code]
-        lines.append(f"private val Strings{enum_name} =")
-        lines.append("    AlpacaStrings(")
-        lines.append(f"        locale = AlpacaLocale.{enum_name},")
+        suffix = enum_to_pascal(enum_name)
+        lines.append(
+            f"private val strings{suffix} by lazy {{ AlpacaStrings(AlpacaLocale.{enum_name}, table{suffix}()) }}"
+        )
+        lines.append("")
+        lines.append(f"private fun table{suffix}(): Array<String> =")
+        lines.append("    arrayOf(")
         for key in keys:
-            lines.append(f'        {snake_to_camel(key)} = "{kotlin_escape(cat[key])}",')
+            lines.append(f'        "{kotlin_escape(cat[key])}",')
         lines.append("    )")
         lines.append("")
 
