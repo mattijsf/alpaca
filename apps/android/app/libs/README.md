@@ -37,5 +37,6 @@ published on (`darwin-aarch64`) and the helpers the app's unit tests drive a ski
 | 0.7.2 | v0.7.2 (a27a38d) | a classic main window's close and minimize buttons send `CLOSE` and `MINIMIZE` to the host |
 | 0.7.3 | v0.7.3 (18b2440) | a press made precise (`setPointerPrecise`) and steered onto another control is let go as a click on that control |
 | 0.10.4 | v0.10.4 (d3f32c6) | classic text, the equalizer graph and a modern skin's EQ curve land on Winamp's pixels, a modern skin's text is drawn smoothed; a classic skin can take the bitmaps it leaves out from a base skin under `wasabi-base/` |
+| 1.0.0 | v1.0.0 | incremental redraw (`changedWindows`), `playlistVersion`, track album art (`albumArt` + `decoderName` + `AlbumArtLayer` + `DrawCmd.Pixels.stable`), dynamic containers (`openDynamicWindow`, `closeWindowById`, `windowContentRect`), classic ML/Video holders and dynamic `gen.bmp` frames, MAKI wheel/key/region/layout APIs, and `TOGGLE`/`windowOpen` alignment |
 
 Only the current version's files are kept; the rows above are the log of what was kept here.

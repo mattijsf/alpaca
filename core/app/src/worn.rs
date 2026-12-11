@@ -483,7 +483,12 @@ impl App {
 
     /// Tells the skin which of the app's switches are on, so its buttons show them.
     pub(super) fn tell_switches(&mut self) {
-        let (double, on_top, vis) = (self.zoom > 1, self.on_top, self.vis_running());
+        let (double, on_top, vis, ml) = (
+            self.zoom > 1,
+            self.on_top,
+            self.vis_running(),
+            self.library_shown(),
+        );
         let random = self.vis_random();
         // while Milkdrop shows, the skin's own visualizers get silence, as in Winamp
         self.vis_quiet.set(vis);
@@ -491,6 +496,7 @@ impl App {
             skin.set_switch("doublesize", double);
             skin.set_switch("ontop", on_top);
             skin.set_switch("vis", vis);
+            skin.set_switch("ml", ml);
             // a modern skin's Random button for the visualizer (Winamp Modern's)
             skin.set_switch("visrandom", random);
         }
@@ -627,6 +633,7 @@ impl App {
             ("MENU" | "SYSMENU" | "CONTROLMENU", _) => self.request(popup(Menu::Popup)),
             ("ABOUT", _) => self.request(Request::About),
             ("TOGGLE" | "SHOW", Some("vis")) => self.command(command::VISUALIZER),
+            ("TOGGLE" | "SHOW", Some("ml")) => self.command(command::LIBRARY),
             // a classic skin's visualizer window's buttons
             ("VIS_NEXT", _) if self.vis_running() => {
                 self.vis_key("right");

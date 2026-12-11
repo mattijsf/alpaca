@@ -33,9 +33,7 @@ publish = false
 rust-version = "1.89"
 
 [workspace.dependencies]
-# from git by tag, not crates.io: it changes too often for a publish each time. Main after
-# 0.10.6 for now, for the gen window's grip (walkit#47), until 0.10.7 is tagged.
-walkit = { git = "https://github.com/mattijsf/walkit", rev = "abdd91237817fd5b65520f7b31805564ca7a204c", features = ["truetype"] }
+walkit = { version = "1.0.0", features = ["truetype"] }
 alpaca-android = { path = "core/android" }
 alpaca-app = { path = "core/app", default-features = false }
 alpaca-audio = { path = "core/audio" }

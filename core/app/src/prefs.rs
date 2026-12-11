@@ -242,9 +242,22 @@ impl App {
         for &loc in Locale::ALL {
             lang_options.push((loc.native_name(), loc.code()));
         }
-        vec![
+        let mut rows = vec![
             heading(self.tr(Key::PrefsSectionSkin)),
             choice("skin", self.tr(Key::PrefsSectionSkin), &worn, &skin_options),
+        ];
+        if let Some(skin) = self.skin.as_ref() {
+            let themes = skin.runtime.color_themes();
+            if !themes.is_empty() {
+                let active = skin.runtime.color_theme().unwrap_or("");
+                let theme_options: Vec<(&str, &str)> = themes
+                    .iter()
+                    .map(|name| (name.as_str(), name.as_str()))
+                    .collect();
+                rows.push(choice("skin.theme", "Color theme", active, &theme_options));
+            }
+        }
+        rows.extend([
             action("skin.museum", self.tr(Key::PrefsBrowseSkinMuseum)),
             action("skin.open", self.tr(Key::PrefsOpenSkinFile)),
             action("skins.reveal", self.tr(Key::PrefsShowSkinsFolder)),
@@ -265,7 +278,8 @@ impl App {
                 self.locale_preference(),
                 &lang_options,
             ),
-        ]
+        ]);
+        rows
     }
 
     /// Shuffle, repeat and which time a classic skin shows.
@@ -561,6 +575,7 @@ impl App {
                     self.wear(&file);
                 }
             }
+            "skin.theme" => self.select_color_theme(value),
             "skin.museum" => self.command(command::SKIN_MUSEUM),
             "skin.open" => self.command(command::OPEN_SKIN),
             "double" => self.set_zoom(if on { 2 } else { 1 }),

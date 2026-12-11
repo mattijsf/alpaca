@@ -168,6 +168,14 @@ pub mod command {
     pub const SKINS: usize = 100;
     /// The equalizer set flat, and one more for each factory preset.
     pub const EQ_PRESET: i32 = 300;
+    /// The first color theme of the active skin, and one more for each after it.
+    pub const COLOR_THEME: i32 = 600;
+    /// How many color themes have a number.
+    pub const COLOR_THEMES: usize = 100;
+    /// The first toggleable option defined by the active skin, and one more for each after it.
+    pub const SKIN_OPTION: i32 = 700;
+    /// How many skin options have a number.
+    pub const SKIN_OPTIONS: usize = 200;
 }
 
 /// One of the app's menus.
