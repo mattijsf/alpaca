@@ -80,6 +80,17 @@ impl App {
                 let volume = (player.volume() + whole).clamp(0, 255);
                 player.set_volume(volume);
             }
+        } else {
+            // non-list skin layers (MAKI onMouseWheelUp / onMouseWheelDown)
+            let notches = if precise { delta / 16.0 } else { delta };
+            let whole = whole_of(&mut self.wheel_rows, -notches);
+            if whole != 0 {
+                if let Some(skin) = self.skin.as_mut() {
+                    if skin.runtime.scroll_at(at.0, at.1, whole) {
+                        skin.refresh();
+                    }
+                }
+            }
         }
     }
 
@@ -153,7 +164,7 @@ impl App {
             return true;
         }
         if self.list_window() != Some(window) && !self.playlist_has_keys(window) {
-            return self.key(plain);
+            return self.key_or_skin(plain);
         }
         // the playlist's own keys, as its menus show them: Ctrl+A selects all here, where in
         // the other windows it keeps the player on top
@@ -199,7 +210,7 @@ impl App {
             "pagedown" => end.map_or(current, |row| row + screen),
             "home" => 0,
             "end" => last,
-            _ => return self.key(plain),
+            _ => return self.key_or_skin(plain),
         };
         if last >= 0 {
             let row = to.clamp(0, last) as usize;
@@ -222,6 +233,25 @@ impl App {
             self.show_row(row);
         }
         true
+    }
+
+    /// Tries the app's own keys first, then forwards unhandled keys to the active skin's
+    /// MAKI `onKeyDown` / `onChar` handlers.
+    fn key_or_skin(&mut self, key: &str) -> bool {
+        if self.key(key) {
+            return true;
+        }
+        let Some(skin) = self.skin.as_mut() else {
+            return false;
+        };
+        let mut took = skin.runtime.key_down(key);
+        if key.chars().count() == 1 {
+            took |= skin.runtime.key_char(key);
+        }
+        if took {
+            skin.refresh();
+        }
+        took
     }
 
     /// Whether the playlist in window `window` has the keyboard, as the engine says: since a

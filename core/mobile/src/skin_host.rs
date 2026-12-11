@@ -24,7 +24,7 @@ use rackkit::lua::{Kind as ParamKind, Widget as UiWidget};
 use serde::{Deserialize, Serialize};
 use walkit::classic::vis::VisMode;
 use walkit::files::MemoryFiles;
-use walkit::player::{Status as SkinStatus, Track};
+use walkit::player::{AlbumArt, Status as SkinStatus, Track};
 
 use crate::audio_out;
 use crate::eq_presets::{EqPresetMenuStateVm, EqPresetStore};
@@ -429,6 +429,48 @@ pub struct TrackInfoVm {
 struct MobileSkinPlayer {
     player: Rc<RefCell<Player>>,
     pending: Rc<RefCell<Vec<SkinHostAction>>>,
+    art_cache: RefCell<(Option<PathBuf>, Option<AlbumArt>)>,
+}
+
+/// Decodes embedded or sidecar front cover art for a local audio file.
+fn decode_mobile_album_art(path: &Path) -> Option<AlbumArt> {
+    if !path.is_file() {
+        return None;
+    }
+    let bytes = alpaca_tags::picture(path).map(|p| p.bytes).or_else(|| {
+        let dir = path.parent()?;
+        for entry in std::fs::read_dir(dir).ok()?.flatten() {
+            let p = entry.path();
+            if !p.is_file() {
+                continue;
+            }
+            let stem = p.file_stem()?.to_string_lossy().to_ascii_lowercase();
+            let ext = p.extension()?.to_string_lossy().to_ascii_lowercase();
+            if matches!(
+                stem.as_str(),
+                "cover" | "folder" | "front" | "album" | "albumart"
+            ) && matches!(ext.as_str(), "jpg" | "jpeg" | "png")
+            {
+                if let Ok(meta) = p.metadata() {
+                    if meta.len() > 0 && meta.len() <= 24 * 1024 * 1024 {
+                        if let Ok(bytes) = std::fs::read(&p) {
+                            return Some(bytes);
+                        }
+                    }
+                }
+            }
+        }
+        None
+    })?;
+    let pic = alpaca_skin::host::read_picture(&bytes)?;
+    if pic.w <= 0 || pic.h <= 0 {
+        return None;
+    }
+    Some(AlbumArt {
+        w: pic.w,
+        h: pic.h,
+        argb: Rc::from(pic.argb),
+    })
 }
 
 impl walkit::player::Player for MobileSkinPlayer {
@@ -494,6 +536,16 @@ impl walkit::player::Player for MobileSkinPlayer {
             .entry()
             .map(|e| e.info.codec.clone())
             .unwrap_or_default()
+    }
+
+    fn album_art(&self) -> Option<AlbumArt> {
+        let path = self.player.borrow().entry().map(|e| e.path.clone());
+        let mut slot = self.art_cache.borrow_mut();
+        if slot.0 != path {
+            slot.1 = path.as_deref().and_then(decode_mobile_album_art);
+            slot.0 = path;
+        }
+        slot.1.clone()
     }
 
     fn volume(&self) -> i32 {
@@ -1353,6 +1405,7 @@ fn open_skin(
             Box::new(MobileSkinPlayer {
                 player: player_clone,
                 pending: pending_clone,
+                art_cache: RefCell::new((None, None)),
             })
         },
     )?;

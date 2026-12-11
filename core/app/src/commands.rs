@@ -42,6 +42,10 @@ impl App {
         let presets = EQ_PRESET..=EQ_PRESET + EQ_PRESETS.len() as i32;
         let bookmarks =
             super::command::BOOKMARK..super::command::BOOKMARK + super::command::BOOKMARKS as i32;
+        let color_themes = super::command::COLOR_THEME
+            ..super::command::COLOR_THEME + super::command::COLOR_THEMES as i32;
+        let skin_options = super::command::SKIN_OPTION
+            ..super::command::SKIN_OPTION + super::command::SKIN_OPTIONS as i32;
         match id {
             id if bookmarks.contains(&id) => {
                 self.play_bookmark((id - super::command::BOOKMARK) as usize);
@@ -218,7 +222,87 @@ impl App {
                 let preset = usize::try_from(id - EQ_PRESET - 1).ok();
                 self.player.borrow_mut().apply_eq_preset(preset);
             }
+            id if color_themes.contains(&id) => {
+                self.select_color_theme_index((id - super::command::COLOR_THEME) as usize);
+            }
+            id if skin_options.contains(&id) => {
+                self.toggle_skin_option_index((id - super::command::SKIN_OPTION) as usize);
+            }
             _ => {}
+        }
+    }
+
+    /// Selects the `index`-th color theme of the active skin, if any.
+    fn select_color_theme_index(&mut self, index: usize) {
+        let name = self
+            .skin
+            .as_ref()
+            .and_then(|s| s.runtime.color_themes().get(index).cloned());
+        if let Some(name) = name {
+            self.select_color_theme(&name);
+        }
+    }
+
+    /// Selects color theme `name` on the active skin and persists it.
+    pub(super) fn select_color_theme(&mut self, name: &str) {
+        let changed = self.skin.as_mut().is_some_and(|skin| {
+            let before = skin.runtime.color_theme().map(str::to_string);
+            skin.runtime.select_color_theme(name);
+            let after = skin.runtime.color_theme().map(str::to_string);
+            if before == after {
+                false
+            } else {
+                skin.refresh();
+                true
+            }
+        });
+        if changed {
+            self.keep_skin_state();
+            self.panels_stale = true;
+            self.request(Request::Menu);
+        }
+    }
+
+    /// Toggles the `index`-th toggleable skin option (in menu traversal order).
+    fn toggle_skin_option_index(&mut self, index: usize) {
+        use walkit::host::{OptionEntry, OptionKey};
+        fn find_key(entries: &[OptionEntry], target: usize, next: &mut usize) -> Option<OptionKey> {
+            for entry in entries {
+                match entry {
+                    OptionEntry::Toggle { key, .. } => {
+                        if *next == target {
+                            return Some(key.clone());
+                        }
+                        *next += 1;
+                    }
+                    OptionEntry::Separator => {}
+                    OptionEntry::Submenu { entries, .. } => {
+                        if let Some(found) = find_key(entries, target, next) {
+                            return Some(found);
+                        }
+                    }
+                }
+            }
+            None
+        }
+        let key = self.skin.as_ref().and_then(|skin| {
+            let opts = skin.runtime.skin_options();
+            let mut next = 0;
+            find_key(&opts.entries, index, &mut next)
+        });
+        if let Some(key) = key {
+            let toggled = self.skin.as_mut().is_some_and(|skin| {
+                let ok = skin.runtime.toggle_skin_option(&key);
+                if ok {
+                    skin.refresh();
+                }
+                ok
+            });
+            if toggled {
+                self.keep_skin_state();
+                self.panels_stale = true;
+                self.request(Request::Menu);
+            }
         }
     }
 

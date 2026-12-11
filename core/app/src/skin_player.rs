@@ -7,11 +7,66 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use walkit::player::Track;
+use walkit::player::{AlbumArt, Track};
 
 use alpaca_player::{Player, Status, REQUEST_OPEN_FILES, SPECTRUM_BANDS, WAVE_SAMPLES};
+
+/// Maximum sidecar cover file size decoded for skin `<AlbumArt>` layers.
+const MAX_COVER_BYTES: u64 = 24 * 1024 * 1024;
+/// Sidecar folder cover base names (case-insensitive).
+const COVER_NAMES: [&str; 5] = ["cover", "folder", "front", "album", "albumart"];
+/// Sidecar folder cover extensions (case-insensitive).
+const COVER_EXTS: [&str; 3] = ["jpg", "jpeg", "png"];
+
+thread_local! {
+    /// Last decoded cover art keyed by track path so `AlbumArt::same` is O(1) across frames.
+    static ART_CACHE: RefCell<(Option<PathBuf>, Option<AlbumArt>)> = const { RefCell::new((None, None)) };
+}
+
+/// Reads and decodes embedded or sidecar front cover art for a local audio file.
+fn decode_album_art(path: &Path) -> Option<AlbumArt> {
+    if !path.is_file() {
+        return None;
+    }
+    let bytes = alpaca_tags::picture(path)
+        .map(|p| p.bytes)
+        .or_else(|| sidecar_cover_bytes(path))?;
+    let pic = alpaca_skin::host::read_picture(&bytes)?;
+    if pic.w <= 0 || pic.h <= 0 {
+        return None;
+    }
+    Some(AlbumArt {
+        w: pic.w,
+        h: pic.h,
+        argb: Rc::from(pic.argb),
+    })
+}
+
+/// Looks for a sidecar cover image (`cover.jpg`, `folder.png`, etc.) beside `track`.
+fn sidecar_cover_bytes(track: &Path) -> Option<Vec<u8>> {
+    let dir = track.parent()?;
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let stem = p.file_stem()?.to_string_lossy().to_ascii_lowercase();
+        let ext = p.extension()?.to_string_lossy().to_ascii_lowercase();
+        if COVER_NAMES.contains(&stem.as_str()) && COVER_EXTS.contains(&ext.as_str()) {
+            let len = p.metadata().ok()?.len();
+            if len > 0 && len <= MAX_COVER_BYTES {
+                if let Ok(bytes) = std::fs::read(&p) {
+                    return Some(bytes);
+                }
+            }
+        }
+    }
+    None
+}
 
 /// The player as a skin sees it: walkit's `Player` over the app's one [`Player`]. While the
 /// second field is set, the skin's visualizers get silence, as Winamp's do while a visualizer
@@ -75,6 +130,17 @@ impl walkit::player::Player for SkinPlayer {
             .entry()
             .map(|e| e.info.codec.clone())
             .unwrap_or_default()
+    }
+    fn album_art(&self) -> Option<AlbumArt> {
+        let path = self.0.borrow().entry().map(|e| e.path.clone());
+        ART_CACHE.with(|cache| {
+            let mut slot = cache.borrow_mut();
+            if slot.0 != path {
+                slot.1 = path.as_deref().and_then(decode_album_art);
+                slot.0 = path;
+            }
+            slot.1.clone()
+        })
     }
     fn volume(&self) -> i32 {
         self.0.borrow().volume()

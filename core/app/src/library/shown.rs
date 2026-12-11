@@ -37,6 +37,7 @@ impl App {
         if !show {
             self.keep_library_frame();
             self.library.window = None;
+            self.tell_switches();
             return;
         }
         let mut browser = Browser::new("Library", Vec::new(), self.palette());
@@ -93,6 +94,7 @@ impl App {
         // what the sources said the last time the window was open may be old
         self.library.asks.forget();
         self.focus(LIBRARY_WINDOW);
+        self.tell_switches();
         // what is new in the folders shows without being asked for
         if !self.library_scanning() && self.library.done == alpaca_library::scan::Done::default() {
             self.scan_library();
