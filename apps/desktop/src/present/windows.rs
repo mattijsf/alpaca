@@ -38,34 +38,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SM_CXDOUBLECLK, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, TPM_RETURNCMD,
     TPM_RIGHTBUTTON, ULW_ALPHA, WM_NULL, WS_EX_LAYERED,
 };
-use winit::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use winit::event_loop::ActiveEventLoop;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowAttributes};
 
-use super::{key_label, scale, Edit, Part};
+use super::{key_label, over_place, scale, Part};
 
 /// `CF_UNICODETEXT`: text on the clipboard, as the system's own letters.
 const UNICODE_TEXT: u32 = 13;
-
-/// A place on the desktop as winit takes it: in pixels here.
-pub(crate) fn position(x: i32, y: i32) -> Position {
-    PhysicalPosition::new(x, y).into()
-}
-
-/// The pixels a point of the desktop is, on a screen that shows everything `scale` times as
-/// large: a point here is a pixel.
-pub(crate) fn density(_scale: f64) -> f64 {
-    1.0
-}
-
-/// A size on the desktop as winit takes it: in pixels here.
-pub(crate) fn size(w: i32, h: i32) -> Size {
-    PhysicalSize::new(w.max(1) as u32, h.max(1) as u32).into()
-}
-
-/// What is set before the app starts: nothing here.
-pub(crate) fn prepare() {}
 
 /// If another Alpaca instance is already running for this user, forwards `args` over a local
 /// named pipe and returns `true` so this process exits immediately.
@@ -83,10 +63,6 @@ pub(crate) fn accept_files(opened: Box<dyn Fn() + Send>) {
 pub(crate) fn take_opened() -> Vec<String> {
     super::windows_ipc::take_opened()
 }
-
-/// The menu bar: this system has none for the player, whose menus are popups.
-pub(crate) fn menu_bar(_items: &[MenuItem], _picked: Box<dyn Fn(i32)>) {}
-
 /// A window's handle, as the system's calls take it.
 pub(crate) type Handle = isize;
 
@@ -126,10 +102,6 @@ impl Surface {
             size: (0, 0),
         }
     }
-
-    /// The system gives a layered window no shadow.
-    #[allow(clippy::unused_self)]
-    pub(crate) fn set_shadow(&mut self, _shadow: bool) {}
 
     /// Shows `pixels`, `w` by `h`, `zoom` times as large at `frame` on the desktop, `opacity`
     /// percent of it over what is behind. Only `changed` is copied again when the size is
@@ -357,11 +329,6 @@ pub(crate) fn cursor() -> Option<(i32, i32)> {
     (unsafe { GetCursorPos(&raw mut at) } != 0).then_some((at.x, at.y))
 }
 
-/// Where on the desktop what was just dropped on a window fell: where the mouse is.
-pub(crate) fn drop_point() -> Option<(i32, i32)> {
-    cursor()
-}
-
 /// How soon and how near a second press is to make a double click.
 pub(crate) fn double_click() -> (Duration, i32) {
     let ms = unsafe { GetDoubleClickTime() };
@@ -372,9 +339,6 @@ pub(crate) fn double_click() -> (Duration, i32) {
 /// Shows `items` as a popup menu at `at` on the desktop, or at the mouse, for the window
 /// `owner`, and gives the number picked: 0 for none. It returns when the menu is gone.
 pub(crate) fn popup(items: &[MenuItem], at: Option<(i32, i32)>, owner: Handle) -> i32 {
-    fn wide(text: &str) -> Vec<u16> {
-        text.encode_utf16().chain(Some(0)).collect()
-    }
     fn fill(menu: HMENU, items: &[MenuItem]) {
         for item in items {
             match item {
@@ -586,24 +550,13 @@ pub(crate) const REVEAL: (&str, &[&str]) = ("explorer", &["/select,"]);
 /// is owned by the main one from the start, or not grouped at all.
 pub(crate) fn hold(_main: Handle, _other: Handle) {}
 
-/// Lets `other` go from the group around `main` before it moves: nothing to do here, where
-/// the system moves no window along with another.
-pub(crate) fn let_go(_main: Handle, _other: Handle) {}
-
-/// Shows a window that only shows, as a tooltip does: the keys stay where they are (it was
-/// made not to take them), and the mouse goes to what is under it.
-pub(crate) fn show_passive(window: &Window) {
-    let _ = window.set_cursor_hittest(false);
-    window.set_visible(true);
-}
-
-/// What a window OpenGL draws in needs before its first frame: nothing here.
-pub(crate) fn plain_pixels(_window: &Window) {}
-
-/// The size OpenGL draws at in `window`, in pixels.
-pub(crate) fn gl_size(window: &Window) -> (u32, u32) {
-    let size = window.inner_size();
-    (size.width, size.height)
+/// Links a new window to `owner` so it has no taskbar button and minimizes with `owner`.
+pub(crate) fn owned_by(attributes: WindowAttributes, owner: Option<Handle>) -> WindowAttributes {
+    use winit::platform::windows::WindowAttributesExtWindows;
+    match owner {
+        Some(owner) => attributes.with_owner_window(owner),
+        None => attributes,
+    }
 }
 
 /// Shows `opacity` percent of a window OpenGL draws in over what is behind it. The window
@@ -638,16 +591,6 @@ pub(crate) fn show_over(window: &Window) {
     window.set_visible(true);
 }
 
-/// What a window that shows the app's pixels is made with: nothing more here.
-pub(crate) fn clear(attributes: WindowAttributes) -> WindowAttributes {
-    attributes
-}
-
-/// What a window that only shows, as a tooltip does, is made with: nothing more here.
-pub(crate) fn passive(attributes: WindowAttributes) -> WindowAttributes {
-    attributes
-}
-
 /// What a window OpenGL draws in over a part of `host` is made with: its place on the
 /// desktop, and `host` as the window that owns it, which keeps it above `host`.
 pub(crate) fn over(
@@ -662,26 +605,10 @@ pub(crate) fn over(
         .with_position(over_place(frame, inside))
 }
 
-/// Where such a window goes: `frame` on the desktop.
-pub(crate) fn over_place(frame: Area, _inside: (i32, i32)) -> Position {
-    position(frame.x, frame.y)
-}
-
-/// Says what the app's own menus look like: nothing here, where the system draws the
-/// menus.
-pub(crate) fn look(_resources: &std::path::Path, _scale: f64, _dark: bool) {}
-
 /// Gives the keys to `window`.
 pub(crate) fn give_keys(window: &Window) {
     window.focus_window();
 }
-
-/// The system keeps no key from a window here: Ctrl+Tab and the keys that edit a field are
-/// read from the keys a window gets.
-pub(crate) fn take_keys(_cycle: Box<dyn Fn(bool)>, _edit: Box<dyn Fn(Edit)>) {}
-
-/// Says whether the window the keys go to has a field being typed in: nothing to do here.
-pub(crate) fn typing(_on: bool) {}
 
 /// The text on the clipboard, when it holds text.
 pub(crate) fn clipboard() -> Option<String> {
@@ -726,18 +653,6 @@ pub(crate) fn set_clipboard(text: &str) {
         CloseClipboard();
     }
 }
-
-/// Takes the app's windows out of sight: the main window is minimized, and what it owns
-/// goes with it.
-pub(crate) fn hide(main: &Window) {
-    main.set_minimized(true);
-}
-
-/// Shows who made the app.
-pub(crate) fn about() {
-    info("Alpaca", concat!("Version ", env!("CARGO_PKG_VERSION")));
-}
-
 /// The listener's preferred Windows UI language tag (e.g. `"nl-NL"`, `"de-DE"`).
 pub(crate) fn platform_locale() -> Option<String> {
     use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;

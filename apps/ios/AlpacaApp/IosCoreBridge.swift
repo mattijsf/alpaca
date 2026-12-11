@@ -502,6 +502,27 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         skinSession.currentTrackInfoJson()
     }
 
+    func inspectFileInfoJson(location: String) -> String? {
+        try? session.inspectFileInfoJson(location: location)
+    }
+
+    func fileInfoArtworkBytes(location: String, artId: String) -> Data? {
+        guard let data = (try? session.fileInfoArtworkBytes(location: location, artId: artId)) ?? nil,
+              !data.isEmpty
+        else {
+            return nil
+        }
+        return data
+    }
+
+    func saveFileInfoEditJson(location: String, editJson: String) -> String? {
+        try? session.saveFileInfoEditJson(location: location, editJson: editJson)
+    }
+
+    func guessTagsFromFilenameJson(location: String) -> String? {
+        try? session.guessTagsFromFilenameJson(location: location)
+    }
+
     func crossfade() -> Bool {
         skinSession.crossfade()
     }

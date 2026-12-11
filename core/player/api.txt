@@ -51,7 +51,7 @@ pub struct alpaca_player::output::Output
 pub alpaca_player::output::Output::sample_rate: u32
 impl alpaca_player::output::Output
 pub fn alpaca_player::output::Output::collect(&mut self)
-pub fn alpaca_player::output::Output::new(u32, alloc::rcs::arc::Arc<alpaca_player::output::Shared>, alpaca_dsp::rack::RackVoice, alpaca_player::device::Open) -> core::result::Result<alpaca_player::output::Output, alloc::string::String>
+pub fn alpaca_player::output::Output::new(u32, alloc::rcs::arc::Arc<alpaca_player::output::Shared>, alpaca_player::rack::RackVoice, alpaca_player::device::Open) -> core::result::Result<alpaca_player::output::Output, alloc::string::String>
 pub fn alpaca_player::output::Output::play(&mut self, alpaca_player::output::Source)
 pub fn alpaca_player::output::Output::start(&mut self)
 pub fn alpaca_player::output::Output::stop(&mut self)
@@ -82,6 +82,29 @@ pub fn alpaca_player::output::Tap::since(&self, &mut usize, usize) -> alloc::vec
 pub const alpaca_player::output::EQ_BANDS: [f32; 10]
 pub const alpaca_player::output::TAP_SAMPLES: usize
 pub fn alpaca_player::output::eq_db(i32) -> f32
+pub mod alpaca_player::rack
+pub struct alpaca_player::rack::Rack
+impl alpaca_player::rack::Rack
+pub fn alpaca_player::rack::Rack::add(&mut self, &str) -> core::result::Result<usize, alloc::string::String>
+pub fn alpaca_player::rack::Rack::apply_preset(&mut self, usize, usize)
+pub fn alpaca_player::rack::Rack::collect(&mut self)
+pub fn alpaca_player::rack::Rack::connect(&mut self, u32) -> alpaca_player::rack::RackVoice
+pub fn alpaca_player::rack::Rack::effects(&self) -> &[rackkit::rack::Effect]
+pub fn alpaca_player::rack::Rack::limiter_on(&self) -> bool
+pub fn alpaca_player::rack::Rack::move_effect(&mut self, usize, usize)
+pub fn alpaca_player::rack::Rack::peak_reading(&self) -> (bool, f32, bool)
+pub fn alpaca_player::rack::Rack::remove(&mut self, usize)
+pub fn alpaca_player::rack::Rack::reset(&mut self, usize)
+pub fn alpaca_player::rack::Rack::restore(&mut self, &str)
+pub fn alpaca_player::rack::Rack::set_limiter_on(&mut self, bool)
+pub fn alpaca_player::rack::Rack::set_on(&mut self, usize, bool)
+pub fn alpaca_player::rack::Rack::set_value(&mut self, usize, usize, f32)
+pub fn alpaca_player::rack::Rack::set_values(&mut self, usize, &[(usize, f32)])
+pub fn alpaca_player::rack::Rack::state(&self) -> alloc::string::String
+pub struct alpaca_player::rack::RackVoice
+impl alpaca_player::rack::RackVoice
+pub fn alpaca_player::rack::RackVoice::empty() -> Self
+pub fn alpaca_player::rack::RackVoice::run(&mut self, &mut [f32])
 pub enum alpaca_player::LocationKind
 pub alpaca_player::LocationKind::Audio
 pub alpaca_player::LocationKind::List
@@ -104,7 +127,7 @@ pub alpaca_player::Failure::why: alloc::string::String
 impl alpaca_player::Failure
 pub fn alpaca_player::Failure::says(&self) -> alloc::string::String
 pub struct alpaca_player::Player
-pub alpaca_player::Player::rack: alpaca_dsp::rack::Rack
+pub alpaca_player::Player::rack: alpaca_player::rack::Rack
 impl alpaca_player::Player
 pub fn alpaca_player::Player::add(&mut self, &std::path::Path) -> core::result::Result<usize, alloc::string::String>
 pub fn alpaca_player::Player::add_list(&mut self, &std::path::Path) -> core::result::Result<usize, alloc::string::String>

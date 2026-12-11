@@ -39,11 +39,11 @@ use std::time::Instant;
 
 use alpaca_app::{command, App, Options};
 use alpaca_audio::resample::Resampler;
-use alpaca_dsp::graph::Engine;
-use alpaca_dsp::lua::Plugin;
 use alpaca_library::scan::{no_artists, no_page, scan, Entry, Job, Page};
 use alpaca_library::{By, Catalog, Index, Kind, Read, Scope, Sort, View, FILES};
 use alpaca_player::Player;
+use rackkit::graph::Engine;
+use rackkit::lua::Plugin;
 
 const STEPS: u32 = 500;
 

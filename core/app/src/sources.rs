@@ -109,19 +109,26 @@ impl App {
         available_builtins().iter().any(|b| b.id() == id)
     }
 
-    /// Finds the music sources in the listener's folder and opens any built-in sources the
-    /// listener added, once: the player can then play their tracks.
+    /// Finds the music sources in the listener's folder, any bundled alongside the app's
+    /// resources, and any built-in sources the listener added, once: the player can then
+    /// play their tracks.
     pub(super) fn find_sources(&mut self) {
         if std::mem::replace(&mut self.sources_found, true) {
             return;
         }
-        let mut found: Vec<Arc<dyn MusicSource>> = Vec::new();
-        if let Some(folder) = self.sources_folder() {
-            let kept = self
-                .config
-                .as_ref()
-                .map(|config| config.join("Source Data"));
-            found = sources::find(&folder, kept.as_deref());
+        let kept = self
+            .config
+            .as_ref()
+            .map(|config| config.join("Source Data"));
+        let mut found: Vec<Arc<dyn MusicSource>> = match self.sources_folder() {
+            Some(folder) => sources::find(&folder, kept.as_deref()),
+            None => Vec::new(),
+        };
+        let bundled = self.resources.join("sources");
+        for source in sources::find(&bundled, kept.as_deref()) {
+            if !found.iter().any(|existing| existing.id() == source.id()) {
+                found.push(source);
+            }
         }
         let added = self.added_builtins();
         for builtin in available_builtins() {

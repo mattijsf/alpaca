@@ -10,8 +10,8 @@ rust-version.workspace = true
 [dependencies]
 walkit = { workspace = true }
 alpaca-dev-synth = { workspace = true, optional = true }
-alpaca-dsp = { workspace = true }
 alpaca-i18n = { workspace = true }
+rackkit = { workspace = true }
 alpaca-sources = { workspace = true }
 alpaca-sources-builtin = { workspace = true }
 alpaca-library = { workspace = true }

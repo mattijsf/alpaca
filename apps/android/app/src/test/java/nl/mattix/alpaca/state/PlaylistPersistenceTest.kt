@@ -422,4 +422,28 @@ class PlaylistPersistenceTest {
         assertEquals("the cursor is on the picked file", 0, vm.state.currentIndex)
         assertEquals(nl.mattix.alpaca.core.model.Transport.Playing, vm.state.transport)
     }
+
+    @Test
+    fun `switching tracks persists the current index without waiting for the queue debounce`() {
+        val vm = vm()
+        await { vm.state.playlist.size > 2 }
+
+        vm.playTrack(2)
+        // no simulated 400ms clock advance: only the main looper and IO dispatch run
+        await { store.load()?.currentIndex == 2 }
+
+        assertEquals(2, store.load()?.currentIndex)
+    }
+
+    @Test
+    fun `exit flushes a pending playlist edit before tearing down`() {
+        val vm = vm()
+        await { vm.state.playlist.isNotEmpty() }
+        vm.playlistOps.removeAll()
+        assertNull("nothing is saved before the debounce elapses", store.load())
+
+        vm.exit()
+
+        assertEquals(emptyList<Track>(), store.load()!!.tracks)
+    }
 }

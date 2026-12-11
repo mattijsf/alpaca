@@ -174,6 +174,20 @@ fn a_dialog_draws_as_many_shapes_whatever_it_shows() {
 }
 
 #[test]
+fn a_dialog_without_cancel_has_only_its_done_button() {
+    let mut fonts = fonts();
+    let mut dialog = Dialog::new("Skin browser", "", "Done", true, Palette::dark());
+    dialog.cancel = false;
+    let (w, h) = dialog.size();
+    let button_y = h - 26;
+    // the done button at the right answers; where Cancel would have been is empty
+    assert_eq!(dialog.spot(w - 40, button_y), Some(Spot::Done));
+    assert_eq!(dialog.spot(w - 150, button_y), None);
+    let shapes = dialog.draw(&mut fonts, true, 1.0, &entry);
+    assert!(!shapes.is_empty());
+}
+
+#[test]
 fn a_form_dialog_cycles_inputs_masks_secrets_and_blocks_submit_while_busy() {
     let mut fonts = fonts();
     let inputs = vec![

@@ -207,6 +207,9 @@ class Media3Backend(
     /** Whether anything has been heard from the item now loaded; see [refreshConnecting]. */
     private var heardThisItem = false
 
+    /** Tracks consecutive failures so unplayable rows are skipped like Winamp. */
+    private val unplayableSkipper = UnplayableSkipper()
+
     /**
      * Whether the player is reaching for a source and not yet hearing it.
      *
@@ -358,6 +361,7 @@ class Media3Backend(
                 val s = _state.value
                 if (playWhenReady && s.transport != Transport.Playing) {
                     // a start is a new attempt, so the notice about the last one is cleared
+                    unplayableSkipper.reset()
                     _state.value = s.copy(transport = Transport.Playing, notice = null)
                     startPoll()
                 } else if (!playWhenReady && s.transport == Transport.Playing) {
@@ -369,9 +373,12 @@ class Media3Backend(
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 android.util.Log.w("Media3Backend", "Playback error", error)
                 if (StationRedial.heals(error) && dropped()) return
-                // unplayable source: stop
+                if (skipUnplayable()) return
+                // unplayable source with nothing left to skip onto: stop cleanly
                 stopPoll()
                 _state.value = _state.value.copy(transport = Transport.Stopped, positionMs = 0).withStationsAtRest()
+                player.pause()
+                refreshConnecting()
             }
 
             override fun onDeviceVolumeChanged(
@@ -406,13 +413,48 @@ class Media3Backend(
                 } else if (playbackState == Player.STATE_READY) {
                     // heard, which holds for this item however much buffering
                     // follows
-                    if (player.playWhenReady) heardThisItem = true
+                    if (player.playWhenReady) {
+                        heardThisItem = true
+                        unplayableSkipper.markReady()
+                    }
                     patchDuration()
                     patchFormat(player.currentTracks)
                 }
                 refreshConnecting()
             }
         }
+
+    /** Advances past an unplayable track while playback is active; see [UnplayableSkipper]. */
+    private fun skipUnplayable(): Boolean {
+        val s = _state.value
+        val size = s.queue.size
+        val next =
+            if (s.transport == Transport.Playing && player.playWhenReady) {
+                val failedAt = player.currentMediaItemIndex.takeIf { it in 0 until size } ?: s.currentIndex
+                unplayableSkipper.nextAfter(failedAt, size, streamAt(failedAt), player)
+            } else {
+                null
+            }
+        if (next == null) return false
+        redial.cancel()
+        heardThisItem = false
+        player.seekTo(next, 0)
+        player.prepare()
+        player.play()
+        _state.value =
+            s
+                .copy(
+                    transport = Transport.Playing,
+                    currentIndex = next,
+                    positionMs = 0,
+                    streamBitrateKbps = null,
+                    station = null,
+                    notice = null,
+                ).withStationsAtRest()
+        startPoll()
+        refreshConnecting()
+        return true
+    }
 
     /**
      * A station the listener is playing lost its connection: hands it to
@@ -483,6 +525,7 @@ class Media3Backend(
         val s = _state.value
         val survivingIndex = s.currentTrack?.id?.let { id -> tracks.indexOfFirst { it.id == id } } ?: -1
         redial.cancel()
+        unplayableSkipper.reset()
         // the new queue goes into the state before the player gets it:
         // ExoPlayer calls this class's listeners from inside setMediaItems,
         // and they read the state
@@ -525,6 +568,7 @@ class Media3Backend(
         if (s.queue.isEmpty()) return
         abandonFade()
         redial.cancel()
+        unplayableSkipper.reset()
         wake()
         when (s.transport) {
             // play while playing restarts the track, like Winamp
@@ -540,6 +584,7 @@ class Media3Backend(
     override fun pause() {
         abandonFade()
         redial.cancel()
+        unplayableSkipper.reset()
         when (_state.value.transport) {
             Transport.Playing -> {
                 player.pause()
@@ -570,6 +615,7 @@ class Media3Backend(
     override fun stop() {
         abandonFade()
         redial.cancel()
+        unplayableSkipper.reset()
         if (_state.value.currentTrack?.isStream == true) {
             player.stop()
         } else {
@@ -665,6 +711,7 @@ class Media3Backend(
         if (size == 0) return
         abandonFade()
         redial.cancel()
+        unplayableSkipper.reset()
         val at = ((to % size) + size) % size
         if (s.transport == Transport.Stopped) {
             // no wake(): preparing would open the source
@@ -672,8 +719,8 @@ class Media3Backend(
             player.seekTo(at, 0)
             return
         }
-        wake()
         player.seekTo(at, 0)
+        wake()
         if (s.transport == Transport.Paused) player.play()
     }
 
@@ -684,8 +731,9 @@ class Media3Backend(
         val at = index.coerceIn(queue.indices)
         abandonFade()
         redial.cancel()
-        wake()
+        unplayableSkipper.reset()
         player.seekTo(at, 0)
+        wake()
         player.play()
         _state.value = _state.value.copy(transport = Transport.Playing, currentIndex = at, positionMs = 0, notice = null)
         startPoll()

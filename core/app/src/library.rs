@@ -253,6 +253,9 @@ impl App {
         if !self.library.opened {
             self.library.opened = true;
             let file = self.library_file();
+            if let Some(folder) = file.as_deref().and_then(Path::parent) {
+                let _ = std::fs::create_dir_all(folder);
+            }
             let opened = file.as_deref().map(Index::open);
             match opened {
                 Some(Ok(index)) => self.library.index = Some(index),
@@ -435,6 +438,11 @@ impl App {
     /// Whether a scan of the library runs.
     pub fn library_scanning(&self) -> bool {
         self.library.scan.is_some()
+    }
+
+    /// Whether the library has already scanned in this run.
+    pub(super) fn library_scanned(&self) -> bool {
+        self.library.done != Done::default()
     }
 
     /// Looks how far the scan is, and takes its end. True when what there is to say of it

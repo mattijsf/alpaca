@@ -137,12 +137,36 @@ data class SourceDescriptorVm(
     val name: String,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+@JsonClassDiscriminator("kind")
+sealed interface SourceAccountVm {
+    val isReady: Boolean
+
+    @Serializable
+    @SerialName("no_account")
+    data object NoAccount : SourceAccountVm {
+        override val isReady: Boolean get() = true
+    }
+
+    @Serializable
+    @SerialName("signed_out")
+    data object SignedOut : SourceAccountVm {
+        override val isReady: Boolean get() = false
+    }
+
+    @Serializable
+    @SerialName("signed_in")
+    data class SignedIn(val name: String) : SourceAccountVm {
+        override val isReady: Boolean get() = true
+    }
+}
+
 @Serializable
 data class AddedSourceVm(
     val id: String,
     val name: String,
-    @SerialName("signed_in") val signedIn: Boolean = false,
-    @SerialName("account_name") val accountName: String? = null,
+    val account: SourceAccountVm = SourceAccountVm.SignedOut,
     @SerialName("sign_in_fields") val signInFields: List<SignInFieldVm> = emptyList(),
     val settings: List<SourceSettingVm> = emptyList(),
 )

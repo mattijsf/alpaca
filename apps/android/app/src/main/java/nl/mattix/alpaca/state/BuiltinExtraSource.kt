@@ -52,9 +52,12 @@ class BuiltinExtraSource(
 
     private val standing = MutableStateFlow(SourceStanding.SIGNED_OUT)
 
-    /** Display name of the currently signed-in account, or null when signed out. */
-    var accountName by mutableStateOf<String?>(null)
+    /** Current account state reported by the native source. */
+    var account by mutableStateOf<SourceAccount>(SourceAccount.Out)
         private set
+
+    /** Display name when signed in, or null otherwise. */
+    val accountName: String? get() = (account as? SourceAccount.In)?.who
 
     override fun signedIn(context: Context): Boolean? =
         try {
@@ -114,8 +117,9 @@ class BuiltinExtraSource(
         applyAccount(builtin.account())
     }
 
-    /** Signs out and clears stored credentials for this source. */
+    /** Signs out and clears stored credentials for this source. No-op when the source has no accounts. */
     fun signOut() {
+        if (account is SourceAccount.None) return
         builtin.signOut()
         applyAccount(SourceAccount.Out)
     }
@@ -167,11 +171,15 @@ class BuiltinExtraSource(
         runCatching { builtin.close() }
     }
 
-    private fun applyAccount(account: SourceAccount): Boolean {
-        val signedIn = account is SourceAccount.In || account is SourceAccount.None
-        accountName = (account as? SourceAccount.In)?.who
-        standing.value = if (signedIn) SourceStanding.READY else SourceStanding.SIGNED_OUT
-        return signedIn
+    private fun applyAccount(next: SourceAccount): Boolean {
+        account = next
+        val ready =
+            when (next) {
+                SourceAccount.None, is SourceAccount.In -> true
+                SourceAccount.Out -> false
+            }
+        standing.value = if (ready) SourceStanding.READY else SourceStanding.SIGNED_OUT
+        return ready
     }
 
     /** Resolves `<scheme>:<trackId>` to an HTTP stream URL and headers on Media3's loading thread. */

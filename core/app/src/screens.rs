@@ -138,13 +138,14 @@ fn into(at: i32, size: i32, inside: i32, room: i32) -> i32 {
     }
 }
 
-/// Where the windows at `windows` go so that a screen of `screens` shows every one of them;
-/// window `main` is the main one. A group of windows that are all seen stays where it is.
-/// Any other group moves as one, onto the screen that shows the most of it, or, when no
-/// screen shows any of it, onto one of the size of the screen it was on in `before`, else
-/// the main window's group onto the main screen and the others onto the main window's
-/// screen: at the place it had on its screen before, then moved as little as it takes to
-/// show whole.
+/// Where the windows at `windows` go so that a screen of `screens` shows every group of
+/// them; window `main` is the main one. A group of docked windows stays where it is as long
+/// as at least one window in the group is seen (so the listener can drag a docked stack
+/// partially off a screen's edge while keeping a handle on it). Any group with no window seen
+/// moves as one, onto the screen that shows the most of it, or, when no screen shows any of
+/// it, onto one of the size of the screen it was on in `before`, else the main window's group
+/// onto the main screen and the others onto the main window's screen: at the place it had on
+/// its screen before, then moved as little as it takes to show whole.
 pub fn into_view(windows: &[Area], main: usize, screens: &[Area], before: &[Area]) -> Vec<Area> {
     let mut out = windows.to_vec();
     if screens.is_empty() || windows.is_empty() {
@@ -152,7 +153,7 @@ pub fn into_view(windows: &[Area], main: usize, screens: &[Area], before: &[Area
     }
     let main = main.min(windows.len() - 1);
     for group in groups(windows, main) {
-        if group.iter().all(|i| seen(out[*i], screens)) {
+        if group.iter().any(|i| seen(out[*i], screens)) {
             continue;
         }
         let Some(bounds) = group.iter().map(|i| out[*i]).reduce(Area::around) else {

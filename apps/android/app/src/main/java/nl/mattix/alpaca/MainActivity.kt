@@ -125,6 +125,12 @@ class MainActivity : ComponentActivity() {
         overlay.settle(player.overlayOps.gate)
     }
 
+    override fun onPause() {
+        super.onPause()
+        // flush early in case the system kills the process before onStop completes
+        player.persistence.flush()
+    }
+
     override fun onStop() {
         super.onStop()
         // leaving the app ends a visit that came from outside it, so a later Done inside the app

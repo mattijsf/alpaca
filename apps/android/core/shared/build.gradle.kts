@@ -56,6 +56,7 @@ val crates =
         "core/mobile",
         "core/mobile-ffi",
         "core/shelves",
+        "core/tags",
         "core/ui",
         "tools/uniffi-bindgen",
     )

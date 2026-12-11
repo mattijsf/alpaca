@@ -13,14 +13,15 @@ use std::rc::Rc;
 use x11rb::connection::Connection;
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
 use x11rb::protocol::xproto::{
-    AtomEnum, ClipOrdering, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, PropMode,
-    Rectangle, Screen, StackMode, Window, WindowClass,
+    AtomEnum, ClientMessageEvent, ClipOrdering, ConfigureWindowAux, ConnectionExt as _,
+    CreateWindowAux, EventMask, PropMode, Rectangle, Screen, StackMode, Window, WindowClass,
 };
 use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
 use crate::present::Part;
+use alpaca_app::Area;
 
 /// The connection, and what the server said of itself.
 pub(super) struct Server {
@@ -32,6 +33,14 @@ pub(super) struct Server {
     kept: RefCell<HashMap<Window, Window>>,
     /// The window the clipboard's text is asked onto, once there is one.
     asker: Cell<Option<Window>>,
+    /// Cached `_NET_WORKAREA` (or root window bounds fallback) from the most recent query.
+    bounds: Cell<Option<Area>>,
+    /// Cached per-monitor work areas from [`crate::present::other::screens`].
+    screens: RefCell<Vec<Area>>,
+    /// Cached `_GTK_FRAME_EXTENTS` atom so off-screen moves never pay an `intern_atom` round-trip.
+    gtk_frame_extents: OnceCell<Option<u32>>,
+    /// Cached `_NET_ACTIVE_WINDOW` atom for focusing X11 windows reliably across composited WMs.
+    net_active_window: OnceCell<Option<u32>>,
 }
 
 thread_local! {
@@ -68,6 +77,10 @@ pub(super) fn server() -> Option<Rc<Server>> {
                     shapes,
                     kept: RefCell::default(),
                     asker: Cell::new(None),
+                    bounds: Cell::new(None),
+                    screens: RefCell::default(),
+                    gtk_frame_extents: OnceCell::new(),
+                    net_active_window: OnceCell::new(),
                 }))
             })
             .clone()
@@ -85,6 +98,62 @@ impl Server {
     pub(super) fn done(&self) {
         let _ = self.conn.flush();
         while let Ok(Some(_)) = self.conn.poll_for_event() {}
+    }
+
+    /// Waits for the X server to process all queued requests on this connection (used when a
+    /// property update must be visible before a request sent on winit's separate connection).
+    pub(super) fn sync(&self) {
+        let _ = self
+            .conn
+            .get_input_focus()
+            .ok()
+            .and_then(|cookie| cookie.reply().ok());
+        while let Ok(Some(_)) = self.conn.poll_for_event() {}
+    }
+
+    /// Sets `_GTK_FRAME_EXTENTS` `(left, right, top, bottom)` on `window` without flushing.
+    fn write_frame_extents(&self, window: Window, extents: [u32; 4]) {
+        let Some(atom) = *self
+            .gtk_frame_extents
+            .get_or_init(|| self.atom(b"_GTK_FRAME_EXTENTS"))
+        else {
+            return;
+        };
+        let _ = self.conn.change_property32(
+            PropMode::REPLACE,
+            window,
+            atom,
+            AtomEnum::CARDINAL,
+            &extents,
+        );
+    }
+
+    /// Updates `_GTK_FRAME_EXTENTS` and syncs the connection so a subsequent resize on winit's
+    /// connection sees the updated extents.
+    pub(super) fn set_frame_extents(&self, window: Window, extents: [u32; 4]) {
+        self.write_frame_extents(window, extents);
+        self.sync();
+    }
+
+    /// Atomically updates `_GTK_FRAME_EXTENTS` (when `extents` is `Some`) and sends
+    /// `ConfigureWindow(x, y, w, h)` on the same X11 connection so Mutter moves the window past
+    /// `_NET_WORKAREA` edges without clamping or intermediate resizes.
+    pub(super) fn place_with_extents(
+        &self,
+        window: Window,
+        frame: Area,
+        extents: Option<[u32; 4]>,
+    ) {
+        if let Some(extents) = extents {
+            self.write_frame_extents(window, extents);
+        }
+        let aux = ConfigureWindowAux::new()
+            .x(frame.x)
+            .y(frame.y)
+            .width(frame.w.max(1) as u32)
+            .height(frame.h.max(1) as u32);
+        let _ = self.conn.configure_window(window, &aux);
+        self.done();
     }
 
     /// Gives `window` the shape of `boxes`: it shows there and takes the mouse there, and
@@ -111,6 +180,22 @@ impl Server {
         self.done();
     }
 
+    /// Requests keyboard focus for `window` via `_NET_ACTIVE_WINDOW` directly on the X server,
+    /// bypassing `winit`'s `VisibilityNotify` gate that silently drops `focus_window()` under
+    /// composited X11 window managers such as `xfwm4`.
+    pub(super) fn focus(&self, window: Window) {
+        let Some(atom) = *self
+            .net_active_window
+            .get_or_init(|| self.atom(b"_NET_ACTIVE_WINDOW"))
+        else {
+            return;
+        };
+        let event = ClientMessageEvent::new(32, window, atom, [1, x11rb::CURRENT_TIME, 0, 0, 0]);
+        let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        let _ = self.conn.send_event(false, self.screen().root, mask, event);
+        self.done();
+    }
+
     /// Puts the windows in this order, the first at the bottom, by raising each in turn.
     pub(super) fn order(&self, bottom_to_top: &[Window]) {
         let above = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);
@@ -134,6 +219,19 @@ impl Server {
             AtomEnum::WINDOW,
             &[main],
         );
+        if let (Some(state), Some(skip_bar), Some(skip_pager)) = (
+            self.atom(b"_NET_WM_STATE"),
+            self.atom(b"_NET_WM_STATE_SKIP_TASKBAR"),
+            self.atom(b"_NET_WM_STATE_SKIP_PAGER"),
+        ) {
+            let _ = self.conn.change_property32(
+                PropMode::REPLACE,
+                window,
+                state,
+                AtomEnum::ATOM,
+                &[skip_bar, skip_pager],
+            );
+        }
         self.done();
     }
 
@@ -163,6 +261,97 @@ impl Server {
         let root = self.screen().root;
         let mouse = self.conn.query_pointer(root).ok()?.reply().ok()?;
         Some((i32::from(mouse.root_x), i32::from(mouse.root_y)))
+    }
+
+    /// The part of the desktop that docks and top bars leave free for windows, from
+    /// `_NET_WORKAREA` on the current desktop; `None` when the window manager does not set it.
+    pub(super) fn work_area(&self) -> Option<Area> {
+        let work = self.atom(b"_NET_WORKAREA")?;
+        let root = self.screen().root;
+        let reply = self
+            .conn
+            .get_property(false, root, work, AtomEnum::CARDINAL, 0, 1024)
+            .ok()?
+            .reply()
+            .ok()?;
+        let values: Vec<u32> = reply.value32()?.collect();
+        let desktop = self
+            .atom(b"_NET_CURRENT_DESKTOP")
+            .and_then(|atom| {
+                self.conn
+                    .get_property(false, root, atom, AtomEnum::CARDINAL, 0, 1)
+                    .ok()?
+                    .reply()
+                    .ok()?
+                    .value32()?
+                    .next()
+            })
+            .unwrap_or(0) as usize;
+        let at = desktop * 4;
+        let slice = values.get(at..at + 4).or_else(|| values.get(0..4))?;
+        let (x, y, w, h) = (
+            slice[0] as i32,
+            slice[1] as i32,
+            slice[2] as i32,
+            slice[3] as i32,
+        );
+        let result = (w > 0 && h > 0).then_some(Area::new(x, y, w, h));
+        if result.is_some() {
+            self.bounds.set(result);
+        }
+        result
+    }
+
+    /// The usable area of the desktop right now: `_NET_WORKAREA` when the window manager sets
+    /// it, else the live root window size (which follows screen resizes, unlike `screen()`).
+    pub(super) fn bounds(&self) -> Area {
+        if let Some(work) = self.work_area() {
+            return work;
+        }
+        let screen = self.screen();
+        let area = self
+            .conn
+            .get_geometry(screen.root)
+            .ok()
+            .and_then(|asked| asked.reply().ok())
+            .map_or_else(
+                || {
+                    Area::new(
+                        0,
+                        0,
+                        i32::from(screen.width_in_pixels),
+                        i32::from(screen.height_in_pixels),
+                    )
+                },
+                |reply| Area::new(0, 0, i32::from(reply.width), i32::from(reply.height)),
+            );
+        self.bounds.set(Some(area));
+        area
+    }
+
+    /// The last usable desktop area observed (`_NET_WORKAREA`, falling back to root bounds when
+    /// a WM like `KWin` leaves `_NET_WORKAREA` unset), avoiding an X11 round-trip per motion frame.
+    pub(super) fn cached_bounds(&self) -> Area {
+        self.bounds.get().unwrap_or_else(|| self.bounds())
+    }
+
+    /// Updates the cached per-monitor work areas (called when `present::screens` refreshes).
+    pub(super) fn set_screens(&self, screens: &[Area]) {
+        let mut stored = self.screens.borrow_mut();
+        stored.clear();
+        stored.extend_from_slice(screens);
+    }
+
+    /// Runs `f` with the cached per-monitor work areas (falling back to `[cached_bounds()]`
+    /// before `screens` has been populated).
+    pub(super) fn with_screens<R>(&self, f: impl FnOnce(&[Area]) -> R) -> R {
+        let stored = self.screens.borrow();
+        if stored.is_empty() {
+            drop(stored);
+            f(&[self.cached_bounds()])
+        } else {
+            f(&stored)
+        }
     }
 
     /// The number the server has for `name`.

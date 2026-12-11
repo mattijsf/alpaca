@@ -92,13 +92,23 @@ pub(crate) fn asks(name: &str, param: Option<&str>) -> HostAction {
     }
 }
 
+/// Steps `app` until its background playlist tag reader finishes.
+pub(crate) fn wait_read(app: &mut App) {
+    let over = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.player.borrow().reading() && std::time::Instant::now() < over {
+        app.step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    app.step();
+}
+
 /// The app with the songs `names` in its playlist, in a folder of their own.
 pub(crate) fn with_songs(scratch_name: &str, names: &[&str]) -> (App, PathBuf) {
     let dir = scratch(scratch_name);
     let mut app = start("", &dir);
     let songs: Vec<String> = names.iter().map(|name| song(&dir, name)).collect();
     app.picked(Ask::AddSongs, &songs);
-    app.step();
+    wait_read(&mut app);
     app.take_requests();
     (app, dir)
 }

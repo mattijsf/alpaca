@@ -81,6 +81,7 @@ class FileInfoSource(
                     app.getString(R.string.info_genre) to tags[MediaMetadataRetriever.METADATA_KEY_GENRE],
                     app.getString(R.string.info_composer) to tags[MediaMetadataRetriever.METADATA_KEY_COMPOSER],
                 ),
+            location = readable(uri.toString()),
         )
     }
 

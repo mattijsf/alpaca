@@ -2,28 +2,30 @@
 
 //! Party-agnostic built-in music source lifecycle, covers, stream resolution, and catalog sync.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use alpaca_library::scan::{self, Job, Page};
 use alpaca_library::{Catalog, Index, Read};
-use alpaca_sources::{Account, MusicSource, Question, Setting, Value};
+use alpaca_sources::{Account, MusicSource, Question, Setting, Sound, Value, SAMPLE_RATE};
 
 use crate::store::MobileStore;
 use crate::vm::{
-    AddedSourceVm, SettingValueVm, SignInFieldVm, SourceDescriptorVm, SourceSettingVm,
-    SourceStreamVm, SourcesVm,
+    AddedSourceVm, SettingValueVm, SignInFieldVm, SourceAccountVm, SourceDescriptorVm,
+    SourceSettingVm, SourceStreamVm, SourcesVm,
 };
 use crate::MobileError;
+
+static PCM_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// One opened built-in source managed by [`SourceManager`].
 pub(crate) struct OpenSource {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) source: Arc<dyn MusicSource>,
-    pub(crate) signed_in: bool,
-    pub(crate) account_name: Option<String>,
+    pub(crate) account: SourceAccountVm,
 }
 
 /// Descriptor for a built-in or dev-bundled music source.
@@ -60,14 +62,14 @@ impl SourceCatalogEntry {
 }
 
 fn available_sources() -> Vec<SourceCatalogEntry> {
-    #[allow(unused_mut)]
-    let mut entries: Vec<SourceCatalogEntry> = alpaca_sources_builtin::available()
+    let builtins = alpaca_sources_builtin::available()
         .into_iter()
-        .map(SourceCatalogEntry::Builtin)
-        .collect();
+        .map(SourceCatalogEntry::Builtin);
     #[cfg(feature = "dev-music")]
-    entries.push(SourceCatalogEntry::DevSynth);
-    entries
+    let extra = std::iter::once(SourceCatalogEntry::DevSynth);
+    #[cfg(not(feature = "dev-music"))]
+    let extra = std::iter::empty();
+    builtins.chain(extra).collect()
 }
 
 /// Manages all built-in music sources added by the listener, backed by `data_dir/source-data/<id>`.
@@ -99,40 +101,41 @@ impl SourceManager {
         let dir = data_dir.join("source-data").join(desc.id());
         std::fs::create_dir_all(&dir).map_err(|e| MobileError::Storage(e.to_string()))?;
         let source = desc.open(&dir);
-        let (signed_in, account_name) = account_state(source.as_ref());
+        let account = account_state(source.as_ref());
         Ok(OpenSource {
             id: desc.id().to_string(),
             name: desc.name().to_string(),
             source,
-            signed_in,
-            account_name,
+            account,
         })
     }
 
     /// Adds a built-in source by `id` and persists the addition.
     ///
-    /// Returns `true` when the newly added source is immediately signed in (e.g. accountless
+    /// Returns `true` when the newly added source is immediately ready (e.g. accountless
     /// sources) so the caller can trigger a library sync right away.
     pub(crate) fn add(&mut self, id: &str, store: &MobileStore) -> Result<bool, MobileError> {
         if let Some(existing) = self.added.iter().find(|s| s.id == id) {
-            return Ok(existing.signed_in);
+            return Ok(existing.account.is_ready());
         }
         let desc = available_sources()
             .into_iter()
             .find(|b| b.id() == id)
             .ok_or_else(|| MobileError::Source(format!("unknown source: {id}")))?;
         let opened = Self::open_one(&self.data_dir, &desc)?;
-        let ready = opened.signed_in;
+        let ready = opened.account.is_ready();
         store.add_source(id)?;
         self.added.push(opened);
         Ok(ready)
     }
 
-    /// Removes an added built-in source, signing it out and dropping its persisted entry.
+    /// Removes an added built-in source, signing it out if it uses accounts and dropping its persisted entry.
     pub(crate) fn remove(&mut self, id: &str, store: &MobileStore) -> Result<(), MobileError> {
         if let Some(pos) = self.added.iter().position(|s| s.id == id) {
             let removed = self.added.remove(pos);
-            let _ = removed.source.sign_out();
+            if removed.account != SourceAccountVm::NoAccount {
+                let _ = removed.source.sign_out();
+            }
         }
         store.remove_source(id)?;
         Ok(())
@@ -153,22 +156,22 @@ impl SourceManager {
             .source
             .sign_in_with(values)
             .map_err(MobileError::Source)?;
-        let (signed_in, account_name) = account_state(entry.source.as_ref());
-        entry.signed_in = signed_in;
-        entry.account_name = account_name;
+        entry.account = account_state(entry.source.as_ref());
         Ok(())
     }
 
-    /// Signs out of source `id`.
+    /// Signs out of source `id`. No-op for sources that do not use accounts.
     pub(crate) fn sign_out(&mut self, id: &str) -> Result<(), MobileError> {
         let entry = self
             .added
             .iter_mut()
             .find(|s| s.id == id)
             .ok_or_else(|| MobileError::Source(format!("source not added: {id}")))?;
+        if entry.account == SourceAccountVm::NoAccount {
+            return Ok(());
+        }
         entry.source.sign_out().map_err(MobileError::Source)?;
-        entry.signed_in = false;
-        entry.account_name = None;
+        entry.account = SourceAccountVm::SignedOut;
         Ok(())
     }
 
@@ -205,22 +208,29 @@ impl SourceManager {
             .filter(|b| !b.is_empty())
     }
 
-    /// Resolves a `<scheme>:<id>` track location into a streamable HTTP URL and headers.
+    /// Resolves a `<scheme>:<id>` track location into a streamable URL and headers.
     pub(crate) fn resolve_stream(&self, location: &str) -> Option<SourceStreamVm> {
         let (scheme, item_id) = parse_source_location(location)?;
         let entry = self
             .added
             .iter()
             .find(|s| s.id.eq_ignore_ascii_case(&scheme))?;
-        let sound = entry.source.sound(&item_id, 0).ok()?;
-        let alpaca_sources::Sound::Stream(addr) = sound else {
-            return None;
-        };
-        Some(SourceStreamVm {
-            url: addr.url,
-            extension: addr.extension,
-            headers: addr.headers,
-        })
+        match entry.source.sound(&item_id, 0).ok()? {
+            Sound::Stream(addr) => Some(SourceStreamVm {
+                url: addr.url,
+                extension: addr.extension,
+                headers: addr.headers,
+            }),
+            Sound::Pcm(reader) => {
+                let dir = self.data_dir.join("source-data").join(&entry.id);
+                let url = cache_pcm_as_wav(&dir, &item_id, reader).ok()?;
+                Some(SourceStreamVm {
+                    url,
+                    extension: "wav".to_string(),
+                    headers: Vec::new(),
+                })
+            }
+        }
     }
 
     /// Syncs all signed-in built-in sources into `index` alongside any existing `"phone"` catalog.
@@ -234,7 +244,7 @@ impl SourceManager {
         let catalogs: Vec<Catalog> = self
             .added
             .iter()
-            .filter(|s| s.signed_in)
+            .filter(|s| s.account.is_ready())
             .map(|s| {
                 let stamp = s
                     .source
@@ -301,11 +311,11 @@ impl SourceManager {
         self.added.iter().map(|e| Arc::clone(&e.source)).collect()
     }
 
-    /// Returns `(id, name, handle)` for every currently signed-in music source.
+    /// Returns `(id, name, handle)` for every currently ready music source.
     pub(crate) fn signed_in_entries(&self) -> Vec<(String, String, Arc<dyn MusicSource>)> {
         self.added
             .iter()
-            .filter(|e| e.signed_in)
+            .filter(|e| e.account.is_ready())
             .map(|e| (e.id.clone(), e.name.clone(), Arc::clone(&e.source)))
             .collect()
     }
@@ -314,7 +324,7 @@ impl SourceManager {
     pub(crate) fn signed_out_ids(&self) -> Vec<String> {
         self.added
             .iter()
-            .filter(|e| !e.signed_in)
+            .filter(|e| !e.account.is_ready())
             .map(|e| e.id.clone())
             .collect()
     }
@@ -333,17 +343,16 @@ impl SourceManager {
             id: id.to_string(),
             name: name.to_string(),
             source,
-            signed_in: true,
-            account_name: Some("Tester".to_string()),
+            account: SourceAccountVm::SignedIn {
+                name: "Tester".to_string(),
+            },
         });
     }
 
-    /// Refreshes cached signed-in / account name state for source `id` after an async sign-in flow.
+    /// Refreshes cached account state for source `id` after an async sign-in flow.
     pub(crate) fn refresh_account(&mut self, id: &str) {
         if let Some(entry) = self.added.iter_mut().find(|e| e.id == id) {
-            let (signed_in, account_name) = account_state(entry.source.as_ref());
-            entry.signed_in = signed_in;
-            entry.account_name = account_name;
+            entry.account = account_state(entry.source.as_ref());
         }
     }
 
@@ -383,8 +392,7 @@ impl SourceManager {
                 AddedSourceVm {
                     id: entry.id.clone(),
                     name: entry.name.clone(),
-                    signed_in: entry.signed_in,
-                    account_name: entry.account_name.clone(),
+                    account: entry.account.clone(),
                     sign_in_fields,
                     settings,
                 }
@@ -402,12 +410,74 @@ fn parse_source_location(location: &str) -> Option<(String, String)> {
     Some((scheme.to_string(), item_id.to_string()))
 }
 
-fn account_state(source: &dyn MusicSource) -> (bool, Option<String>) {
+fn account_state(source: &dyn MusicSource) -> SourceAccountVm {
     match source.account() {
-        Account::In(who) => (true, Some(who)),
-        Account::None => (true, None),
-        Account::Out => (false, None),
+        Account::In(name) => SourceAccountVm::SignedIn { name },
+        Account::None => SourceAccountVm::NoAccount,
+        Account::Out => SourceAccountVm::SignedOut,
     }
+}
+
+fn cache_pcm_as_wav(
+    data_dir: &Path,
+    track: &str,
+    mut reader: Box<dyn std::io::Read + Send>,
+) -> Result<String, String> {
+    let dir = data_dir.join("pcm-cache");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create pcm cache: {e}"))?;
+    let safe: String = track
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let wav_path = dir.join(format!("{safe}.wav"));
+    if !wav_path.is_file() {
+        let mut pcm = Vec::new();
+        reader
+            .read_to_end(&mut pcm)
+            .map_err(|e| format!("read pcm stream: {e}"))?;
+        let data_len = u32::try_from(pcm.len()).unwrap_or(u32::MAX - 36);
+        let seq = PCM_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = dir.join(format!("{safe}.{seq}.wav.tmp"));
+        let mut file =
+            std::fs::File::create(&tmp_path).map_err(|e| format!("create wav cache: {e}"))?;
+        let channels: u16 = 2;
+        let bits: u16 = 16;
+        let byte_rate = SAMPLE_RATE * u32::from(channels) * u32::from(bits / 8);
+        let block_align = channels * (bits / 8);
+        file.write_all(b"RIFF").map_err(|e| e.to_string())?;
+        file.write_all(&(36u32.saturating_add(data_len)).to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(b"WAVEfmt ").map_err(|e| e.to_string())?;
+        file.write_all(&16u32.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(&1u16.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(&channels.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(&SAMPLE_RATE.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(&byte_rate.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(&block_align.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(&bits.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(b"data").map_err(|e| e.to_string())?;
+        file.write_all(&data_len.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(&pcm[..data_len as usize])
+            .map_err(|e| e.to_string())?;
+        file.flush().map_err(|e| e.to_string())?;
+        drop(file);
+        std::fs::rename(&tmp_path, &wav_path).map_err(|e| format!("commit wav cache: {e}"))?;
+    }
+    Ok(format!("file://{}", wav_path.display()))
 }
 
 fn setting_vm(setting: Setting) -> SourceSettingVm {

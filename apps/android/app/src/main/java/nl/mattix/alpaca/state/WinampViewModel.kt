@@ -508,6 +508,7 @@ class WinampViewModel
             }
             // restores what a previous session left: settings, queue, visuals, windows
             persistence.start()
+            PlaybackRoot.persistenceAttached = true
             PlaybackRoot.follow(state)
             skinOps.start()
             // modern skins turned on or off while the app runs; the first value is skipped,
@@ -726,6 +727,8 @@ class WinampViewModel
          * class names no backend host.
          */
         fun exit() {
+            // flush any pending playlist/current-track write before tearing down
+            persistence.flush()
             // the widget's mirror stops with the player
             PlaybackRoot.stopMirroring()
             facade.exit()

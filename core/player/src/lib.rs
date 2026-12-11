@@ -36,6 +36,7 @@ mod heard;
 mod http_range;
 pub mod output;
 mod playlist;
+pub mod rack;
 mod transport;
 
 pub use entry::{location_kind, Entry, LocationKind, AUDIO_TYPES, LIST_TYPES, SKIN_TYPES};
@@ -46,10 +47,10 @@ use std::sync::Arc;
 
 use rustfft::{Fft, FftPlanner};
 
-use alpaca_dsp::rack::Rack;
 use alpaca_sources::MusicSource;
 use decode::Stream;
 use output::{Output, Shared};
+use rack::Rack;
 
 /// The volume a player starts at, of 255.
 const FIRST_VOLUME: i32 = 200;

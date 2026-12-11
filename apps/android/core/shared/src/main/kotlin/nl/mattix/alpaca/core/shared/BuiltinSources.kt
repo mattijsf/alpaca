@@ -2,6 +2,7 @@
 package nl.mattix.alpaca.core.shared
 
 import java.io.Closeable
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 
 /** One built-in music source compiled into the shared Rust core. */
@@ -175,6 +176,7 @@ object BuiltinSources {
     }
 
     /** Opens the built-in source [id], keeping its credentials and settings in [dataDir]. */
+    @Throws(IOException::class)
     fun open(
         id: String,
         dataDir: String,
@@ -200,16 +202,13 @@ class BuiltinSource internal constructor(
         return h
     }
 
+    @Throws(IOException::class)
     fun account(): SourceAccount {
         val r = PackedReader(SourceAuthNative.account(raw()))
-        return when (r.int()) {
-            ACCT_NONE -> SourceAccount.None
-            ACCT_OUT -> SourceAccount.Out
-            ACCT_IN -> SourceAccount.In(r.text())
-            else -> SourceAccount.None
-        }
+        return decodeAccount(r)
     }
 
+    @Throws(IOException::class)
     fun signInFields(): List<SourceField> {
         val r = PackedReader(SourceAuthNative.signInFields(raw()))
         return r.list {
@@ -223,6 +222,7 @@ class BuiltinSource internal constructor(
         }
     }
 
+    @Throws(IOException::class)
     fun signInWith(values: List<Pair<String, String>>) {
         val w = PackedWriter().int(values.size)
         for ((k, v) in values) {
@@ -231,49 +231,32 @@ class BuiltinSource internal constructor(
         SourceAuthNative.signInWith(raw(), w.bytes())
     }
 
+    @Throws(IOException::class)
     fun signIn(
         cancellation: SignInCancellation,
         onStep: (SourceSignInStep) -> Unit,
     ) {
         SourceAuthNative.signIn(raw(), cancellation.raw()) { kind, text ->
-            val step =
-                when (kind) {
-                    STEP_OPEN -> SourceSignInStep.Open(text)
-                    else -> SourceSignInStep.Say(text)
-                }
-            onStep(step)
+            onStep(decodeStep(kind, text))
         }
     }
 
+    @Throws(IOException::class)
     fun signOut() {
         SourceAuthNative.signOut(raw())
     }
 
+    @Throws(IOException::class)
     fun settings(): List<SourceSetting> {
         val r = PackedReader(SourcesNative.settings(raw()))
         return r.list {
             val sid = text()
             val label = text()
-            val value =
-                when (r.int()) {
-                    VAL_TOGGLE -> {
-                        SourceSettingValue.Toggle(flag())
-                    }
-
-                    VAL_CHOICE -> {
-                        val chosen = text()
-                        val options = list { SourceOption(id = text(), label = text()) }
-                        SourceSettingValue.Choice(chosen, options)
-                    }
-
-                    else -> {
-                        SourceSettingValue.Text(text())
-                    }
-                }
-            SourceSetting(sid, label, value)
+            SourceSetting(sid, label, decodeSettingValue(this))
         }
     }
 
+    @Throws(IOException::class)
     fun set(
         settingId: String,
         value: String,
@@ -281,6 +264,7 @@ class BuiltinSource internal constructor(
         SourcesNative.set(raw(), settingId, value)
     }
 
+    @Throws(IOException::class)
     fun ask(
         question: SourceQuestion,
         page: Int = 0,
@@ -320,6 +304,7 @@ class BuiltinSource internal constructor(
         )
     }
 
+    @Throws(IOException::class)
     fun sound(
         trackId: String,
         fromMs: Int = 0,
@@ -332,6 +317,7 @@ class BuiltinSource internal constructor(
         return SourceStream(url = url, extension = extension, sought = sought, headers = pairs.toMap())
     }
 
+    @Throws(IOException::class)
     fun picture(id: String): ByteArray = SourcesNative.picture(raw(), id)
 
     override fun close() {
@@ -339,15 +325,17 @@ class BuiltinSource internal constructor(
         if (h != 0L) SourcesNative.close(h)
     }
 
-    private companion object {
+    internal companion object {
         const val ACCT_NONE = 0
         const val ACCT_OUT = 1
         const val ACCT_IN = 2
 
         const val VAL_TOGGLE = 0
         const val VAL_CHOICE = 1
+        const val VAL_TEXT = 2
 
         const val STEP_OPEN = 0
+        const val STEP_SAY = 1
 
         const val Q_TRACKS = 0
         const val Q_ALBUMS = 1
@@ -364,6 +352,46 @@ class BuiltinSource internal constructor(
         const val KIND_PLAYLIST = 2
         const val KIND_FOLDER = 3
         const val KIND_GENRE = 4
+        const val KIND_UNSAID = 5
+
+        fun decodeAccount(r: PackedReader): SourceAccount =
+            when (val tag = r.int()) {
+                ACCT_NONE -> SourceAccount.None
+                ACCT_OUT -> SourceAccount.Out
+                ACCT_IN -> SourceAccount.In(r.text())
+                else -> throw IOException("Unknown account tag: $tag")
+            }
+
+        fun decodeStep(
+            kind: Int,
+            text: String,
+        ): SourceSignInStep =
+            when (kind) {
+                STEP_OPEN -> SourceSignInStep.Open(text)
+                STEP_SAY -> SourceSignInStep.Say(text)
+                else -> throw IOException("Unknown sign-in step tag: $kind")
+            }
+
+        fun decodeSettingValue(r: PackedReader): SourceSettingValue =
+            when (val tag = r.int()) {
+                VAL_TOGGLE -> {
+                    SourceSettingValue.Toggle(r.flag())
+                }
+
+                VAL_CHOICE -> {
+                    val chosen = r.text()
+                    val options = r.list { SourceOption(id = text(), label = text()) }
+                    SourceSettingValue.Choice(chosen, options)
+                }
+
+                VAL_TEXT -> {
+                    SourceSettingValue.Text(r.text())
+                }
+
+                else -> {
+                    throw IOException("Unknown setting value tag: $tag")
+                }
+            }
 
         fun packQuestion(question: SourceQuestion): PackedWriter =
             when (question) {
@@ -385,7 +413,8 @@ class BuiltinSource internal constructor(
                 KIND_PLAYLIST -> SourceGroupKind.PLAYLIST
                 KIND_FOLDER -> SourceGroupKind.FOLDER
                 KIND_GENRE -> SourceGroupKind.GENRE
-                else -> SourceGroupKind.UNSAID
+                KIND_UNSAID -> SourceGroupKind.UNSAID
+                else -> throw IOException("Unknown group kind tag: $tag")
             }
     }
 }

@@ -209,6 +209,9 @@ impl Dialog {
     fn draw_buttons(&self, out: &mut Pen) {
         let p = self.palette;
         for (done, says) in [(true, self.done.as_str()), (false, "Cancel")] {
+            if !done && !self.cancel {
+                continue;
+            }
             let r = self.button_rect(done);
             let spot = if done { Spot::Done } else { Spot::Cancel };
             let over = self.over(spot) && !(done && self.busy);

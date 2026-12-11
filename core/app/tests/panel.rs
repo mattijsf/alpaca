@@ -548,7 +548,7 @@ fn a_plug_ins_layout_decides_its_rows() {
     let added = app.effect_pages().len() - 1;
     // a plug-in with a layout shows as it asks: a title over each group, the switch of a
     // group first in it, and what it switches dim until it is on
-    let shaped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dsp/tests/plugins/shaped.lua");
+    let shaped = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/plugins/shaped.lua");
     app.picked(Ask::Plugin, &[shaped.to_string_lossy().into_owned()]);
     let seen = |app: &App| -> Vec<(String, String, bool)> {
         let rows = &app.effect_pages()[added].rows;

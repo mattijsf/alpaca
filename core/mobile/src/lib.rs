@@ -13,6 +13,7 @@
 
 pub mod audio_out;
 pub mod eq_presets;
+pub mod file_info;
 mod library;
 pub mod milkdrop;
 pub mod skin_host;
@@ -577,6 +578,33 @@ impl AlpacaMobile {
         self.sources.handles()
     }
 
+    /// Inspects rich metadata, artwork slots, lyrics, technical specs, and edit capabilities
+    /// for `location` (local audio file, remote music source track, or radio stream).
+    ///
+    /// # Errors
+    /// Returns [`MobileError::Source`] if inspection fails.
+    pub fn inspect_file_info(&self, location: &str) -> Result<alpaca_tags::FileInfo, MobileError> {
+        file_info::inspect_location(location, &self.sources.handles()).map_err(MobileError::Source)
+    }
+
+    /// Fetches raw image bytes for artwork slot `art_id` of `location`.
+    pub fn file_info_artwork_bytes(&self, location: &str, art_id: &str) -> Option<Vec<u8>> {
+        file_info::artwork_bytes(location, art_id, &self.sources.handles()).ok()
+    }
+
+    /// Applies `edit` to `location` (local file or editable source track) and returns the
+    /// refreshed [`alpaca_tags::FileInfo`].
+    ///
+    /// # Errors
+    /// Returns [`MobileError::Source`] if editing is unsupported or saving fails.
+    pub fn save_file_info_edit(
+        &self,
+        location: &str,
+        edit: &alpaca_tags::TagEdit,
+    ) -> Result<alpaca_tags::FileInfo, MobileError> {
+        file_info::save_edit(location, edit, &self.sources.handles()).map_err(MobileError::Source)
+    }
+
     /// Syncs signed-in built-in music sources into the shared `music-index.db`.
     ///
     /// # Errors
@@ -914,7 +942,26 @@ mod tests {
                 .sources_vm()
                 .added
                 .iter()
-                .any(|s| s.id == alpaca_dev_synth::ID && s.signed_in));
+                .any(|s| s.id == alpaca_dev_synth::ID
+                    && s.account == crate::vm::SourceAccountVm::NoAccount));
+            // Signing out of an accountless source is a no-op and keeps it ready.
+            mobile
+                .dispatch(Action::SignOut {
+                    id: alpaca_dev_synth::ID.into(),
+                })
+                .expect("sign_out on accountless source");
+            assert!(mobile
+                .sources_vm()
+                .added
+                .iter()
+                .any(|s| s.id == alpaca_dev_synth::ID
+                    && s.account == crate::vm::SourceAccountVm::NoAccount));
+            // PCM tracks resolve to a cached local WAV file URL.
+            let stream = mobile
+                .resolve_stream("synth:sw-midnight-freeway")
+                .expect("pcm stream resolves");
+            assert!(stream.url.starts_with("file://"));
+            assert_eq!(stream.extension, "wav");
             assert!(mobile.sync_sources().expect("sync"));
             let albums = mobile.albums_page(0, 20);
             assert_eq!(albums.len(), 5);

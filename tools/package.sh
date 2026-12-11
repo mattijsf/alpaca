@@ -92,8 +92,12 @@ case "$target" in
     linux)
         name="$(uname -m)"
         feature_flag=""
+        rm -rf target/linux/tones
         if [ "$prod" = "1" ]; then
             feature_flag="--no-default-features"
+        elif [ -d "../alpaca-sources/contract/examples/tones" ]; then
+            mkdir -p target/linux
+            cp -R ../alpaca-sources/contract/examples/tones target/linux/tones
         fi
         tools/linux-run.sh sh "CARGO_TARGET_DIR=/target/whole cargo build --release --locked -p alpaca-desktop $feature_flag \
             && rm -rf /out/alpaca-linux && mkdir -p /out/alpaca-linux/lib \
@@ -101,6 +105,7 @@ case "$target" in
             && chmod +x /out/alpaca-linux/install.sh /out/alpaca-linux/uninstall.sh \
             && strip --strip-debug /out/alpaca-linux/alpaca \
             && cp -R /src/core/resources /out/alpaca-linux/resources \
+            && (if [ -d /out/tones ]; then mkdir -p /out/alpaca-linux/resources/sources && cp -R /out/tones /out/alpaca-linux/resources/sources/tones && rm -rf /out/tones; fi) \
             && cp /src/core/resources/icon.png /out/alpaca-linux/alpaca.png \
             && (cp /target/release/lib/libprojectM-4.so /out/alpaca-linux/lib/ 2>/dev/null || rmdir /out/alpaca-linux/lib) \
             && tar -C /out -czf /out/alpaca-linux.tar.gz alpaca-linux && rm -rf /out/alpaca-linux"

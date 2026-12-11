@@ -513,3 +513,64 @@ fn a_press_too_short_to_see_still_shows() {
     app.pointer_up(x, y);
     app.command(command::STOP);
 }
+
+#[test]
+fn double_clicking_the_main_title_bar_to_shade_and_unshade_keeps_docked_windows_attached() {
+    let dir = scratch("shade-keeps-docks");
+    let mut app = start("", &dir);
+    app.wear(&resources().join("skins/walkit-classic.wsz"));
+    app.step();
+
+    let rects = |app: &mut App| -> (Area, Area, Area) {
+        let frames = app.frames();
+        let main_id = app.main_window().expect("main window");
+        let main = frames.iter().find(|(id, _)| *id == main_id).unwrap().1;
+        let mut others: Vec<Area> = frames
+            .iter()
+            .filter(|(id, _)| *id != main_id)
+            .map(|(_, f)| *f)
+            .collect();
+        others.sort_by_key(|f| f.y);
+        assert_eq!(others.len(), 2, "expected EQ and Playlist: {frames:?}");
+        (main, others[0], others[1])
+    };
+
+    let (main0, eq0, pl0) = rects(&mut app);
+    assert_eq!(main0.h, 116);
+    assert_eq!(eq0.y, main0.y + main0.h);
+    assert_eq!(pl0.y, eq0.y + eq0.h);
+
+    // double-click main title bar to shade (exact desktop sequence: down -> double_click -> up)
+    let (tx, ty) = (main0.x + 40, main0.y + 7);
+    app.pointer_down(tx, ty, 1);
+    app.double_click(tx, ty, 1);
+    app.step();
+    app.pointer_up(tx, ty);
+    app.step();
+
+    let (main1, eq1, pl1) = rects(&mut app);
+    assert_eq!(main1.h, 14, "main window should be shaded");
+    assert_eq!(
+        eq1.y,
+        main1.y + main1.h,
+        "EQ must stay attached under shaded main"
+    );
+    assert_eq!(pl1.y, eq1.y + eq1.h, "Playlist must stay attached under EQ");
+
+    // double-click shaded main title bar to unshade: EQ and Playlist must shift down and stay attached
+    let (tx, ty) = (main1.x + 40, main1.y + 7);
+    app.pointer_down(tx, ty, 2);
+    app.double_click(tx, ty, 2);
+    app.step();
+    app.pointer_up(tx, ty);
+    app.step();
+
+    let (main2, eq2, pl2) = rects(&mut app);
+    assert_eq!(main2.h, 116, "main window should be unshaded");
+    assert_eq!(
+        eq2.y,
+        main2.y + main2.h,
+        "EQ must stay attached under unshaded main"
+    );
+    assert_eq!(pl2.y, eq2.y + eq2.h, "Playlist must stay attached under EQ");
+}

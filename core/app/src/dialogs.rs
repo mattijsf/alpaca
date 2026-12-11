@@ -91,10 +91,8 @@ pub(super) struct DialogWindow {
     /// letters, and the ones that have what is typed.
     names: Vec<String>,
     found: Vec<usize>,
-    /// For the skins: their files' names as the list shows them, and the skin that was
-    /// worn when the dialog opened, to go back to.
+    /// For the skins: their files' names as the list shows them.
     skins: Vec<String>,
-    before: Option<std::path::PathBuf>,
     /// For "Add Source…": the built-in sources and installed plugins listed.
     sources: Vec<SourceChoice>,
     /// For form-based sign-in: the source's id and the ordered field ids.
@@ -165,7 +163,9 @@ impl App {
             }
             Asked::Skin => {
                 let hint = "The arrows wear a skin as they go; type to find one";
-                Dialog::new("Skin browser", hint, "Wear", true, palette)
+                let mut dialog = Dialog::new("Skin browser", hint, "Done", true, palette);
+                dialog.cancel = false;
+                dialog
             }
             Asked::SkinMuseum => {
                 let hint = "Type to search, Return wears skin, Ctrl+R shuffles";
@@ -287,7 +287,6 @@ impl App {
             names,
             found: all,
             skins,
-            before: self.worn.clone(),
             sources,
             sign_in_source: String::new(),
             sign_in_fields: Vec::new(),
@@ -346,7 +345,6 @@ impl App {
             names: Vec::new(),
             found: Vec::new(),
             skins: Vec::new(),
-            before: None,
             sources: Vec::new(),
             sign_in_source: source_id.to_string(),
             sign_in_fields: field_ids,
@@ -394,7 +392,6 @@ impl App {
             names: Vec::new(),
             found: Vec::new(),
             skins: Vec::new(),
-            before: None,
             sources: Vec::new(),
             sign_in_source: String::new(),
             sign_in_fields: Vec::new(),
@@ -676,6 +673,7 @@ impl App {
     pub fn takes_text(&self, window: u32) -> bool {
         (window == DIALOG_WINDOW && self.dialog.is_some())
             || (window == super::LIBRARY_WINDOW && self.library_shown())
+            || self.info_takes_text(window)
     }
 
     /// The listener typed `text` in window `window`, or pasted it. False when the window
@@ -683,6 +681,9 @@ impl App {
     pub fn type_text(&mut self, window: u32, text: &str) -> bool {
         if !self.takes_text(window) {
             return false;
+        }
+        if window == super::INFO_WINDOW {
+            return self.info_type_text(text);
         }
         if window == super::LIBRARY_WINDOW {
             return self.library_typed(text);
@@ -706,6 +707,7 @@ impl App {
             }
         });
         dialogs
+            .or_else(|| self.info_selected_text())
             .or_else(|| self.library_selected())
             .unwrap_or_default()
     }
@@ -736,18 +738,9 @@ impl App {
                     .dialog
                     .as_ref()
                     .is_some_and(|w| w.asked == Asked::SignIn && w.dialog.busy);
-                // the skins go back to the one worn before they were looked through
-                let before = self
-                    .dialog
-                    .as_ref()
-                    .filter(|window| window.asked == Asked::Skin)
-                    .and_then(|window| window.before.clone());
                 self.close_dialog();
                 if was_signing {
                     self.cancel_sign_in();
-                }
-                if let Some(before) = before.filter(|before| Some(before) != self.worn.as_ref()) {
-                    self.wear(&before);
                 }
             }
             Outcome::Done => {
@@ -1089,6 +1082,14 @@ impl App {
             opacity: 100,
             passive: false,
         })
+    }
+
+    /// Translates the open dialog window by `(dx, dy)` points.
+    pub(super) fn move_dialog_by(&mut self, dx: i32, dy: i32) {
+        if let Some(window) = self.dialog.as_mut() {
+            window.at.0 += dx;
+            window.at.1 += dy;
+        }
     }
 
     // the mouse and the keys on the dialog; each says whether the dialog took it

@@ -6,10 +6,6 @@
 use alpaca_app::{MediaKey, NowPlaying};
 
 use super::Pressed;
-use crate::present::Handle;
-
-/// The controls belong to the app here, not to a window.
-pub(crate) fn media_window(_window: Handle) {}
 
 /// Takes the system's keys for a player. `pressed` is called for each, on whichever thread
 /// the system uses.

@@ -19,7 +19,6 @@ use zbus::object_server::SignalEmitter;
 use zbus::{connection, interface, Connection, ObjectPath, OwnedVariant, Variant};
 
 use super::Pressed;
-use crate::present::Handle;
 
 /// Where the player's object is on the bus, as MPRIS has it.
 const PATH: &str = "/org/mpris/MediaPlayer2";
@@ -262,9 +261,6 @@ thread_local! {
 pub(crate) fn take_media_keys(pressed: Pressed) {
     STATE.with_borrow_mut(|state| state.pressed = Some(pressed));
 }
-
-/// The app is on the bus as a whole here, not by a window.
-pub(crate) fn media_window(_window: Handle) {}
 
 /// Tells the bus the song that plays, or that none does. The app goes on the bus with the
 /// first song: a start with nothing to play connects to nothing.

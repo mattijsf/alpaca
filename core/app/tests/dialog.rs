@@ -159,21 +159,17 @@ fn the_skins_are_looked_through_and_worn_as_they_are_chosen() {
     assert!(app.dialog_shown());
     app.step();
     assert!(app.windows().iter().any(|view| view.id == DIALOG_WINDOW));
-    // Escape goes back to the one worn before
+    // Escape closes the browser and keeps the skin just worn
     app.key_in(DIALOG_WINDOW, "escape");
-    assert_eq!(app.skin_name(), "walkit-classic.wsz");
+    assert_eq!(app.skin_name(), "walkit-modern.wal");
     assert!(!app.dialog_shown());
 
     // found by a part of its name and taken with Return
     app.command(command::SKIN_BROWSER);
-    app.type_text(DIALOG_WINDOW, "MODERN");
-    assert_eq!(
-        app.skin_name(),
-        "walkit-classic.wsz",
-        "typing wears nothing"
-    );
+    app.type_text(DIALOG_WINDOW, "CLASSIC");
+    assert_eq!(app.skin_name(), "walkit-modern.wal", "typing wears nothing");
     app.key_in(DIALOG_WINDOW, "return");
-    assert_eq!(app.skin_name(), "walkit-modern.wal");
+    assert_eq!(app.skin_name(), "walkit-classic.wsz");
     assert!(!app.dialog_shown());
 }
 

@@ -9,7 +9,6 @@ members = [
     "core/audio",
     "core/browse",
     "core/dev-synth",
-    "core/dsp",
     "core/i18n",
     "core/library",
     "core/milkdrop-shader",
@@ -41,8 +40,8 @@ alpaca-app = { path = "core/app", default-features = false }
 alpaca-audio = { path = "core/audio" }
 alpaca-browse = { path = "core/browse" }
 alpaca-dev-synth = { path = "core/dev-synth" }
-alpaca-dsp = { path = "core/dsp" }
 alpaca-i18n = { path = "core/i18n" }
+rackkit = "1.0.1"
 alpaca-library = { path = "core/library" }
 alpaca-milkdrop-shader = { path = "core/milkdrop-shader" }
 alpaca-mobile = { path = "core/mobile", default-features = false }
@@ -52,13 +51,14 @@ alpaca-shelves = { path = "core/shelves" }
 alpaca-skin = { path = "core/skin" }
 # the contract with music sources, shared with the sources, by revision until it
 # is tagged
-alpaca-sources = { git = "https://github.com/mattijsf/alpaca-sources", rev = "ee6dac2612f8adbedf58db5b1d21ce4980357259" }
+alpaca-sources = { git = "https://github.com/mattijsf/alpaca-sources", rev = "0a33e8d0c55173179d1857d28aa50cfc06204032" }
 # the music sources built into the player: the one build file that names them
-alpaca-sources-builtin = { git = "https://github.com/mattijsf/alpaca-sources", rev = "ee6dac2612f8adbedf58db5b1d21ce4980357259", features = ["subsonic", "jellyfin", "plex"] }
+alpaca-sources-builtin = { git = "https://github.com/mattijsf/alpaca-sources", rev = "0a33e8d0c55173179d1857d28aa50cfc06204032", features = ["subsonic", "jellyfin", "plex"] }
 alpaca-tags = { path = "core/tags" }
 alpaca-ui = { path = "core/ui" }
 # the containers and codecs the player plays and the tags are read from
 symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "aac", "isomp4", "alac", "flac", "ogg", "vorbis", "wav", "pcm", "aiff"] }
+lofty = "0.26"
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -113,3 +113,11 @@ codegen-units = 1
 # it as the skin's failure and goes on
 panic = "unwind"
 debug = "line-tables-only"
+
+# the tests: release without LTO and debug info, so debug assertions stay off (tools/gate.sh);
+# with them, each test binary kept a large debug object file and target/ grew to 40 GB
+[profile.test-release]
+inherits = "release"
+lto = false
+codegen-units = 16
+debug = false

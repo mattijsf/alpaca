@@ -352,7 +352,7 @@ fn the_buttons_the_wheel_and_the_corner_do_their_work() {
     assert_eq!(browser.size(), (w + 100, h + 50));
     assert_eq!(browser.drag(&mut fonts, 10, 10, 1.0), Outcome::Resized);
     let least = browser.size();
-    assert!(least.0 >= 600 && least.1 >= 380, "{least:?}");
+    assert!(least.0 >= 560 && least.1 >= 340, "{least:?}");
     assert_eq!(browser.drag(&mut fonts, 0, 0, 1.0), Outcome::Nothing);
     browser.release(0, 0, false);
 
@@ -380,7 +380,7 @@ fn the_buttons_the_wheel_and_the_corner_do_their_work() {
     let albums = browser.rect(Pane::Albums);
     assert_eq!((albums.width, albums.height), (0, 0));
     let one = row_at(&browser, Pane::Artists, 1);
-    let far = (one.0 + 300, one.1);
+    let far = (one.0 + with.width / 2, one.1);
     assert_eq!(
         browser.spot(far.0, far.1),
         Some(Spot::In(Pane::Artists, Hit::Row(1)))

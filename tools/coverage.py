@@ -37,8 +37,8 @@ def measure():
     with tempfile.TemporaryDirectory() as folder:
         out = pathlib.Path(folder) / "coverage.json"
         subprocess.run(
-            ["cargo", "llvm-cov", "nextest", "--workspace", "--release", "--json",
-             "--summary-only", "--output-path", str(out)],
+            ["cargo", "llvm-cov", "nextest", "--workspace", "--cargo-profile", "test-release",
+             "--json", "--summary-only", "--output-path", str(out)],
             cwd=ROOT, check=True,
         )
         files = json.loads(out.read_text())["data"][0]["files"]

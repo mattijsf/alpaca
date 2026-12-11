@@ -13,7 +13,7 @@ default = ["http"]
 http = ["dep:ureq"]
 
 [dependencies]
-alpaca-dsp = { workspace = true }
+rackkit = { workspace = true }
 alpaca-sources = { workspace = true }
 alpaca-tags = { workspace = true }
 # decoding, the ring between the decoder and the output, and the visualizer's spectrum

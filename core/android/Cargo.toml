@@ -11,8 +11,13 @@ rust-version.workspace = true
 name = "alpaca_android"
 crate-type = ["cdylib"]
 
+[features]
+default = ["dev-music"]
+dev-music = ["dep:alpaca-dev-synth"]
+
 [dependencies]
 alpaca-browse = { workspace = true }
+alpaca-dev-synth = { workspace = true, optional = true }
 alpaca-library = { workspace = true }
 alpaca-shelves = { workspace = true }
 alpaca-sources = { workspace = true }

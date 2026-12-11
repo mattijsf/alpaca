@@ -33,7 +33,7 @@ use crate::Rect;
 
 /// The size a browser starts with, and the least it can be dragged to.
 const FIRST: (i32, i32) = (940, 620);
-const LEAST: (i32, i32) = (640, 400);
+const LEAST: (i32, i32) = (560, 340);
 /// The strip along the top, which the window is dragged by and the field stands in.
 const TOP: i32 = 46;
 /// The strip along the bottom of what it shows, with the buttons.

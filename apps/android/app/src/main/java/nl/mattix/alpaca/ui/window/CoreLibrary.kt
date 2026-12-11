@@ -74,7 +74,7 @@ fun CoreLibrary(
     }
 
     val addedSources = BuiltinSourceRegistry.added
-    val sourceKey = addedSources.map { Triple(it.descriptor.id, it.accountName, it.looksSignedIn(app)) }
+    val sourceKey = addedSources.map { Triple(it.descriptor.id, it.account, it.looksSignedIn(app)) }
     LaunchedEffect(sourceKey) {
         val wantedIds = addedSources.map { it.descriptor.id }.toSet()
         runCatching {

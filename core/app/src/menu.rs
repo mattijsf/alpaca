@@ -240,6 +240,13 @@ impl App {
                     true,
                 );
                 m.separator();
+                let picked_any = self.library_picked_location().is_some();
+                m.keyed(
+                    command::LIBRARY_INFO,
+                    self.tr(Key::MenuViewFileInfoDots),
+                    "",
+                    picked_any,
+                );
                 let file = self.library_picked_file().is_some();
                 m.keyed(
                     command::LIBRARY_REVEAL,

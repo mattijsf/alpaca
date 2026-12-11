@@ -72,7 +72,7 @@ pub struct SkinCursor {
 impl App {
     /// Whether one of the windows the app draws itself is at `x`, `y` on the viewport.
     fn own_at(&self, x: i32, y: i32) -> bool {
-        self.dialog_at(x, y) || self.panel_at(x, y) || self.library_at(x, y)
+        self.dialog_at(x, y) || self.info_at(x, y) || self.panel_at(x, y) || self.library_at(x, y)
     }
 
     /// The cursor for the mouse at `x`, `y` on the viewport, in layout pixels. Over a name
@@ -143,7 +143,11 @@ impl App {
     /// press.
     pub fn pointer_down(&mut self, x: i32, y: i32, touch: i32) {
         self.let_go();
-        if self.dialog_down(x, y) || self.panel_down(x, y) || self.library_down(x, y) {
+        if self.dialog_down(x, y)
+            || self.info_down(x, y)
+            || self.panel_down(x, y)
+            || self.library_down(x, y)
+        {
             return;
         }
         if let Some(skin) = self.skin.as_mut() {
@@ -167,6 +171,12 @@ impl App {
     pub fn hover(&mut self, x: i32, y: i32) {
         self.hovered = self.point(x, y);
         if self.dialog_hover(x, y) {
+            self.info_leave();
+            self.panel_leave();
+            self.library_leave();
+            return;
+        }
+        if self.info_hover(x, y) {
             self.panel_leave();
             self.library_leave();
             return;
@@ -197,6 +207,7 @@ impl App {
     /// The mouse left the skin's windows.
     pub fn pointer_leave(&mut self) {
         self.panel_leave();
+        self.info_leave();
         self.dialog_leave();
         self.library_leave();
         if let Some(skin) = self.skin.as_mut() {
@@ -206,7 +217,11 @@ impl App {
 
     /// The mouse moved to `x`, `y` while down.
     pub fn pointer_move(&mut self, x: i32, y: i32) {
-        if self.dialog_move(x, y) || self.panel_move(x, y) || self.library_move(x, y) {
+        if self.dialog_move(x, y)
+            || self.info_move(x, y)
+            || self.panel_move(x, y)
+            || self.library_move(x, y)
+        {
             return;
         }
         // after the mouse let go there is nothing to drag, also while the skin does not know yet
@@ -222,7 +237,11 @@ impl App {
     /// told when it has shown long enough: at the next [`App::step`] after that moment, which
     /// [`App::next_due_ms`] counts down to.
     pub fn pointer_up(&mut self, x: i32, y: i32) {
-        if self.dialog_up(x, y) || self.panel_up(x, y) || self.library_up(x, y) {
+        if self.dialog_up(x, y)
+            || self.info_up(x, y)
+            || self.panel_up(x, y)
+            || self.library_up(x, y)
+        {
             return;
         }
         // a window dragged is kept where a screen shows it once the skin has the release
@@ -243,7 +262,14 @@ impl App {
         if self.panel_pressed.is_some() || self.own_at(x, y) {
             return;
         }
+        // finish the drag/capture started by the preceding pointer_down BEFORE double_tap
+        // switches layouts (e.g. shading or unshading Main), otherwise the later pointer_up
+        // would replay the stale drag group and pull docked windows back to their old y
+        self.pressed_at = None;
+        self.release = None;
+        self.unsettled = true;
         if let Some(skin) = self.skin.as_mut() {
+            skin.runtime.pointer_up(x, y);
             skin.runtime.double_tap(x, y, touch);
         }
     }

@@ -129,6 +129,8 @@ pub struct Dialog {
     pub placeholder: String,
     /// What the button that takes the answer says.
     pub done: String,
+    /// Whether the dialog also shows a Cancel button beside [`Dialog::done`].
+    pub cancel: bool,
     /// The field of a plain or list dialog.
     pub field: Field,
     /// Status or error line shown under the inputs of a form dialog; empty for none.
@@ -162,6 +164,7 @@ impl Dialog {
             hint: hint.to_string(),
             placeholder: String::new(),
             done: done.to_string(),
+            cancel: true,
             field: Field::default(),
             status: String::new(),
             busy: false,
@@ -197,6 +200,7 @@ impl Dialog {
             hint: hint.to_string(),
             placeholder: String::new(),
             done: done.to_string(),
+            cancel: true,
             field: Field::default(),
             status: String::new(),
             busy: false,
@@ -352,7 +356,7 @@ impl Dialog {
         if inside(self.button_rect(true), x, y) {
             return Some(Spot::Done);
         }
-        if inside(self.button_rect(false), x, y) {
+        if self.cancel && inside(self.button_rect(false), x, y) {
             return Some(Spot::Cancel);
         }
         let list = Dialog::list_rect();

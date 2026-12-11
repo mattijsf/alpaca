@@ -204,6 +204,7 @@ impl App {
             self.panels_moved = true;
             self.panels_stale = true;
             self.dialog_moved = true;
+            self.info_moved = true;
         }
     }
 
@@ -447,6 +448,7 @@ impl App {
             });
         }
         views.extend(self.library_view());
+        views.extend(self.info_view());
         views.extend(self.dialog_view());
         if let Some(tip) = &self.tip {
             views.push(View {
@@ -468,6 +470,17 @@ impl App {
             });
         }
         views
+    }
+
+    /// Translates any open panel windows whose ids appear in `ids` by `(dx, dy)` points.
+    pub(super) fn move_panels_by(&mut self, ids: &[u32], dx: i32, dy: i32) {
+        for panel in &mut self.panels {
+            if ids.contains(&panel.which.id()) {
+                panel.at.0 += dx;
+                panel.at.1 += dy;
+            }
+        }
+        self.move_info_by(ids, dx, dy);
     }
 
     /// The window the keys go to after `from` when the listener goes through the app's
@@ -652,7 +665,8 @@ impl App {
         for panel in &mut self.panels {
             panel.focused = Some(panel.which) == which;
         }
-        which.is_some()
+        self.info_focus(window);
+        which.is_some() || window == super::INFO_WINDOW
     }
 
     /// A key pressed in window `window`. In a panel Escape closes it, and Tab, the arrows,

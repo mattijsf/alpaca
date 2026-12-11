@@ -20,14 +20,15 @@ if [ "$(uname)" = Darwin ]; then
     cargo clippy --release -p alpaca-app --features portable-output -- -D warnings
 fi
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --quiet
-# in release: with debug assertions the engine's own check stops two window tests (PLAN.md)
+# in the test-release profile (Cargo.toml): with debug assertions the engine's own check stops
+# two window tests (PLAN.md)
 if cargo nextest --version >/dev/null 2>&1; then
-    cargo nextest run --workspace --release --no-tests=pass
+    cargo nextest run --workspace --cargo-profile test-release --no-tests=pass
     # the examples in the docs, which nextest leaves to cargo
-    cargo test --workspace --release --doc --quiet
+    cargo test --workspace --profile test-release --doc --quiet
 else
     echo "gate: cargo-nextest is not installed: the tests run with cargo test"
-    cargo test --workspace --release
+    cargo test --workspace --profile test-release
 fi
 
 # each crate depends only on what tools/layers.txt lets it, and the crates meant for every

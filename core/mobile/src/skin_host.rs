@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Cross-platform `walkit` Winamp skin + `alpaca-player` + `alpaca-dsp` host for mobile shells.
+//! Cross-platform `walkit` Winamp skin + `alpaca-player` + `rackkit` host for mobile shells.
 //!
 //! Runs `alpaca_skin::Skin` and `alpaca_player::Player` (including the 10-band EQ, 75-band FFT
-//! spectrum, waveform, VU meters, and 11 bundled Lua DSP effects in `alpaca_dsp::rack::Rack`)
+//! spectrum, waveform, VU meters, and 11 bundled Lua DSP effects in `alpaca_player::rack::Rack`)
 //! on a dedicated single-thread worker so `AlpacaSkinSession` remains `Send + Sync` with zero
 //! `unsafe` code.
 
@@ -16,11 +16,11 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use alpaca_dsp::lua::{Kind as ParamKind, Widget as UiWidget};
 use alpaca_player::{Entry, Player, Status as PlayerStatus, EQ_PRESETS, REQUEST_OPEN_FILES};
 use alpaca_skin::fonts::Fonts;
 use alpaca_skin::Skin;
 use alpaca_sources::MusicSource;
+use rackkit::lua::{Kind as ParamKind, Widget as UiWidget};
 use serde::{Deserialize, Serialize};
 use walkit::classic::vis::VisMode;
 use walkit::files::MemoryFiles;
@@ -687,7 +687,7 @@ enum Cmd {
     PlaylistEntries(Sender<Vec<PlaylistEntryVm>>),
 }
 
-/// Thread-safe handle to the background `walkit` skin + `alpaca-player` + `alpaca-dsp` worker.
+/// Thread-safe handle to the background `walkit` skin + `alpaca-player` + `rackkit` worker.
 pub struct SkinHost {
     tx: Sender<Cmd>,
 }
@@ -1146,26 +1146,42 @@ fn save_remembered(data_dir: &Path, map: &RememberedMap) {
     }
 }
 
-fn convert_ui_node(w: &UiWidget) -> RackUiNodeVm {
-    match w {
-        UiWidget::Control { param, label, help } => RackUiNodeVm::Control {
-            param: *param,
-            label: label.clone(),
-            help: help.clone(),
-        },
-        UiWidget::Label(text) => RackUiNodeVm::Label { text: text.clone() },
-        UiWidget::Group {
-            name,
-            items,
-            enabled_by,
-            help,
-        } => RackUiNodeVm::Group {
-            name: name.clone(),
-            items: items.iter().map(convert_ui_node).collect(),
-            enabled_by: *enabled_by,
-            help: help.clone(),
-        },
+fn convert_ui_nodes(widgets: &[UiWidget], out: &mut Vec<RackUiNodeVm>) {
+    for w in widgets {
+        match w {
+            UiWidget::Control { param, label, help } | UiWidget::Fader { param, label, help } => {
+                out.push(RackUiNodeVm::Control {
+                    param: *param,
+                    label: label.clone(),
+                    help: help.clone(),
+                });
+            }
+            UiWidget::Label(text) => out.push(RackUiNodeVm::Label { text: text.clone() }),
+            UiWidget::Row { items, .. } => convert_ui_nodes(items, out),
+            UiWidget::Group {
+                name,
+                items,
+                enabled_by,
+                help,
+                ..
+            } => {
+                let mut children = Vec::new();
+                convert_ui_nodes(items, &mut children);
+                out.push(RackUiNodeVm::Group {
+                    name: name.clone(),
+                    items: children,
+                    enabled_by: *enabled_by,
+                    help: help.clone(),
+                });
+            }
+        }
     }
+}
+
+fn convert_ui_list(widgets: &[UiWidget]) -> Vec<RackUiNodeVm> {
+    let mut out = Vec::new();
+    convert_ui_nodes(widgets, &mut out);
+    out
 }
 
 fn build_rack_vm(data_dir: &Path, player: &Player) -> Vec<RackEffectVm> {
@@ -1226,7 +1242,7 @@ fn build_rack_vm(data_dir: &Path, player: &Player) -> Vec<RackEffectVm> {
                         .collect(),
                 })
                 .collect();
-            let ui = eff.plugin.ui.iter().map(convert_ui_node).collect();
+            let ui = convert_ui_list(&eff.plugin.ui);
             RackEffectVm {
                 index,
                 id: eff.plugin.info.id.clone(),

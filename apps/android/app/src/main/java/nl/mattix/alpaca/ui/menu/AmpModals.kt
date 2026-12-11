@@ -64,13 +64,15 @@ fun AmpModals(
     skin: nl.mattix.alpaca.skin.Skin? = null,
     /** Called after the listener took the offer to add a modern skin; see [WinampState.modernOffer]. */
     onModernOfferTaken: () -> Unit = {},
+    /** Called when media read permission is granted from inside a dialog (e.g. Track Info). */
+    onMediaAccessGranted: () -> Unit = {},
 ) {
     AlpacaMobileTheme(darkTheme = isSystemInDarkTheme()) {
         s.activeMenu?.let { menu ->
             // clear only the menu this popup showed: another may have been put up in its place
             AmpContextMenu(menu, anchorBounds(menu.anchor), modifier) { if (s.activeMenu === menu) s.activeMenu = null }
         }
-        AmpInfoDialogs(s)
+        AmpInfoDialogs(s, onMediaAccessGranted = onMediaAccessGranted)
         // a permission prompt raised from the player (the clutter bar's A) and a backend's notice
         // are drawn here
         AmpPromptHost(s)
@@ -95,12 +97,38 @@ fun AmpModals(
 
 /** The pickers, sheets and boxes that each show one thing of [s] and clear it when closed. */
 @Composable
-private fun AmpInfoDialogs(s: WinampState) {
+private fun AmpInfoDialogs(
+    s: WinampState,
+    onMediaAccessGranted: () -> Unit = {},
+) {
     s.presetPicker?.let { picker ->
         PresetPickerDialog(picker) { if (s.presetPicker === picker) s.presetPicker = null }
     }
     s.trackInfo?.let { info ->
-        TrackInfoDialog(info) { if (s.trackInfo === info) s.trackInfo = null }
+        TrackInfoDialog(
+            info = info,
+            onMediaAccessGranted = onMediaAccessGranted,
+            onSaved = { updated ->
+                val loc = info.location
+                if (!loc.isNullOrBlank()) {
+                    val newTitle = updated.tag("title").ifBlank { null }
+                    val newArtist = updated.tag("artist").ifBlank { null }
+                    if (newTitle != null || newArtist != null) {
+                        s.playlist =
+                            s.playlist.map { track ->
+                                if (track.uri == loc) {
+                                    track.copy(
+                                        title = newTitle ?: track.title,
+                                        artist = newArtist ?: track.artist,
+                                    )
+                                } else {
+                                    track
+                                }
+                            }
+                    }
+                }
+            },
+        ) { if (s.trackInfo === info) s.trackInfo = null }
     }
     s.choiceSheet?.let { sheet ->
         ChoiceSheetDialog(sheet) { if (s.choiceSheet === sheet) s.choiceSheet = null }

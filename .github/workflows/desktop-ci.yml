@@ -32,7 +32,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev libx11-xcb-dev libxcb1-dev
       # no test opens the audio device or a window, so the same tests run everywhere
-      - run: cargo test --release --workspace --exclude alpaca-desktop
+      - run: cargo test --profile test-release --workspace --exclude alpaca-desktop
       # verify production builds (--no-default-features) compile on Windows and Linux too
       - run: cargo check --release --no-default-features -p alpaca-app -p alpaca-desktop -p alpaca-mobile -p alpaca-mobile-ffi
 

@@ -1,81 +1,186 @@
--- Karaoke: the lead vocal removed by cancelling what both channels share.
+-- Karaoke: spectral center-vocal remover with protected bass/air and NLMS echo cleanup.
 --
--- A lead vocal is mixed in the center, so it is the part of the signal the two
--- channels have in common. Subtracting one from the other removes the singer,
--- and the kick and the bass with it, so the mid is lowpassed and mixed back
--- in. The sides go back in antiphase, which keeps the image of what was panned
--- wide.
---
--- Every number that shapes the sound is a control, including the cutoff.
--- Everything feeding the cutoff is a parameter, so the engine computes it once
--- per control tick.
+-- Splits stereo into three phase-aligned Linkwitz-Riley (LR4) bands:
+--   * Bass below `low` and air/treble above `high` stay untouched in full stereo,
+--     delayed by one FFT frame (`2048` samples) to stay sample-aligned with the vocal band.
+--   * The vocal band runs through per-bin STFT center extraction (`g.spectral` in `"side"`
+--     mode), subtracting only the coherent center phasor shared by L and R in each narrow
+--     frequency bin. Panned instruments and single-channel signals stay on their original
+--     side with no cross-channel bleed and minimal pumping.
+--   * `echo` drives an adaptive NLMS canceller (`g.nlms`) against the extracted center
+--     vocal to clean up phase-skewed bleed and early reflections, plus gentle tail
+--     suppression for stereo vocal reverb.
+--   * `balance` trims the L/R null point (and restores it on output) for off-center vocals.
 
 plugin {
-  id      = "nl.mattix.andamp.karaoke",
-  name    = "Karaoke",
-  version = "1.0.0",
-  author  = "Alpaca",
-  about   = "Cancels what both channels share, where a lead vocal sits.",
+  id = "nl.mattix.andamp.karaoke",
+  name = "Karaoke",
+  version = "3.0.0",
+  author = "rackkit",
+  about = "Spectral vocal remover (2048-pt STFT + adaptive NLMS echo cleanup) with bass and air protection.",
 }
 
 local level = param.number {
   id = "level", name = "Level", min = 0, max = 1, default = 1,
-  help = "How much of the cancellation is used. 0 hands back the original audio untouched.",
+  unit = "pc", display = { scale = 100, zero = "OFF" }, smoothMs = 20,
+  help = "Overall vocal removal amount. OFF bypasses the FFT path with zero latency.",
 }
 
-local filter = param.number {
-  id = "filter", name = "Filter", min = 0, max = 1, default = 0.35,
-  help = "Cutoff of the mono low end that is kept, 60 Hz to 500 Hz.",
+local focus = param.number {
+  id = "focus", name = "Center Focus", min = 0, max = 1, default = 0.15,
+  unit = "pc", display = { scale = 100, zero = "WIDE" }, smoothMs = 25,
+  help = "Per-bin stereo selectivity. Lower values remove wider/buried center vocals; higher values spare lightly panned instruments.",
 }
 
-local band = param.number {
-  id = "band", name = "Band", min = 0, max = 1, default = 0.5,
-  help = "Rolloff of that kept low end, 24 dB/oct at 0 to 12 dB/oct at 1.",
+local echo = param.number {
+  id = "echo", name = "Echo Clean", min = 0, max = 1, default = 0,
+  unit = "pc", display = { scale = 100, zero = "OFF" }, smoothMs = 25,
+  help = "Uses adaptive NLMS cancellation and vocal-keyed tail suppression against the extracted center voice to clean up phase-skewed bleed and vocal echo.",
 }
 
-local width = param.number {
-  id = "width", name = "Width", min = 0, max = 1, default = 0,
-  help = "Mixes the untouched stereo back over the result, which is a floor on how much voice goes.",
+local balance = param.number {
+  id = "balance", name = "Center Pan", min = -6, max = 6, default = 0,
+  unit = "db", decimals = 1, smoothMs = 25,
+  help = "Shifts the cancellation null point left (positive) or right (negative) for slightly off-center vocals.",
 }
 
--- 60 Hz to 500 Hz, logarithmic: the middle of the slider is at 173 Hz, and the
--- default of 0.35 at 126 Hz.
-local KEEP_MIN_HZ = 60
-local KEEP_OCTAVES = 3.0588937   -- log2(500 / 60)
+local low = param.number {
+  id = "low", name = "Keep Bass", min = 60, max = 400, default = 180,
+  unit = "hz", taper = "log", decimals = 0, smoothMs = 30,
+  help = "Low-end crossover below which kick and bass stay untouched in full stereo.",
+}
+
+local high = param.number {
+  id = "high", name = "Keep Air", min = 2000, max = 12000, default = 5200,
+  unit = "hz", taper = "log", decimals = 0, smoothMs = 30,
+  help = "High-end crossover above which cymbals, hi-hats, and shimmer stay untouched in full stereo.",
+}
+
+ui {
+  slider(level),
+  group("Vocal Targeting", {
+    slider(focus),
+    slider(echo),
+    slider(balance),
+  }),
+  group("Protected Bands", {
+    slider(low),
+    slider(high),
+  }),
+}
+
+presets {
+  {
+    name = "Balanced (Default)",
+    values = { level = 1, focus = 0.15, echo = 0, balance = 0, low = 180, high = 5200 },
+  },
+  {
+    name = "Preserve Instruments",
+    values = { level = 1, focus = 0.55, echo = 0, balance = 0, low = 220, high = 4200 },
+  },
+  {
+    name = "Heavy Reverb / Echo",
+    values = { level = 1, focus = 0.05, echo = 0.75, balance = 0, low = 150, high = 6200 },
+  },
+  {
+    name = "Deep Center Cut",
+    values = { level = 1, focus = 0, echo = 0.35, balance = 0, low = 130, high = 7500 },
+  },
+}
+
 local BUTTERWORTH_Q = 0.70710677
 local MAX_CUTOFF_FRACTION = 0.45
+local FFT_SIZE = 2048
+local NLMS_TAPS = 48
 local CEILING = 1.5
-local MAX_DRY = 0.5
+local MAX_TAIL_DUCK = 0.78
+
+--- 4th-order Linkwitz-Riley split whose sum equals a 2nd-order allpass at `freq`.
+local function splitLR4(g, x, freq)
+  local lp1 = g.biquad { input = x, kind = "lowpass", freq = freq, q = BUTTERWORTH_Q }
+  local lp2 = g.biquad { input = lp1, kind = "lowpass", freq = freq, q = BUTTERWORTH_Q }
+  local hp1 = g.biquad { input = x, kind = "highpass", freq = freq, q = BUTTERWORTH_Q }
+  local hp2 = g.biquad { input = hp1, kind = "highpass", freq = freq, q = BUTTERWORTH_Q }
+  return lp2, hp2
+end
+
+--- Phase-aligned 3-band LR4 split: returns (bass, vocalBand, air).
+-- Passing `bass` through a matching allpass at `freqHi` keeps all three bands in phase.
+local function split3(g, x, freqLo, freqHi)
+  local bassRaw, midHi = splitLR4(g, x, freqLo)
+  local vocal, air = splitLR4(g, midHi, freqHi)
+  local bass = g.biquad { input = bassRaw, kind = "allpass", freq = freqHi, q = BUTTERWORTH_Q }
+  return bass, vocal, air
+end
 
 function build(g, ctx)
-  -- one channel has no middle to take out: it goes through as it is
+  -- one channel has no stereo center to separate: pass through unchanged
   if ctx.channels < 2 then
     return { [0] = g.mul(g.input(0), 1) }
   end
+
   local left, right = g.input(0), g.input(1)
-  local mid = g.mul(g.add(left, right), 0.5)
-  local side = g.mul(g.sub(left, right), 0.5)
 
-  local cutoff =
-    g.min(
-      g.mul(KEEP_MIN_HZ, g.math { input = g.mul(filter, KEEP_OCTAVES), fn = "exp2" }),
-      ctx.sampleRate * MAX_CUTOFF_FRACTION
-    )
+  local maxHz = ctx.sampleRate * MAX_CUTOFF_FRACTION
+  local freqHi = g.min(high, maxHz)
+  local freqLo = g.min(low, g.mul(freqHi, 0.25))
 
-  -- one section is 12 dB/oct and the two cascaded are 24; crossfading their
-  -- outputs sweeps the slope continuously
-  local twelve = g.biquad { input = mid, kind = "lowpass", freq = cutoff, q = BUTTERWORTH_Q }
-  local twentyFour = g.biquad { input = twelve, kind = "lowpass", freq = cutoff, q = BUTTERWORTH_Q }
-  local bass = g.crossfade(twentyFour, twelve, band)
+  -- complementary pre/post balance trim shifts the null point without shifting
+  -- the stereo image of kept bands or panned instruments
+  local halfBalDb = g.mul(balance, 0.5)
+  local negHalfBalDb = g.mul(balance, -0.5)
+  local lAdj = g.gain { input = left, db = negHalfBalDb }
+  local rAdj = g.gain { input = right, db = halfBalDb }
 
-  local stereoBack = g.mul(width, MAX_DRY)
-  local wet = { g.add(side, bass), g.sub(bass, side) }
+  local lBass, lVoc, lAir = split3(g, lAdj, freqLo, freqHi)
+  local rBass, rVoc, rAir = split3(g, rAdj, freqLo, freqHi)
 
+  -- time-align untouched bass + air to the exact FFT_SIZE latency of g.spectral
+  local lKept = g.delay { input = g.add(lBass, lAir), time = FFT_SIZE, maxTime = FFT_SIZE, interp = "none" }
+  local rKept = g.delay { input = g.add(rBass, rAir), time = FFT_SIZE, maxTime = FFT_SIZE, interp = "none" }
+
+  -- surgical per-bin STFT center removal on the vocal band
+  local lSpec = g.spectral {
+    input = lVoc, ref = rVoc, amount = level, focus = focus, mode = "side", size = FFT_SIZE,
+  }
+  local rSpec = g.spectral {
+    input = rVoc, ref = lVoc, amount = level, focus = focus, mode = "side", size = FFT_SIZE,
+  }
+
+  -- isolate the removed center voice for free by subtracting the spectral output from
+  -- the latency-matched vocal band, then drive optional NLMS + reverb-tail cleanup
+  local lVocDelayed = g.delay { input = lVoc, time = FFT_SIZE, maxTime = FFT_SIZE, interp = "none" }
+  local vocalRef = g.sub(lVocDelayed, lSpec)
+
+  local nlmsRate = g.mul(echo, 0.35)
+  local lNlms = g.nlms { input = lSpec, ref = vocalRef, rate = nlmsRate, taps = NLMS_TAPS, leak = 0.001 }
+  local rNlms = g.nlms { input = rSpec, ref = vocalRef, rate = nlmsRate, taps = NLMS_TAPS, leak = 0.001 }
+
+  local vocalEnv = g.envelope { input = vocalRef, attack = 45, release = 360, kind = "rms" }
+  local tailRatio = g.div(vocalEnv, g.add(vocalEnv, 0.015))
+  local tailDuckGain = g.mul(g.mul(tailRatio, echo), g.mul(level, MAX_TAIL_DUCK))
+  local tailScale = g.sub(1, tailDuckGain)
+
+  local echoMix = g.clip { input = g.mul(echo, 20), min = 0, max = 1 }
+  local lVocOut = g.crossfade(lSpec, g.mul(lNlms, tailScale), echoMix)
+  local rVocOut = g.crossfade(rSpec, g.mul(rNlms, tailScale), echoMix)
+
+  local wet = {
+    g.gain { input = g.add(lKept, lVocOut), db = halfBalDb },
+    g.gain { input = g.add(rKept, rVocOut), db = negHalfBalDb },
+  }
+
+  -- at OFF (level = 0) bypass the FFT and delay path completely; above 0.05 stay
+  -- inside the latency-matched path so level blends cleanly without comb-filtering
+  local engagedGain = g.clip { input = g.mul(level, 20), min = 0, max = 1 }
   local out = {}
   for ch = 0, ctx.channels - 1 do
     local dry = (ch % 2 == 0) and left or right
-    local widened = g.crossfade(wet[(ch % 2) + 1], dry, stereoBack)
-    out[ch] = g.clip { input = g.crossfade(dry, widened, level), min = -CEILING, max = CEILING }
+    out[ch] = g.clip {
+      input = g.crossfade(dry, wet[(ch % 2) + 1], engagedGain),
+      min = -CEILING,
+      max = CEILING,
+    }
   end
   return out
 end

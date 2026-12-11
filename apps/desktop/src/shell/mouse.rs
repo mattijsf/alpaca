@@ -5,13 +5,13 @@
 
 use std::time::Instant;
 
-use alpaca_app::Cursor;
+use alpaca_app::{App, Area, Cursor};
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::WindowId;
 
-use super::Shell;
+use super::{DragState, Shell};
 use crate::present;
 
 impl Shell {
@@ -72,13 +72,15 @@ impl Shell {
         })
     }
 
-    /// Shows the cursor the app names for the mouse's place.
+    /// Shows the cursor the app names for the mouse's place, using the already-resolved
+    /// [`Shell::mouse`] so every motion event does not perform a second X11 pointer query.
     pub(super) fn show_cursor(&mut self, event_loop: &ActiveEventLoop, window: WindowId) {
-        let (x, y) = self.layout_mouse();
         let shown = self.ids.get(&window).and_then(|id| self.shown.get(id));
         let (Some(app), Some(shown)) = (self.app.as_mut(), shown) else {
             return;
         };
+        app.set_pointer_point(self.mouse.0, self.mouse.1);
+        let (x, y) = app.layout_point(self.mouse.0, self.mouse.1);
         let cursor = app.guarded(Cursor::Arrow, |app| app.cursor_at(x, y));
         let under = self.vis.under_mouse().unwrap_or(&shown.window);
         self.cursors.show(event_loop, app, under, cursor);
@@ -93,13 +95,23 @@ impl Shell {
     ) {
         let (x, y) = self.layout_mouse();
         let (add, range) = (self.held.control_key(), self.held.shift_key());
-        let Some(app) = self.app.as_mut() else {
-            return;
-        };
+        let mut released_window = None;
         match (button, state) {
             (MouseButton::Left, ElementState::Pressed) => {
+                if let Some(app) = self.app.as_mut() {
+                    let screens = present::screens(event_loop);
+                    if screens != app.screens() {
+                        app.set_screens(&screens);
+                    }
+                }
                 self.touch += 1;
                 self.pressed = true;
+                self.split_out.clear();
+                self.drag = self
+                    .ids
+                    .get(&window)
+                    .copied()
+                    .map_or(DragState::Idle, DragState::Pending);
                 let touch = self.touch;
                 let (within, reach) = present::double_click();
                 let double = self.last_press.is_some_and(|(when, (px, py))| {
@@ -110,26 +122,154 @@ impl Shell {
                 } else {
                     Some((Instant::now(), (x, y)))
                 };
-                app.guarded((), |app| {
-                    app.set_modifiers(add, range);
-                    app.pointer_down(x, y, touch);
-                    if double {
-                        app.double_click(x, y, touch);
-                    }
-                });
+                if let Some(app) = self.app.as_mut() {
+                    app.guarded((), |app| {
+                        app.set_modifiers(add, range);
+                        app.pointer_down(x, y, touch);
+                        if double {
+                            app.double_click(x, y, touch);
+                        }
+                    });
+                }
+                if double {
+                    // double_click already ended the press/drag; unlock clustering immediately
+                    // so a shaded/unshaded window stays merged with its docked neighbors
+                    self.pressed = false;
+                    self.drag = DragState::Idle;
+                    self.split_out.clear();
+                    self.stale = true;
+                }
             }
             (MouseButton::Left, ElementState::Released) if self.pressed => {
                 self.pressed = false;
-                app.guarded((), |app| app.pointer_up(x, y));
+                released_window = match self.drag {
+                    DragState::Window(group) => Some(group),
+                    _ => None,
+                };
+                if self.drag.is_active() || !self.split_out.is_empty() {
+                    self.drag = DragState::Idle;
+                    self.split_out.clear();
+                    self.stale = true;
+                }
+                if let Some(app) = self.app.as_mut() {
+                    app.guarded((), |app| app.pointer_up(x, y));
+                }
             }
             (MouseButton::Right, ElementState::Pressed) => {
                 self.touch += 1;
                 let touch = self.touch;
-                app.guarded((), |app| app.right_click(x, y, touch));
+                if let Some(app) = self.app.as_mut() {
+                    app.guarded((), |app| app.right_click(x, y, touch));
+                }
             }
             _ => return,
         }
         self.pump(event_loop, false);
+        if released_window.is_some() && present::x11() {
+            self.reconcile_clamped(event_loop);
+        }
+        if let Some(group) = released_window {
+            self.restore_drag_focus(group);
+        }
         self.show_cursor(event_loop, window);
+    }
+
+    /// Classifies a `DragState::Pending` press once `pointer_move` + `App::step` ran:
+    /// transitions to `Widget` or live-snapping `Window` (splitting a detached subset out of
+    /// its docked cluster so the stationary host never moves or shakes).
+    fn classify_pending_drag(&mut self, group: u32, before: &[(u32, Area)], changed: bool) {
+        if before.is_empty() {
+            self.drag = DragState::Widget;
+            return;
+        }
+        let Some(app) = self.app.as_ref() else {
+            return;
+        };
+        let after: Vec<(u32, Area)> = app.windows().iter().map(|v| (v.id, v.frame)).collect();
+        let mut uniform: Option<(i32, i32)> = None;
+        let mut all_same = true;
+        let mut moved = Vec::new();
+        for &(id, old) in before {
+            let Some(&(_, now)) = after.iter().find(|(aid, _)| *aid == id) else {
+                self.drag = DragState::Widget;
+                return;
+            };
+            if (now.w, now.h) != (old.w, old.h) {
+                self.drag = DragState::Widget;
+                return;
+            }
+            let d = (now.x - old.x, now.y - old.y);
+            if d != (0, 0) {
+                moved.push(id);
+            }
+            if let Some(prev) = uniform {
+                if prev != d {
+                    all_same = false;
+                }
+            } else {
+                uniform = Some(d);
+            }
+        }
+        if moved.is_empty() {
+            if changed {
+                self.drag = DragState::Widget;
+            }
+            return;
+        }
+        if !all_same || moved.len() < before.len() {
+            self.split_out = moved;
+        }
+        self.drag = DragState::Window(group);
+    }
+
+    /// Handles a `CursorMoved` event on `window` (belonging to group `id`), driving live
+    /// magnetic snapping across all platforms.
+    pub(super) fn cursor_moved(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        window: WindowId,
+        id: u32,
+        position: PhysicalPosition<f64>,
+    ) {
+        let mouse = self.mouse_at(window, position);
+        let pressed = self.pressed;
+        let pending = matches!(self.drag, DragState::Pending(group) if pressed && group == id);
+        let before: Vec<(u32, Area)> = if pending {
+            self.members
+                .iter()
+                .filter(|(_, (g, _))| *g == id)
+                .map(|(&mid, &(_, frame))| (mid, frame))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let Some(app) = self.app.as_mut() else {
+            return;
+        };
+        app.set_pointer_point(mouse.0, mouse.1);
+        let (x, y) = app.layout_point(mouse.0, mouse.1);
+        if pressed {
+            app.guarded((), |app| app.pointer_move(x, y));
+        } else {
+            app.guarded((), |app| app.hover(x, y));
+        }
+        if pending {
+            let changed = app.guarded(0, App::step);
+            if changed != 0 {
+                self.stale = true;
+            }
+            self.classify_pending_drag(id, &before, changed != 0);
+        }
+        self.pump(event_loop, false);
+        self.show_cursor(event_loop, window);
+    }
+
+    /// Processes the latest coalesced pointer-motion event.
+    pub(super) fn flush_pending(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some((window, id, position)) = self.pending_cursor.take() {
+            if self.ids.get(&window) == Some(&id) {
+                self.cursor_moved(event_loop, window, id, position);
+            }
+        }
     }
 }
