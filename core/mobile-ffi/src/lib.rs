@@ -249,6 +249,112 @@ impl AlpacaMobileSession {
             guard.cancel_source_sign_in();
         }
     }
+
+    /// Inspects rich metadata, lyrics, artwork slots, technical specs, and edit capabilities
+    /// for `location` (local file, music source track, or radio URL) as JSON (`FileInfo`).
+    ///
+    /// # Errors
+    /// Returns [`FfiError`] if inspection or JSON serialization fails.
+    pub fn inspect_file_info_json(&self, location: &str) -> Result<String, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        let info = guard.inspect_file_info(location)?;
+        to_json(&info)
+    }
+
+    /// Fetches raw image bytes for artwork slot `art_id` of `location`.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::LockPoisoned`] if the session mutex is poisoned.
+    pub fn file_info_artwork_bytes(
+        &self,
+        location: &str,
+        art_id: &str,
+    ) -> Result<Option<Vec<u8>>, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        Ok(guard.file_info_artwork_bytes(location, art_id))
+    }
+
+    /// Applies a JSON-encoded `TagEdit` to `location` and returns the refreshed `FileInfo` JSON.
+    ///
+    /// # Errors
+    /// Returns [`FfiError`] if deserialization, writing, or serialization fails.
+    pub fn save_file_info_edit_json(
+        &self,
+        location: &str,
+        edit_json: &str,
+    ) -> Result<String, FfiError> {
+        let edit = serde_json::from_str(edit_json).map_err(|e| FfiError::Serialization {
+            detail: e.to_string(),
+        })?;
+        let guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        let refreshed = guard.save_file_info_edit(location, &edit)?;
+        to_json(&refreshed)
+    }
+
+    /// Guesses tags from a local file's filename/folders as a JSON object (`Map<String, String>`).
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Serialization`] if serialization fails.
+    pub fn guess_tags_from_filename_json(&self, location: &str) -> Result<String, FfiError> {
+        to_json(&alpaca_mobile::file_info::guess_filename_tags(location))
+    }
+
+    /// Returns all supported audio tag formats and their capabilities as JSON (`Vec<FormatInfo>`).
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Serialization`] if serialization fails.
+    pub fn supported_tag_formats_json(&self) -> Result<String, FfiError> {
+        to_json(&alpaca_mobile::file_info::supported_formats())
+    }
+}
+
+/// Inspects a local audio file at `path` directly without requiring an open session.
+///
+/// # Errors
+/// Returns [`FfiError`] if inspection or JSON serialization fails.
+#[uniffi::export]
+pub fn inspect_local_file_json(path: &str) -> Result<String, FfiError> {
+    let info = alpaca_mobile::file_info::inspect_location(path, &[])
+        .map_err(|detail| FfiError::Source { detail })?;
+    to_json(&info)
+}
+
+/// Fetches raw image bytes for artwork slot `art_id` of a local file at `path`.
+#[uniffi::export]
+pub fn local_file_artwork_bytes(path: &str, art_id: &str) -> Option<Vec<u8>> {
+    alpaca_mobile::file_info::artwork_bytes(path, art_id, &[]).ok()
+}
+
+/// Applies a JSON-encoded `TagEdit` to a local audio file at `path` and returns refreshed JSON.
+///
+/// # Errors
+/// Returns [`FfiError`] if deserialization, writing, or serialization fails.
+#[uniffi::export]
+pub fn save_local_file_edit_json(path: &str, edit_json: &str) -> Result<String, FfiError> {
+    let edit = serde_json::from_str(edit_json).map_err(|e| FfiError::Serialization {
+        detail: e.to_string(),
+    })?;
+    let refreshed = alpaca_mobile::file_info::save_edit(path, &edit, &[])
+        .map_err(|detail| FfiError::Source { detail })?;
+    to_json(&refreshed)
+}
+
+/// Guesses tags from a local file's filename/folders as JSON.
+///
+/// # Errors
+/// Returns [`FfiError::Serialization`] if serialization fails.
+#[uniffi::export]
+pub fn guess_local_filename_tags_json(path: &str) -> Result<String, FfiError> {
+    to_json(&alpaca_mobile::file_info::guess_filename_tags(path))
+}
+
+/// Returns all audio formats supported by `alpaca-tags` as JSON.
+///
+/// # Errors
+/// Returns [`FfiError::Serialization`] if serialization fails.
+#[uniffi::export]
+pub fn supported_local_tag_formats_json() -> Result<String, FfiError> {
+    to_json(&alpaca_mobile::file_info::supported_formats())
 }
 
 /// One rendered skin window returned by [`AlpacaSkinSession::step`].
@@ -1123,5 +1229,83 @@ mod tests {
             effects.as_slice(),
             [Effect::PlayTracks { from: 0, .. }]
         ));
+    }
+
+    #[test]
+    fn file_info_local_roundtrip_over_ffi() {
+        let dir = alpaca_scratch::folder("mobile-ffi-file-info");
+        let wav = dir.join("03 - Boards - Skyliner.wav");
+        // Write a tiny valid 16-bit mono PCM WAV (44100 Hz, 100 samples)
+        let num_samples: u32 = 100;
+        let data_size = num_samples * 2;
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&(36 + data_size).to_le_bytes());
+        bytes.extend_from_slice(b"WAVEfmt ");
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&44_100u32.to_le_bytes());
+        bytes.extend_from_slice(&88_200u32.to_le_bytes());
+        bytes.extend_from_slice(&2u16.to_le_bytes());
+        bytes.extend_from_slice(&16u16.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&data_size.to_le_bytes());
+        bytes.resize(bytes.len() + data_size as usize, 0);
+        std::fs::write(&wav, bytes).expect("write wav");
+
+        let path_str = wav.to_str().expect("utf8 path");
+        let guessed: serde_json::Value =
+            serde_json::from_str(&guess_local_filename_tags_json(path_str).expect("guess json"))
+                .expect("decode guess json");
+        assert_eq!(guessed["track"], "3");
+        assert_eq!(guessed["artist"], "Boards");
+        assert_eq!(guessed["title"], "Skyliner");
+
+        let formats: serde_json::Value =
+            serde_json::from_str(&supported_local_tag_formats_json().expect("formats json"))
+                .expect("decode formats json");
+        assert!(formats.as_array().expect("formats array").len() >= 10);
+
+        let inspected: serde_json::Value =
+            serde_json::from_str(&inspect_local_file_json(path_str).expect("inspect"))
+                .expect("decode FileInfo");
+        assert!(!inspected["capabilities"]["editable_fields"]
+            .as_array()
+            .expect("editable_fields array")
+            .is_empty());
+
+        let png: Vec<u8> = vec![
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00,
+            0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x08,
+            0xD7, 0x63, 0xF8, 0xCF, 0xC0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D,
+            0xB0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        ];
+        let edit_json = serde_json::json!({
+            "fields": {
+                "title": "Skyliner",
+                "artist": "Boards"
+            },
+            "lyrics": "[00:01.00]Hello mobile",
+            "artwork_ops": [{
+                "op": "add",
+                "role": "front_cover",
+                "mime": "image/png",
+                "description": "Front",
+                "bytes": png
+            }]
+        })
+        .to_string();
+        let saved_json = save_local_file_edit_json(path_str, &edit_json).expect("save edit");
+        let saved: serde_json::Value = serde_json::from_str(&saved_json).expect("decode saved");
+        assert_eq!(saved["tags"]["title"], "Skyliner");
+        assert_eq!(saved["lyrics"]["synced"].as_array().map(Vec::len), Some(1));
+        let artworks = saved["artworks"].as_array().expect("artworks array");
+        assert_eq!(artworks.len(), 1);
+
+        let art_id = artworks[0]["id"].as_str().expect("art id");
+        let art_bytes = local_file_artwork_bytes(path_str, art_id).expect("art");
+        assert_eq!(art_bytes, png);
     }
 }

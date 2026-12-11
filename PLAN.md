@@ -981,6 +981,23 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-10, shipped a cross-platform File Info Viewer & Editor across desktop (macOS, Windows,
+  Linux) and mobile (Android, iOS) plus `alpaca-sources` v1.3 rich track detail/artwork/editing:
+  extended `alpaca-sources` (`contract`, `wire`, `plugin`, `program`, and built-in Subsonic,
+  Jellyfin, and Plex sources) with `track_detail`, multi-slot `artwork`, and `update_track`
+  (tags, ratings, favorites, synced/plain lyrics, technical specs, ReplayGain); built a pluggable
+  `TagRegistry` + `LoftyBackend` + `SymphoniaBackend` + sidecar `.lrc`/folder-art engine in
+  `core/tags` covering 13+ audio formats (MP3, FLAC, MP4/M4A/ALAC/AAC, Ogg Vorbis/Opus/Speex,
+  WAV, AIFF, WavPack, APE, Musepack, ADTS, Matroska/WebM) with WAV RIFF INFO + ID3v2 syncing and
+  trailing-metadata fallback; built an adaptive compact desktop `InfoWindow` (`INFO_WINDOW`) in
+  `core/ui` + `core/app` (Tags view/edit with `+ Add field` & Guess from Filename, multi-slot
+  Artwork gallery with add/replace/retype/remove/export, synced/plain Lyrics viewer & editor,
+  Technical specs/ReplayGain/tag formats/location/raw tags, source rating/favorite bar, Prev/Next
+  navigation, Library row inspection, and live playlist refresh on save) visually checked across
+  all tabs and sparse files via `--dump`; and wired the shared mobile `AlpacaFileInfoDialog` over
+  `core/mobile` + `core/mobile-ffi` (UniFFI) into `mobile/shared-ui`, Android (`TrackInfoDialog`),
+  and iOS (`AlpacaIosHost` / `IosCoreBridge`).
+
 - 2026-12-10, unified `main` with `origin/main` (`#311`–`#368`), docked-cluster desktop parity
   (macOS/Windows/Linux), and the DSP migration from `core/dsp` to `rackkit` (with new
   `pitch_shifter.lua`, `tremolo.lua`, and `vinyl.lua` plug-ins, updated `karaoke.lua` and

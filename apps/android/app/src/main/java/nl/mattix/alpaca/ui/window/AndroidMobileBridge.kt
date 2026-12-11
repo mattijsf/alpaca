@@ -15,6 +15,8 @@ import nl.mattix.alpaca.mobile.AlbumRowVm
 import nl.mattix.alpaca.mobile.ArtistRowVm
 import nl.mattix.alpaca.mobile.CoverLoader
 import nl.mattix.alpaca.mobile.DispatchSnapshot
+import nl.mattix.alpaca.mobile.FileInfoJson
+import nl.mattix.alpaca.mobile.FileInfoVm
 import nl.mattix.alpaca.mobile.GroupRowVm
 import nl.mattix.alpaca.mobile.LibraryVm
 import nl.mattix.alpaca.mobile.MobileAction
@@ -89,6 +91,32 @@ class AndroidMobileBridge(
     override fun cancelSourceSignIn() {
         session.cancelSourceSignIn()
     }
+
+    override fun inspectFileInfo(location: String): FileInfoVm? =
+        runCatching {
+            FileInfoJson.decodeFromString(FileInfoVm.serializer(), session.inspectFileInfoJson(location))
+        }.getOrNull()
+
+    override fun fileInfoArtworkBytes(
+        location: String,
+        artId: String,
+    ): ByteArray? = runCatching { session.fileInfoArtworkBytes(location, artId) }.getOrNull()
+
+    override fun saveFileInfoEdit(
+        location: String,
+        editJson: String,
+    ): Result<FileInfoVm> =
+        runCatching {
+            FileInfoJson.decodeFromString(
+                FileInfoVm.serializer(),
+                session.saveFileInfoEditJson(location, editJson),
+            )
+        }
+
+    override fun guessFilenameTags(location: String): Map<String, String> =
+        runCatching {
+            FileInfoJson.decodeFromString<Map<String, String>>(session.guessTagsFromFilenameJson(location))
+        }.getOrDefault(emptyMap())
 
     override fun close() {
         session.close()

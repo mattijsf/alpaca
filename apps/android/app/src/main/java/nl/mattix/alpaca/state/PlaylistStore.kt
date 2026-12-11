@@ -118,10 +118,11 @@ class PlaylistStore(
         val held = resolver.persistedUriPermissions
         if (held.size <= room) return
         // a folder's grant covers the tracks underneath it; see GrantScope
+        val readWrite = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         held
             .filterNot { GrantScope.isNeeded(it.uri.toString(), uris) }
             .forEach { held ->
-                runCatching { resolver.releasePersistableUriPermission(held.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                runCatching { resolver.releasePersistableUriPermission(held.uri, readWrite) }
                     .onFailure { Log.i(TAG, "Could not release ${held.uri}", it) }
             }
     }
@@ -135,8 +136,11 @@ class PlaylistStore(
      */
     fun remember(uri: Uri) {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) return
-        runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            .onFailure { Log.i(TAG, "No lasting permission for $uri; it plays this session only", it) }
+        val readWrite = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { resolver.takePersistableUriPermission(uri, readWrite) }
+            .recoverCatching {
+                resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }.onFailure { Log.i(TAG, "No lasting permission for $uri; it plays this session only", it) }
     }
 
     companion object {

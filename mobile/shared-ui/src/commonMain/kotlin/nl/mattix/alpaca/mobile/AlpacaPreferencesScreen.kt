@@ -332,9 +332,15 @@ fun AlpacaPreferencesScreen(
                                     )
                                 }
                                 sources.added.forEach { src ->
+                                    val summary =
+                                        when (val acct = src.account) {
+                                            SourceAccountVm.NoAccount -> s.sourceSettings
+                                            SourceAccountVm.SignedOut -> s.sourceSignIn
+                                            is SourceAccountVm.SignedIn -> acct.name.ifBlank { s.sourceSignedIn }
+                                        }
                                     AlpacaPrefsNavRow(
                                         title = src.name,
-                                        summary = src.accountName ?: if (src.signedIn) s.sourceSignedIn else s.sourceSignIn,
+                                        summary = summary,
                                         tag = "prefs.source.${src.id}",
                                         selected = false,
                                         onClick = { route = PrefsRoute.SourceDetail(src.id) },
@@ -747,8 +753,7 @@ fun AlpacaPreferencesScreen(
                             if (src != null) {
                                 val matchingFlow = authFlow.takeIf { it.sourceId == src.id }
                                 BuiltinSourceSettingsContent(
-                                    signedIn = src.signedIn,
-                                    accountName = src.accountName,
+                                    account = src.account,
                                     fields = src.signInFields,
                                     settings = src.settings,
                                     busy = matchingFlow?.busy == true,

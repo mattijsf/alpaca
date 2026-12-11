@@ -276,8 +276,25 @@ impl App {
                     self.request(Request::Reveal(file));
                 }
             }
+            command::LIBRARY_INFO => {
+                if let Some(loc) = self.library_picked_location() {
+                    self.show_file_info_for_location(&loc);
+                }
+            }
             _ => {}
         }
+    }
+
+    /// Location string (local file path or `source:<id>/<track>`) of the picked track row.
+    pub(crate) fn library_picked_location(&self) -> Option<String> {
+        let (window, index) = (self.library.window.as_ref()?, self.library.index.as_ref()?);
+        let row = match window.menu_at {
+            Some((Pane::Tracks, row)) => row,
+            Some(_) => return None,
+            None => window.browser.list(Pane::Tracks).chosen()?,
+        };
+        let track = window.tracks(index, row, 1).pop()?;
+        Some(track.location)
     }
 
     /// The file of the track the library's menu is about; `None` with no such track, and

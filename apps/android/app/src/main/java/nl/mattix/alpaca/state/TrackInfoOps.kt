@@ -75,6 +75,7 @@ class TrackInfoOps(
                     words.get(R.string.info_sample_rate) to
                         (state.liveSampleRateKhz(track) ?: track.sampleRateKhz)?.let { "$it kHz" },
                 ),
+            location = track.uri,
         )
     }
 
@@ -102,6 +103,7 @@ class TrackInfoOps(
                     words.get(R.string.info_sample_rate) to
                         (state.liveSampleRateKhz(track) ?: track.sampleRateKhz)?.let { "$it kHz" },
                 ),
+            location = track.uri,
         )
 
     private companion object {

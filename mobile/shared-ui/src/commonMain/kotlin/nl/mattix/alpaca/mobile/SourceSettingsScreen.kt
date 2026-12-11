@@ -65,8 +65,7 @@ fun localSourceSettingsStrings(): SourceSettingsStrings {
  */
 @Composable
 fun BuiltinSourceSettingsContent(
-    signedIn: Boolean,
-    accountName: String?,
+    account: SourceAccountVm,
     fields: List<SignInFieldVm>,
     settings: List<SourceSettingVm>,
     busy: Boolean,
@@ -82,32 +81,40 @@ fun BuiltinSourceSettingsContent(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        AlpacaPrefsSection(strings.accountSection)
+        when (account) {
+            SourceAccountVm.NoAccount -> Unit
 
-        if (signedIn) {
-            SignedInBlock(
-                accountName = accountName,
-                busy = busy,
-                strings = strings,
-                onSignOut = onSignOut,
-            )
-        } else if (fields.isNotEmpty()) {
-            FormSignInBlock(
-                fields = fields,
-                busy = busy,
-                error = error,
-                strings = strings,
-                onSubmit = onFormSignIn,
-            )
-        } else {
-            FlowSignInBlock(
-                busy = busy,
-                statusNote = statusNote,
-                error = error,
-                strings = strings,
-                onStart = onFlowSignInStart,
-                onCancel = onFlowSignInCancel,
-            )
+            is SourceAccountVm.SignedIn -> {
+                AlpacaPrefsSection(strings.accountSection)
+                SignedInBlock(
+                    accountName = account.name,
+                    busy = busy,
+                    strings = strings,
+                    onSignOut = onSignOut,
+                )
+            }
+
+            SourceAccountVm.SignedOut -> {
+                AlpacaPrefsSection(strings.accountSection)
+                if (fields.isNotEmpty()) {
+                    FormSignInBlock(
+                        fields = fields,
+                        busy = busy,
+                        error = error,
+                        strings = strings,
+                        onSubmit = onFormSignIn,
+                    )
+                } else {
+                    FlowSignInBlock(
+                        busy = busy,
+                        statusNote = statusNote,
+                        error = error,
+                        strings = strings,
+                        onStart = onFlowSignInStart,
+                        onCancel = onFlowSignInCancel,
+                    )
+                }
+            }
         }
 
         if (settings.isNotEmpty()) {

@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 mod cover;
+mod detail;
 mod songs;
 mod synth;
 
@@ -19,7 +20,10 @@ use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use alpaca_sources::{Account, Answer, Group, Kind, MusicSource, Question, Setting, Value};
+use alpaca_sources::{
+    Account, Answer, ArtworkData, Group, Kind, MusicSource, Question, Setting, TrackDetail,
+    TrackEdit, Value,
+};
 
 use crate::songs::{cover_for, find_song, CoverTheme, ALBUMS, SONGS};
 use crate::synth::SynthStream;
@@ -113,7 +117,10 @@ impl MusicSource for DevSynthSource {
                 ..Answer::default()
             },
             Question::Track(id) => Answer {
-                tracks: find_song(id).into_iter().map(|s| s.to_track()).collect(),
+                tracks: find_song(id)
+                    .into_iter()
+                    .map(|s| detail::apply_track_overrides(s.to_track()))
+                    .collect(),
                 ..Answer::default()
             },
             Question::Search(query) => search_catalog(query),
@@ -151,11 +158,26 @@ impl MusicSource for DevSynthSource {
         self.stereo_fx.store(on, Ordering::Relaxed);
         Ok(())
     }
+
+    fn track_detail(&self, track: &str) -> Result<TrackDetail, String> {
+        detail::build_detail(track, |theme| self.cover_png(theme).len() as u64)
+    }
+
+    fn artwork(&self, track: &str, art_id: &str) -> Result<ArtworkData, String> {
+        detail::fetch_artwork(track, art_id, |theme| self.cover_png(theme))
+    }
+
+    fn update_track(&self, track: &str, edit: &TrackEdit) -> Result<TrackDetail, String> {
+        detail::apply_edit(track, edit, |theme| self.cover_png(theme).len() as u64)
+    }
 }
 
 fn tracks_for_group(group: &str) -> Vec<alpaca_sources::Track> {
     if group.is_empty() {
-        return SONGS.iter().map(|s| s.to_track()).collect();
+        return SONGS
+            .iter()
+            .map(|s| detail::apply_track_overrides(s.to_track()))
+            .collect();
     }
     SONGS
         .iter()
@@ -166,7 +188,7 @@ fn tracks_for_group(group: &str) -> Vec<alpaca_sources::Track> {
                 || group.strip_prefix("artist:").is_some_and(|a| s.artist == a)
                 || group.strip_prefix("genre:").is_some_and(|g| s.genre == g)
         })
-        .map(|s| s.to_track())
+        .map(|s| detail::apply_track_overrides(s.to_track()))
         .collect()
 }
 
@@ -360,5 +382,49 @@ mod tests {
         src.set(SETTING_STEREO_FX, "false").expect("disable fx");
         let after = src.settings().expect("settings");
         assert_eq!(after[0].value, Value::Toggle(false));
+    }
+
+    #[test]
+    fn track_detail_multi_slot_artwork_and_live_edits() {
+        let src = DevSynthSource::new();
+        let detail = src
+            .track_detail("sw-midnight-freeway")
+            .expect("detail for dev synth track");
+        assert_eq!(detail.artworks.len(), 2);
+        assert!(detail.lyrics.is_some());
+        assert!(detail.capabilities.can_edit_lyrics);
+        assert!(detail.capabilities.can_rate);
+        assert!(detail.capabilities.can_favorite);
+
+        let front = src
+            .artwork("sw-midnight-freeway", &detail.artworks[0].id)
+            .expect("front art");
+        let back = src
+            .artwork("sw-midnight-freeway", &detail.artworks[1].id)
+            .expect("back art");
+        assert_eq!(&front.bytes[..4], b"\x89PNG");
+        assert_eq!(&back.bytes[..4], b"\x89PNG");
+        assert_ne!(front.bytes, back.bytes);
+
+        let mut fields = std::collections::BTreeMap::new();
+        fields.insert("comment".into(), Some("Edited in dev test".into()));
+        let edit = TrackEdit {
+            fields,
+            lyrics: Some(Some("[00:01.00]Custom synth verse".into())),
+            rating: Some(100),
+            favorite: Some(true),
+        };
+        let updated = src
+            .update_track("sw-midnight-freeway", &edit)
+            .expect("update track");
+        assert_eq!(
+            updated.tags.get("comment").map(String::as_str),
+            Some("Edited in dev test")
+        );
+        assert_eq!(updated.stats.rating, 100);
+        assert_eq!(updated.stats.favorite, Some(true));
+        let lyrics = updated.lyrics.expect("updated lyrics");
+        assert_eq!(lyrics.synced.len(), 1);
+        assert_eq!(lyrics.synced[0].text, "Custom synth verse");
     }
 }

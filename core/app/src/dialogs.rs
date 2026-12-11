@@ -673,6 +673,7 @@ impl App {
     pub fn takes_text(&self, window: u32) -> bool {
         (window == DIALOG_WINDOW && self.dialog.is_some())
             || (window == super::LIBRARY_WINDOW && self.library_shown())
+            || self.info_takes_text(window)
     }
 
     /// The listener typed `text` in window `window`, or pasted it. False when the window
@@ -680,6 +681,9 @@ impl App {
     pub fn type_text(&mut self, window: u32, text: &str) -> bool {
         if !self.takes_text(window) {
             return false;
+        }
+        if window == super::INFO_WINDOW {
+            return self.info_type_text(text);
         }
         if window == super::LIBRARY_WINDOW {
             return self.library_typed(text);
@@ -703,6 +707,7 @@ impl App {
             }
         });
         dialogs
+            .or_else(|| self.info_selected_text())
             .or_else(|| self.library_selected())
             .unwrap_or_default()
     }

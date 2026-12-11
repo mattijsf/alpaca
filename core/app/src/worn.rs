@@ -545,6 +545,7 @@ impl App {
         self.follow_accounts();
         flags |= self.step_panels();
         flags |= self.step_library();
+        flags |= self.step_info();
         flags |= self.step_dialog();
         flags |= self.step_tip();
         // after a drag, or when the screens changed: the windows are kept in view, stepped
@@ -647,7 +648,7 @@ impl App {
                 let any = !player.entries().is_empty();
                 drop(player);
                 if any {
-                    self.request(Request::Info(row));
+                    self.show_file_info(row);
                 }
             }
             ("VIS_MENU", _) => self.request(popup(Menu::Visualization)),

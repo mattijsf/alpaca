@@ -65,7 +65,44 @@ interface MobileCoreBridge {
 
     /** Opens an external `https://` or `http://` sign-in URL in the OS browser. */
     fun openExternalUrl(url: String) {}
+
+    /** Inspects rich metadata, artwork slots, lyrics, technical specs, and edit capabilities. */
+    fun inspectFileInfo(location: String): FileInfoVm? = null
+
+    /** Fetches raw artwork image bytes for slot [artId] of [location]. */
+    fun fileInfoArtworkBytes(
+        location: String,
+        artId: String,
+    ): ByteArray? = null
+
+    /** Applies a JSON-encoded `TagEdit` to [location] and returns the refreshed [FileInfoVm]. */
+    fun saveFileInfoEdit(
+        location: String,
+        editJson: String,
+    ): Result<FileInfoVm> = Result.failure(UnsupportedOperationException("Editing unavailable"))
+
+    /** Guesses tags from a local file's filename/folders. */
+    fun guessFilenameTags(location: String): Map<String, String> = emptyMap()
 }
+
+/** Wraps a [MobileCoreBridge] as a [FileInfoActions] controller for [AlpacaFileInfoDialog]. */
+fun MobileCoreBridge.asFileInfoActions(): FileInfoActions =
+    object : FileInfoActions {
+        override fun inspect(location: String): FileInfoVm? = inspectFileInfo(location)
+
+        override fun artworkBytes(
+            location: String,
+            artId: String,
+        ): ByteArray? = fileInfoArtworkBytes(location, artId)
+
+        override fun saveEdit(
+            location: String,
+            editJson: String,
+        ): Result<FileInfoVm> = saveFileInfoEdit(location, editJson)
+
+        override fun guessFilenameTags(location: String): Map<String, String> =
+            this@asFileInfoActions.guessFilenameTags(location)
+    }
 
 /**
  * Platform cover loader (local `MediaStore` / `MPMediaLibrary` + remote source cover fallback).

@@ -151,6 +151,8 @@ pub mod command {
     pub const LIBRARY_ENQUEUE: i32 = 88;
     /// Show the folder the library's track picked lies in, where it is a file.
     pub const LIBRARY_REVEAL: i32 = 89;
+    /// Open File Info for the track picked in the Media Library.
+    pub const LIBRARY_INFO: i32 = 93;
     /// Play everything the first music source has, and one more for each source after it.
     pub const SOURCE: i32 = 400;
     /// How many sources have a number.
@@ -253,10 +255,14 @@ pub enum Ask {
     SourcePlugin,
     /// Folders of music, for the Media Library to keep track of.
     LibraryFolders,
+    /// An image file (JPEG, PNG, WebP) to embed as album artwork.
+    ArtworkImage,
+    /// Where to export an artwork image file.
+    ExportArtwork,
 }
 
 impl Ask {
-    const ALL: [(Ask, &'static str); 12] = [
+    const ALL: [(Ask, &'static str); 14] = [
         (Ask::OpenSongs, "open_songs"),
         (Ask::AddSongs, "add_songs"),
         (Ask::AddFolders, "add_folders"),
@@ -269,6 +275,8 @@ impl Ask {
         (Ask::Plugin, "plugin"),
         (Ask::SourcePlugin, "source_plugin"),
         (Ask::LibraryFolders, "library_folders"),
+        (Ask::ArtworkImage, "artwork_image"),
+        (Ask::ExportArtwork, "export_artwork"),
     ];
 
     /// The word a shell is given for it.
@@ -361,6 +369,18 @@ impl Ask {
                 name: "Playlist.html",
                 title: "Save Playlist as a Web Page",
             },
+            Ask::ArtworkImage => open(
+                true,
+                false,
+                false,
+                &["jpg", "jpeg", "png", "webp"],
+                "Choose Artwork Image",
+            ),
+            Ask::ExportArtwork => Picker::Save {
+                ending: "jpg",
+                name: "Cover.jpg",
+                title: "Export Artwork",
+            },
         }
     }
 }
@@ -397,6 +417,8 @@ pub enum Request {
     Open(PathBuf),
     /// Show this file in its folder.
     Reveal(PathBuf),
+    /// Copy text to the system clipboard.
+    Copy(String),
     /// Open this page on the web in the listener's browser: an `http` or `https` address.
     Browse(String),
     /// Open the Milkdrop window, or close it; [`App::vis_shown`](super::App::vis_shown) says when it is done.
@@ -441,6 +463,7 @@ impl Request {
             Request::Info(row) => format!("info\t{row}"),
             Request::Open(file) => format!("open\t{}", file.to_string_lossy()),
             Request::Reveal(file) => format!("reveal\t{}", file.to_string_lossy()),
+            Request::Copy(text) => format!("copy\t{}", plain(text)),
             Request::Browse(page) => format!("browse\t{}", plain(page)),
             Request::Vis(open) => format!("vis\t{}", u8::from(*open)),
             Request::VisArea => "visarea".into(),

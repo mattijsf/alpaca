@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.core.shared.SignInCancellation
+import nl.mattix.alpaca.core.shared.SourceAccount
 import nl.mattix.alpaca.core.shared.SourceField
 import nl.mattix.alpaca.core.shared.SourceSetting
 import nl.mattix.alpaca.core.shared.SourceSettingValue
@@ -24,6 +25,7 @@ import nl.mattix.alpaca.core.shared.SourceSignInStep
 import nl.mattix.alpaca.mobile.BuiltinSourceSettingsContent
 import nl.mattix.alpaca.mobile.SettingValueVm
 import nl.mattix.alpaca.mobile.SignInFieldVm
+import nl.mattix.alpaca.mobile.SourceAccountVm
 import nl.mattix.alpaca.mobile.SourceSettingVm
 import nl.mattix.alpaca.mobile.SourceSettingsStrings
 import nl.mattix.alpaca.state.BuiltinExtraSource
@@ -48,9 +50,9 @@ internal fun BuiltinSourcePage(
     var error by remember(extra) { mutableStateOf<String?>(null) }
     var statusNote by remember(extra) { mutableStateOf<String?>(null) }
     var activeCancel by remember(extra) { mutableStateOf<SignInCancellation?>(null) }
-    val signedIn = extra.accountName != null
+    val accountVm = extra.account.toVm()
 
-    LaunchedEffect(extra, signedIn) {
+    LaunchedEffect(extra, accountVm) {
         withContext(Dispatchers.IO) {
             fields = runCatching { extra.signInFields().map(SourceField::toVm) }.getOrDefault(emptyList())
             settings = runCatching { extra.settings().map(SourceSetting::toVm) }.getOrDefault(emptyList())
@@ -59,8 +61,8 @@ internal fun BuiltinSourcePage(
 
     DisposableEffect(extra) {
         onDispose {
+            // Only signal cancellation here; runFlowSignIn closes the handle once IO returns.
             activeCancel?.cancel()
-            activeCancel?.close()
             activeCancel = null
         }
     }
@@ -80,8 +82,7 @@ internal fun BuiltinSourcePage(
         )
 
     BuiltinSourceSettingsContent(
-        signedIn = signedIn,
-        accountName = extra.accountName,
+        account = accountVm,
         fields = fields,
         settings = settings,
         busy = busy,
@@ -174,6 +175,13 @@ private suspend fun runFlowSignIn(
         cancel.close()
     }
 }
+
+private fun SourceAccount.toVm(): SourceAccountVm =
+    when (this) {
+        SourceAccount.None -> SourceAccountVm.NoAccount
+        SourceAccount.Out -> SourceAccountVm.SignedOut
+        is SourceAccount.In -> SourceAccountVm.SignedIn(who)
+    }
 
 private fun SourceField.toVm(): SignInFieldVm =
     SignInFieldVm(

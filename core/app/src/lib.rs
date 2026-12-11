@@ -29,6 +29,7 @@ mod commands;
 mod dialogs;
 mod effects;
 mod icon;
+mod info;
 mod install;
 mod library;
 mod menu;
@@ -55,6 +56,7 @@ pub use bookmarks::Bookmark;
 pub use checks::{milkdrop_line, Cost, Picture, Run};
 pub use dialogs::DIALOG_WINDOW;
 pub use icon::{icon, Icon};
+pub use info::INFO_WINDOW;
 pub use library::LIBRARY_WINDOW;
 pub use menu::{menu_items, MenuItem};
 pub use now_playing::{MediaKey, NowPlaying};
@@ -184,6 +186,9 @@ pub struct App {
     /// moved since the last step.
     dialog: Option<dialogs::DialogWindow>,
     dialog_moved: bool,
+    /// The File Info Viewer & Editor window, while open.
+    info: Option<info::InfoHost>,
+    info_moved: bool,
     /// Whether the app has the keyboard, as the shell last said.
     active: bool,
     /// Set when what a panel's rows show may have changed: the next step reads them again.
@@ -307,6 +312,8 @@ impl App {
             panel_pressed: None,
             dialog: None,
             dialog_moved: false,
+            info: None,
+            info_moved: false,
             active: true,
             panels_stale: false,
             panels_read: std::time::Instant::now(),
@@ -484,8 +491,8 @@ impl App {
             player.read_later(unknown);
         }
         // what changed in the library's folders and at the sources since the last run is
-        // found now
-        if self.library_has_music() {
+        // found now, unless a scan already ran or is already underway in this session
+        if self.library_has_music() && !self.library_scanning() && !self.library_scanned() {
             self.scan_library();
         }
     }

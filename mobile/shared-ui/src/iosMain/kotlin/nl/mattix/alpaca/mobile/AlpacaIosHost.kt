@@ -208,6 +208,20 @@ interface IosMobileCoreCallbacks {
 
     fun currentTrackInfoJson(): String?
 
+    fun inspectFileInfoJson(location: String): String?
+
+    fun fileInfoArtworkBytes(
+        location: String,
+        artId: String,
+    ): NSData?
+
+    fun saveFileInfoEditJson(
+        location: String,
+        editJson: String,
+    ): String?
+
+    fun guessTagsFromFilenameJson(location: String): String?
+
     fun crossfade(): Boolean
 
     fun setCrossfade(on: Boolean)
@@ -610,6 +624,40 @@ private class IosMobileBridge(
         callbacks.currentTrackInfoJson()?.let {
             MobileJson.decodeFromString(TrackInfoVm.serializer(), it)
         }
+
+    override fun inspectFileInfo(location: String): FileInfoVm? =
+        callbacks.inspectFileInfoJson(location)?.let {
+            runCatching { FileInfoJson.decodeFromString(FileInfoVm.serializer(), it) }.getOrNull()
+        }
+
+    override fun fileInfoArtworkBytes(
+        location: String,
+        artId: String,
+    ): ByteArray? = callbacks.fileInfoArtworkBytes(location, artId)?.toByteArrayFast()
+
+    override fun saveFileInfoEdit(
+        location: String,
+        editJson: String,
+    ): Result<FileInfoVm> =
+        runCatching {
+            val raw =
+                callbacks.saveFileInfoEditJson(location, editJson)
+                    ?: error("Could not save changes")
+            FileInfoJson.decodeFromString(FileInfoVm.serializer(), raw)
+        }
+
+    override fun guessFilenameTags(location: String): Map<String, String> =
+        callbacks.guessTagsFromFilenameJson(location)?.let { raw ->
+            runCatching {
+                FileInfoJson.decodeFromString(
+                    kotlinx.serialization.builtins.MapSerializer(
+                        kotlinx.serialization.serializer<String>(),
+                        kotlinx.serialization.serializer<String>(),
+                    ),
+                    raw,
+                )
+            }.getOrNull()
+        } ?: emptyMap()
 
     override fun crossfade(): Boolean = callbacks.crossfade()
 
@@ -1190,8 +1238,14 @@ private fun AlpacaIosRootScreen(
                 )
             }
             if (trackInfoDialog) {
-                AlpacaTrackInfoDialog(
-                    info = remember(playback.location) { bridge.currentTrackInfo() },
+                val quickInfo = remember(playback.location) { bridge.currentTrackInfo() }
+                val loc =
+                    quickInfo?.location?.takeIf { it.isNotEmpty() }
+                        ?: playback.location.orEmpty()
+                AlpacaFileInfoDialog(
+                    location = loc,
+                    fallback = quickInfo?.let { FileInfoVm.fromTrackInfo(it) },
+                    actions = remember(bridge) { bridge.asFileInfoActions() },
                     onDismiss = { trackInfoDialog = false },
                 )
             }

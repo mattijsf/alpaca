@@ -155,7 +155,7 @@ fn a_kept_playlist_comes_back_without_its_files_being_opened() {
         Ask::AddSongs,
         &[tagged_song.clone(), plain.clone(), gone.clone()],
     );
-    app.step();
+    wait_read(&mut app);
     let shown = titles(&app);
     assert_eq!(shown, ["Band - Tune", "plain", "gone"]);
     app.save();

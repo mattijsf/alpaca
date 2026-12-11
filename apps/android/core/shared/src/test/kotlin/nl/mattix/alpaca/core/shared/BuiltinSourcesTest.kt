@@ -2,10 +2,12 @@
 package nl.mattix.alpaca.core.shared
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.IOException
 
 /**
  * Verifies that the built-in music sources compiled into `core/android` are discovered,
@@ -22,17 +24,27 @@ class BuiltinSourcesTest {
 
         for (desc in available) {
             val dataDir = temp.newFolder(desc.id).absolutePath
+            var hasQuality = false
             BuiltinSources.open(desc.id, dataDir).use { source ->
-                assertEquals(SourceAccount.Out, source.account())
-                val settings = source.settings()
-                val quality = settings.firstOrNull { it.id == "quality" }
-                assertTrue("expected quality setting on ${desc.id}", quality != null)
-                source.set("quality", "192")
+                val acct = source.account()
+                if (acct == SourceAccount.None) {
+                    // Accountless dev source (e.g. Synth Studio)
+                    assertTrue(source.settings().isNotEmpty())
+                } else {
+                    assertEquals(SourceAccount.Out, acct)
+                    val settings = source.settings()
+                    val quality = settings.firstOrNull { it.id == "quality" }
+                    assertTrue("expected quality setting on ${desc.id}", quality != null)
+                    source.set("quality", "192")
+                    hasQuality = true
+                }
             }
-            BuiltinSources.open(desc.id, dataDir).use { reopened ->
-                val quality = reopened.settings().first { it.id == "quality" }
-                val choice = quality.value as SourceSettingValue.Choice
-                assertEquals("192", choice.value)
+            if (hasQuality) {
+                BuiltinSources.open(desc.id, dataDir).use { reopened ->
+                    val quality = reopened.settings().first { it.id == "quality" }
+                    val choice = quality.value as SourceSettingValue.Choice
+                    assertEquals("192", choice.value)
+                }
             }
         }
     }
@@ -54,6 +66,36 @@ class BuiltinSourcesTest {
             assertTrue(fields.any { it.secret })
             val result = runCatching { source.signInWith(emptyList()) }
             assertTrue("blank sign-in must fail", result.isFailure)
+            assertTrue("native source error must be IOException", result.exceptionOrNull() is IOException)
+        }
+    }
+
+    @Test
+    fun unknownSourceAndDoubleCloseBehaveCleanly() {
+        val dir = temp.newFolder("missing").absolutePath
+        assertThrows(IOException::class.java) {
+            BuiltinSources.open("no-such-source", dir)
+        }
+
+        val cancel = SignInCancellation()
+        cancel.cancel()
+        cancel.close()
+        cancel.close()
+    }
+
+    @Test
+    fun unknownPackedTagsFailFast() {
+        assertThrows(IOException::class.java) {
+            BuiltinSource.decodeAccount(PackedReader(PackedWriter().int(99).bytes()))
+        }
+        assertThrows(IOException::class.java) {
+            BuiltinSource.decodeStep(99, "ignored")
+        }
+        assertThrows(IOException::class.java) {
+            BuiltinSource.decodeSettingValue(PackedReader(PackedWriter().int(99).bytes()))
+        }
+        assertThrows(IOException::class.java) {
+            BuiltinSource.groupKind(99)
         }
     }
 }

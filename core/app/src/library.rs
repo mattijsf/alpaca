@@ -440,6 +440,11 @@ impl App {
         self.library.scan.is_some()
     }
 
+    /// Whether the library has already scanned in this run.
+    pub(super) fn library_scanned(&self) -> bool {
+        self.library.done != Done::default()
+    }
+
     /// Looks how far the scan is, and takes its end. True when what there is to say of it
     /// changed.
     pub(super) fn follow_scan(&mut self) -> bool {

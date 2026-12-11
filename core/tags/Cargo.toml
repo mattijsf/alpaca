@@ -8,6 +8,8 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+lofty = { workspace = true }
+serde = { workspace = true }
 symphonia = { workspace = true }
 
 [dev-dependencies]

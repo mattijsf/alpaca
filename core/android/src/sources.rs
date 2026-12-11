@@ -8,12 +8,15 @@
 //! Kotlin never names any service and all built-in sources share one Rust implementation
 //! across desktop and Android.
 
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use alpaca_sources::{
-    Account, Answer, Field, Kind, MusicSource, Question, Setting, Sound, Step, Value,
+    Account, Answer, Field, Kind, MusicSource, Question, Setting, Sound, Step, StreamAddress,
+    Value, SAMPLE_RATE,
 };
 use jni::errors::{Error, Result, ThrowRuntimeExAndDefault};
 use jni::objects::{JByteArray, JClass, JObject, JString, JValue};
@@ -57,48 +60,131 @@ const STEP_SAY: i32 = 1;
 
 fn throw_message<T>(env: &mut Env<'_>, message: &str) -> Result<T> {
     let msg = jni::strings::JNIString::from(message);
-    let _ = env.throw_new(jni_str!("java/lang/RuntimeException"), msg);
+    let _ = env.throw_new(jni_str!("java/io/IOException"), msg);
     Err(Error::JavaException)
 }
 
-fn source_ref<'a>(env: &mut Env<'_>, held: jlong) -> Result<&'a Arc<dyn MusicSource>> {
-    if held == 0 {
-        return throw_message(env, "source handle is closed");
-    }
-    // SAFETY: `held` was created by `Box::into_raw(Box::new(source))` in `open` and is
-    // only freed in `close`.
-    Ok(unsafe { &*(held as *const Arc<dyn MusicSource>) })
+struct HeldSource {
+    source: Arc<dyn MusicSource>,
+    data_dir: PathBuf,
 }
 
-/// Clones the [`MusicSource`] behind a live native source handle, or `None` for 0.
-pub(crate) fn clone_source(held: jlong) -> Option<Arc<dyn MusicSource>> {
-    if held == 0 {
+static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+static SOURCES: OnceLock<Mutex<HashMap<jlong, Arc<HeldSource>>>> = OnceLock::new();
+static STOPS: OnceLock<Mutex<HashMap<jlong, Arc<AtomicBool>>>> = OnceLock::new();
+static WAV_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn sources_table() -> &'static Mutex<HashMap<jlong, Arc<HeldSource>>> {
+    SOURCES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn stops_table() -> &'static Mutex<HashMap<jlong, Arc<AtomicBool>>> {
+    STOPS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn insert_source(held: HeldSource) -> jlong {
+    let id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+    let mut table = sources_table()
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    table.insert(id, Arc::new(held));
+    id
+}
+
+fn remove_source(id: jlong) {
+    if id == 0 {
+        return;
+    }
+    let mut table = sources_table()
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    table.remove(&id);
+}
+
+fn held_ref(env: &mut Env<'_>, id: jlong) -> Result<Arc<HeldSource>> {
+    let found = if id == 0 {
+        None
+    } else {
+        sources_table()
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .get(&id)
+            .cloned()
+    };
+    match found {
+        Some(held) => Ok(held),
+        None => throw_message(env, "source handle is closed"),
+    }
+}
+
+fn source_ref(env: &mut Env<'_>, id: jlong) -> Result<Arc<dyn MusicSource>> {
+    Ok(Arc::clone(&held_ref(env, id)?.source))
+}
+
+/// Clones the [`MusicSource`] behind a live native source handle, or `None` for 0 or closed.
+pub(crate) fn clone_source(id: jlong) -> Option<Arc<dyn MusicSource>> {
+    if id == 0 {
         return None;
     }
-    // SAFETY: `held` was created by `Box::into_raw(Box::new(source))` in `open` and is
-    // kept alive by Kotlin while attached to the screen.
-    Some(Arc::clone(unsafe {
-        &*(held as *const Arc<dyn MusicSource>)
-    }))
+    sources_table()
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .get(&id)
+        .map(|held| Arc::clone(&held.source))
 }
 
-fn stop_ref<'a>(env: &mut Env<'_>, held: jlong) -> Result<&'a AtomicBool> {
-    if held == 0 {
-        return throw_message(env, "stop handle is closed");
+fn insert_stop() -> jlong {
+    let id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+    let mut table = stops_table()
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    table.insert(id, Arc::new(AtomicBool::new(false)));
+    id
+}
+
+fn remove_stop(id: jlong) {
+    if id == 0 {
+        return;
     }
-    // SAFETY: `held` was created by `Box::into_raw(Box::new(AtomicBool::new(false)))` in
-    // `sign_in_stop_new` and is only freed in `sign_in_stop_close`.
-    Ok(unsafe { &*(held as *const AtomicBool) })
+    let mut table = stops_table()
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    table.remove(&id);
+}
+
+fn stop_ref(env: &mut Env<'_>, id: jlong) -> Result<Arc<AtomicBool>> {
+    let found = if id == 0 {
+        None
+    } else {
+        stops_table()
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .get(&id)
+            .cloned()
+    };
+    match found {
+        Some(flag) => Ok(flag),
+        None => throw_message(env, "stop handle is closed"),
+    }
 }
 
 /// Packs the list of built-in sources enabled in this build: count, then `(id, name)` each.
 pub(crate) fn pack_available() -> Vec<u8> {
-    let all = alpaca_sources_builtin::available();
+    let builtin = alpaca_sources_builtin::available();
+    #[cfg(feature = "dev-music")]
+    let extra: &[(&str, &str)] = &[(alpaca_dev_synth::ID, alpaca_dev_synth::NAME)];
+    #[cfg(not(feature = "dev-music"))]
+    let extra: &[(&str, &str)] = &[];
+
     let mut out = Out::default();
-    out.count(all.len());
-    for builtin in all {
-        out.text(builtin.id);
-        out.text(builtin.name);
+    out.count(builtin.len() + extra.len());
+    for b in builtin {
+        out.text(b.id);
+        out.text(b.name);
+    }
+    for &(id, name) in extra {
+        out.text(id);
+        out.text(name);
     }
     out.bytes()
 }
@@ -256,15 +342,23 @@ pub fn open<'l>(
 ) -> jlong {
     env.with_env(|env| -> Result<jlong> {
         let id = id.to_string();
-        let data_dir = data_dir.to_string();
-        let Some(builtin) = alpaca_sources_builtin::available()
+        let data_dir = PathBuf::from(data_dir.to_string());
+        let source = if let Some(builtin) = alpaca_sources_builtin::available()
             .into_iter()
             .find(|b| b.id == id)
-        else {
+        {
+            builtin.open(&data_dir)
+        } else {
+            #[cfg(feature = "dev-music")]
+            if id == alpaca_dev_synth::ID {
+                alpaca_dev_synth::DevSynthSource::open()
+            } else {
+                return throw_message(env, &format!("Unknown built-in source: {id}"));
+            }
+            #[cfg(not(feature = "dev-music"))]
             return throw_message(env, &format!("Unknown built-in source: {id}"));
         };
-        let source = builtin.open(Path::new(&data_dir));
-        Ok(Box::into_raw(Box::new(source)) as jlong)
+        Ok(insert_source(HeldSource { source, data_dir }))
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }
@@ -273,10 +367,7 @@ pub fn open<'l>(
 #[jni_mangle("nl.mattix.alpaca.core.shared.SourcesNative")]
 pub fn close<'l>(mut env: EnvUnowned<'l>, _class: JClass<'l>, held: jlong) {
     let _ = env.with_env(|_env| -> Result<()> {
-        if held != 0 {
-            // SAFETY: `held` came from `Box::into_raw` in `open`.
-            drop(unsafe { Box::from_raw(held as *mut Arc<dyn MusicSource>) });
-        }
+        remove_source(held);
         Ok(())
     });
 }
@@ -330,10 +421,8 @@ pub fn sign_in_with<'l>(
 /// Allocates a cancellation flag handle for interactive [`sign_in`].
 #[jni_mangle("nl.mattix.alpaca.core.shared.SourceAuthNative")]
 pub fn sign_in_stop_new<'l>(mut env: EnvUnowned<'l>, _class: JClass<'l>) -> jlong {
-    env.with_env(|_env| -> Result<jlong> {
-        Ok(Box::into_raw(Box::new(AtomicBool::new(false))) as jlong)
-    })
-    .resolve::<ThrowRuntimeExAndDefault>()
+    env.with_env(|_env| -> Result<jlong> { Ok(insert_stop()) })
+        .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 /// Signals an in-flight [`sign_in`] to stop.
@@ -349,10 +438,7 @@ pub fn sign_in_stop_set<'l>(mut env: EnvUnowned<'l>, _class: JClass<'l>, stop: j
 #[jni_mangle("nl.mattix.alpaca.core.shared.SourceAuthNative")]
 pub fn sign_in_stop_close<'l>(mut env: EnvUnowned<'l>, _class: JClass<'l>, stop: jlong) {
     let _ = env.with_env(|_env| -> Result<()> {
-        if stop != 0 {
-            // SAFETY: `stop` came from `Box::into_raw` in `sign_in_stop_new`.
-            drop(unsafe { Box::from_raw(stop as *mut AtomicBool) });
-        }
+        remove_stop(stop);
         Ok(())
     });
 }
@@ -367,9 +453,9 @@ pub fn sign_in<'l>(
     steps: JObject<'l>,
 ) {
     env.with_env(|env| -> Result<()> {
-        let source = Arc::clone(source_ref(env, held)?);
+        let source = source_ref(env, held)?;
         let flag = stop_ref(env, stop)?;
-        let done = source.sign_in(flag, &mut |step| {
+        let done = source.sign_in(flag.as_ref(), &mut |step| {
             let (kind, text) = match step {
                 Step::Open(url) => (STEP_OPEN, url),
                 Step::Say(msg) => (STEP_SAY, msg),
@@ -472,17 +558,87 @@ pub fn sound<'l>(
     from_ms: jint,
 ) -> JByteArray<'l> {
     env.with_env(|env| -> Result<JByteArray<'l>> {
-        let source = source_ref(env, held)?;
+        let held = held_ref(env, held)?;
         let track = track.to_string();
-        match source.sound(&track, from_ms) {
+        match held.source.sound(&track, from_ms) {
             Ok(Sound::Stream(addr)) => env.byte_array_from_slice(&pack_stream(&addr)),
-            Ok(Sound::Pcm(_)) => {
-                throw_message(env, "Source returned PCM instead of a stream address")
-            }
+            Ok(Sound::Pcm(reader)) => match cache_pcm_as_wav(&held.data_dir, &track, reader) {
+                Ok(addr) => env.byte_array_from_slice(&pack_stream(&addr)),
+                Err(why) => throw_message(env, &why),
+            },
             Err(why) => throw_message(env, &why),
         }
     })
     .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// Renders a stereo 16-bit 44.1 kHz PCM source stream into a cached local WAV file so Android's
+/// Media3 `DefaultDataSource` can play and seek it through the full EQ/DSP/visualizer pipeline.
+fn cache_pcm_as_wav(
+    data_dir: &Path,
+    track: &str,
+    mut reader: Box<dyn std::io::Read + Send>,
+) -> std::result::Result<StreamAddress, String> {
+    let dir = data_dir.join("pcm-cache");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create pcm cache: {e}"))?;
+    let safe: String = track
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let wav_path = dir.join(format!("{safe}.wav"));
+    if !wav_path.is_file() {
+        let mut pcm = Vec::new();
+        reader
+            .read_to_end(&mut pcm)
+            .map_err(|e| format!("read pcm stream: {e}"))?;
+        let data_len = u32::try_from(pcm.len()).unwrap_or(u32::MAX - 36);
+        let seq = WAV_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = dir.join(format!("{safe}.{seq}.wav.tmp"));
+        let mut file =
+            std::fs::File::create(&tmp_path).map_err(|e| format!("create wav cache: {e}"))?;
+        let channels: u16 = 2;
+        let bits: u16 = 16;
+        let byte_rate = SAMPLE_RATE * u32::from(channels) * u32::from(bits / 8);
+        let block_align = channels * (bits / 8);
+        file.write_all(b"RIFF").map_err(|e| e.to_string())?;
+        file.write_all(&(36u32.saturating_add(data_len)).to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(b"WAVEfmt ").map_err(|e| e.to_string())?;
+        file.write_all(&16u32.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(&1u16.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(&channels.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(&SAMPLE_RATE.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(&byte_rate.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(&block_align.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(&bits.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(b"data").map_err(|e| e.to_string())?;
+        file.write_all(&data_len.to_le_bytes())
+            .map_err(|e| e.to_string())?;
+        file.write_all(&pcm[..data_len as usize])
+            .map_err(|e| e.to_string())?;
+        file.flush().map_err(|e| e.to_string())?;
+        drop(file);
+        std::fs::rename(&tmp_path, &wav_path).map_err(|e| format!("commit wav cache: {e}"))?;
+    }
+    Ok(StreamAddress {
+        url: format!("file://{}", wav_path.display()),
+        headers: Vec::new(),
+        extension: "wav".into(),
+        sought: false,
+    })
 }
 
 /// Returns raw PNG/JPEG cover bytes for track or group `id`.
@@ -589,5 +745,35 @@ mod tests {
         assert_eq!(sr.text().as_deref(), Some("flac"));
         assert_eq!(sr.int(), Some(1));
         assert_eq!(sr.count(), Some(1));
+    }
+
+    #[test]
+    fn packs_all_account_variants() {
+        let none = pack_account(&Account::None);
+        let mut r = In::new(&none);
+        assert_eq!(r.int(), Some(ACCT_NONE));
+
+        let out = pack_account(&Account::Out);
+        let mut r = In::new(&out);
+        assert_eq!(r.int(), Some(ACCT_OUT));
+
+        let signed = pack_account(&Account::In("alice".into()));
+        let mut r = In::new(&signed);
+        assert_eq!(r.int(), Some(ACCT_IN));
+        assert_eq!(r.text().as_deref(), Some("alice"));
+    }
+
+    #[test]
+    fn stop_handle_stays_alive_for_in_flight_clone_after_remove() {
+        let id = insert_stop();
+        let in_flight = stops_table().lock().unwrap().get(&id).cloned().unwrap();
+        assert!(!in_flight.load(Ordering::Relaxed));
+
+        in_flight.store(true, Ordering::Relaxed);
+        remove_stop(id);
+        remove_stop(id);
+
+        assert!(stops_table().lock().unwrap().get(&id).is_none());
+        assert!(in_flight.load(Ordering::Relaxed));
     }
 }

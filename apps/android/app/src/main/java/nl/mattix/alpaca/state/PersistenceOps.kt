@@ -54,8 +54,12 @@ class PersistenceOps(
      */
     private val ownsQueue: Boolean get() = facade.capabilities.canEditQueue
 
+    @Volatile
     private var pendingSave: PlaylistCodec.Saved? = null
+
+    @Volatile
     private var savedSnapshot: PlaylistCodec.Saved? = null
+    private val playlistLock = Any()
     private var pendingWindows: WindowLayoutMemory? = null
     private var savedWindows: WindowLayoutMemory? = null
     private var pendingEq: EqMemory? = null
@@ -140,14 +144,19 @@ class PersistenceOps(
 
     private fun collectPlaylist() {
         scope.launch {
+            var lastQueue = facade.state.value.queue
             facade.state
                 .map { it.queue to it.currentIndex }
                 .distinctUntilChanged()
                 .drop(1) // the queue the backend was built with is already on disk
                 .collectLatest { (queue, index) ->
                     val snapshot = PlaylistCodec.Saved(queue, index)
+                    val queueChanged = queue != lastQueue
+                    lastQueue = queue
                     pendingSave = snapshot
-                    delay(SAVE_DEBOUNCE_MS) // a multi-file add lands as one write
+                    // coalesce bursts of queue edits, but persist track switches right away so
+                    // an abrupt process kill never reverts to an earlier track
+                    if (queueChanged) delay(SAVE_DEBOUNCE_MS)
                     withContext(io) { storePlaylist(snapshot) }
                 }
         }
@@ -155,12 +164,15 @@ class PersistenceOps(
 
     private fun storePlaylist(snapshot: PlaylistCodec.Saved) {
         if (!ownsQueue) return
-        playlistStore.save(snapshot.tracks, snapshot.currentIndex)
-        // access is given up only for what neither the queue nor anything saved names
-        namedElsewhere()?.let { elsewhere ->
-            playlistStore.retainOnly(snapshot.tracks.mapNotNullTo(elsewhere.toMutableSet()) { it.uri })
+        synchronized(playlistLock) {
+            if (snapshot == savedSnapshot) return
+            playlistStore.save(snapshot.tracks, snapshot.currentIndex)
+            // access is given up only for what neither the queue nor anything saved names
+            namedElsewhere()?.let { elsewhere ->
+                playlistStore.retainOnly(snapshot.tracks.mapNotNullTo(elsewhere.toMutableSet()) { it.uri })
+            }
+            savedSnapshot = snapshot
         }
-        savedSnapshot = snapshot
     }
 
     private fun collectVisuals() {

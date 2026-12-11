@@ -6,7 +6,11 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import nl.mattix.alpaca.backend.media3.Media3PlaybackHost
 import nl.mattix.alpaca.core.model.Transport
 import nl.mattix.alpaca.core.playback.PlaybackBackend
@@ -66,6 +70,7 @@ object PlaybackRoot {
         resume(app, driven)
         startMirroring(app, driven)
         startCounting(app, driven)
+        persistHeadless(app, facadeOver(driven), scope) { persistenceAttached }
         return driven
     }
 
@@ -191,6 +196,35 @@ object PlaybackRoot {
 
     private var mirror: WidgetOps? = null
 
+    /** Set once [WinampViewModel]'s [PersistenceOps] is collecting the shared backend. */
+    @Volatile
+    internal var persistenceAttached: Boolean = false
+
     /** Outlives every window, because the player does. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+}
+
+/**
+ * Persists the current queue and track index when playback runs headless (started from
+ * the widget, media notification, headset or Android Auto without opening an activity).
+ * Once [WinampViewModel] attaches [PersistenceOps], that writer takes over.
+ */
+private fun persistHeadless(
+    app: Context,
+    facade: PlayerFacade,
+    scope: CoroutineScope,
+    viewModelAttached: () -> Boolean,
+) {
+    val store = PlaylistStore(app)
+    scope.launch {
+        facade.state
+            .map { it.queue to it.currentIndex }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect { (queue, index) ->
+                if (!viewModelAttached() && facade.capabilities.canEditQueue) {
+                    withContext(Dispatchers.IO) { store.save(queue, index) }
+                }
+            }
+    }
 }

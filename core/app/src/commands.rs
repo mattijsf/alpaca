@@ -88,7 +88,8 @@ impl App {
             LIBRARY => self.show_library(!self.library_shown()),
             super::command::LIBRARY_PLAY
             | super::command::LIBRARY_ENQUEUE
-            | super::command::LIBRARY_REVEAL => {
+            | super::command::LIBRARY_REVEAL
+            | super::command::LIBRARY_INFO => {
                 self.library_command(id);
             }
             PREFERENCES => self.show_preferences(),
@@ -181,7 +182,7 @@ impl App {
             }
             FILE_INFO => {
                 if let Some(row) = self.row_in_question() {
-                    self.request(Request::Info(row));
+                    self.show_file_info(row);
                 }
             }
             REREAD => {
@@ -274,6 +275,10 @@ impl App {
     /// What the listener picked when asked: files and folders by their paths, the address of
     /// a radio stream as text. Nothing picked is no call, or an empty `answer`.
     pub fn picked(&mut self, ask: Ask, answer: &[String]) {
+        let paths: Vec<std::path::PathBuf> = answer.iter().map(std::path::PathBuf::from).collect();
+        if self.handle_info_picked(ask, &paths) {
+            return;
+        }
         let Some(first) = answer.first() else {
             return;
         };
@@ -310,6 +315,7 @@ impl App {
             Ask::PresetPack => {
                 self.import_milkdrop_pack(Path::new(first));
             }
+            Ask::ArtworkImage | Ask::ExportArtwork => {}
         }
     }
 

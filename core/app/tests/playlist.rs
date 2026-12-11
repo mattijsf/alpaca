@@ -653,9 +653,14 @@ fn a_file_tells_what_it_is_and_the_list_becomes_a_page() {
     let (mut app, dir) = with_songs("info", &["first.wav", "second & <third>.wav"]);
     // with nothing selected a question is about the current song
     app.asked(&asks("PLAYLIST", Some("file_info")));
-    assert_eq!(app.take_requests(), [Request::Info(0)]);
+    assert!(app.info_shown());
+    assert_eq!(app.info_row(), Some(0));
+    app.close_file_info();
+    assert!(!app.info_shown());
     app.asked(&asks("TRACKINFO", None));
-    assert_eq!(app.take_requests(), [Request::Info(0)]);
+    assert!(app.info_shown());
+    assert_eq!(app.info_row(), Some(0));
+    app.close_file_info();
     // a right click on a row is about that row
     app.asked(&asks("PLAYLIST_MENU", Some("1")));
     assert_eq!(app.selection(), [1]);
@@ -667,7 +672,9 @@ fn a_file_tells_what_it_is_and_the_list_becomes_a_page() {
         }]
     ));
     app.command(command::FILE_INFO);
-    assert_eq!(app.take_requests(), [Request::Info(1)]);
+    assert!(app.info_shown());
+    assert_eq!(app.info_row(), Some(1));
+    app.close_file_info();
     app.command(command::REVEAL);
     assert_eq!(
         app.take_requests(),
@@ -785,15 +792,6 @@ fn the_system_is_told_of_the_song_when_something_changed() {
     assert_eq!(app.now_playing_change().flatten().unwrap().title, "a");
     app.media_key(MediaKey::Stop);
     assert_eq!(app.now_playing_change(), Some(None), "nothing plays");
-}
-
-fn wait_read(app: &mut App) {
-    let over = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while app.player.borrow().reading() && std::time::Instant::now() < over {
-        app.step();
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    app.step();
 }
 
 #[test]

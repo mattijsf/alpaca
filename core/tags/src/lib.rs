@@ -18,6 +18,22 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
+mod image_meta;
+mod info;
+mod lofty_backend;
+mod registry;
+mod sidecar;
+
+pub use image_meta::{dimensions as image_dimensions, sniff_mime as sniff_image_mime};
+pub use info::{
+    channel_layout_label, format_bytes, format_duration, format_khz, guess_from_filename,
+    lyrics_from_text, parse_lrc, ArtOrigin, ArtworkAction, ArtworkInfo, ArtworkRole,
+    EditCapabilities, FileInfo, FormatInfo, LyricsInfo, SourceOrigin, SyncedLine, TagEdit,
+    TechnicalInfo, TrackStats, CORE_AND_EXTENDED_KEYS,
+};
+pub use lofty_backend::LoftyBackend;
+pub use registry::{SymphoniaBackend, TagBackend, TagRegistry};
+
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::Path;
@@ -80,8 +96,25 @@ pub struct Picture {
 /// # Errors
 /// Says why the file could not be read as audio.
 pub fn read(path: &Path) -> Result<Tags, String> {
-    let (format, params, named, _) = open(path, false)?;
+    let (format, params, mut named, _) = open(path, false)?;
     drop(format);
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    let trailing_meta = matches!(
+        ext.as_deref(),
+        Some("wav" | "wave" | "aif" | "aiff" | "aifc" | "wv" | "ape" | "mpc")
+    );
+    if named.is_empty() || trailing_meta {
+        for (k, v) in lofty_backend::read_quick_tags(path) {
+            if trailing_meta {
+                named.insert(k, v);
+            } else {
+                named.entry(k).or_insert(v);
+            }
+        }
+    }
     let sample_rate = params.sample_rate.unwrap_or(0);
     let length_ms = params
         .n_frames
@@ -105,6 +138,29 @@ pub fn read(path: &Path) -> Result<Tags, String> {
 pub fn picture(path: &Path) -> Option<Picture> {
     let (_, _, _, picture) = open(path, true).ok()?;
     picture
+}
+
+/// Inspects `path` with the default [`TagRegistry`], returning rich tags, embedded and sidecar
+/// artwork, embedded or sidecar `.lrc` lyrics, technical details, raw tags, and edit capabilities.
+///
+/// # Errors
+/// Says why the file could not be inspected.
+pub fn inspect(path: &Path) -> Result<FileInfo, String> {
+    TagRegistry::default_registry().inspect(path)
+}
+
+/// Applies `edit` to `path` with the default [`TagRegistry`] and returns the refreshed
+/// [`FileInfo`].
+///
+/// # Errors
+/// Says why the file could not be updated.
+pub fn write(path: &Path, edit: &TagEdit) -> Result<FileInfo, String> {
+    TagRegistry::default_registry().write(path, edit)
+}
+
+/// Lists all audio formats supported by the default [`TagRegistry`].
+pub fn supported_formats() -> Vec<FormatInfo> {
+    TagRegistry::default_registry().supported_formats()
 }
 
 /// Adds the tags of `revision` to `tags` by their lowercase names; a name `tags` has

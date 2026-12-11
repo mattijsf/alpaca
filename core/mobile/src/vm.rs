@@ -204,6 +204,28 @@ pub struct SourceDescriptorVm {
     pub name: String,
 }
 
+/// Account state of an added built-in music source.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SourceAccountVm {
+    /// Source requires no account and is ready as soon as it is added.
+    NoAccount,
+    /// Account is signed out.
+    SignedOut,
+    /// Account is signed in under `name`.
+    SignedIn {
+        /// Display name of the signed-in account.
+        name: String,
+    },
+}
+
+impl SourceAccountVm {
+    /// Whether the source can be browsed and played.
+    pub fn is_ready(&self) -> bool {
+        !matches!(self, Self::SignedOut)
+    }
+}
+
 /// One added built-in music source with its account state, sign-in fields, and settings.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AddedSourceVm {
@@ -211,10 +233,8 @@ pub struct AddedSourceVm {
     pub id: String,
     /// Display name.
     pub name: String,
-    /// Whether the account is signed in (or requires no account).
-    pub signed_in: bool,
-    /// Signed-in account display name, if any.
-    pub account_name: Option<String>,
+    /// Current account state.
+    pub account: SourceAccountVm,
     /// Form fields required to sign in (empty if OAuth/code flow or no account needed).
     pub sign_in_fields: Vec<SignInFieldVm>,
     /// Configurable settings offered by the source.
