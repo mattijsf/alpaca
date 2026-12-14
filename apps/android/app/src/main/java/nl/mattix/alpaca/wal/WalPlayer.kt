@@ -79,6 +79,8 @@ internal class WalPlayer(
 
     override val tags: Map<String, String> get() = state.current?.tags.orEmpty()
 
+    override val decoderName: String get() = state.stream.decoder
+
     override val positionMs: Int get() = toInt(player.positionMs())
 
     // ---- the volume, the equalizer and the switches -----------------------------------------

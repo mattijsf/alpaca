@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use walkit::classic::vis::VisMode;
+use walkit::host::OptionEntry;
 
 use super::{command, App, Menu};
 use alpaca_i18n::Key;
@@ -436,6 +437,7 @@ impl App {
         );
         m.separator();
         self.skin_items(m);
+        self.color_theme_items(m);
         m.end();
         m.sub(self.tr(Key::MenuView));
         m.item(
@@ -565,6 +567,7 @@ impl App {
         );
         m.separator();
         self.skin_items(m);
+        self.color_theme_items(m);
         m.end();
         m.separator();
         m.item(command::QUIT, self.tr(Key::MenuExit), "alt+f4", false);
@@ -674,6 +677,7 @@ impl App {
         );
         m.separator();
         self.skin_items(m);
+        self.color_theme_items(m);
         m.end();
         m.separator();
         // Winamp's Ctrl+T goes to the other of the two
@@ -706,6 +710,66 @@ impl App {
         self.opacities(m);
         m.separator();
         self.modes(m, "r", "s");
+        self.skin_option_items(m);
+    }
+
+    /// The active skin's color themes submenu, when the skin defines any.
+    fn color_theme_items(&self, m: &mut Lines) {
+        let Some(skin) = self.skin.as_ref() else {
+            return;
+        };
+        let themes = skin.runtime.color_themes();
+        if themes.is_empty() {
+            return;
+        }
+        let active = skin.runtime.color_theme();
+        m.separator();
+        m.sub("Color Themes");
+        for (n, name) in themes.iter().take(command::COLOR_THEMES).enumerate() {
+            m.item(
+                command::COLOR_THEME + n as i32,
+                name,
+                "",
+                active == Some(name.as_str()),
+            );
+        }
+        m.end();
+    }
+
+    /// The active skin's own options (from its scripts / Wasabi config items), when it defines any.
+    fn skin_option_items(&self, m: &mut Lines) {
+        fn walk(entries: &[OptionEntry], m: &mut Lines, next: &mut usize) {
+            for entry in entries {
+                match entry {
+                    OptionEntry::Toggle { text, checked, .. } => {
+                        if *next < command::SKIN_OPTIONS {
+                            let label = text.replace(['\t', '\n'], " ");
+                            m.item(command::SKIN_OPTION + *next as i32, &label, "", *checked);
+                            *next += 1;
+                        }
+                    }
+                    OptionEntry::Separator => m.separator(),
+                    OptionEntry::Submenu { text, entries } => {
+                        let label = text.replace(['\t', '\n'], " ");
+                        m.sub(&label);
+                        walk(entries, m, next);
+                        m.end();
+                    }
+                }
+            }
+        }
+        let Some(skin) = self.skin.as_ref() else {
+            return;
+        };
+        let options = skin.runtime.skin_options();
+        if options.entries.is_empty() {
+            return;
+        }
+        m.separator();
+        m.sub("Skin Options");
+        let mut next = 0;
+        walk(&options.entries, m, &mut next);
+        m.end();
     }
 
     /// Winamp's Playback: the transport, and the ways through the song and the list.
