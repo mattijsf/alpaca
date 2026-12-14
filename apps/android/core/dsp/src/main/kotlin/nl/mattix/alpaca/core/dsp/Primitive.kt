@@ -83,10 +83,10 @@ enum class Primitive(
 
     BIQUAD(
         edgeKeys = setOf("input", "freq", "q", "gainDb"),
-        constKeys = setOf("kind"),
-        enums = mapOf("kind" to BIQUAD_KINDS),
-        // gainDb is used by the peaking and shelving kinds only
-        optional = setOf("gainDb"),
+        constKeys = setOf("kind", "design"),
+        enums = mapOf("kind" to BIQUAD_KINDS, "design" to setOf("rbj", "matched")),
+        // gainDb is used by the peaking and shelving kinds only; design defaults to rbj
+        optional = setOf("gainDb", "design"),
         stateful = true,
         // b0 b1 b2 a1 a2, then x1 x2 y1 y2
         stateWords = 9,

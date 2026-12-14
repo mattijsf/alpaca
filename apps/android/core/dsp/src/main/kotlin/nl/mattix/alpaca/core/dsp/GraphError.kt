@@ -148,7 +148,7 @@ sealed class GraphError(
 
 /** The limits a graph is held to: a node count and a total of delay memory in frames. */
 data class Budgets(
-    val maxNodes: Int = 512,
+    val maxNodes: Int = 2048,
     val maxDelayFrames: Int = 262_144,
 ) {
     companion object {

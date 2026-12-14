@@ -266,18 +266,23 @@ impl App {
         }
         let palette = self.palette();
         let pages = self.pages_of(which);
-        let panel = match which {
+        let mut panel = match which {
             Which::Preferences => Panel::new(self.tr(alpaca_i18n::Key::PrefsTitle), pages, palette),
             Which::Effects => {
                 Panel::new(self.tr(alpaca_i18n::Key::PrefsPageEffects), pages, palette)
             }
         };
         let look = self.panel_look;
+        let view = self.view;
+        if which == Which::Effects {
+            let max_w = look.units((view.w - 40).max(520));
+            let max_h = look.units((view.h - 60).max(380)).min(680);
+            panel.set_max_size(max_w, max_h);
+        }
         let (w, h) = panel.pixels(look.scale);
         let (w, h) = (look.points(w), look.points(h));
         // beside the main window where there is room, else over it, and inside the screen;
         // a second panel a little down and right of the first
-        let view = self.view;
         let (ox, oy) = self.origin();
         let z = self.zoom;
         let main = self.skin.as_ref().and_then(|skin| {
@@ -625,6 +630,61 @@ impl App {
             Outcome::Close => self.close_panel(which),
             Outcome::Changed(change) => self.panel_changed(which, &change),
             Outcome::Choose(row) => self.choose(which, row),
+            Outcome::ChooseCell(row, col, sub) => self.choose_cell(which, row, col, sub),
+        }
+        true
+    }
+
+    /// Passes Shift fine-drag state to every open panel.
+    pub(super) fn panel_fine(&mut self, fine: bool) {
+        for window in &mut self.panels {
+            window.panel.set_fine(fine);
+        }
+    }
+
+    /// Double click at viewport layout pixel `x`, `y` on a panel: resets sliders/faders.
+    pub(super) fn panel_double_click(&mut self, x: i32, y: i32) -> bool {
+        let (x, y) = self.point(x, y);
+        let look = self.panel_look;
+        let Some(which) = self.panel_under(x, y) else {
+            return false;
+        };
+        self.panel_pressed = None;
+        let outcome = self.panel_mut(which).map_or(Outcome::Nothing, |window| {
+            window.grab = None;
+            let local = window.local(look, x, y);
+            window.panel.double_click(local.0, local.1)
+        });
+        match outcome {
+            Outcome::Changed(change) => self.panel_changed(which, &change),
+            Outcome::Choose(row) => self.choose(which, row),
+            Outcome::ChooseCell(row, col, sub) => self.choose_cell(which, row, col, sub),
+            Outcome::Close => self.close_panel(which),
+            Outcome::Nothing => {}
+        }
+        true
+    }
+
+    /// Mouse wheel or trackpad scroll at viewport layout pixel `at` over a panel.
+    pub(super) fn panel_wheel(&mut self, at: (i32, i32), dx: f32, dy: f32, precise: bool) -> bool {
+        let (x, y) = self.point(at.0, at.1);
+        let look = self.panel_look;
+        let Some(which) = self.panel_under(x, y) else {
+            return false;
+        };
+        let scale = if precise {
+            look.density / look.scale
+        } else {
+            1.0
+        };
+        let change = self.panel_mut(which).and_then(|window| {
+            let local = window.local(look, x, y);
+            window
+                .panel
+                .wheel(local.0, local.1, dx * scale, dy * scale, precise)
+        });
+        if let Some(change) = change {
+            self.panel_changed(which, &change);
         }
         true
     }
@@ -685,6 +745,7 @@ impl App {
             None => return false,
             Some(Outcome::Changed(change)) => self.panel_changed(which, &change),
             Some(Outcome::Choose(row)) => self.choose(which, row),
+            Some(Outcome::ChooseCell(row, col, sub)) => self.choose_cell(which, row, col, sub),
             Some(Outcome::Close) => self.close_panel(which),
             Some(Outcome::Nothing) => {}
         }
@@ -701,6 +762,20 @@ impl App {
         else {
             return;
         };
+        self.choose_row(which, &row);
+    }
+
+    fn choose_cell(&mut self, which: Which, row: usize, col: usize, sub: usize) {
+        let Some(row) = self
+            .panel_mut(which)
+            .and_then(|w| w.panel.cell_row(row, col, sub).cloned())
+        else {
+            return;
+        };
+        self.choose_row(which, &row);
+    }
+
+    fn choose_row(&mut self, which: Which, row: &alpaca_ui::panel::Row) {
         let Kind::Choice { value, options } = &row.kind else {
             return;
         };

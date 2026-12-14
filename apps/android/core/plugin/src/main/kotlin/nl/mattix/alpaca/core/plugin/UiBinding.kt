@@ -33,9 +33,11 @@ internal class UiBinding(
     fun install(globals: org.luaj.vm2.Globals) {
         globals.set("ui", function { args -> collect(args.checktable(1)) })
         globals.set("slider", widget(UiNode.Kind.SLIDER))
+        globals.set("fader", widget(UiNode.Kind.FADER))
         globals.set("toggle", widget(UiNode.Kind.TOGGLE))
         globals.set("choice", widget(UiNode.Kind.CHOICE))
         globals.set("label", function { args -> label(args) })
+        globals.set("row", function { args -> row(args) })
         globals.set("group", function { args -> group(args) })
         globals.set("presets", function { args -> collectPresets(args.checktable(1)) })
     }
@@ -100,18 +102,31 @@ internal class UiBinding(
         return node(UiNode.Label(override ?: text))
     }
 
+    private fun row(args: org.luaj.vm2.Varargs): LuaValue {
+        val items = items(args.arg(1).checktable())
+        val (_, help) = options(args.arg(2), allow = setOf(HELP), what = "row")
+        return node(UiNode.Row(items, help))
+    }
+
     private fun group(args: org.luaj.vm2.Varargs): LuaValue {
         val name = args.arg(1).takeIf { !it.isnil() }?.checkjstring()
         val items = items(args.arg(2).checktable())
         val opts = args.arg(3)
-        val (label, help) = options(opts, allow = setOf(LABEL, HELP, ENABLED_BY), what = "group")
+        val (label, help) = options(opts, allow = setOf(LABEL, HELP, ENABLED_BY, COLLAPSED), what = "group")
         val by =
             opts
                 .takeIf { !it.isnil() }
                 ?.get(ENABLED_BY)
                 ?.takeIf { !it.isnil() }
                 ?.let { handle(it, UiNode.Kind.TOGGLE, why = "enabledBy") }
-        return node(UiNode.Group(label ?: name, items, by, help))
+        val collapsedVal = opts.takeIf { !it.isnil() }?.get(COLLAPSED)
+        val collapsed =
+            when {
+                collapsedVal == null || collapsedVal.isnil() -> false
+                collapsedVal.isboolean() -> collapsedVal.checkboolean()
+                else -> throw LuaError("group option 'collapsed' must be true or false")
+            }
+        return node(UiNode.Group(label ?: name, items, by, help, collapsed))
     }
 
     /**
@@ -153,7 +168,7 @@ internal class UiBinding(
         kind: UiNode.Kind,
         param: GraphParam,
     ) = when (kind) {
-        UiNode.Kind.SLIDER -> !param.toggle && param.choices.isEmpty()
+        UiNode.Kind.SLIDER, UiNode.Kind.FADER -> !param.toggle && param.choices.isEmpty()
         UiNode.Kind.TOGGLE -> param.toggle
         UiNode.Kind.CHOICE -> param.choices.isNotEmpty()
     }
@@ -192,6 +207,7 @@ internal class UiBinding(
         const val LABEL = "label"
         const val HELP = "help"
         const val ENABLED_BY = "enabledBy"
+        const val COLLAPSED = "collapsed"
 
         /** Stands for no parameter: an index that is never valid. */
         const val NONE = -1

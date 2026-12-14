@@ -314,3 +314,203 @@ fn a_row_says_what_it_is_for_wherever_the_mouse_is_in_it() {
     assert_eq!(panel.help_at(plain.0, plain.1), None);
     assert_eq!(panel.help_at(20, 80), None);
 }
+
+#[test]
+fn a_fader_bank_drags_double_clicks_and_scrolls_horizontally() {
+    use alpaca_ui::panel::Fader;
+    use alpaca_ui::text::UiFonts;
+
+    let faders: Vec<Fader> = (0..24)
+        .map(|i| Fader {
+            id: format!("f.{i}"),
+            label: format!("B{i}"),
+            value: if i == 0 { 750 } else { 500 },
+            default: 500,
+            min: 0,
+            max: 1000,
+            zero: Some(500),
+            text: if i == 0 { "+6.0".into() } else { "0.0".into() },
+            help: format!("Band {i} help"),
+        })
+        .collect();
+    let scale = vec![
+        (1000, "+12".into()),
+        (750, "+6".into()),
+        (500, "0".into()),
+        (250, "-6".into()),
+        (0, "-12".into()),
+    ];
+    let page = Page {
+        title: "24-Band EQ".into(),
+        lit: true,
+        rows: vec![
+            row(
+                "g.0",
+                "24-Band Graphic EQ",
+                Kind::GroupHeader {
+                    collapsed: false,
+                    toggle: None,
+                },
+            ),
+            row("", "", Kind::FaderBank { faders, scale }),
+        ],
+    };
+    let mut panel = Panel::new("Effects", vec![page], Palette::dark());
+    // Constrain width so 24 faders overflow and expose horizontal scrollbar.
+    panel.set_max_size(640, 520);
+    let bank = panel.row_rect(1);
+    assert!(bank.height > 170, "fader bank height: {bank:?}");
+
+    // First fader sits right past the left scale gutter (8 pad + 28 scale + 4 gap = 40).
+    let f0_x = bank.left + 40 + 10;
+    let f0_mid_y = bank.top + 8 + 16 + 64;
+    assert_eq!(panel.spot(f0_x, f0_mid_y), Some(Spot::Fader(1, 0)));
+    assert_eq!(
+        panel.help_at(f0_x, f0_mid_y).map(|(_, h)| h),
+        Some("Band 0 help")
+    );
+
+    // Dragging near the top boosts fader 0 toward 1000; dragging near center snaps to 500 (0 dB).
+    panel.press(f0_x, bank.top + 30);
+    let boosted = panel.drag(f0_x, bank.top + 30).expect("boost change");
+    assert_eq!(boosted.id, "f.0");
+    assert!(boosted.value.parse::<i32>().unwrap() > 900);
+    let centered = panel.drag(f0_x, f0_mid_y).expect("center detent");
+    assert_eq!(centered.value, "500", "center-zero detent snaps cleanly");
+    assert_eq!(panel.release(f0_x, f0_mid_y), Outcome::Nothing);
+
+    // Double-click resets fader 0 to its default (500).
+    assert_eq!(
+        panel.double_click(f0_x, f0_mid_y),
+        Outcome::Changed(Change {
+            id: "f.0".into(),
+            value: "500".into(),
+        })
+    );
+
+    // Fine drag with Shift moves gently instead of jumping to pointer Y.
+    panel.set_fine(true);
+    panel.press(f0_x, f0_mid_y);
+    let fine = panel.drag(f0_x, f0_mid_y - 10).expect("fine drag");
+    let fine_val: i32 = fine.value.parse().unwrap();
+    assert!(
+        (751..=790).contains(&fine_val),
+        "fine drag moves gently from 750: {fine_val}"
+    );
+    panel.release(f0_x, f0_mid_y - 10);
+    panel.set_fine(false);
+
+    // Horizontal wheel scrolls the fader bank so later bands move into view.
+    panel.wheel(f0_x, f0_mid_y, -200.0, 0.0, true);
+    let after_scroll = panel.spot(f0_x, f0_mid_y);
+    assert!(
+        matches!(after_scroll, Some(Spot::Fader(1, idx)) if idx > 0),
+        "scrolled to a later band: {after_scroll:?}"
+    );
+
+    // Keyboard navigation enters the fader bank, moves across bands, nudges, and resets.
+    panel.key("tab"); // Tab(0)
+    panel.key("tab"); // GroupHeader(0)
+    panel.key("tab"); // Fader(1, 0)
+    assert_eq!(panel.focus(), Some(Spot::Fader(1, 0)));
+    panel.key("right");
+    assert_eq!(panel.focus(), Some(Spot::Fader(1, 1)));
+    assert!(matches!(panel.key("up"), Some(Outcome::Changed(c)) if c.id == "f.1"));
+
+    // Shape count stays deterministic across hover state for incremental damage().
+    let mut fonts = UiFonts::new(None, None);
+    let a = panel.draw(&mut fonts, true, 1.0);
+    panel.hover(f0_x, f0_mid_y);
+    let b = panel.draw(&mut fonts, true, 1.0);
+    assert_eq!(a.len(), b.len());
+}
+
+#[test]
+fn side_by_side_columns_and_collapsible_group_headers_respond() {
+    let low_cut = vec![
+        row(
+            "g.1.0",
+            "Low-Cut",
+            Kind::GroupHeader {
+                collapsed: false,
+                toggle: Some(("p.6".into(), true)),
+            },
+        ),
+        row(
+            "p.7",
+            "Low-Cut Freq",
+            Kind::Slider {
+                value: 100,
+                min: 0,
+                max: 200,
+                step: 1,
+                unit: String::new(),
+                text: "30 Hz".into(),
+            },
+        ),
+    ];
+    let high_cut = vec![
+        row(
+            "g.1.1",
+            "High-Cut",
+            Kind::GroupHeader {
+                collapsed: false,
+                toggle: Some(("p.8".into(), false)),
+            },
+        ),
+        Row {
+            id: "p.9".into(),
+            label: "High-Cut Freq".into(),
+            kind: Kind::Slider {
+                value: 180,
+                min: 0,
+                max: 200,
+                step: 1,
+                unit: String::new(),
+                text: "18 kHz".into(),
+            },
+            off: true,
+            help: String::new(),
+        },
+    ];
+    let page = Page {
+        title: "EQ".into(),
+        lit: true,
+        rows: vec![row("", "", Kind::Columns(vec![low_cut, high_cut]))],
+    };
+    let mut panel = Panel::new("Effects", vec![page], Palette::dark());
+    let cols_rect = panel.row_rect(0);
+    // Wide panel puts both groups side-by-side: clicking left header collapses g.1.0,
+    // clicking right header switch toggles p.8.
+    let left_x = cols_rect.left + 20;
+    let header_y = cols_rect.top + 18;
+    assert_eq!(panel.spot(left_x, header_y), Some(Spot::Cell(0, 0, 0)));
+    assert_eq!(
+        click(&mut panel, (left_x, header_y)),
+        Outcome::Changed(Change {
+            id: "g.1.0".into(),
+            value: "1".into(),
+        })
+    );
+    let right_toggle_x = cols_rect.right() - 24;
+    assert_eq!(
+        panel.spot(right_toggle_x, header_y),
+        Some(Spot::CellToggle(0, 1, 0))
+    );
+    assert_eq!(
+        click(&mut panel, (right_toggle_x, header_y)),
+        Outcome::Changed(Change {
+            id: "p.8".into(),
+            value: "1".into(),
+        })
+    );
+    // Double-clicking the active slider in column 0 requests reset.p.7.
+    let slider_y = cols_rect.top + 36 + 38;
+    assert_eq!(
+        panel.double_click(cols_rect.left + 60, slider_y),
+        Outcome::Changed(Change {
+            id: "reset.p.7".into(),
+            value: String::new(),
+        })
+    );
+}

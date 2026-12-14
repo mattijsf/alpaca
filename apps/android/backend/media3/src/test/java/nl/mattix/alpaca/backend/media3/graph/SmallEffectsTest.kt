@@ -333,4 +333,21 @@ class SmallEffectsTest {
         val out = run(engine("crossfeed.lua", "amount" to 1f)) { n -> tone(80.0, 0.3)(n).let { it to it } }
         assertEquals(0.0, db(level(out.first, 80.0) / 0.3), 0.5)
     }
+
+    @Test
+    fun `eq 24 loads across phone formats, is transparent when flat, and boosts its target band`() {
+        listOf(44_100, 48_000, 22_050, 96_000).forEach { at ->
+            listOf(1, 2).forEach { channels ->
+                val plugin = load("eq_24.lua", at, channels)
+                assertTrue("eq_24 has 24+ controls at $at Hz/$channels ch", plugin.params.size >= 24)
+            }
+        }
+        val flat = untouched(engine("eq_24.lua"), loud)
+        assertTrue("flat eq_24 is transparent to within 1e-4: $flat", flat < 1e-4f)
+
+        // Band 14 is ~1.03 kHz; with auto_gain off, boosting by +6 dB raises a 1 kHz tone cleanly.
+        val boosted = run(engine("eq_24.lua", "b14" to 6f, "auto_gain" to 0f)) { n -> tone(1030.0, 0.2)(n).let { it to it } }
+        val gainDb = db(level(boosted.first, 1030.0) / 0.2)
+        assertEquals("1 kHz band boosts by ~6 dB", 6.0, gainDb, 1.0)
+    }
 }

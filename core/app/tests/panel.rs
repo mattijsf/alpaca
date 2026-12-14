@@ -558,13 +558,12 @@ fn a_plug_ins_layout_decides_its_rows() {
     let line = |id: &str, label: &str, off: bool| (id.to_string(), label.to_string(), off);
     let rows = seen(&app);
     assert_eq!(
-        rows[1..10],
+        rows[1..9],
         [
-            line("", "Tone", false),
+            line("g.0", "Tone", false),
             line("p.0", "Tilt", false),
             line("p.1", "Ring", false),
-            line("", "Resonance", false),
-            line("p.2", "Resonance", false),
+            line("g.1", "Resonance", false),
             line("p.3", "Where", true),
             line("p.4", "How much", true),
             line(
@@ -576,8 +575,25 @@ fn a_plug_ins_layout_decides_its_rows() {
         ],
         "{rows:?}"
     );
+    // the group's enabling switch sits right in its GroupHeader
+    assert!(matches!(
+        &app.effect_pages()[added].rows[4].kind,
+        Kind::GroupHeader {
+            collapsed: false,
+            toggle: Some((id, false))
+        } if id == "p.2"
+    ));
+    // collapsing the Resonance group hides its children, and switching it on re-expands it
+    app.set_effect_row(added, "g.1", "1");
+    assert!(
+        !seen(&app).iter().any(|(id, _, _)| id == "p.3"),
+        "collapsed group hides its children"
+    );
     app.set_effect_row(added, "p.2", "1");
-    assert!(seen(&app)[6..9].iter().all(|(_, _, off)| !off));
+    assert!(
+        seen(&app)[5..8].iter().all(|(_, _, off)| !off),
+        "enabling a gated group auto-expands and un-dims its children"
+    );
 }
 
 #[test]
@@ -692,4 +708,124 @@ fn multi_monitor_dpi_scale_switch_redraws_open_panel_at_new_resolution() {
         "physical-pixel desktop frame matches pixel width"
     );
     assert!(gen3 > gen2);
+}
+
+#[test]
+fn eq_24_renders_fader_bank_columns_and_resets_bands() {
+    let config = scratch("effects-eq24");
+    std::fs::create_dir_all(config.join("Plugins")).unwrap();
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(config),
+        Player::silent(),
+    );
+    app.start();
+    app.step();
+    app.step();
+    app.take_requests();
+    app.command(command::EFFECTS);
+    app.step();
+
+    let pages = app.effect_pages();
+    let added = pages
+        .iter()
+        .position(|p| p.title == "24-Band EQ")
+        .expect("eq_24 ships bundled in the effects rack");
+    // Re-importing the bundled eq_24 selects its page in the Effects window.
+    let eq24 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/plugins/eq_24.lua");
+    app.picked(Ask::Plugin, &[eq24.to_string_lossy().into_owned()]);
+    let requests = app.take_requests();
+    assert!(
+        requests.is_empty(),
+        "eq_24 loads cleanly without errors: {requests:?}"
+    );
+    app.step();
+
+    let pages = app.effect_pages();
+    let page = &pages[added];
+    assert_eq!(page.title, "24-Band EQ");
+
+    // 24-band vertical fader bank with bipolar scale ticks (+12..0..-12).
+    let bank = page
+        .rows
+        .iter()
+        .find_map(|r| match &r.kind {
+            Kind::FaderBank { faders, scale } => Some((faders, scale)),
+            _ => None,
+        })
+        .expect("eq_24 exposes a 24-fader bank");
+    assert_eq!(bank.0.len(), 24);
+    assert_eq!(bank.0[0].label, "25");
+    assert_eq!(bank.0[23].label, "18k");
+    assert_eq!(bank.0[0].zero, Some(500));
+    assert_eq!(bank.1.len(), 5);
+    assert_eq!(bank.1[0].1, "+12");
+    assert_eq!(bank.1[2].1, "0");
+    assert_eq!(bank.1[4].1, "-12");
+
+    // Side-by-side Low-Cut and High-Cut columns, both gated off by default.
+    let cols = page
+        .rows
+        .iter()
+        .find_map(|r| match &r.kind {
+            Kind::Columns(cols) => Some(cols),
+            _ => None,
+        })
+        .expect("eq_24 lays out Low-Cut and High-Cut in side-by-side columns");
+    assert_eq!(cols.len(), 2);
+    assert_eq!(cols[0][0].label, "Low-Cut (24 dB/oct)");
+    assert_eq!(cols[1][0].label, "High-Cut (12 dB/oct)");
+    assert!(
+        cols[0][1].off,
+        "Low-Cut Freq starts dimmed while Low-Cut is off"
+    );
+    assert!(
+        cols[1][1].off,
+        "High-Cut Freq starts dimmed while High-Cut is off"
+    );
+
+    // Dragging band 1 (b01) via fader id updates dB value and compact readout; reset snaps to 0.
+    let b01_id = bank.0[0].id.clone();
+    app.set_effect_row(added, &b01_id, "750");
+    let b01_param: usize = b01_id.strip_prefix("f.").unwrap().parse().unwrap();
+    assert!((app.player.borrow().rack.effects()[added].values[b01_param] - 6.0).abs() < 0.05);
+    app.set_effect_row(added, &format!("reset.{b01_id}"), "");
+    assert!((app.player.borrow().rack.effects()[added].values[b01_param]).abs() < 0.01);
+
+    // Applying "Mastering Polish" preset sets bands and enables Low-Cut (un-dimming Low-Cut Freq).
+    app.set_effect_row(added, "preset", "1");
+    let after_preset = &app.effect_pages()[added];
+    let after_cols = after_preset
+        .rows
+        .iter()
+        .find_map(|r| match &r.kind {
+            Kind::Columns(cols) => Some(cols),
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        !after_cols[0][1].off,
+        "Low-Cut Freq is enabled by Mastering Polish"
+    );
+
+    // Panel renders cleanly at 2x into a valid window that stays within screen bounds.
+    app.set_panel_scale(2.0, 2.0);
+    app.step();
+    let view = app
+        .windows()
+        .into_iter()
+        .find(|v| v.id == EFFECTS_WINDOW)
+        .expect("effects window drawn");
+    assert!(
+        view.frame.w <= 1000 && view.frame.h <= 700,
+        "fits desktop cleanly: {:?}",
+        view.frame
+    );
+    let dump_dir = scratch("eq24-dump");
+    app.dump(&dump_dir, None).unwrap();
+    assert!(dump_dir
+        .join(format!("window-3-{EFFECTS_WINDOW}.png"))
+        .is_file());
 }

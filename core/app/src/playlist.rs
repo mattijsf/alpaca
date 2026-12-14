@@ -39,12 +39,20 @@ impl App {
     /// of a wheel, or with `precise` in points of a trackpad, which the list then follows as
     /// far as the fingers move.
     pub fn wheel(&mut self, at: (i32, i32), delta: f32, precise: bool) {
-        if self.dialog_wheel(at, delta, precise)
-            || self.info_wheel(at, delta, precise)
-            || self.panel_at(at.0, at.1)
+        self.wheel_xy(at, 0.0, delta, precise);
+    }
+
+    /// Two-axis mouse wheel or trackpad scroll at `at`, in layout pixels (`dx` positive right,
+    /// `dy` positive up). Panels use both axes (vertical page scroll and horizontal fader-bank
+    /// scroll); everything else uses `dy`.
+    pub fn wheel_xy(&mut self, at: (i32, i32), dx: f32, dy: f32, precise: bool) {
+        if self.dialog_wheel(at, dy, precise)
+            || self.info_wheel(at, dy, precise)
+            || self.panel_wheel(at, dx, dy, precise)
         {
             return;
         }
+        let delta = dy;
         if self.library_wheel(at, delta, precise) {
             return;
         }

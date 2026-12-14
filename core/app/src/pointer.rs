@@ -160,6 +160,7 @@ impl App {
     /// one (Command on a Mac, Control elsewhere, which Winamp's playlist calls Ctrl), and
     /// `range`, Shift, for picking the rows from the last one picked. As in Winamp's playlist.
     pub fn set_modifiers(&mut self, add: bool, range: bool) {
+        self.panel_fine(range);
         self.library_keys_held(add, range);
         if let Some(skin) = self.skin.as_mut() {
             skin.runtime.set_pointer_modifiers(add, range);
@@ -259,6 +260,9 @@ impl App {
 
     /// The press `touch` at `x`, `y` was the second of a double click.
     pub fn double_click(&mut self, x: i32, y: i32, touch: i32) {
+        if self.panel_double_click(x, y) {
+            return;
+        }
         if self.panel_pressed.is_some() || self.own_at(x, y) {
             return;
         }

@@ -190,6 +190,38 @@ impl Pen<'_> {
         self.write(text, x, cy, size, false, color, room, Cut::Start, true)
     }
 
+    /// `text` centered at `cx`, in at most `room`. Gives how wide it is as drawn, in units.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn text_center(
+        &mut self,
+        text: &str,
+        cx: f32,
+        cy: f32,
+        size: f32,
+        bold: bool,
+        color: Color,
+        room: f32,
+    ) -> f32 {
+        let px = size * self.scale;
+        let room_px = (room * self.scale).max(0.0) as i32;
+        let (fitted_text, width) = fitted(self.fonts, text, px, bold, room_px, Cut::End);
+        let cap = self.fonts.cap_height(px, bold);
+        let baseline = (cy * self.scale + cap as f32 / 2.0).round() as i32;
+        let x = (self.px(cx) - width as f32 / 2.0).round() as i32;
+        let over = (px * 1.25).ceil() as i32;
+        let under = (px * 0.45).ceil() as i32;
+        self.shapes.push(Shape::Text {
+            text: fitted_text,
+            x,
+            baseline,
+            px,
+            bold,
+            color,
+            clip: Rect::new(x - 1, baseline - over, width + 3, over + under),
+        });
+        width as f32 / self.scale
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn write(
         &mut self,

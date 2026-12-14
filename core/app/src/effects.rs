@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use super::{App, Ask, Request};
 use alpaca_i18n::{fmt1, tr, Key, Locale};
 use alpaca_player::rack::Rack;
-use alpaca_ui::panel::{Kind, Page, Row};
+use alpaca_ui::panel::{Fader, Kind, Page, Row};
 use rackkit::lua::{Param, Taper, Widget};
 
 impl App {
@@ -127,6 +127,8 @@ impl App {
 
 /// How many places a slider of the Effects window has between a control's least and most.
 const SLIDER_STEPS: i32 = 200;
+/// How many places a vertical fader of the Effects window has between its least and most.
+const FADER_STEPS: i32 = 1000;
 
 /// Formats the live peak limiter status line shared by Effects and Preferences.
 pub(super) fn peak_status_text(
@@ -255,7 +257,15 @@ impl App {
                     let controls = params.iter().zip(values).enumerate();
                     rows.extend(controls.map(|(i, (param, value))| control(i, param, *value)));
                 } else {
-                    lay_out(&effect.plugin.ui, params, values, false, &mut rows);
+                    self.lay_out(
+                        &info.id,
+                        "",
+                        &effect.plugin.ui,
+                        params,
+                        values,
+                        false,
+                        &mut rows,
+                    );
                     // what follows is no part of the last group
                     rows.push(row("", "", Kind::Heading));
                 }
@@ -315,69 +325,127 @@ impl App {
                 self.keep_effects();
             }
             "move.up" => {
-                let target = effect.checked_sub(1);
-                if let Some(target) = target {
-                    let moved = {
-                        let mut player = self.player.borrow_mut();
-                        if effect < player.rack.effects().len() {
-                            player.rack.move_effect(effect, target);
-                            true
-                        } else {
-                            false
-                        }
-                    };
-                    if moved {
-                        self.keep_effects();
-                        self.show_effect_page(target);
-                    }
+                if let Some(target) = effect.checked_sub(1) {
+                    self.move_effect_to(effect, target);
                 }
             }
-            "move.down" => {
-                let target = effect + 1;
-                let moved = {
-                    let mut player = self.player.borrow_mut();
-                    if target < player.rack.effects().len() {
-                        player.rack.move_effect(effect, target);
-                        true
-                    } else {
-                        false
-                    }
-                };
-                if moved {
-                    self.keep_effects();
-                    self.show_effect_page(target);
-                }
-            }
+            "move.down" => self.move_effect_to(effect, effect + 1),
             "on" => self.player.borrow_mut().rack.set_on(effect, value == "1"),
             "preset" => {
                 if let Ok(preset) = value.parse() {
                     self.player.borrow_mut().rack.apply_preset(effect, preset);
                 }
             }
-            _ => {
-                let Some(param) = id.strip_prefix("p.").and_then(|n| n.parse::<usize>().ok())
-                else {
-                    return;
-                };
+            "reset" => self.reset_effect_params(effect),
+            _ => self.set_effect_widget_row(effect, id, value),
+        }
+    }
+
+    fn move_effect_to(&mut self, from: usize, target: usize) {
+        let moved = {
+            let mut player = self.player.borrow_mut();
+            let len = player.rack.effects().len();
+            if from < len && target < len {
+                player.rack.move_effect(from, target);
+                true
+            } else {
+                false
+            }
+        };
+        if moved {
+            self.keep_effects();
+            self.show_effect_page(target);
+        }
+    }
+
+    fn reset_effect_params(&mut self, effect: usize) {
+        let mut player = self.player.borrow_mut();
+        if let Some(eff) = player.rack.effects().get(effect) {
+            let defaults: Vec<(usize, f32)> = eff
+                .plugin
+                .params
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (i, p.default))
+                .collect();
+            for (i, default) in defaults {
+                player.rack.set_value(effect, i, default);
+            }
+        }
+    }
+
+    fn set_effect_widget_row(&mut self, effect: usize, id: &str, value: &str) {
+        if let Some(group_key) = id.strip_prefix("g.") {
+            let plugin_id = self
+                .player
+                .borrow()
+                .rack
+                .effects()
+                .get(effect)
+                .map(|e| e.plugin.info.id.clone());
+            if let Some(plugin_id) = plugin_id {
+                self.collapsed_groups
+                    .insert((plugin_id, group_key.to_string()), value == "1");
+            }
+            return;
+        }
+        if let Some(target_id) = id.strip_prefix("reset.") {
+            let param = target_id
+                .strip_prefix("p.")
+                .or_else(|| target_id.strip_prefix("f."))
+                .and_then(|n| n.parse::<usize>().ok());
+            if let Some(param) = param {
                 let mut player = self.player.borrow_mut();
-                let Some(spec) = player
+                if let Some(default) = player
                     .rack
                     .effects()
                     .get(effect)
                     .and_then(|e| e.plugin.params.get(param))
-                else {
-                    return;
-                };
-                let Ok(number) = value.parse::<f32>() else {
-                    return;
-                };
-                let to = match &spec.kind {
-                    // a slider's place between the least and the most
-                    rackkit::lua::Kind::Number => from_slider(spec, number / SLIDER_STEPS as f32),
-                    rackkit::lua::Kind::Toggle | rackkit::lua::Kind::Choice(_) => number,
-                };
-                player.rack.set_value(effect, param, to);
+                    .map(|p| p.default)
+                {
+                    player.rack.set_value(effect, param, default);
+                }
             }
+            return;
+        }
+        let (param, steps) =
+            if let Some(n) = id.strip_prefix("p.").and_then(|n| n.parse::<usize>().ok()) {
+                (n, SLIDER_STEPS)
+            } else if let Some(n) = id.strip_prefix("f.").and_then(|n| n.parse::<usize>().ok()) {
+                (n, FADER_STEPS)
+            } else {
+                return;
+            };
+        let (plugin_id, expanded_keys) = {
+            let mut player = self.player.borrow_mut();
+            let Some(eff) = player.rack.effects().get(effect) else {
+                return;
+            };
+            let Some(spec) = eff.plugin.params.get(param) else {
+                return;
+            };
+            let Ok(number) = value.parse::<f32>() else {
+                return;
+            };
+            let to = match &spec.kind {
+                // a slider or fader's place between the least and the most
+                rackkit::lua::Kind::Number => from_slider(spec, number / steps as f32),
+                rackkit::lua::Kind::Toggle | rackkit::lua::Kind::Choice(_) => number,
+            };
+            let expand = if spec.kind == rackkit::lua::Kind::Toggle && to >= 0.5 {
+                let mut keys = Vec::new();
+                collect_gated_groups(&eff.plugin.ui, "", param, &mut keys);
+                (eff.plugin.info.id.clone(), keys)
+            } else {
+                (String::new(), Vec::new())
+            };
+            player.rack.set_value(effect, param, to);
+            expand
+        };
+        // Turning a group's enabledBy toggle ON automatically expands the group.
+        for key in expanded_keys {
+            self.collapsed_groups
+                .insert((plugin_id.clone(), key), false);
         }
     }
 }
@@ -478,61 +546,314 @@ fn to_slider(param: &Param, value: f32) -> f32 {
     }
 }
 
-/// The rows of a plug-in's own layout: its controls as it orders and names them, a title
-/// over each group, and the switch of a group that has one as the group's first row. What
-/// is in a group whose switch is off, or in one inside it, is `off`.
-fn lay_out(widgets: &[Widget], params: &[Param], values: &[f32], off: bool, rows: &mut Vec<Row>) {
-    let at = |index: usize| Some((params.get(index)?, *values.get(index)?));
+/// Compact top readout for a vertical fader (omits `"dB"` so dense EQ banks stay crisp).
+fn fader_readout(param: &Param, value: f32) -> String {
+    if param.unit == "db" {
+        if value.abs() < 0.05 {
+            "0.0".to_string()
+        } else {
+            format!("{value:+.1}")
+        }
+    } else {
+        param.readout(value)
+    }
+}
+
+/// Builds one [`Fader`] for parameter `index` at `value`.
+fn build_fader(
+    index: usize,
+    param: &Param,
+    value: f32,
+    label: Option<&str>,
+    help: Option<&str>,
+) -> Fader {
+    let pos = |v: f32| (to_slider(param, v) * FADER_STEPS as f32).round() as i32;
+    let zero = (param.min < 0.0 && param.max > 0.0).then(|| pos(0.0));
+    Fader {
+        id: format!("f.{index}"),
+        label: label.unwrap_or(&param.name).to_string(),
+        value: pos(value),
+        default: pos(param.default),
+        min: 0,
+        max: FADER_STEPS,
+        zero,
+        text: fader_readout(param, value),
+        help: help.unwrap_or(&param.help).to_string(),
+    }
+}
+
+/// Builds the left scale gutter ticks for a bank of faders sharing `spec`'s range.
+fn fader_scale(spec: &Param) -> Vec<(i32, String)> {
+    if spec.min < 0.0 && spec.max > 0.0 {
+        vec![
+            (FADER_STEPS, format!("{:+.0}", spec.max)),
+            (FADER_STEPS * 3 / 4, format!("{:+.0}", spec.max * 0.5)),
+            (FADER_STEPS / 2, "0".to_string()),
+            (FADER_STEPS / 4, format!("{:+.0}", spec.min * 0.5)),
+            (0, format!("{:+.0}", spec.min)),
+        ]
+    } else {
+        vec![
+            (FADER_STEPS, format!("{:.0}", spec.max)),
+            (
+                FADER_STEPS / 2,
+                format!("{:.0}", f32::midpoint(spec.min, spec.max)),
+            ),
+            (0, format!("{:.0}", spec.min)),
+        ]
+    }
+}
+
+/// Collects group keys whose `enabled_by` matches `param` (recursing through rows and groups).
+fn collect_gated_groups(widgets: &[Widget], prefix: &str, param: usize, out: &mut Vec<String>) {
     for (place, widget) in widgets.iter().enumerate() {
+        let key = if prefix.is_empty() {
+            place.to_string()
+        } else {
+            format!("{prefix}.{place}")
+        };
         match widget {
-            Widget::Control { param, label, help } | Widget::Fader { param, label, help } => {
-                if let Some((spec, value)) = at(*param) {
-                    let mut made = control(*param, spec, value);
-                    if let Some(label) = label {
-                        made.label.clone_from(label);
-                    }
-                    if let Some(help) = help {
-                        made.help.clone_from(help);
-                    }
-                    made.off = off;
-                    rows.push(made);
+            Widget::Group {
+                items, enabled_by, ..
+            } => {
+                if *enabled_by == Some(param) {
+                    out.push(key.clone());
                 }
-            }
-            Widget::Label(said) => {
-                let mut made = row("", said, Kind::Text(String::new()));
-                made.off = off;
-                rows.push(made);
+                collect_gated_groups(items, &key, param, out);
             }
             Widget::Row { items, .. } => {
-                lay_out(items, params, values, off, rows);
+                collect_gated_groups(items, &key, param, out);
             }
-            Widget::Group {
-                name,
-                items,
-                enabled_by,
-                help,
-                ..
-            } => {
-                let mut title = row("", name.as_deref().unwrap_or(""), Kind::Heading);
-                title.help = help.clone().unwrap_or_default();
-                rows.push(title);
-                let switch = enabled_by.and_then(|by| Some((by, at(by)?)));
-                let mut inner_off = off;
-                if let Some((by, (spec, value))) = switch {
-                    let mut made = control(by, spec, value);
+            _ => {}
+        }
+    }
+}
+
+impl App {
+    /// The rows of a plug-in's own layout: fader banks for rows of faders, side-by-side
+    /// columns for rows of groups or controls, and collapsible group cards with their switch in
+    /// the header. What is in a group whose switch is off, or in one inside it, is `off`.
+    #[allow(clippy::too_many_arguments)]
+    fn lay_out(
+        &self,
+        plugin_id: &str,
+        prefix: &str,
+        widgets: &[Widget],
+        params: &[Param],
+        values: &[f32],
+        off: bool,
+        rows: &mut Vec<Row>,
+    ) {
+        let at = |index: usize| Some((params.get(index)?, *values.get(index)?));
+        for (place, widget) in widgets.iter().enumerate() {
+            let key = if prefix.is_empty() {
+                place.to_string()
+            } else {
+                format!("{prefix}.{place}")
+            };
+            match widget {
+                Widget::Control { param, label, help } => {
+                    if let Some((spec, value)) = at(*param) {
+                        let mut made = control(*param, spec, value);
+                        if let Some(label) = label {
+                            made.label.clone_from(label);
+                        }
+                        if let Some(help) = help {
+                            made.help.clone_from(help);
+                        }
+                        made.off = off;
+                        rows.push(made);
+                    }
+                }
+                Widget::Fader { param, label, help } => {
+                    if let Some((spec, value)) = at(*param) {
+                        let fader =
+                            build_fader(*param, spec, value, label.as_deref(), help.as_deref());
+                        let mut made = row(
+                            "",
+                            "",
+                            Kind::FaderBank {
+                                faders: vec![fader],
+                                scale: Vec::new(),
+                            },
+                        );
+                        made.off = off;
+                        rows.push(made);
+                    }
+                }
+                Widget::Label(said) => {
+                    let mut made = row("", said, Kind::Text(String::new()));
                     made.off = off;
                     rows.push(made);
-                    inner_off = off || value < 0.5;
                 }
-                lay_out(items, params, values, inner_off, rows);
-                // a control after the group, in what holds them both, is not the group's
-                if matches!(
-                    widgets.get(place + 1),
-                    Some(Widget::Control { .. } | Widget::Fader { .. } | Widget::Label(_))
-                ) {
-                    rows.push(row("", "", Kind::Heading));
+                Widget::Row { items, help } => {
+                    self.lay_out_row(
+                        plugin_id,
+                        &key,
+                        items,
+                        help.as_deref(),
+                        params,
+                        values,
+                        off,
+                        rows,
+                    );
+                }
+                Widget::Group {
+                    name,
+                    items,
+                    enabled_by,
+                    help,
+                    collapsed,
+                } => {
+                    self.lay_out_group(
+                        plugin_id,
+                        &key,
+                        name.as_deref(),
+                        items,
+                        *enabled_by,
+                        help.as_deref(),
+                        *collapsed,
+                        params,
+                        values,
+                        off,
+                        widgets.get(place + 1),
+                        rows,
+                    );
                 }
             }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn lay_out_row(
+        &self,
+        plugin_id: &str,
+        key: &str,
+        items: &[Widget],
+        help: Option<&str>,
+        params: &[Param],
+        values: &[f32],
+        off: bool,
+        rows: &mut Vec<Row>,
+    ) {
+        if items.is_empty() {
+            return;
+        }
+        if items.iter().all(|w| matches!(w, Widget::Fader { .. })) {
+            let mut faders = Vec::with_capacity(items.len());
+            let mut first_spec: Option<&Param> = None;
+            for item in items {
+                if let Widget::Fader { param, label, help } = item {
+                    if let (Some(spec), Some(&value)) = (params.get(*param), values.get(*param)) {
+                        first_spec.get_or_insert(spec);
+                        faders.push(build_fader(
+                            *param,
+                            spec,
+                            value,
+                            label.as_deref(),
+                            help.as_deref(),
+                        ));
+                    }
+                }
+            }
+            if !faders.is_empty() {
+                let scale = if faders.len() >= 4 {
+                    first_spec.map(fader_scale).unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                let mut made = row("", "", Kind::FaderBank { faders, scale });
+                made.off = off;
+                made.help = help.unwrap_or_default().to_string();
+                rows.push(made);
+            }
+        } else if items.len() >= 2 {
+            let mut cols = Vec::with_capacity(items.len());
+            for (c_idx, item) in items.iter().enumerate() {
+                let child_key = format!("{key}.{c_idx}");
+                let mut col_rows = Vec::new();
+                self.lay_out(
+                    plugin_id,
+                    &child_key,
+                    std::slice::from_ref(item),
+                    params,
+                    values,
+                    off,
+                    &mut col_rows,
+                );
+                if !col_rows.is_empty() {
+                    cols.push(col_rows);
+                }
+            }
+            if !cols.is_empty() {
+                let mut made = row("", "", Kind::Columns(cols));
+                made.off = off;
+                made.help = help.unwrap_or_default().to_string();
+                rows.push(made);
+            }
+        } else {
+            self.lay_out(plugin_id, key, items, params, values, off, rows);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn lay_out_group(
+        &self,
+        plugin_id: &str,
+        key: &str,
+        name: Option<&str>,
+        items: &[Widget],
+        enabled_by: Option<usize>,
+        help: Option<&str>,
+        collapsed: bool,
+        params: &[Param],
+        values: &[f32],
+        off: bool,
+        next: Option<&Widget>,
+        rows: &mut Vec<Row>,
+    ) {
+        let switch = enabled_by.and_then(|by| Some((by, (params.get(by)?, *values.get(by)?))));
+        let group_on = switch.is_none_or(|(_, (_, v))| v >= 0.5);
+        let inner_off = off || !group_on;
+        let is_collapsed = self
+            .collapsed_groups
+            .get(&(plugin_id.to_string(), key.to_string()))
+            .copied()
+            .unwrap_or(collapsed);
+        let has_header = name.is_some() || switch.is_some();
+        if has_header {
+            let title = name
+                .or_else(|| switch.map(|(_, (spec, _))| spec.name.as_str()))
+                .unwrap_or("");
+            let header_help = help
+                .or_else(|| {
+                    switch
+                        .map(|(_, (spec, _))| spec.help.as_str())
+                        .filter(|h| !h.is_empty())
+                })
+                .unwrap_or("");
+            let toggle = switch.map(|(by, (_, v))| (format!("p.{by}"), v >= 0.5));
+            let mut header = row(
+                &format!("g.{key}"),
+                title,
+                Kind::GroupHeader {
+                    collapsed: is_collapsed,
+                    toggle,
+                },
+            );
+            header.off = off;
+            header.help = header_help.to_string();
+            rows.push(header);
+        }
+        if !has_header || !is_collapsed {
+            self.lay_out(plugin_id, key, items, params, values, inner_off, rows);
+        }
+        // a plain control after the group is not part of the group's card
+        if matches!(
+            next,
+            Some(Widget::Control { .. } | Widget::Fader { .. } | Widget::Label(_))
+        ) {
+            rows.push(row("", "", Kind::Heading));
         }
     }
 }

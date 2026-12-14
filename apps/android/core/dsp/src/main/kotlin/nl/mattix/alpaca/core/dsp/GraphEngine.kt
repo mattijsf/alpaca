@@ -378,25 +378,15 @@ internal class GraphEngine(
         return y
     }
 
-    /** RBJ cookbook coefficients, computed in double and stored normalized by a0. */
+    /** Biquad coefficients (RBJ or Nyquist-matched), computed in double and stored normalized. */
     private fun coefficients(
         base: Int,
-        kind: Int,
+        spec: Int,
         frequency: Float,
         q: Float,
         gainDb: Float,
     ) {
-        val w = TWO_PI_D * frequency.toDouble().coerceIn(1.0, tape.sampleRate * NYQUIST_FRACTION) / tape.sampleRate
-        val alpha = sin(w) / (2.0 * q.toDouble().coerceAtLeast(MIN_Q))
-        val cosine = cos(w)
-        val amplitude = Math.pow(10.0, gainDb.toDouble() / SHELF_DB)
-        val (b, a) = shape(BiquadKind.entries[kind], alpha, cosine, amplitude)
-        val a0 = a[0]
-        state[base] = (b[0] / a0).toFloat()
-        state[base + 1] = (b[1] / a0).toFloat()
-        state[base + 2] = (b[2] / a0).toFloat()
-        state[base + 3] = (a[1] / a0).toFloat()
-        state[base + 4] = (a[2] / a0).toFloat()
+        Rbj.coefficients(state, base, spec, frequency, q, gainDb, tape.sampleRate)
     }
 
     /** Direct form I, with the input sanitised before it enters the state. */
@@ -508,71 +498,6 @@ internal class GraphEngine(
         }
 
     private companion object {
-        /** Coefficients for one RBJ shape: numerator, then denominator. */
-        fun shape(
-            kind: BiquadKind,
-            alpha: Double,
-            cosine: Double,
-            amplitude: Double,
-        ): Pair<DoubleArray, DoubleArray> {
-            val root = 2.0 * sqrt(amplitude) * alpha
-            return when (kind) {
-                BiquadKind.LOWPASS -> {
-                    doubleArrayOf((1 - cosine) / 2, 1 - cosine, (1 - cosine) / 2) to
-                        doubleArrayOf(1 + alpha, -2 * cosine, 1 - alpha)
-                }
-
-                BiquadKind.HIGHPASS -> {
-                    doubleArrayOf((1 + cosine) / 2, -(1 + cosine), (1 + cosine) / 2) to
-                        doubleArrayOf(1 + alpha, -2 * cosine, 1 - alpha)
-                }
-
-                BiquadKind.BANDPASS -> {
-                    doubleArrayOf(alpha, 0.0, -alpha) to doubleArrayOf(1 + alpha, -2 * cosine, 1 - alpha)
-                }
-
-                BiquadKind.NOTCH -> {
-                    doubleArrayOf(1.0, -2 * cosine, 1.0) to doubleArrayOf(1 + alpha, -2 * cosine, 1 - alpha)
-                }
-
-                BiquadKind.ALLPASS -> {
-                    doubleArrayOf(1 - alpha, -2 * cosine, 1 + alpha) to
-                        doubleArrayOf(1 + alpha, -2 * cosine, 1 - alpha)
-                }
-
-                BiquadKind.PEAKING -> {
-                    doubleArrayOf(1 + alpha * amplitude, -2 * cosine, 1 - alpha * amplitude) to
-                        doubleArrayOf(1 + alpha / amplitude, -2 * cosine, 1 - alpha / amplitude)
-                }
-
-                BiquadKind.LOWSHELF -> {
-                    doubleArrayOf(
-                        amplitude * ((amplitude + 1) - (amplitude - 1) * cosine + root),
-                        2 * amplitude * ((amplitude - 1) - (amplitude + 1) * cosine),
-                        amplitude * ((amplitude + 1) - (amplitude - 1) * cosine - root),
-                    ) to
-                        doubleArrayOf(
-                            (amplitude + 1) + (amplitude - 1) * cosine + root,
-                            -2 * ((amplitude - 1) + (amplitude + 1) * cosine),
-                            (amplitude + 1) + (amplitude - 1) * cosine - root,
-                        )
-                }
-
-                BiquadKind.HIGHSHELF -> {
-                    doubleArrayOf(
-                        amplitude * ((amplitude + 1) + (amplitude - 1) * cosine + root),
-                        -2 * amplitude * ((amplitude - 1) + (amplitude + 1) * cosine),
-                        amplitude * ((amplitude + 1) + (amplitude - 1) * cosine - root),
-                    ) to
-                        doubleArrayOf(
-                            (amplitude + 1) - (amplitude - 1) * cosine + root,
-                            2 * ((amplitude - 1) - (amplitude + 1) * cosine),
-                            (amplitude + 1) - (amplitude - 1) * cosine - root,
-                        )
-                }
-            }
-        }
-
         /**
          * Returns its input up to the knee, and above it bends asymptotically towards 1.
          * Hyperbolic, which costs a divide where tanh costs a transcendental.
@@ -629,10 +554,6 @@ internal class GraphEngine(
         /** Closer than this to its target, a parameter lands on it. */
         const val CLOSE = 1e-3f
         const val TWO_PI = (2 * Math.PI).toFloat()
-        const val TWO_PI_D = 2 * Math.PI
-        const val NYQUIST_FRACTION = 0.49
-        const val MIN_Q = 0.05
-        const val SHELF_DB = 40.0
         val LN2 = ln(2f)
 
         /** ln(10) / 20, so that a dB value becomes a gain with one multiply and one exp. */

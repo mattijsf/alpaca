@@ -99,7 +99,7 @@ proptest! {
         }
         match asked {
             Outcome::Changed(change) => prop_assert!(ids.contains(&change.id)),
-            Outcome::Choose(row) => prop_assert!(row < ids.len()),
+            Outcome::Choose(row) | Outcome::ChooseCell(row, _, _) => prop_assert!(row < ids.len()),
             Outcome::Nothing | Outcome::Close => {}
         }
         // what the mouse is on after the release is a part of the panel

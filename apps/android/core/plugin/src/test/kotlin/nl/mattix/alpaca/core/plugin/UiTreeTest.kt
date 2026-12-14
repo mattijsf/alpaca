@@ -356,4 +356,74 @@ class UiTreeTest {
         assertEquals(0f, param.smoothMs, 0f)
         assertEquals(mapOf("A" to 0f, "B" to 1f), param.choices)
     }
+
+    @Test
+    fun `fader, row, and collapsed group options load cleanly`() {
+        val ui =
+            tree(
+                """
+                local b1 = param.number { id = "b1", min = -12, max = 12, default = 0, unit = "db" }
+                local b2 = param.number { id = "b2", min = -12, max = 12, default = 0, unit = "db" }
+                local on = param.toggle { id = "on", default = false }
+                local freq = param.number { id = "freq", min = 20, max = 20000, default = 1000, unit = "hz", taper = "log" }
+                ui {
+                  row({ fader(b1, { label = "60" }), fader(b2, { label = "1k" }) }, { help = "EQ bands" }),
+                  row({
+                    group("Low-Cut", { slider(freq) }, { enabledBy = on, collapsed = true }),
+                  }),
+                }
+                """.trimIndent(),
+                build = "o[c] = g.crossfade(g.input(c), g.mul(g.input(c), b1), on)",
+            )
+
+        assertEquals(2, ui.size)
+        val bank = ui[0] as UiNode.Row
+        assertEquals("EQ bands", bank.help)
+        assertEquals(
+            listOf(
+                UiNode.Control(0, UiNode.Kind.FADER, label = "60"),
+                UiNode.Control(1, UiNode.Kind.FADER, label = "1k"),
+            ),
+            bank.items,
+        )
+        val groupRow = ui[1] as UiNode.Row
+        val group = groupRow.items.single() as UiNode.Group
+        assertEquals("Low-Cut", group.name)
+        assertEquals(2, group.enabledBy)
+        assertTrue(group.collapsed)
+    }
+
+    @Test
+    fun `logarithmic taper loads for positive bounds and is refused otherwise`() {
+        val ok =
+            load(
+                """local freq = param.number { id = "freq", min = 20, max = 20000, default = 1000, taper = "log" }""",
+            )
+        assertTrue("log taper loads: ${codes(ok)}", ok is PluginLoader.Result.Loaded)
+        assertTrue(
+            "logTaper is preserved on GraphParam",
+            (ok as PluginLoader.Result.Loaded)
+                .plugin.params
+                .single()
+                .logTaper,
+        )
+
+        val bad =
+            refusal(
+                """local gain = param.number { id = "gain", min = 0, max = 10, default = 1, taper = "log" }""",
+            )
+        assertTrue("min must be positive: $bad", "min above 0" in bad)
+    }
+
+    @Test
+    fun `a group inside a row switched by an unread toggle is refused`() {
+        val body =
+            """
+            local on = param.toggle { id = "on", default = true }
+            local a = param.number { id = "a", default = 0 }
+            ui { row({ group("Cut", { slider(a) }, { enabledBy = on }) }) }
+            """.trimIndent()
+
+        assertTrue("The group 'Cut' is switched by 'on'" in refusal(body))
+    }
 }

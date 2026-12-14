@@ -62,7 +62,15 @@ data class ParamSpec(
      * touch slider cannot hit by hand.
      */
     val snap: List<Float> = emptyList(),
+    /** How a numeric slider or fader maps travel across `[min, max]`. */
+    val taper: Taper = Taper.LINEAR,
 ) {
+    /** Travel mapping for a numeric parameter. */
+    enum class Taper {
+        LINEAR,
+        LOG,
+    }
+
     val isChoice get() = choices != null
 
     /**

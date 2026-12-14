@@ -215,6 +215,41 @@ fn row_json(row: &Row) -> String {
         ),
         Kind::Action => ("action", String::new()),
         Kind::Text(_) => ("text", String::new()),
+        Kind::GroupHeader { collapsed, toggle } => (
+            "group_header",
+            format!(
+                ",\"collapsed\":{collapsed},\"toggle\":{}",
+                toggle.as_ref().map_or_else(
+                    || "null".to_string(),
+                    |(id, on)| format!("{{\"id\":{},\"on\":{on}}}", json_text(id))
+                )
+            ),
+        ),
+        Kind::FaderBank { faders, .. } => {
+            let items: Vec<String> = faders
+                .iter()
+                .map(|f| {
+                    format!(
+                        "{{\"id\":{},\"label\":{},\"value\":{},\"readout\":{}}}",
+                        json_text(&f.id),
+                        json_text(&f.label),
+                        f.value,
+                        json_text(&f.text),
+                    )
+                })
+                .collect();
+            ("fader_bank", format!(",\"faders\":[{}]", items.join(",")))
+        }
+        Kind::Columns(cols) => {
+            let rendered: Vec<String> = cols
+                .iter()
+                .map(|col| {
+                    let rows: Vec<String> = col.iter().map(row_json).collect();
+                    format!("[{}]", rows.join(","))
+                })
+                .collect();
+            ("columns", format!(",\"columns\":[{}]", rendered.join(",")))
+        }
     };
     format!(
         "{{\"id\":{},\"kind\":\"{kind}\",\"label\":{},\"value\":{}{more}}}",

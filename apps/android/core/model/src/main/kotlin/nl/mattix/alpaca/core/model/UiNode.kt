@@ -11,6 +11,7 @@ sealed interface UiNode {
     /** Which control a parameter is given. */
     enum class Kind {
         SLIDER,
+        FADER,
         TOGGLE,
         CHOICE,
     }
@@ -34,15 +35,28 @@ sealed interface UiNode {
     ) : UiNode
 
     /**
+     * Controls, faders, or groups laid out side by side horizontally.
+     *
+     * A pure row of [Kind.FADER] controls renders as a studio fader bank; a row of [Group]s shares
+     * columns on wide screens and stacks cleanly on narrow phones.
+     */
+    data class Row(
+        val items: List<UiNode>,
+        val help: String? = null,
+    ) : UiNode
+
+    /**
      * A titled card. [name] may be null for a card with no title.
      *
      * [enabledBy] names a toggle parameter that switches the whole group. The
      * host draws that toggle in the group's header and grays the body.
+     * [collapsed] says whether the group starts collapsed.
      */
     data class Group(
         val name: String?,
         val items: List<UiNode>,
         val enabledBy: Int? = null,
         val help: String? = null,
+        val collapsed: Boolean = false,
     ) : UiNode
 }

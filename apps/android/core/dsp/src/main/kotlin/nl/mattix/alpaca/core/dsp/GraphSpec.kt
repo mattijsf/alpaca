@@ -83,6 +83,8 @@ data class GraphParam(
      * graph reads the number the chosen setting stands for.
      */
     val choices: Map<String, Float> = emptyMap(),
+    /** True when the control's travel maps logarithmically across `[min, max]` (`min > 0`). */
+    val logTaper: Boolean = false,
 ) {
     /**
      * How far this parameter moves towards its target on each control tick, as a fraction of
