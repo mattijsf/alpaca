@@ -29,3 +29,5 @@ tpos = "tpos"
 udid = "udid"
 # GLSL level-of-detail (textureLod)
 lod = "lod"
+# PNG Paeth filter predictor
+paeth = "paeth"

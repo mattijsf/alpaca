@@ -28,8 +28,14 @@ C	4	0	0	Load skin...
 C	83	0	0	Skin browser...	alt+s
 C	90	0	0	Skin museum...	
 S
-C	200	1	0	walkit-classic	
-C	201	0	0	walkit-modern	
+C	200	0	0	alpaca-hifi-classic	
+C	201	0	0	alpaca-hifi-modern	
+C	202	0	0	alpaca-neo-classic	
+C	203	0	0	alpaca-neo-modern	
+C	204	0	0	alpaca-studio-classic	
+C	205	0	0	alpaca-studio-modern	
+C	206	1	0	walkit-classic	
+C	207	0	0	walkit-modern	
 <
 S
 C	33	1	0	Time elapsed	
@@ -86,8 +92,14 @@ C	4	0	0	Load skin...
 C	83	0	0	Skin browser...	alt+s
 C	90	0	0	Skin museum...	
 S
-C	200	1	0	walkit-classic	
-C	201	0	0	walkit-modern	
+C	200	0	0	alpaca-hifi-classic	
+C	201	0	0	alpaca-hifi-modern	
+C	202	0	0	alpaca-neo-classic	
+C	203	0	0	alpaca-neo-modern	
+C	204	0	0	alpaca-studio-classic	
+C	205	0	0	alpaca-studio-modern	
+C	206	1	0	walkit-classic	
+C	207	0	0	walkit-modern	
 <
 S
 C	26	0	0	Exit	alt+f4

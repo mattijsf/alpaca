@@ -104,7 +104,7 @@ fn the_next_run_starts_from_what_this_one_left() {
     let dir = scratch("kept");
     let (a, b) = (song(&dir, "a.wav"), song(&dir, "b.wav"));
     let mut app = start("", &dir);
-    app.command(command::SKIN + 1);
+    app.command(command::SKIN + 7);
     app.step();
     app.skin().unwrap().move_windows(300, 200);
     app.step();

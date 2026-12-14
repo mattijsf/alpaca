@@ -18,8 +18,10 @@ fn the_menu_shows_the_skins_and_the_switches() {
         "C\t1\t0\t0\tOpen Files…\to",
         "C\t4\t0\t0\tOpen Skin…\tshift+o",
         "C\t26\t0\t0\tQuit Alpaca\tq",
-        "C\t200\t1\t0\twalkit-classic\t",
-        "C\t201\t0\t0\twalkit-modern\t",
+        "C\t200\t0\t0\talpaca-hifi-classic\t",
+        "C\t201\t0\t0\talpaca-hifi-modern\t",
+        "C\t206\t1\t0\twalkit-classic\t",
+        "C\t207\t0\t0\twalkit-modern\t",
         "C\t20\t0\t0\tDouble Size\td",
         "C\t21\t0\t0\tAlways on Top\tt",
         "C\t28\t0\t0\tPreferences…\t,",
@@ -41,14 +43,14 @@ fn the_menu_shows_the_skins_and_the_switches() {
 
     app.command(command::ON_TOP);
     app.command(command::OPACITY + 3);
-    app.command(command::SKIN + 1);
+    app.command(command::SKIN + 7);
     assert_eq!((app.on_top(), app.opacity()), (true, 70));
     assert_eq!(app.skin_name(), "walkit-modern.wal");
     let popup = app.menu(Menu::Popup);
     for line in [
         "C\t21\t1\t0\tAlways On Top\tctrl+a",
         "C\t103\t1\t0\t70 %\t",
-        "C\t201\t1\t0\twalkit-modern\t",
+        "C\t207\t1\t0\twalkit-modern\t",
     ] {
         assert!(
             popup.lines().any(|l| l == line),

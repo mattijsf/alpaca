@@ -166,7 +166,7 @@ fn the_skins_are_looked_through_and_worn_as_they_are_chosen() {
 
     // found by a part of its name and taken with Return
     app.command(command::SKIN_BROWSER);
-    app.type_text(DIALOG_WINDOW, "CLASSIC");
+    app.type_text(DIALOG_WINDOW, "WALKIT-CLASSIC");
     assert_eq!(app.skin_name(), "walkit-modern.wal", "typing wears nothing");
     app.key_in(DIALOG_WINDOW, "return");
     assert_eq!(app.skin_name(), "walkit-classic.wsz");
