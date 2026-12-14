@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use alpaca_mobile::audio_out;
+use alpaca_mobile::connect::MobileConnectHub;
 use alpaca_mobile::skin_host::{SkinHost, SkinQueueTrack};
 use alpaca_mobile::skin_museum;
 use alpaca_mobile::{Action, AlpacaMobile, MobileError};
@@ -72,6 +73,7 @@ pub struct DispatchResult {
 #[derive(uniffi::Object)]
 pub struct AlpacaMobileSession {
     inner: Mutex<AlpacaMobile>,
+    connect: MobileConnectHub,
 }
 
 #[uniffi::export]
@@ -85,7 +87,47 @@ impl AlpacaMobileSession {
         let mobile = AlpacaMobile::open(Path::new(data_dir), Path::new(music_db_path))?;
         Ok(Self {
             inner: Mutex::new(mobile),
+            connect: MobileConnectHub::new(PathBuf::from(data_dir)),
         })
+    }
+
+    /// Starts LAN Alpaca Connect discovery and HTTP handoff/remote server with `device_name`.
+    pub fn start_connect(&self, device_name: &str) {
+        self.connect.start(device_name);
+    }
+
+    /// Returns currently discovered LAN Alpaca peers as JSON (`Vec<ConnectPeerVm>`).
+    pub fn connect_peers_json(&self) -> String {
+        serde_json::to_string(&self.connect.peers()).unwrap_or_else(|_| "[]".to_string())
+    }
+
+    /// Updates the local playback snapshot advertised to LAN peers (`LocalState` JSON).
+    pub fn update_connect_state_json(&self, state_json: &str) {
+        self.connect.update_state_json(state_json);
+    }
+
+    /// Drains inbound handoff and remote command events as JSON (`Vec<ConnectEventVm>`).
+    pub fn poll_connect_events_json(&self) -> String {
+        serde_json::to_string(&self.connect.poll_events()).unwrap_or_else(|_| "[]".to_string())
+    }
+
+    /// Sends a JSON-encoded `HandoffPayload` to `peer_id`. Returns `""` on success or an error message.
+    pub fn handoff_to_peer_json(&self, peer_id: &str, payload_json: &str) -> String {
+        if let Ok(guard) = self.inner.lock() {
+            self.connect.set_sources(guard.music_sources());
+        }
+        self.connect
+            .handoff_json(peer_id, payload_json)
+            .err()
+            .unwrap_or_default()
+    }
+
+    /// Sends a remote transport/volume command to `peer_id`. Returns `""` on success or an error message.
+    pub fn send_remote_command(&self, peer_id: &str, command: &str, value: i32) -> String {
+        self.connect
+            .send_command(peer_id, command, value)
+            .err()
+            .unwrap_or_default()
     }
 
     /// Dispatches a JSON-encoded `Action` and returns the updated view models and OS `Effect`s.
@@ -906,6 +948,27 @@ impl AlpacaSkinSession {
     /// Jumps to and plays playlist index `index`.
     pub fn play_index(&self, index: u32) {
         self.host.play_index(index as usize);
+    }
+
+    /// Returns currently discovered LAN Alpaca peers as JSON (`Vec<ConnectPeerVm>`).
+    pub fn connect_peers_json(&self) -> String {
+        serde_json::to_string(&self.host.connect_peers()).unwrap_or_else(|_| "[]".to_string())
+    }
+
+    /// Hands off active playback (queue, position, EQ) to LAN peer `peer_id`.
+    /// Returns an empty string on success or an error message on failure.
+    pub fn handoff_to_peer(&self, peer_id: &str) -> String {
+        self.host.handoff_to_peer(peer_id).err().unwrap_or_default()
+    }
+
+    /// Sends a remote transport/volume command (`"play"`, `"pause"`, `"toggle_play_pause"`,
+    /// `"next"`, `"previous"`, `"seek_to"`, `"set_volume"`, etc.) to LAN peer `peer_id`.
+    /// Returns an empty string on success or an error message on failure.
+    pub fn send_remote_command(&self, peer_id: &str, command: &str, value: i32) -> String {
+        self.host
+            .send_remote_command(peer_id, command, value)
+            .err()
+            .unwrap_or_default()
     }
 
     /// Returns the current Milkdrop preset catalog, active preset, favorites, and settings as JSON.

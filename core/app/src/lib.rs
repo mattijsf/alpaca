@@ -26,6 +26,7 @@ mod accounts;
 mod bookmarks;
 mod checks;
 mod commands;
+mod connect;
 mod dialogs;
 mod effects;
 mod icon;
@@ -222,6 +223,11 @@ pub struct App {
     tips_drawn: u64,
     /// OS locale tag supplied by the desktop shell (e.g. `"nl-NL"`, `"de-DE"`).
     system_locale: Option<String>,
+    /// LAN Connect node for device discovery, remote control, and playback handoff.
+    connect: connect::Connect,
+    /// Whether `App::start` should automatically start LAN Connect discovery (true in `App::new`,
+    /// false in `App::with` so unit tests stay isolated unless they call `start_connect`).
+    auto_connect: bool,
 }
 
 impl App {
@@ -230,13 +236,15 @@ impl App {
     /// of `screen` points with its top left corner at the desktop's; [`App::set_screens`]
     /// says where the screens are. Nothing shows until [`App::start`].
     pub fn new(args: &[String], resources: &Path, screen: (i32, i32)) -> App {
-        App::with(
+        let mut app = App::with(
             Options::parse(args),
             resources,
             screen,
             settings::config_dir(),
             Player::new(alpaca_audio::open),
-        )
+        );
+        app.auto_connect = true;
+        app
     }
 
     /// The same with the parts given: the app's own folder `config`, and the player.
@@ -332,6 +340,8 @@ impl App {
             rest: None,
             tips_drawn: 0,
             system_locale: None,
+            connect: connect::Connect::default(),
+            auto_connect: false,
             settings,
             options,
         };
@@ -426,6 +436,9 @@ impl App {
         // shuffle picks other songs than at the last run
         self.player.borrow_mut().stir(commands::any_number());
         self.find_sources();
+        if self.auto_connect && self.options.kept() {
+            self.start_connect();
+        }
         let builtin = self.builtin(if self.options.modern {
             MODERN_SKIN
         } else {

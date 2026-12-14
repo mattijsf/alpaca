@@ -8,7 +8,7 @@ start_ms                      6       # 3.7   from nothing to the built-in skin'
 idle_step_us                  1       # 0.13  a step with nothing to do
 panels_first_draw_ms          9       # 6.0   Preferences and Effects for a sharp screen
 panels_idle_step_us           95      # 79-81 a step with both open and nothing changed (incl. 24-band EQ)
-memory_mb                     62      # 41    the most memory the measurement held
+memory_mb                     68      # 63    the most memory the measurement held (300k library + connect)
 # the share of a core each effect that comes with the app takes while a song plays
 effect_chorus_percent         0.72    # 0.47
 effect_crossfeed_percent      0.21    # 0.13

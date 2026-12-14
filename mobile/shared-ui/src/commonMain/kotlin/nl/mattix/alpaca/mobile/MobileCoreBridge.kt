@@ -83,6 +83,31 @@ interface MobileCoreBridge {
 
     /** Guesses tags from a local file's filename/folders. */
     fun guessFilenameTags(location: String): Map<String, String> = emptyMap()
+
+    /** Starts LAN Alpaca Connect discovery and HTTP handoff/remote server. */
+    fun startConnect(deviceName: String) {}
+
+    /** Returns currently discovered LAN Alpaca peers. */
+    fun connectPeers(): List<ConnectPeerVm> = emptyList()
+
+    /** Updates the local playback snapshot advertised to LAN peers (`LocalState` JSON). */
+    fun updateConnectStateJson(stateJson: String) {}
+
+    /** Drains inbound handoff and remote command events as JSON (`Vec<ConnectEventVm>`). */
+    fun pollConnectEventsJson(): String = "[]"
+
+    /** Sends a JSON-encoded `HandoffPayload` to [peerId]; returns `""` on success or an error. */
+    fun handoffToPeerJson(
+        peerId: String,
+        payloadJson: String,
+    ): String = "Connect unavailable"
+
+    /** Sends a remote transport/volume command to [peerId]; returns `""` on success or an error. */
+    fun sendRemoteCommand(
+        peerId: String,
+        command: String,
+        value: Int = 0,
+    ): String = "Connect unavailable"
 }
 
 /** Wraps a [MobileCoreBridge] as a [FileInfoActions] controller for [AlpacaFileInfoDialog]. */

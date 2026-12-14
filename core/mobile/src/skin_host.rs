@@ -27,6 +27,7 @@ use walkit::files::MemoryFiles;
 use walkit::player::{AlbumArt, Status as SkinStatus, Track};
 
 use crate::audio_out;
+use crate::connect::{self, ConnectPeerVm};
 use crate::eq_presets::{EqPresetMenuStateVm, EqPresetStore};
 
 const CLASSIC_SKIN_BYTES: &[u8] = include_bytes!("../../resources/skins/walkit-classic.wsz");
@@ -763,6 +764,9 @@ enum Cmd {
     LoadPlaylistFile(PathBuf, Sender<Result<usize, String>>),
     SavePlaylistFile(PathBuf, Sender<Result<(), String>>),
     PlaylistEntries(Sender<Vec<PlaylistEntryVm>>),
+    ConnectPeers(Sender<Vec<ConnectPeerVm>>),
+    HandoffToPeer(String, Sender<Result<(), String>>),
+    SendRemoteCommand(String, String, i32, Sender<Result<(), String>>),
 }
 
 /// Thread-safe handle to the background `walkit` skin + `alpaca-player` + `rackkit` worker.
@@ -1100,6 +1104,49 @@ impl SkinHost {
     /// Jumps to and plays playlist index `index`.
     pub fn play_index(&self, index: usize) {
         let _ = self.tx.send(Cmd::PlayIndex(index));
+    }
+
+    /// Returns currently discovered LAN Alpaca peers for handoff and remote control.
+    pub fn connect_peers(&self) -> Vec<ConnectPeerVm> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::ConnectPeers(reply_tx));
+        reply_rx.recv().unwrap_or_default()
+    }
+
+    /// Hands off the active playlist, position, and EQ to LAN peer `peer_id`.
+    ///
+    /// # Errors
+    /// Returns an error message if Connect is unavailable or the transfer fails.
+    pub fn handoff_to_peer(&self, peer_id: &str) -> Result<(), String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self
+            .tx
+            .send(Cmd::HandoffToPeer(peer_id.to_string(), reply_tx));
+        reply_rx
+            .recv()
+            .unwrap_or_else(|_| Err("skin worker stopped".to_string()))
+    }
+
+    /// Sends a remote transport or volume command to LAN peer `peer_id`.
+    ///
+    /// # Errors
+    /// Returns an error message if the command name is invalid or the peer request fails.
+    pub fn send_remote_command(
+        &self,
+        peer_id: &str,
+        command: &str,
+        value: i32,
+    ) -> Result<(), String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::SendRemoteCommand(
+            peer_id.to_string(),
+            command.to_string(),
+            value,
+            reply_tx,
+        ));
+        reply_rx
+            .recv()
+            .unwrap_or_else(|_| Err("skin worker stopped".to_string()))
     }
 
     /// Steps the player and skin engine, returning visible windows and live playback/audio state.
@@ -2147,6 +2194,96 @@ fn skin_pointer_down(skin: &mut Skin, x: i32, y: i32, touch: i32) {
     }
 }
 
+fn toggle_skin_window(
+    skin: Option<&mut Skin>,
+    container: &str,
+    viewport: (i32, i32),
+    prefs: &PlayerPrefsVm,
+) {
+    if let Some(s) = skin {
+        if container == alpaca_skin::VIS_CONTAINER {
+            let shown = s.vis_area().is_some()
+                || s.window_shown(alpaca_skin::VIS_CONTAINER).unwrap_or(false);
+            s.show_vis_window(!shown);
+        } else {
+            s.toggle_window(container);
+        }
+        apply_mobile_presentation(s, viewport, prefs);
+        s.refresh();
+    }
+}
+
+fn step_mobile_connect(
+    node: Option<&alpaca_connect::ConnectNode>,
+    player: &Rc<RefCell<Player>>,
+    skin: Option<&mut Skin>,
+    last_sync: &mut Instant,
+) {
+    if let Some(n) = node {
+        connect::step_node(n, player, skin, last_sync);
+    }
+}
+
+fn handle_connect_cmd(
+    node: Option<&alpaca_connect::ConnectNode>,
+    player: &Rc<RefCell<Player>>,
+    skin: Option<&mut Skin>,
+    cmd: Cmd,
+) -> Option<Cmd> {
+    match cmd {
+        Cmd::ConnectPeers(reply) => {
+            let peers = node
+                .map(|n| n.peers().into_iter().map(ConnectPeerVm::from).collect())
+                .unwrap_or_default();
+            let _ = reply.send(peers);
+            None
+        }
+        Cmd::HandoffToPeer(peer_id, reply) => {
+            let _ = reply.send(handle_mobile_handoff(node, player, skin, &peer_id));
+            None
+        }
+        Cmd::SendRemoteCommand(peer_id, command, value, reply) => {
+            let res = node
+                .ok_or_else(|| "connect node unavailable".to_string())
+                .and_then(|n| {
+                    connect::parse_remote_command(&command, value)
+                        .and_then(|c| n.send_command(&peer_id, &c).map_err(|e| e.to_string()))
+                });
+            let _ = reply.send(res);
+            None
+        }
+        other => Some(other),
+    }
+}
+
+fn handle_mobile_handoff(
+    node: Option<&alpaca_connect::ConnectNode>,
+    player: &Rc<RefCell<Player>>,
+    skin: Option<&mut Skin>,
+    peer_id: &str,
+) -> Result<(), String> {
+    let Some(node) = node else {
+        return Err("connect node unavailable".to_string());
+    };
+    let sources: Vec<Arc<dyn MusicSource>> = player.borrow().sources().to_vec();
+    if !sources.is_empty() {
+        node.set_source_proxy(Some(Arc::new(move |loc, range| {
+            connect::proxy_source_stream(&sources, loc, range)
+        })));
+    }
+    let payload = connect::build_handoff(node, &player.borrow());
+    node.handoff_to(peer_id, payload)
+        .map_err(|e| e.to_string())?;
+    if player.borrow().status() == PlayerStatus::Playing {
+        player.borrow_mut().pause();
+        if let Some(s) = skin {
+            s.refresh();
+        }
+    }
+    connect::sync_state(node, &player.borrow());
+    Ok(())
+}
+
 fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
     let fonts = Rc::new(Fonts::stand_ins(fonts_dir));
     let player = init_player(data_dir);
@@ -2167,6 +2304,8 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
 
     let mut taps = TapTracker::default();
     let mut last_auto_eq_key: Option<String> = None;
+    let connect_node = connect::start_node(data_dir);
+    let mut last_connect_sync = Instant::now();
 
     while let Ok(cmd) = rx.recv() {
         match cmd {
@@ -2223,17 +2362,7 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
                 let _ = reply.send(build_menu_state(skin.as_mut(), &player.borrow()));
             }
             Cmd::ToggleWindow(container) => {
-                if let Some(s) = skin.as_mut() {
-                    if container == alpaca_skin::VIS_CONTAINER {
-                        let shown = s.vis_area().is_some()
-                            || s.window_shown(alpaca_skin::VIS_CONTAINER).unwrap_or(false);
-                        s.show_vis_window(!shown);
-                    } else {
-                        s.toggle_window(&container);
-                    }
-                    apply_mobile_presentation(s, viewport, &prefs);
-                    s.refresh();
-                }
+                toggle_skin_window(skin.as_mut(), &container, viewport, &prefs);
             }
             Cmd::SelectColorTheme(name) => {
                 if let Some(s) = skin.as_mut() {
@@ -2249,6 +2378,12 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
             }
             Cmd::SetVisMode(mode) => set_skin_vis_mode(skin.as_mut(), &mode),
             Cmd::Step(known, reply) => {
+                step_mobile_connect(
+                    connect_node.as_ref(),
+                    &player,
+                    skin.as_mut(),
+                    &mut last_connect_sync,
+                );
                 let result = step_skin(skin.as_mut(), &player, &pending, &known);
                 if maybe_apply_auto_eq(data_dir, &player, &mut last_auto_eq_key) {
                     skin.as_mut().map(Skin::refresh);
@@ -2256,10 +2391,14 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
                 let _ = reply.send(result);
             }
             other => {
-                if handle_audio_cmd(data_dir, &player, other)
-                    | maybe_apply_auto_eq(data_dir, &player, &mut last_auto_eq_key)
+                if let Some(cmd) =
+                    handle_connect_cmd(connect_node.as_ref(), &player, skin.as_mut(), other)
                 {
-                    skin.as_mut().map(Skin::refresh);
+                    if handle_audio_cmd(data_dir, &player, cmd)
+                        | maybe_apply_auto_eq(data_dir, &player, &mut last_auto_eq_key)
+                    {
+                        skin.as_mut().map(Skin::refresh);
+                    }
                 }
             }
         }

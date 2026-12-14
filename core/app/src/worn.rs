@@ -548,6 +548,7 @@ impl App {
         self.let_go_when_due();
         self.fade_step();
         let mut flags = self.skin.as_mut().map_or(0, |skin| skin.step());
+        self.step_connect();
         self.follow_accounts();
         flags |= self.step_panels();
         flags |= self.step_library();

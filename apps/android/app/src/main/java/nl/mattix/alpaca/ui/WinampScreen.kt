@@ -380,6 +380,10 @@ internal fun PlayerSurface(
                     onMediaAccessGranted = vm.playlistFiles::healRestoredEntries,
                 )
 
+                // LAN Alpaca Connect: background discovery + shared Handoff & Remote dialog
+                nl.mattix.alpaca.ui.menu
+                    .AndroidConnectHost(vm)
+
                 // the first-launch dialog, over the player
                 Welcome(vm, skin)
             }

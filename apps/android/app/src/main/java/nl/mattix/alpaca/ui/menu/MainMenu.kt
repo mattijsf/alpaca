@@ -224,6 +224,8 @@ internal fun playbackItems(vm: WinampViewModel) =
         AmpMenuItem.Action(
             vm.words.get(R.string.menu_ten_tracks_back),
         ) { vm.playTrack((vm.state.currentIndex - TEN_BACK).coerceAtLeast(0)) },
+        AmpMenuItem.Divider,
+        AmpMenuItem.Action("Handoff to Device…") { vm.state.connectOpen = true },
     )
 
 /**

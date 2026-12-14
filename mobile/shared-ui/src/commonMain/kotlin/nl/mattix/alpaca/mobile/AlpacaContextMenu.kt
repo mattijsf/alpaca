@@ -330,6 +330,8 @@ interface MainMenuActions {
 
     fun openJumpToTime() {}
 
+    fun openHandoff() {}
+
     fun openAbout()
 }
 
@@ -576,6 +578,8 @@ private fun buildPlaybackSubmenuItems(
         AlpacaMenuNode.Action(strings.menuTenTracksBack, enabled = state.trackCount > 0) {
             actions.playIndex((state.currentIndex - 10).coerceAtLeast(0))
         },
+        AlpacaMenuNode.Divider,
+        AlpacaMenuNode.Action("Handoff to Device…", onClick = actions::openHandoff),
     )
 
 /** Callbacks for the Equalizer `PRESETS` cascading menu, matching Android's `EqOps.presetsMenu`. */
