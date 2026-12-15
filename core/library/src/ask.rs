@@ -34,6 +34,8 @@ pub enum Scope {
     Played,
     /// The tracks that were never played.
     Unplayed,
+    /// The tracks that have a listener rating above 0.
+    Rated,
 }
 
 /// The order a view's tracks come in.
@@ -57,6 +59,8 @@ pub enum Sort {
     Plays,
     /// By when they were last played.
     LastPlayed,
+    /// By listener rating.
+    Rating,
 }
 
 /// The tracks a window shows: which, searched for what, in what order.
@@ -136,6 +140,8 @@ pub struct Track {
     pub length_ms: i32,
     /// How often it was played.
     pub plays: i32,
+    /// Listener rating on a `0..=100` scale (`0` = unrated).
+    pub rating: u8,
     /// The album it is on, by the album's id; 0 for a track the index does not hold.
     pub album_id: i64,
 }
@@ -160,7 +166,7 @@ pub struct Group {
 
 /// What every question about tracks reads of one.
 const TRACK: &str = "SELECT t.id, f.path, t.name, t.title, t.artist, t.album, t.genre, t.year,
-    t.track, t.length_ms, t.plays, t.source, s.place, t.album_id FROM track t
+    t.track, t.length_ms, t.plays, t.source, s.place, t.album_id, t.rating FROM track t
     LEFT JOIN folder f ON f.id = t.folder LEFT JOIN source s ON s.id = t.source";
 
 pub(crate) fn track(row: &Row) -> rusqlite::Result<Track> {
@@ -187,6 +193,7 @@ pub(crate) fn track(row: &Row) -> rusqlite::Result<Track> {
         track: row.get(8)?,
         length_ms: row.get(9)?,
         plays: row.get(10)?,
+        rating: row.get::<_, i64>(14)?.clamp(0, 100) as u8,
         album_id: row.get(13)?,
     })
 }
@@ -292,6 +299,7 @@ pub(crate) fn conditions(view: &View, part: Part) -> (Vec<String>, Vec<Value>) {
         // longer way round
         Scope::Played => conditions.push("+t.plays > 0".to_string()),
         Scope::Unplayed => conditions.push("+t.plays = 0".to_string()),
+        Scope::Rated => conditions.push("+t.rating > 0".to_string()),
     }
     if let Some(source) = part.source {
         // not a way to find the tracks by: the scope's index is the shorter one
@@ -321,6 +329,7 @@ pub(crate) fn order(view: &View, place: &str) -> String {
         Sort::Added => "+t.added",
         Sort::Plays => "+t.plays",
         Sort::LastPlayed => "+t.last_played",
+        Sort::Rating => "+t.rating",
     };
     let way = if view.turned { "DESC" } else { "ASC" };
     // tracks that are the same in what is sorted by keep the library's order

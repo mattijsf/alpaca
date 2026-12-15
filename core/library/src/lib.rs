@@ -80,6 +80,8 @@ pub struct Read {
     /// The folder the track lives in, where a catalog says so (such as a phone's media
     /// index); empty when the catalog does not name one.
     pub folder: String,
+    /// Listener rating on a `0..=100` scale; `0` when unrated or unknown.
+    pub rating: u8,
 }
 
 /// Music from somewhere else than the listener's folders, filed beside it: what a music

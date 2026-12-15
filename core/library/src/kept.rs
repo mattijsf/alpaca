@@ -11,7 +11,7 @@ use crate::{said, Index, Scope, Sort, Track, View};
 
 /// The same of the tracks of the list kept ([`Index::keep`]), from its rows.
 const KEPT_TRACK: &str = "SELECT t.id, f.path, t.name, t.title, t.artist, t.album, t.genre,
-    t.year, t.track, t.length_ms, t.plays, t.source, s.place, t.album_id
+    t.year, t.track, t.length_ms, t.plays, t.source, s.place, t.album_id, t.rating
     FROM listed k CROSS JOIN track t ON t.id = k.id
     LEFT JOIN folder f ON f.id = t.folder LEFT JOIN source s ON s.id = t.source";
 
@@ -37,7 +37,7 @@ pub(crate) fn by_place(view: &View) -> bool {
             | Scope::ArtistAlbum(_, _)
             | Scope::Genre(_)
             | Scope::Folder(_) => words(&view.search).is_empty(),
-            Scope::Played | Scope::Unplayed => false,
+            Scope::Played | Scope::Unplayed | Scope::Rated => false,
         }
 }
 
@@ -86,6 +86,16 @@ impl Index {
                 || matches!(kept.view.sort, Sort::Plays | Sort::LastPlayed)
         };
         if self.kept.borrow().as_ref().is_some_and(by_plays) {
+            self.unkeep();
+        }
+    }
+
+    /// A rating changed: a list kept that goes by rating is another one now.
+    pub(crate) fn unkeep_ratings(&self) {
+        let by_rating = |kept: &Kept| {
+            matches!(kept.view.scope, Scope::Rated) || matches!(kept.view.sort, Sort::Rating)
+        };
+        if self.kept.borrow().as_ref().is_some_and(by_rating) {
             self.unkeep();
         }
     }

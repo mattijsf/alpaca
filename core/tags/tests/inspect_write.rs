@@ -295,3 +295,47 @@ fn registry_is_extensible_with_custom_format_backends() {
     assert_eq!(image_dimensions(&tiny_png(320, 240)), Some((320, 240)));
     assert_eq!(parse_lrc("[01:02.50] Test").len(), 1);
 }
+
+#[test]
+fn inspect_write_and_clear_rating_on_wav_id3v2() {
+    let dir = scratch("tags_rating_wav");
+    let wav_path = dir.join("rated.wav");
+    std::fs::write(&wav_path, minimal_wav()).unwrap();
+
+    let before = inspect(&wav_path).unwrap();
+    assert!(before.capabilities.can_rate);
+    assert_eq!(before.stats.rating, 0);
+
+    let rated = write(
+        &wav_path,
+        &TagEdit {
+            rating: Some(80),
+            ..TagEdit::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(rated.stats.rating, 80);
+
+    let quick = alpaca_tags::read(&wav_path).unwrap();
+    assert_eq!(quick.rating(), 80);
+
+    let cleared = write(
+        &wav_path,
+        &TagEdit {
+            rating: Some(0),
+            ..TagEdit::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(cleared.stats.rating, 0);
+}
+
+#[test]
+fn parse_rating_handles_common_tag_scales() {
+    assert_eq!(alpaca_tags::parse_rating(""), 0);
+    assert_eq!(alpaca_tags::parse_rating("0"), 0);
+    assert_eq!(alpaca_tags::parse_rating("4"), 80);
+    assert_eq!(alpaca_tags::parse_rating("80"), 80);
+    assert_eq!(alpaca_tags::parse_rating("0.8"), 80);
+    assert_eq!(alpaca_tags::parse_rating("rating@winamp.com|5|12"), 100);
+}

@@ -585,6 +585,25 @@ impl App {
         if self.player.borrow_mut().take_requests() & REQUEST_OPEN_FILES != 0 {
             self.request(Request::Ask(Ask::OpenSongs));
         }
+        // seed DB/catalog rating onto the current entry if it wasn't read from file tags
+        if let Some(path) = self
+            .player
+            .borrow()
+            .entry()
+            .filter(|e| e.rating == 0)
+            .map(|e| e.path.clone())
+        {
+            let db_rating = self.library_rating(&path);
+            if db_rating > 0 {
+                self.player
+                    .borrow_mut()
+                    .set_rating_for_path(&path, db_rating);
+            }
+        }
+        let rating_requests = self.player.borrow_mut().take_rating_requests();
+        for (path, rating) in rating_requests {
+            self.persist_skin_rating(&path, rating);
+        }
         let actions = self
             .skin
             .as_mut()

@@ -129,6 +129,7 @@ fn read(file: &Path) -> Option<Read> {
         length_ms: tags.length_ms,
         added: 0,
         folder: String::new(),
+        rating: tags.rating(),
     })
 }
 
@@ -164,6 +165,7 @@ fn page(source: &dyn MusicSource, page: u32) -> Option<Page> {
             length_ms: track.length_ms,
             added: 0,
             folder: String::new(),
+            rating: track.rating,
         };
         (track.id, read)
     });
@@ -620,7 +622,46 @@ impl App {
         rows.push(row("", "Scan", Kind::Text(self.scan_says())));
         rows.push(row("library.scan", "Scan Now", Kind::Action));
         rows.push(row("library.show", "Show the Library", Kind::Action));
+        rows.push(row(
+            "library.write_ratings",
+            "Write Ratings to Audio Files",
+            Kind::Toggle(self.write_ratings_to_files()),
+        ));
         rows
+    }
+
+    /// Whether rating a local track also writes the rating tag (`POPM` / `RATING` / `rate`)
+    /// into the audio file on disk. Off by default so local ratings stay in the library DB
+    /// without modifying files.
+    pub fn write_ratings_to_files(&self) -> bool {
+        self.settings.get("library.write_ratings") == Some("1")
+    }
+
+    /// Returns the rating (`0..=100`) stored in the library index for `location`, or `0` when
+    /// unrated or not indexed.
+    pub fn library_rating(&self, location: &Path) -> u8 {
+        self.library
+            .index
+            .as_ref()
+            .and_then(|index| index.rating(location).ok())
+            .unwrap_or(0)
+    }
+
+    /// Updates the rating (`0..=100`) in the library index for `location` and refreshes an
+    /// open Media Library window. Returns `true` if the track exists in the index and was
+    /// updated.
+    pub fn set_library_rating(&mut self, location: &Path, rating: u8) -> bool {
+        let Some(index) = self.library.index.as_ref() else {
+            return false;
+        };
+        let updated = index.set_rating(location, rating).unwrap_or(false);
+        if updated {
+            self.library.counted += 1;
+            if let Some(window) = self.library.window.as_mut() {
+                window.rated(index);
+            }
+        }
+        updated
     }
 
     /// What there is to say of the scan: how far it is, what the last one did, or why it

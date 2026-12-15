@@ -24,6 +24,7 @@ fn icon(place: Place) -> Icon {
         Place::Genres => Icon::Genre,
         Place::Added => Icon::Added,
         Place::MostPlayed => Icon::Most,
+        Place::TopRated => Icon::Most,
         Place::LastPlayed => Icon::Recent,
         Place::Unplayed => Icon::Never,
         Place::Source(FILES) => Icon::Files,
@@ -49,6 +50,8 @@ pub enum Col {
     Year,
     /// How often it was played.
     Plays,
+    /// Listener star rating.
+    Rating,
     /// The source the track is of.
     Source,
 }
@@ -66,6 +69,7 @@ impl Col {
             Col::Length => Column::new("Length", 54).right(),
             Col::Year => Column::new("Year", 46).right().spare(2),
             Col::Plays => Column::new("Plays", 46).right().spare(1),
+            Col::Rating => Column::new("Rating", 64).spare(2),
             Col::Source => Column::new(SOURCE_COLUMN, 86).spare(3).link(),
         }
     }
@@ -270,6 +274,7 @@ impl Window {
             Place::Playlists => Some("Playlists"),
             Place::Added => Some("Recent"),
             Place::MostPlayed => Some("Most Played"),
+            Place::TopRated => Some("Top Rated"),
             Place::LastPlayed => Some("History"),
             Place::Unplayed => Some("Unplayed"),
             _ => None,
@@ -405,6 +410,7 @@ impl Window {
                 Col::Title,
                 Col::Artist,
                 Col::Length,
+                Col::Rating,
                 Col::Plays,
             ]
         } else if self.in_list() {
@@ -417,6 +423,7 @@ impl Window {
                 Col::Album,
                 Col::Length,
                 Col::Year,
+                Col::Rating,
                 Col::Plays,
             ];
             // which source a track is of, where the tracks are of more than one

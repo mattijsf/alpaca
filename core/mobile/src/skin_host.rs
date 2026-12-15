@@ -575,6 +575,18 @@ impl walkit::player::Player for MobileSkinPlayer {
         slot.1.clone()
     }
 
+    fn rating(&self) -> i32 {
+        let r = self.player.borrow().rating();
+        i32::from(((u16::from(r.min(100)) + 10) / 20).min(5))
+    }
+
+    fn set_rating(&mut self, rating: i32) {
+        let stars = rating.clamp(0, 5) as u8;
+        self.player
+            .borrow_mut()
+            .request_rating(stars.saturating_mul(20));
+    }
+
     fn volume(&self) -> i32 {
         self.player.borrow().volume()
     }
@@ -1539,6 +1551,12 @@ fn step_skin(
             pending.borrow_mut().push(SkinHostAction {
                 name: "open_library".to_string(),
                 param: None,
+            });
+        }
+        for (path, rating) in p.take_rating_requests() {
+            pending.borrow_mut().push(SkinHostAction {
+                name: "rate_track".to_string(),
+                param: Some(format!("{rating}\t{}", path.to_string_lossy())),
             });
         }
     }

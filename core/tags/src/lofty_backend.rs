@@ -12,6 +12,7 @@ use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, FileType, TaggedFileExt};
 use lofty::picture::{MimeType, Picture as LoftyPicture, PictureType};
 use lofty::probe::Probe;
+use lofty::tag::items::popularimeter::{Popularimeter, StarRating};
 use lofty::tag::{ItemKey, ItemValue, Tag, TagExt, TagItem, TagType};
 
 use crate::image_meta;
@@ -38,13 +39,21 @@ pub(crate) fn read_quick_tags(path: &Path) -> BTreeMap<String, String> {
     let mut raw = Vec::new();
     let mut lyrics = None;
     let mut tech = TechnicalInfo::default();
+    let mut rating = 0u8;
     if let Some(primary) = tagged.primary_tag() {
+        rating = extract_tag_rating(primary);
         extract_tag_items(primary, &mut tags, &mut raw, &mut lyrics, &mut tech);
     }
     for tag in tagged.tags() {
         if Some(tag.tag_type()) != tagged.primary_tag().map(Tag::tag_type) {
+            if rating == 0 {
+                rating = extract_tag_rating(tag);
+            }
             extract_tag_items(tag, &mut tags, &mut raw, &mut lyrics, &mut tech);
         }
+    }
+    if rating > 0 {
+        tags.insert("rating".into(), rating.to_string());
     }
     tags
 }
@@ -159,6 +168,7 @@ impl TagBackend for LoftyBackend {
         let mut lyrics = None;
         let mut artworks = Vec::new();
         let mut tag_formats = Vec::new();
+        let mut rating: u8 = 0;
 
         // Walk primary tag first so its canonical values take precedence, then secondary tags.
         let ordered_tags: Vec<&Tag> = {
@@ -180,7 +190,13 @@ impl TagBackend for LoftyBackend {
             if !tag_formats.contains(&fmt_name) {
                 tag_formats.push(fmt_name);
             }
+            if rating == 0 {
+                rating = extract_tag_rating(tag);
+            }
             extract_tag_items(tag, &mut tags, &mut raw_tags, &mut lyrics, &mut technical);
+        }
+        if rating == 0 {
+            rating = rating_from_map(&tags);
         }
 
         // Collect embedded pictures from primary tag first (or first tag carrying pictures)
@@ -235,7 +251,10 @@ impl TagBackend for LoftyBackend {
             lyrics,
             artworks,
             technical,
-            stats: crate::info::TrackStats::default(),
+            stats: crate::info::TrackStats {
+                rating,
+                ..crate::info::TrackStats::default()
+            },
             capabilities,
         })
     }
@@ -286,6 +305,10 @@ impl TagBackend for LoftyBackend {
         }
 
         apply_artwork_edits(tag, &edit.artwork_ops)?;
+
+        if let Some(new_rating) = edit.rating {
+            apply_rating_edit(tag, new_rating);
+        }
 
         tag.save_to_path(path, WriteOptions::default())
             .map_err(|e| format!("Could not save tags: {e}"))?;
@@ -705,5 +728,90 @@ fn tag_type_label(tt: TagType) -> &'static str {
         TagType::RiffInfo => "RIFF INFO",
         TagType::AiffText => "AIFF Text",
         _ => "Metadata",
+    }
+}
+
+/// Winamp POPM email identifier used when writing `ID3v2` / generic `Popularimeter` tags.
+const WINAMP_POPM_EMAIL: &str = "rating@winamp.com";
+
+/// Extracts a 0..=100 rating from `tag`'s `Popularimeter` / `RATING` / `rate` items.
+fn extract_tag_rating(tag: &Tag) -> u8 {
+    let ratings: Vec<Popularimeter<'_>> = tag.ratings().collect();
+    if ratings.is_empty() {
+        return 0;
+    }
+    // Prefer Winamp, MusicBee, or Windows Media Player entries when multiple POPM frames exist.
+    let preferred = ratings
+        .iter()
+        .find(|p| {
+            let e = p.email();
+            e.eq_ignore_ascii_case(WINAMP_POPM_EMAIL)
+                || e.eq_ignore_ascii_case("MusicBee")
+                || e.eq_ignore_ascii_case("Windows Media Player 9 Series")
+        })
+        .or_else(|| ratings.first());
+    preferred.map_or(0, |p| u8::from(p.rating()).saturating_mul(20))
+}
+
+/// Extracts a 0..=100 rating from normalized tag maps (`fmps_rating`, `rating`, `rate`).
+pub(crate) fn rating_from_map(tags: &BTreeMap<String, String>) -> u8 {
+    for key in ["fmps_rating", "rating", "rate", "popularimeter"] {
+        if let Some(val) = tags.get(key) {
+            let parsed = parse_rating_value(val);
+            if parsed > 0 {
+                return parsed;
+            }
+        }
+    }
+    0
+}
+
+/// Parses a text rating (`0.0..=1.0` FMPS, `1..=5` stars, `6..=100` percent, or `email|stars|count`)
+/// into the canonical `0..=100` scale.
+pub(crate) fn parse_rating_value(raw: &str) -> u8 {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return 0;
+    }
+    // Lofty serialized Popularimeter format: "email|stars|playcount"
+    if let Some((_, rest)) = trimmed.split_once('|') {
+        if let Some((stars_str, _)) = rest.split_once('|') {
+            if let Ok(stars) = stars_str.trim().parse::<u8>() {
+                return stars.min(5).saturating_mul(20);
+            }
+        }
+    }
+    if let Ok(n) = trimmed.parse::<i32>() {
+        if n <= 0 {
+            return 0;
+        }
+        if n <= 5 {
+            return (n as u8).saturating_mul(20);
+        }
+        return n.min(100) as u8;
+    }
+    if let Ok(f) = trimmed.parse::<f64>() {
+        if f <= 0.0 || !f.is_finite() {
+            return 0;
+        }
+        if f <= 1.0 {
+            return (f * 100.0).round().clamp(0.0, 100.0) as u8;
+        }
+        if f <= 5.0 {
+            return (f * 20.0).round().clamp(0.0, 100.0) as u8;
+        }
+        return f.round().clamp(0.0, 100.0) as u8;
+    }
+    0
+}
+
+/// Writes or clears `rating` (`0..=100`, 0 clears) on `tag`, preserving any existing play counter.
+fn apply_rating_edit(tag: &mut Tag, rating: u8) {
+    let play_counter = tag.ratings().next().map_or(0, |p| p.play_counter);
+    tag.remove_key(ItemKey::Popularimeter);
+    let stars = ((u16::from(rating.min(100)) + 10) / 20).min(5) as u8;
+    if let Ok(star_rating) = StarRating::try_from(stars) {
+        let popm = Popularimeter::custom(WINAMP_POPM_EMAIL, star_rating, play_counter);
+        tag.insert_text(ItemKey::Popularimeter, popm.to_string());
     }
 }

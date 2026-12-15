@@ -330,8 +330,9 @@ impl Window {
             Some((Col::Album, turned)) => (Sort::Album, turned),
             Some((Col::Length, turned)) => (Sort::Length, turned),
             Some((Col::Year, turned)) => (Sort::Year, turned),
-            // the most played first
+            // the most played / highest rated first
             Some((Col::Plays, turned)) => (Sort::Plays, !turned),
+            Some((Col::Rating, turned)) => (Sort::Rating, !turned),
             Some((_, turned)) => (Sort::Library, turned),
             None => first,
         };
@@ -409,6 +410,18 @@ impl Window {
             Place::MostPlayed | Place::LastPlayed | Place::Unplayed
         );
         if !(played || by_plays) || self.found.picked().is_some() {
+            return;
+        }
+        self.indexed = index.count(&self.view()).unwrap_or(0);
+        let tracks = self.indexed + self.beyond.len();
+        self.browser.list_mut(Pane::Tracks).set_count(tracks);
+    }
+
+    /// A rating changed: refresh count/order when viewing Top Rated or sorted by Rating.
+    pub fn rated(&mut self, index: &Index) {
+        let place = self.place();
+        let by_rating = matches!(self.sort, Some((Col::Rating, _)));
+        if !(place == Place::TopRated || by_rating) || self.found.picked().is_some() {
             return;
         }
         self.indexed = index.count(&self.view()).unwrap_or(0);
@@ -655,6 +668,7 @@ impl Window {
             Col::Length => length(track.length_ms),
             Col::Year => some(i64::from(track.year)),
             Col::Plays => track.plays.to_string(),
+            Col::Rating => format_stars(track.rating),
             Col::Source => {
                 let of = self.sources.iter().find(|shelf| shelf.row == track.source);
                 of.map(|shelf| shelf.name.clone()).unwrap_or_default()
@@ -724,5 +738,15 @@ impl Window {
         }
         let first = if list.count() > MOST { *row } else { 0 };
         Some((self.tracks(index, first, MOST), row - first))
+    }
+}
+
+/// Formats a `0..=100` listener rating as `★` stars (`""` when unrated).
+fn format_stars(rating: u8) -> String {
+    let stars = ((u16::from(rating.min(100)) + 10) / 20).min(5) as usize;
+    if stars == 0 {
+        String::new()
+    } else {
+        "★".repeat(stars)
     }
 }

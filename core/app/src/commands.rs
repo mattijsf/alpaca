@@ -95,7 +95,8 @@ impl App {
             super::command::LIBRARY_PLAY
             | super::command::LIBRARY_ENQUEUE
             | super::command::LIBRARY_REVEAL
-            | super::command::LIBRARY_INFO => {
+            | super::command::LIBRARY_INFO
+            | super::command::LIBRARY_RATE_CLEAR..=super::command::LIBRARY_RATE_5 => {
                 self.library_command(id);
             }
             PREFERENCES => self.show_preferences(),

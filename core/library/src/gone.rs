@@ -86,8 +86,9 @@ impl Index {
         self.db
             .execute(
                 "UPDATE track SET plays = was.plays, last_played = was.last_played,
-                                  added = was.added
-                 FROM (SELECT t.file_size, t.file_time, t.plays, t.last_played, t.added
+                                  added = was.added,
+                                  rating = CASE WHEN track.rating = 0 THEN was.rating ELSE track.rating END
+                 FROM (SELECT t.file_size, t.file_time, t.plays, t.last_played, t.added, t.rating
                        FROM gone g JOIN track t ON t.id = g.id
                        WHERE t.source = 0 AND t.file_size > 0) was
                  WHERE track.source = 0 AND track.added >= ?1 AND track.plays = 0

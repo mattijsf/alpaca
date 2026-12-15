@@ -151,18 +151,18 @@ impl Index {
             .db
             .prepare_cached(
                 "INSERT INTO track (source, folder, name, title, artist, album, album_artist, genre,
-                    year, track, disc, length_ms, added)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                    year, track, disc, length_ms, added, rating)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
                  ON CONFLICT (source, folder, name) DO UPDATE SET
                     title = ?4, artist = ?5, album = ?6, album_artist = ?7, genre = ?8,
-                    year = ?9, track = ?10, disc = ?11, length_ms = ?12
+                    year = ?9, track = ?10, disc = ?11, length_ms = ?12, rating = ?14
                  WHERE track.title IS NOT ?4 COLLATE BINARY
                     OR track.artist IS NOT ?5 COLLATE BINARY
                     OR track.album IS NOT ?6 COLLATE BINARY
                     OR track.album_artist IS NOT ?7 COLLATE BINARY
                     OR track.genre IS NOT ?8 COLLATE BINARY
                     OR track.year <> ?9 OR track.track <> ?10 OR track.disc <> ?11
-                    OR track.length_ms <> ?12",
+                    OR track.length_ms <> ?12 OR track.rating <> ?14",
             )
             .map_err(said)?;
         let changed = put
@@ -179,7 +179,8 @@ impl Index {
                 read.track,
                 read.disc,
                 read.length_ms,
-                if read.added > 0 { read.added } else { now }
+                if read.added > 0 { read.added } else { now },
+                i64::from(read.rating.min(100))
             ])
             .map_err(said)?;
         Ok(moved > 0 || changed > 0)
