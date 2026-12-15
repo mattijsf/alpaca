@@ -73,6 +73,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "alpaca-avs"
+version = "0.1.0"
+dependencies = [
+ "alpaca-scratch",
+ "cc",
+]
+
+[[package]]
 name = "alpaca-browse"
 version = "0.1.0"
 dependencies = [

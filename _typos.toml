@@ -29,3 +29,5 @@ tpos = "tpos"
 udid = "udid"
 # GLSL level-of-detail (textureLod)
 lod = "lod"
+# AVS built-in id 2 literal display name ("Oscilliscope Star")
+oscilliscope = "oscilliscope"

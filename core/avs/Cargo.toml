@@ -1,0 +1,18 @@
+[package]
+name = "alpaca-avs"
+description = "Winamp Advanced Visualization Studio (.avs) engine: binary preset parser/writer, ns-eel scripting via projectm-eval, 576-sample audio/beat analysis, and CPU framebuffer pipeline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+links = "alpaca_avs_eval"
+
+[build-dependencies]
+cc = "1.12"
+
+[dev-dependencies]
+alpaca-scratch = { workspace = true }
+
+[lints]
+workspace = true

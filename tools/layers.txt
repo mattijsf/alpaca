@@ -10,6 +10,7 @@
 #             off: no thread, file, process, clock, device or network of their own.
 
 [uses]
+alpaca-avs:
 alpaca-dev-synth:
 alpaca-i18n:
 alpaca-tags:
