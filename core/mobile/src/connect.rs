@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use alpaca_connect::{
-    ConnectEvent, ConnectNode, HandoffEq, HandoffPayload, HandoffTrack, LocalState, NodeConfig,
+    ConnectEvent, ConnectNode, HandoffPayload, HandoffTrack, LocalState, NodeConfig,
     NowPlayingSummary, Peer, ProxyStream, RemoteCommand, TransportState,
 };
 use alpaca_player::{Entry, Player, Status as PlayerStatus};
@@ -331,15 +331,11 @@ pub(crate) fn build_handoff(node: &ConnectNode, player: &Player) -> HandoffPaylo
         tracks,
         current_index: player.index(),
         position_ms: player.position_ms(),
-        playing: player.status() == PlayerStatus::Playing,
+        playing: true,
         volume: None,
         repeat: player.repeat(),
         shuffle: player.shuffle(),
-        eq: Some(HandoffEq {
-            enabled: player.eq_enabled(),
-            preamp: player.eq_preamp(),
-            bands: player.eq_bands().to_vec(),
-        }),
+        eq: None,
     }
 }
 
@@ -399,22 +395,12 @@ fn apply_handoff(player: &mut Player, payload: &HandoffPayload) {
     if let Some(vol) = payload.volume {
         player.set_volume(vol.clamp(0, 255));
     }
-    if let Some(eq) = &payload.eq {
-        player.set_eq_enabled(eq.enabled);
-        player.set_eq_preamp(eq.preamp);
-        for (band, &val) in eq.bands.iter().enumerate() {
-            player.set_eq_band(band, val);
-        }
-    }
     let target = payload
         .current_index
         .min(payload.tracks.len().saturating_sub(1));
-    player.play_index(target);
+    player.play_index_at(target, payload.position_ms);
     if !payload.playing {
         player.pause();
-    }
-    if payload.position_ms > 0 {
-        player.seek_to(payload.position_ms);
     }
 }
 

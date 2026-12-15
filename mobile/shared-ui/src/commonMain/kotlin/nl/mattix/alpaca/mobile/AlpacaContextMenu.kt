@@ -422,6 +422,7 @@ fun buildAlpacaMainMenu(
             AlpacaMenuNode.Submenu(strings.menuVisualization, vis),
             AlpacaMenuNode.Submenu(strings.menuSkins, skins),
             AlpacaMenuNode.Divider,
+            AlpacaMenuNode.Action("Connect to a Device…", onClick = actions::openHandoff),
             AlpacaMenuNode.Action(strings.menuAboutAlpacaDots, onClick = actions::openAbout),
         )
 
@@ -578,8 +579,6 @@ private fun buildPlaybackSubmenuItems(
         AlpacaMenuNode.Action(strings.menuTenTracksBack, enabled = state.trackCount > 0) {
             actions.playIndex((state.currentIndex - 10).coerceAtLeast(0))
         },
-        AlpacaMenuNode.Divider,
-        AlpacaMenuNode.Action("Handoff to Device…", onClick = actions::openHandoff),
     )
 
 /** Callbacks for the Equalizer `PRESETS` cascading menu, matching Android's `EqOps.presetsMenu`. */

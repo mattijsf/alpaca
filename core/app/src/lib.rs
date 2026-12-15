@@ -486,6 +486,9 @@ impl App {
             let mut unknown = Vec::new();
             let mut player = self.player.borrow_mut();
             for song in songs.lines() {
+                if song.contains("/v1/stream/") {
+                    continue;
+                }
                 let location = Path::new(song);
                 if let Some(entry) = kept_tracks.get(song) {
                     // a source's track, as the list had it
@@ -700,6 +703,9 @@ impl App {
                 .entries()
                 .iter()
                 .map(|e| e.path.to_string_lossy().into_owned())
+                // Ephemeral LAN Connect stream tokens expire when the sender closes; never
+                // persist them across restarts as dead raw URLs.
+                .filter(|s| !s.contains("/v1/stream/"))
                 .collect();
             self.settings
                 .set("volume", Some(&player.volume().to_string()));

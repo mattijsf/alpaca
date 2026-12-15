@@ -3,8 +3,13 @@
 package nl.mattix.alpaca.ui.menu
 
 import android.content.Context
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.util.Log
+import android.webkit.MimeTypeMap
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -29,6 +34,7 @@ import nl.mattix.alpaca.mobile.SourceAccountVm
 import nl.mattix.alpaca.mobile.decodeConnectEvents
 import nl.mattix.alpaca.mobile.encodeConnectHandoff
 import nl.mattix.alpaca.mobile.encodeConnectLocalState
+import nl.mattix.alpaca.state.Libraries
 import nl.mattix.alpaca.state.WinampViewModel
 import nl.mattix.alpaca.ui.window.AndroidMobileBridge
 import java.io.File
@@ -44,9 +50,22 @@ fun AndroidConnectHost(vm: WinampViewModel) {
     val bridge =
         remember(context) {
             runCatching {
-                val dataDir = File(context.filesDir, "mobile-core")
-                val musicDb = File(context.filesDir, "music.db")
-                AndroidMobileBridge.open(dataDir, musicDb)
+                val musicDb = Libraries.musicFile(context)
+                musicDb.parentFile?.mkdirs()
+                AndroidMobileBridge.open(
+                    dataDir = context.filesDir,
+                    musicDb = musicDb,
+                )
+            }.onFailure { err ->
+                Log.w("AlpacaConnect", "Primary mobile bridge open failed; trying fallback", err)
+            }.recoverCatching {
+                val fallbackDb = File(context.filesDir, "connect-music.db")
+                AndroidMobileBridge.open(
+                    dataDir = context.filesDir,
+                    musicDb = fallbackDb,
+                )
+            }.onFailure { err ->
+                Log.e("AlpacaConnect", "Fallback mobile bridge open failed", err)
             }.getOrNull()
         }
 
@@ -95,7 +114,7 @@ fun AndroidConnectHost(vm: WinampViewModel) {
                     override fun peers(): List<ConnectPeerVm> = bridge.connectPeers()
 
                     override fun handoffTo(peerId: String): String {
-                        val payloadJson = buildHandoffPayloadJson(vm, bridge)
+                        val payloadJson = buildHandoffPayloadJson(context, vm, bridge)
                         val err = bridge.handoffToPeerJson(peerId, payloadJson)
                         if (err.isEmpty() && vm.state.transport == Transport.Playing) {
                             vm.pause()
@@ -148,6 +167,7 @@ private fun buildLocalStateJson(vm: WinampViewModel): String {
 }
 
 private fun buildHandoffPayloadJson(
+    context: Context,
     vm: WinampViewModel,
     bridge: AndroidMobileBridge,
 ): String {
@@ -161,7 +181,8 @@ private fun buildHandoffPayloadJson(
             }
     val tracks =
         s.playlist.map { t ->
-            val loc = t.uri.orEmpty()
+            val rawLoc = t.uri.orEmpty()
+            val loc = resolveAndroidContentUri(context, rawLoc)
             val scheme = loc.substringBefore(':', missingDelimiterValue = "").lowercase()
             ConnectHandoffTrackJson(
                 location = loc,
@@ -176,7 +197,7 @@ private fun buildHandoffPayloadJson(
             tracks = tracks,
             currentIndex = s.currentIndex.coerceAtLeast(0),
             positionMs = s.currentTimeSec * MILLIS_PER_SEC,
-            playing = s.transport == Transport.Playing,
+            playing = true,
             repeat = s.repeat,
             shuffle = s.shuffle,
         )
@@ -280,3 +301,62 @@ private const val CONNECT_POLL_MS = 1000L
 private const val MILLIS_PER_SEC = 1000
 private const val WINAMP_MAX = 255
 private const val PERCENT_MAX = 100
+
+/**
+ * Resolves an Android `content://` URI to a readable local file path so `core/connect` can
+ * stream it over LAN with HTTP Range support. Prefers zero-copy `MediaStore.Audio.Media.DATA`
+ * when directly readable, and falls back to staging into `cacheDir/connect-handoff` for SAF URIs.
+ */
+@Suppress("DEPRECATION")
+private fun resolveAndroidContentUri(
+    context: Context,
+    uriString: String,
+): String {
+    if (!uriString.startsWith("content://", ignoreCase = true)) return uriString
+    val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return uriString
+    var displayName: String? = null
+    runCatching {
+        context.contentResolver
+            .query(uri, arrayOf(MediaStore.Audio.Media.DATA, OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val dataIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+                    if (dataIdx >= 0) {
+                        val path = cursor.getString(dataIdx)
+                        if (!path.isNullOrBlank() && File(path).let { it.isFile && it.canRead() }) {
+                            return path
+                        }
+                    }
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0) {
+                        displayName = cursor.getString(nameIdx)
+                    }
+                }
+            }
+    }
+    return stageContentUriToCache(context, uri, uriString, displayName) ?: uriString
+}
+
+private fun stageContentUriToCache(
+    context: Context,
+    uri: Uri,
+    uriString: String,
+    displayName: String?,
+): String? =
+    runCatching {
+        val ext =
+            displayName?.substringAfterLast('.', missingDelimiterValue = "")?.takeIf { it.isNotBlank() }
+                ?: context.contentResolver
+                    .getType(uri)
+                    ?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+                ?: "audio"
+        val dir = File(context.cacheDir, "connect-handoff").apply { mkdirs() }
+        val key = uriString.hashCode().toUInt().toString(16)
+        val out = File(dir, "$key.$ext")
+        if (!out.isFile || out.length() == 0L) {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                out.outputStream().use { output -> input.copyTo(output) }
+            } ?: return null
+        }
+        out.absolutePath.takeIf { out.isFile && out.length() > 0L }
+    }.getOrNull()

@@ -122,6 +122,10 @@ pub(crate) struct Beacon {
     pub device: DeviceInfo,
     /// Current now-playing summary.
     pub now_playing: NowPlayingSummary,
+    /// `true` when sent as a direct unicast reply to a peer's multicast beacon
+    /// (prevents reply loops while enabling discovery even when a VPN captures multicast).
+    #[serde(default)]
+    pub reply: bool,
 }
 
 /// A discovered remote Alpaca device on the local network.

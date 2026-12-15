@@ -76,9 +76,8 @@ fn desktop_handoff_transfers_queue_eq_and_pauses_sender() {
             .to_string_lossy()
             .starts_with("http://127.0.0.1:"));
         assert!(p.repeat());
-        assert!(p.eq_enabled());
-        assert_eq!(p.eq_preamp(), 150);
-        assert_eq!(p.eq_bands()[0], 200);
+        // EQ stays device-specific and is not overwritten by handoff.
+        assert!(!p.eq_enabled());
         assert_eq!(p.status(), Status::Playing);
     }
 

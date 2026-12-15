@@ -147,11 +147,17 @@ impl ConnectNode {
 
     /// Updates the local playback snapshot served on `/v1/state` and broadcast in beacons.
     pub fn update_local_state(&self, state: LocalState) {
+        let mut changed = false;
         if let Ok(mut slot) = self.server.local_state.lock() {
+            changed = slot.now_playing.status != state.now_playing.status
+                || slot.now_playing.title != state.now_playing.title;
             *slot = state.clone();
         }
         if let Ok(mut slot) = self.discovery.local_state.lock() {
             *slot = state;
+        }
+        if changed {
+            self.discovery.push_state_to_peers();
         }
     }
 

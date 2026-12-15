@@ -53,6 +53,31 @@ impl DiscoveryShared {
             map.insert(peer.device.id.clone(), peer);
         }
     }
+
+    /// Immediately unicasts the latest playback summary to all known peers so remote UIs
+    /// reflect play/pause/skip changes in milliseconds without waiting for the next beacon tick.
+    pub(crate) fn push_state_to_peers(&self) {
+        let dests: Vec<SocketAddr> = self
+            .peers
+            .lock()
+            .map(|map| {
+                map.values()
+                    .map(|p| SocketAddr::new(p.addr.ip(), self.port))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if dests.is_empty() {
+            return;
+        }
+        let Ok(bytes) = serde_json::to_vec(&build_beacon(self, true)) else {
+            return;
+        };
+        if let Ok(sock) = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)) {
+            for dest in dests {
+                let _ = sock.send_to(&bytes, dest);
+            }
+        }
+    }
 }
 
 /// Spawns UDP multicast listener and announcer threads. Failures to join multicast (e.g. offline
@@ -68,33 +93,17 @@ pub(crate) fn spawn_discovery(shared: Arc<DiscoveryShared>) {
         .spawn(move || run_announcer(&shared));
 }
 
-fn detect_lan_ipv4() -> Option<Ipv4Addr> {
-    let sock = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-    // Connecting a UDP socket sends no packets; it asks the OS routing table which local
-    // interface carries LAN/internet traffic (avoiding VPN/loopback/awdl0).
-    if sock.connect(("1.1.1.1", 80)).is_err() {
-        let _ = sock.connect(("192.168.0.1", 80));
-    }
-    match sock.local_addr().ok()? {
-        SocketAddr::V4(v4) if !v4.ip().is_loopback() && !v4.ip().is_unspecified() => Some(*v4.ip()),
-        _ => None,
-    }
-}
-
 fn run_listener(shared: &DiscoveryShared) {
     let Ok(sock) = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, shared.port)) else {
         return;
     };
-    if let Some(lan) = detect_lan_ipv4() {
-        let _ = sock.join_multicast_v4(&DISCOVERY_MULTICAST_V4, &lan);
-    }
     let _ = sock.join_multicast_v4(&DISCOVERY_MULTICAST_V4, &Ipv4Addr::UNSPECIFIED);
     let _ = sock.set_read_timeout(Some(Duration::from_millis(250)));
 
     let mut buf = [0u8; 4096];
     while shared.running.load(Ordering::Acquire) {
         match sock.recv_from(&mut buf) {
-            Ok((n, src)) => handle_packet(&buf[..n], src, shared),
+            Ok((n, src)) => handle_packet(&buf[..n], src, &sock, shared),
             Err(e)
                 if matches!(
                     e.kind(),
@@ -110,7 +119,21 @@ fn run_listener(shared: &DiscoveryShared) {
     }
 }
 
-fn handle_packet(bytes: &[u8], src: SocketAddr, shared: &DiscoveryShared) {
+fn build_beacon(shared: &DiscoveryShared, reply: bool) -> Beacon {
+    let now_playing = shared
+        .local_state
+        .lock()
+        .map(|s| s.now_playing.clone())
+        .unwrap_or_default();
+    Beacon {
+        magic: BEACON_MAGIC.to_string(),
+        device: shared.device.clone(),
+        now_playing,
+        reply,
+    }
+}
+
+fn handle_packet(bytes: &[u8], src: SocketAddr, sock: &UdpSocket, shared: &DiscoveryShared) {
     let Ok(beacon) = serde_json::from_slice::<Beacon>(bytes) else {
         return;
     };
@@ -121,6 +144,7 @@ fn handle_packet(bytes: &[u8], src: SocketAddr, shared: &DiscoveryShared) {
     {
         return;
     }
+    let is_reply = beacon.reply;
     let addr = SocketAddr::new(src.ip(), beacon.device.port);
     shared.upsert_peer(Peer {
         device: beacon.device,
@@ -128,13 +152,18 @@ fn handle_packet(bytes: &[u8], src: SocketAddr, shared: &DiscoveryShared) {
         now_playing: beacon.now_playing,
         last_seen: Instant::now(),
     });
+    // Unicast a reply directly to the sender's LAN IP so bidirectional discovery works even
+    // when one device has a VPN capturing outbound multicast/broadcast routes.
+    if !is_reply {
+        let reply_dest = SocketAddr::new(src.ip(), shared.port);
+        if let Ok(reply_bytes) = serde_json::to_vec(&build_beacon(shared, true)) {
+            let _ = sock.send_to(&reply_bytes, reply_dest);
+        }
+    }
 }
 
 fn run_announcer(shared: &DiscoveryShared) {
-    let bind_ip = detect_lan_ipv4().unwrap_or(Ipv4Addr::UNSPECIFIED);
-    let Ok(sock) = UdpSocket::bind(SocketAddrV4::new(bind_ip, 0))
-        .or_else(|_| UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)))
-    else {
+    let Ok(sock) = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)) else {
         return;
     };
     let _ = sock.set_broadcast(true);
@@ -144,17 +173,7 @@ fn run_announcer(shared: &DiscoveryShared) {
     let broadcast_dest = SocketAddrV4::new(Ipv4Addr::BROADCAST, shared.port);
 
     while shared.running.load(Ordering::Acquire) {
-        let now_playing = shared
-            .local_state
-            .lock()
-            .map(|s| s.now_playing.clone())
-            .unwrap_or_default();
-        let beacon = Beacon {
-            magic: BEACON_MAGIC.to_string(),
-            device: shared.device.clone(),
-            now_playing,
-        };
-        if let Ok(bytes) = serde_json::to_vec(&beacon) {
+        if let Ok(bytes) = serde_json::to_vec(&build_beacon(shared, false)) {
             let _ = sock.send_to(&bytes, multicast_dest);
             let _ = sock.send_to(&bytes, broadcast_dest);
         }

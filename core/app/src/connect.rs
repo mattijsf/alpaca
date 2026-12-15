@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use alpaca_connect::{
-    ConnectError, ConnectEvent, ConnectNode, HandoffEq, HandoffPayload, HandoffTrack, LocalState,
-    NodeConfig, NowPlayingSummary, Peer, ProxyStream, RemoteCommand, TransportState,
+    ConnectError, ConnectEvent, ConnectNode, HandoffPayload, HandoffTrack, LocalState, NodeConfig,
+    NowPlayingSummary, Peer, ProxyStream, RemoteCommand, TransportState,
 };
 use alpaca_player::{Entry, Status};
 use alpaca_sources::{Account, MusicSource, Sound};
@@ -135,6 +135,11 @@ impl App {
         node.send_command(peer_id, cmd)
     }
 
+    /// How soon `App::step` should wake up to poll inbound LAN Connect events while idle/paused.
+    pub(super) fn connect_due_ms(&self) -> Option<i64> {
+        self.connect.node.is_some().then_some(100)
+    }
+
     /// Polls inbound Connect events (handoffs & remote commands) and refreshes local state.
     pub(super) fn step_connect(&mut self) {
         let events = match self.connect.node.as_ref() {
@@ -219,15 +224,11 @@ impl App {
             tracks,
             current_index: p.index(),
             position_ms: p.position_ms(),
-            playing: p.status() == Status::Playing,
+            playing: true,
             volume: None,
             repeat: p.repeat(),
             shuffle: p.shuffle(),
-            eq: Some(HandoffEq {
-                enabled: p.eq_enabled(),
-                preamp: p.eq_preamp(),
-                bands: p.eq_bands().to_vec(),
-            }),
+            eq: None,
         }
     }
 
@@ -251,7 +252,17 @@ impl App {
                         track.length_ms,
                     ));
                 } else {
-                    let mut entry = Entry::unread(path, &track.title, track.length_ms);
+                    let display = if !track.artist.is_empty()
+                        && !track.title.is_empty()
+                        && !track.title.contains(" - ")
+                    {
+                        format!("{} - {}", track.artist, track.title)
+                    } else if !track.title.is_empty() {
+                        track.title.clone()
+                    } else {
+                        Entry::name_of(path)
+                    };
+                    let mut entry = Entry::unread(path, &display, track.length_ms);
                     entry.info.tags.clone_from(&track.tags);
                     p.add_entry(entry);
                 }
@@ -261,27 +272,12 @@ impl App {
             if let Some(vol) = payload.volume {
                 p.set_volume(vol.clamp(0, 255));
             }
-            if let Some(eq) = &payload.eq {
-                p.set_eq_enabled(eq.enabled);
-                p.set_eq_preamp(eq.preamp);
-                for (band, &val) in eq.bands.iter().enumerate() {
-                    p.set_eq_band(band, val);
-                }
-            }
             let target = payload
                 .current_index
                 .min(payload.tracks.len().saturating_sub(1));
-            if payload.playing {
-                p.play_index(target);
-                if payload.position_ms > 0 {
-                    p.seek_to(payload.position_ms);
-                }
-            } else {
-                p.play_index(target);
+            p.play_index_at(target, payload.position_ms);
+            if !payload.playing {
                 p.pause();
-                if payload.position_ms > 0 {
-                    p.seek_to(payload.position_ms);
-                }
             }
         }
         self.refresh_skin();
