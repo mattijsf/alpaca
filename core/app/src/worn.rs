@@ -633,6 +633,7 @@ impl App {
         [
             self.release_due_ms(),
             self.rest_due_ms(),
+            self.library_due_ms(),
             self.scan_due_ms(),
             self.accounts_due_ms(),
             // files read on a thread are taken over as they come

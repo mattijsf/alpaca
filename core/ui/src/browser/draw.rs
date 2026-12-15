@@ -667,7 +667,8 @@ impl Browser {
             cover => out.image(x + pad, y + pad, side, side, 5.0, cover, p.control),
         }
         let from = x + pad + if head.pictured { side + 12.0 } else { 6.0 };
-        let room = (x + w - pad - from).max(0.0);
+        let play_rect = self.head_button_rect(true);
+        let room = (play_rect.left as f32 - 12.0 - from).max(0.0);
         let middle = y + h / 2.0;
         // the title alone stands in the middle
         let lone = head.detail.is_empty();
@@ -692,6 +693,89 @@ impl Browser {
             room,
             Cut::End,
         );
+        self.draw_head_buttons(out);
+    }
+
+    /// Play and `+ Queue` buttons on the right side of the desktop header card.
+    fn draw_head_buttons(&self, out: &mut Pen) {
+        let p = self.palette;
+        let play_confirmed = matches!(self.head_confirm, Some((true, _)));
+        let queue_confirmed = matches!(self.head_confirm, Some((false, _)));
+        for (spot, label, play) in [
+            (Spot::HeadPlay, "Play", true),
+            (
+                Spot::HeadEnqueue,
+                if queue_confirmed {
+                    "✓ Queued"
+                } else {
+                    "+ Queue"
+                },
+                false,
+            ),
+        ] {
+            let r = self.head_button_rect(play);
+            let over = self.over(spot);
+            let face = match (play, over) {
+                (true, _) => p.accent,
+                (false, _) if queue_confirmed => p.accent.alpha(42),
+                (false, true) => p.control_lit,
+                (false, false) => p.control,
+            };
+            let (bx, by) = (r.left as f32, r.top as f32);
+            let (bw, bh) = (r.width as f32, r.height as f32);
+            out.fill(bx, by, bw, bh, SMALL_RADIUS, face);
+            let shine = if play && (over || play_confirmed) {
+                p.hover
+            } else {
+                Color(0)
+            };
+            out.fill(bx, by, bw, bh, SMALL_RADIUS, shine);
+            let ink = if play {
+                p.knob
+            } else if queue_confirmed {
+                p.accent
+            } else {
+                p.text
+            };
+            let mid_y = by + bh / 2.0;
+            if play {
+                let tw = out.width(label, TEXT, false);
+                let start = bx + (bw - (11.0 + tw)) / 2.0;
+                out.line(
+                    &[
+                        (start, mid_y - 3.6),
+                        (start + 6.2, mid_y),
+                        (start, mid_y + 3.6),
+                        (start, mid_y - 3.6),
+                    ],
+                    1.6,
+                    ink,
+                );
+                out.line(
+                    &[
+                        (start + 1.0, mid_y - 1.8),
+                        (start + 3.8, mid_y),
+                        (start + 1.0, mid_y + 1.8),
+                        (start + 1.0, mid_y - 1.8),
+                    ],
+                    1.8,
+                    ink,
+                );
+                out.text(label, start + 11.0, mid_y, TEXT, false, ink, bw, Cut::End);
+            } else {
+                let tw = out.width(label, TEXT, false);
+                out.text(
+                    label,
+                    bx + (bw - tw) / 2.0,
+                    mid_y,
+                    TEXT,
+                    false,
+                    ink,
+                    bw,
+                    Cut::End,
+                );
+            }
+        }
     }
 
     /// Editorial split album header in compact mode: 84dp rounded cover on the left,

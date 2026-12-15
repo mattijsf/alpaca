@@ -8,6 +8,7 @@
 use std::time::{Duration, Instant};
 
 use super::{changed, Browser, Outcome, Pane};
+use crate::list::{PLAY_CONFIRM, QUEUE_CONFIRM};
 use crate::text::UiFonts;
 
 /// How far a finger goes on a list, in units, before it scrolls the list and is no tap.
@@ -441,14 +442,25 @@ impl Browser {
             self.to_root();
             moved = true;
         }
-        if self.compact
-            && self.playing_active
-            && self.front == Pane::Tracks
-            && self.tracks.has_marked()
-        {
+        if self.artists.tick_confirm(now) {
+            moved = true;
+        }
+        if self.albums.tick_confirm(now) {
+            moved = true;
+        }
+        if let Some((play, at)) = self.head_confirm {
+            let keep = if play { PLAY_CONFIRM } else { QUEUE_CONFIRM };
+            if now.saturating_duration_since(at) >= keep {
+                self.head_confirm = None;
+                moved = true;
+            }
+        }
+        if self.playing_active && self.has_visible_marked() {
             let since = *self.viz_since.get_or_insert(now);
-            let elapsed = now.saturating_duration_since(since).as_secs_f32();
-            self.tracks.set_viz_phase(elapsed + 0.01);
+            let phase = now.saturating_duration_since(since).as_secs_f32() + 0.01;
+            self.artists.set_viz_phase(phase);
+            self.albums.set_viz_phase(phase);
+            self.tracks.set_viz_phase(phase);
             moved = true;
         }
         if let Some(transition) = self.transition.as_mut() {
@@ -481,13 +493,18 @@ impl Browser {
         moved || scrolled
     }
 
-    /// Whether a thrown list, pane slide transition, long-press Back, or playing equalizer
-    /// animation still moves: [`Browser::animate`] is to be asked again soon.
+    /// Milliseconds until the next browser animation frame (60 fps while equalizer bars or
+    /// confirmation ripples animate), or `None` when idle.
+    pub fn next_due_ms(&self, _now: Instant) -> Option<i64> {
+        self.moving().then_some(16)
+    }
+
+    /// Whether a thrown list, pane slide transition, long-press Back, confirmation ripple,
+    /// or playing equalizer animation still moves: [`Browser::animate`] is to be asked again soon.
     pub fn moving(&self) -> bool {
-        let viz = self.compact
-            && self.playing_active
-            && self.front == Pane::Tracks
-            && self.tracks.has_marked();
+        let viz = self.playing_active && self.has_visible_marked();
+        let confirm =
+            self.artists.confirming() || self.albums.confirming() || self.head_confirm.is_some();
         self.fling.is_some()
             || self.chip_fling.is_some()
             || self.chip_pill_anim.is_some()
@@ -497,5 +514,14 @@ impl Browser {
             || self.transition.is_some()
             || self.back_held.is_some()
             || viz
+            || confirm
+    }
+
+    fn has_visible_marked(&self) -> bool {
+        if self.compact {
+            self.list(self.front).has_marked()
+        } else {
+            self.panes().iter().any(|&p| self.list(p).has_marked())
+        }
     }
 }

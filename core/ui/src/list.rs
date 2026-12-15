@@ -10,8 +10,14 @@
 
 mod draw;
 
+use std::time::{Duration, Instant};
+
 use crate::icon::{self, Icon};
 use crate::Rect;
+
+/// How long an inline `▶` or `+` click confirmation stays visible.
+pub(crate) const PLAY_CONFIRM: Duration = Duration::from_millis(650);
+pub(crate) const QUEUE_CONFIRM: Duration = Duration::from_millis(900);
 
 /// How high a row is.
 pub const ROW_H: i32 = 22;
@@ -44,6 +50,15 @@ pub const NEST: i32 = 14;
 /// How much of a row's end the mark takes that shows or hides the rows under it
 /// ([`List::set_folds`]).
 pub const FOLD_W: i32 = 22;
+/// How much of a row's end each inline playback action (`▶` or `+`) takes
+/// ([`List::set_actions`]).
+pub const ACTION_W: i32 = 22;
+/// How far in from the scroll strip the inline row actions sit.
+pub const ACTION_INSET: i32 = 6;
+/// Side of each floating playback action button on a hovered tile's cover, in units.
+pub const TILE_ACTION: i32 = 24;
+pub(crate) const TILE_ACTION_PAD: i32 = 6;
+pub(crate) const TILE_ACTION_GAP: i32 = 4;
 /// How much of a touch row's end the per-row overflow (`⋮`) button takes ([`List::set_more`]).
 pub const MORE_W: i32 = 36;
 /// The strip at the right the list is scrolled by, and the least its handle is high.
@@ -146,15 +161,35 @@ pub enum Hit {
     Fold(usize),
     /// The overflow (`⋮`) button at the end of a touch row ([`List::set_more`]), by the row.
     More(usize),
+    /// The inline button on a row or tile that plays all of it ([`List::set_actions`]).
+    Play(usize),
+    /// The inline button on a row or tile that adds all of it to the playlist
+    /// ([`List::set_actions`]).
+    Enqueue(usize),
     /// The strip the list is scrolled by.
     Bar,
 }
 
 impl Hit {
     /// The row it is on, also for what the row says in a column that leads somewhere.
+    /// Inline buttons at a row's end (`Fold`, `More`, `Play`, `Enqueue`) are not the row
+    /// itself: pressing them does not pick the row.
     pub fn row(self) -> Option<usize> {
         match self {
             Hit::Row(row) | Hit::Link(row, _) => Some(row),
+            Hit::Head(_)
+            | Hit::Fold(_)
+            | Hit::More(_)
+            | Hit::Play(_)
+            | Hit::Enqueue(_)
+            | Hit::Bar => None,
+        }
+    }
+
+    /// The row it belongs to, including inline playback controls on that row or tile.
+    pub fn on_row(self) -> Option<usize> {
+        match self {
+            Hit::Row(row) | Hit::Link(row, _) | Hit::Play(row) | Hit::Enqueue(row) => Some(row),
             Hit::Head(_) | Hit::Fold(_) | Hit::More(_) | Hit::Bar => None,
         }
     }
@@ -235,6 +270,13 @@ pub struct List {
     links: Vec<Link>,
     /// Whether touch rows show a per-row overflow (`⋮`) button on their right edge.
     more: bool,
+    /// Whether hovered desktop rows and tiles offer inline play (`▶`) and enqueue (`+`)
+    /// buttons.
+    actions: bool,
+    /// Brief visual confirmation on a row's inline button: `(row, is_play, when)`.
+    confirm: Option<(usize, bool, Instant)>,
+    /// Normalized progress `0.0..=1.0` of the active confirmation animation.
+    confirm_t: f32,
     /// Animation phase (seconds) for the 3-bar playing equalizer indicator; 0.0 when static.
     viz_phase: f32,
 }
@@ -270,6 +312,9 @@ impl List {
             held: None,
             links: Vec::new(),
             more: false,
+            actions: false,
+            confirm: None,
+            confirm_t: 0.0,
             viz_phase: 0.0,
         }
     }
@@ -325,6 +370,55 @@ impl List {
     /// Shows or hides a per-row overflow (`⋮`) button at the right edge of touch rows.
     pub fn set_more(&mut self, more: bool) {
         self.more = more;
+    }
+
+    /// Shows or hides inline play (`▶`) and enqueue (`+`) buttons on hovered rows and
+    /// tiles when used with a mouse.
+    pub fn set_actions(&mut self, actions: bool) {
+        self.actions = actions;
+    }
+
+    /// Whether hovered desktop rows and tiles offer inline play and enqueue buttons.
+    pub fn actions(&self) -> bool {
+        self.actions
+    }
+
+    pub(crate) fn has_actions(&self) -> bool {
+        !self.touch && self.actions
+    }
+
+    /// Triggers a brief confirmation animation (`▶` pulse or `✓` checkmark + ripple) on
+    /// `row`'s inline action button.
+    pub(crate) fn confirm_action(&mut self, row: usize, play: bool, now: Instant) {
+        self.confirm = Some((row, play, now));
+        self.confirm_t = 0.0;
+    }
+
+    /// Active confirmation state for `row`: `Some((is_play, progress))` with `progress` in `0.0..1.0`.
+    pub(crate) fn confirmed(&self, row: usize) -> Option<(bool, f32)> {
+        self.confirm
+            .and_then(|(at, play, _)| (at == row).then_some((play, self.confirm_t)))
+    }
+
+    /// Whether any confirmation animation is currently active on this list.
+    pub(crate) fn confirming(&self) -> bool {
+        self.confirm.is_some()
+    }
+
+    /// Advances or clears an active confirmation animation. Returns true when redrawn.
+    pub(crate) fn tick_confirm(&mut self, now: Instant) -> bool {
+        let Some((_, play, at)) = self.confirm else {
+            return false;
+        };
+        let keep = if play { PLAY_CONFIRM } else { QUEUE_CONFIRM };
+        let t = now.saturating_duration_since(at).as_secs_f32() / keep.as_secs_f32();
+        if t >= 1.0 {
+            self.confirm = None;
+            self.confirm_t = 0.0;
+        } else {
+            self.confirm_t = t;
+        }
+        true
     }
 
     /// Sets the animation phase (in seconds) for the 3-bar playing indicator on marked rows.
@@ -525,6 +619,8 @@ impl List {
         self.nudge = 0.0;
         self.picked.clear();
         self.anchor = None;
+        self.confirm = None;
+        self.confirm_t = 0.0;
         // other rows say other names
         self.links.clear();
     }
@@ -920,6 +1016,9 @@ impl List {
         if self.touch && self.more && x >= at.right() - MORE_W {
             return Some(Hit::More(row));
         }
+        if let Some(hit) = self.action_hit(at, row, x, y) {
+            return Some(hit);
+        }
         // on what the row says in a column that leads somewhere
         let across = x - at.left;
         let link = self.links.iter().find(|link| {
@@ -927,6 +1026,51 @@ impl List {
             leads && link.row == row && (link.left..link.right).contains(&across)
         });
         Some(link.map_or(Hit::Row(row), |link| Hit::Link(row, link.column)))
+    }
+
+    /// Inline play (`▶`) or enqueue (`+`) button at `x`, `y` on `row`, when enabled.
+    fn action_hit(&self, at: Rect, row: usize, x: i32, y: i32) -> Option<Hit> {
+        if !self.has_actions() {
+            return None;
+        }
+        if self.tiles {
+            let side = self.tile_picture();
+            if side < 2 * TILE_ACTION + TILE_ACTION_GAP + 2 * TILE_ACTION_PAD {
+                return None;
+            }
+            let rows = self.rows_rect(at);
+            let (first, nudge) = self.top(at.height);
+            let across = self.across();
+            let slot = row.checked_sub(first)?;
+            let left = rows.left + (slot % across) as i32 * self.tile_width();
+            let top = (rows.top as f32 + (slot / across) as f32 * self.row_height() as f32 - nudge)
+                .round() as i32;
+            let ay = top + TILE_PAD + side - TILE_ACTION_PAD - TILE_ACTION;
+            let qx = left + TILE_PAD + side - TILE_ACTION_PAD - TILE_ACTION;
+            let px = qx - TILE_ACTION_GAP - TILE_ACTION;
+            if !(ay..ay + TILE_ACTION).contains(&y) {
+                return None;
+            }
+            if (px..px + TILE_ACTION).contains(&x) {
+                return Some(Hit::Play(row));
+            }
+            if (qx..qx + TILE_ACTION).contains(&x) {
+                return Some(Hit::Enqueue(row));
+            }
+            return None;
+        }
+        let room = at.width - BAR_W;
+        if room < 2 * ACTION_W + ACTION_INSET + SHARE_LEAST {
+            return None;
+        }
+        let end = at.right() - BAR_W - ACTION_INSET;
+        if x >= end - ACTION_W && x < end {
+            Some(Hit::Enqueue(row))
+        } else if x >= end - 2 * ACTION_W && x < end - ACTION_W {
+            Some(Hit::Play(row))
+        } else {
+            None
+        }
     }
 
     /// The mouse went down at `x`, `y` in the list's box `at`: a row is chosen, and the

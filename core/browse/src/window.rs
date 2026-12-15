@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use alpaca_library::{Group, Index, Kind, Sort, Track, View, FILES};
+use alpaca_library::{Group, Index, Kind, Scope, Sort, Track, View, FILES};
 use alpaca_ui::browser::{Browser, Narrow, Pane};
 use alpaca_ui::paint::Shape;
 use alpaca_ui::{Canvas, Rect};
@@ -180,6 +180,10 @@ pub struct Pages {
     pub lent: Vec<(i64, usize, String)>,
     /// The tracks that show, likewise.
     pub tracks: (usize, Vec<Vec<String>>),
+    /// The rows of the artists (or folders/genres) that hold the track that plays.
+    pub playing_artists: Vec<usize>,
+    /// The rows or tiles of the albums that hold the track that plays.
+    pub playing_albums: Vec<usize>,
     /// The rows of the tracks that show the track that plays.
     pub playing: Vec<usize>,
     /// What the small picture of each track that shows is kept by, and where the track
@@ -585,6 +589,9 @@ impl Window {
         };
         let ids = std::cell::RefCell::new(Vec::new());
         let asks = std::cell::RefCell::new(Vec::new());
+        let active = self.playing_info(index, playing);
+        let playing_artists = std::cell::RefCell::new(Vec::new());
+        let playing_albums = std::cell::RefCell::new(Vec::new());
         let groups = |pane: Pane, of: &str, cells: &dyn Fn(&Group) -> Vec<String>| {
             let (first, showing) = self.browser.shown(pane);
             // the first row stands for all of them; the index's rows start after it
@@ -605,12 +612,20 @@ impl Window {
             if all_shows {
                 rows.push(all(pane, of));
             }
-            rows.extend(found.iter().map(cells));
-            // after the index's rows, what a search found at the sources
+            let base = first + usize::from(all_shows);
             let (lent, held) = self.found.of(pane);
             let after = (from + found.len() + 1).saturating_sub(held);
-            let lent = lent.iter().skip(after).take(most - found.len());
-            let lent: Vec<&(usize, alpaca_sources::Group)> = lent.collect();
+            let lent: Vec<&(usize, alpaca_sources::Group)> =
+                lent.iter().skip(after).take(most - found.len()).collect();
+            if let Some(info) = active.as_ref() {
+                let marked = info.matched_rows(pane, place, base, &found, &lent);
+                match pane {
+                    Pane::Artists => playing_artists.borrow_mut().extend(marked),
+                    Pane::Albums => playing_albums.borrow_mut().extend(marked),
+                    _ => {}
+                }
+            }
+            rows.extend(found.iter().map(cells));
             if pane == Pane::Albums {
                 let mut ids = ids.borrow_mut();
                 ids.extend(all_shows.then_some(None));
@@ -660,23 +675,6 @@ impl Window {
         let albums = groups(Pane::Albums, "albums", &|group| album_cells(group, tiles));
         let (first, showing) = self.browser.shown(Pane::Tracks);
         let found = self.tracks(index, first, showing);
-        let cell = |track: &Track, col: &Col| match col {
-            Col::Number => some(i64::from(track.track)),
-            Col::Title => track.title.clone(),
-            Col::Artist => track.artist.clone(),
-            Col::Album => track.album.clone(),
-            Col::Length => length(track.length_ms),
-            Col::Year => some(i64::from(track.year)),
-            Col::Plays => track.plays.to_string(),
-            Col::Rating => format_stars(track.rating),
-            Col::Source => {
-                let of = self.sources.iter().find(|shelf| shelf.row == track.source);
-                of.map(|shelf| shelf.name.clone()).unwrap_or_default()
-            }
-        };
-        let cells = |track: &Track| -> Vec<String> {
-            self.cols.iter().map(|col| cell(track, col)).collect()
-        };
         let plays = |track: &&Track| playing == Some(Path::new(&track.location));
         let rows = found.iter().zip(first..);
         let playing = rows.filter(|(track, _)| plays(track)).map(|(_, row)| row);
@@ -685,13 +683,202 @@ impl Window {
             albums,
             ids: ids.into_inner(),
             lent: asks.into_inner(),
-            tracks: (first, found.iter().map(cells).collect()),
+            tracks: (first, found.iter().map(|t| self.track_cells(t)).collect()),
+            playing_artists: playing_artists.into_inner(),
+            playing_albums: playing_albums.into_inner(),
             playing: playing.collect(),
             of: found
                 .iter()
                 .map(|track| (self.cover_of(track), track.location.clone()))
                 .collect(),
         }
+    }
+
+    fn track_cells(&self, track: &Track) -> Vec<String> {
+        self.cols
+            .iter()
+            .map(|col| match col {
+                Col::Number => some(i64::from(track.track)),
+                Col::Title => track.title.clone(),
+                Col::Artist => track.artist.clone(),
+                Col::Album => track.album.clone(),
+                Col::Length => length(track.length_ms),
+                Col::Year => some(i64::from(track.year)),
+                Col::Plays => track.plays.to_string(),
+                Col::Rating => format_stars(track.rating),
+                Col::Source => self
+                    .sources
+                    .iter()
+                    .find(|shelf| shelf.row == track.source)
+                    .map(|shelf| shelf.name.clone())
+                    .unwrap_or_default(),
+            })
+            .collect()
+    }
+
+    /// Metadata of the currently active track, resolved from the index or `beyond`.
+    fn playing_info(&self, index: &Index, playing: Option<&Path>) -> Option<PlayingInfo> {
+        let path = playing?;
+        let loc = path.to_string_lossy().into_owned();
+        let track = index
+            .at(std::slice::from_ref(&loc))
+            .ok()
+            .and_then(|mut found| found.pop())
+            .or_else(|| {
+                self.beyond
+                    .iter()
+                    .find(|t| Path::new(&t.location) == path)
+                    .cloned()
+            })?;
+        let album_artist = if track.album_id != 0 {
+            index
+                .album_with_id(self.source(), track.album_id)
+                .ok()
+                .flatten()
+                .map(|album| album.by)
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let folder = Path::new(&track.location)
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Some(PlayingInfo {
+            album_id: track.album_id,
+            album: track.album,
+            artist: track.artist,
+            album_artist,
+            genre: track.genre,
+            folder,
+        })
+    }
+
+    /// Resolves all tracks for an inline play (`play = true`) or enqueue (`play = false`)
+    /// click on `row` of `pane` without disturbing the current selection when the index
+    /// holds the tracks; for unindexed remote rows, selects the row and queues playback
+    /// for [`Window::ready`].
+    pub(crate) fn row_tracks(
+        &mut self,
+        index: &Index,
+        pane: Pane,
+        row: usize,
+        play: bool,
+    ) -> Vec<Track> {
+        match pane {
+            Pane::Albums if self.has_albums() => self.album_row_tracks(index, row, play),
+            Pane::Artists => self.artist_row_tracks(index, row, play),
+            _ => Vec::new(),
+        }
+    }
+
+    fn queue_remote_row(
+        &mut self,
+        index: &Index,
+        pane: Pane,
+        row: usize,
+        play: bool,
+    ) -> Vec<Track> {
+        self.browser.choose(pane, Some(row));
+        self.picked(index, pane);
+        (self.start, self.add) = (play, !play);
+        Vec::new()
+    }
+
+    fn album_row_tracks(&mut self, index: &Index, row: usize, play: bool) -> Vec<Track> {
+        if let Some(found) = self.found.at(Pane::Albums, row) {
+            if self.found.album.as_ref() == Some(&found) && !self.asking {
+                return self.tracks(index, 0, MOST);
+            }
+            return self.queue_remote_row(index, Pane::Albums, row, play);
+        }
+        let source = self.source();
+        if row == 0 {
+            let remote = self.found.artist.is_some() || self.artist_bare;
+            let on_all = self.album.is_none() && self.found.album.is_none();
+            if remote && on_all {
+                if !self.asking {
+                    return self.tracks(index, 0, MOST);
+                }
+                (self.start, self.add) = (play, !play);
+                return Vec::new();
+            }
+            if remote {
+                return self.queue_remote_row(index, Pane::Albums, 0, play);
+            }
+            let first = self.artist.as_ref().map(|(id, _)| *id);
+            let place = self.place();
+            let (scope, (sort, turned)) = place.tracks(place.narrowed(None, first));
+            let view = View::of(scope)
+                .sorted(sort, turned)
+                .within(source)
+                .searched(self.browser.field.text());
+            let mut tracks = index.tracks(&view, 0, MOST).unwrap_or_default();
+            if on_all {
+                let rest = MOST.saturating_sub(tracks.len());
+                tracks.extend(self.beyond.iter().take(rest).cloned());
+            }
+            return tracks;
+        }
+        let artist = self.artist.as_ref().map(|(id, _)| *id);
+        let group = index
+            .albums(source, artist, "", row - 1, 1)
+            .ok()
+            .and_then(|mut found| found.pop());
+        let Some(group) = group else {
+            return Vec::new();
+        };
+        let view = View::of(Scope::Album(group.id)).within(source);
+        index.tracks(&view, 0, MOST).unwrap_or_default()
+    }
+
+    fn artist_row_tracks(&mut self, index: &Index, row: usize, play: bool) -> Vec<Track> {
+        let place = self.place();
+        if place == Place::Playlists {
+            if row >= self.lists.len() {
+                return Vec::new();
+            }
+            if self.list == Some(row) && !self.asking && !self.beyond.is_empty() {
+                return self.tracks(index, 0, MOST);
+            }
+            return self.queue_remote_row(index, Pane::Artists, row, play);
+        }
+        if let Some(found) = self.found.at(Pane::Artists, row) {
+            if self.found.artist.as_ref() == Some(&found)
+                && self.found.album.is_none()
+                && !self.asking
+            {
+                return self.tracks(index, 0, MOST);
+            }
+            return self.queue_remote_row(index, Pane::Artists, row, play);
+        }
+        let source = self.source();
+        if row == 0 {
+            let (scope, (sort, turned)) = place.tracks(Scope::All);
+            let view = View::of(scope)
+                .sorted(sort, turned)
+                .within(source)
+                .searched(self.browser.field.text());
+            return index.tracks(&view, 0, MOST).unwrap_or_default();
+        }
+        let found = match place {
+            Place::Folders => index.folders("", row - 1, 1).ok(),
+            Place::Genres => index.genres(row - 1, 1).ok(),
+            _ => index.artists(source, "", row - 1, 1).ok(),
+        };
+        let Some(group) = found.and_then(|mut v| v.pop()) else {
+            return Vec::new();
+        };
+        if group.tracks == 0 && self.by_artist() {
+            let picked = self.artist.as_ref().map(|(id, _)| *id) == Some(group.id);
+            if picked && self.album.is_none() && !self.asking {
+                return self.tracks(index, 0, MOST);
+            }
+            return self.queue_remote_row(index, Pane::Artists, row, play);
+        }
+        let scope = place.narrowed(None, Some(group.id));
+        let view = View::of(scope).within(source);
+        index.tracks(&view, 0, MOST).unwrap_or_default()
     }
 
     /// What the cover of `track`'s album is kept by: the album's id in the index, or for
@@ -709,6 +896,37 @@ impl Window {
         } else {
             key(source, &format!("{}\n{}", track.artist, track.album))
         }
+    }
+
+    /// Scrolls the tracks pane to bring `playing` into sight when it appears in the
+    /// current tracks list (desktop grouped views). Returns true when scrolled.
+    pub fn reveal_track(&mut self, index: &Index, playing: &Path) -> bool {
+        if self.browser.compact() {
+            return false;
+        }
+        let Some(target) = playing.to_str() else {
+            return false;
+        };
+        let mut offset = 0;
+        let limit = self.indexed.min(MOST);
+        let view = self.view();
+        while offset < limit {
+            let chunk = (limit - offset).min(512);
+            let Ok(page) = index.tracks(&view, offset, chunk) else {
+                break;
+            };
+            if page.is_empty() {
+                break;
+            }
+            if let Some(pos) = page.iter().position(|t| t.location == target) {
+                return self.browser.reveal(Pane::Tracks, offset + pos);
+            }
+            offset += page.len();
+        }
+        if let Some(pos) = self.beyond.iter().position(|t| t.location == target) {
+            return self.browser.reveal(Pane::Tracks, self.indexed + pos);
+        }
+        false
     }
 
     /// What is to play: the tracks picked, or with none picked every track the window
@@ -748,5 +966,79 @@ fn format_stars(rating: u8) -> String {
         String::new()
     } else {
         "★".repeat(stars)
+    }
+}
+
+/// Resolved metadata of the currently playing track for matching artist and album rows.
+struct PlayingInfo {
+    album_id: i64,
+    album: String,
+    artist: String,
+    album_artist: String,
+    genre: String,
+    folder: String,
+}
+
+impl PlayingInfo {
+    fn matched_rows(
+        &self,
+        pane: Pane,
+        place: Place,
+        base: usize,
+        found: &[Group],
+        lent: &[&(usize, alpaca_sources::Group)],
+    ) -> Vec<usize> {
+        let mut out = Vec::new();
+        for (offset, group) in found.iter().enumerate() {
+            if self.matches_group(pane, place, group) {
+                out.push(base + offset);
+            }
+        }
+        let lent_base = base + found.len();
+        for (offset, (_, group)) in lent.iter().enumerate() {
+            if self.matches_remote(pane, place, group) {
+                out.push(lent_base + offset);
+            }
+        }
+        out
+    }
+
+    fn matches_group(&self, pane: Pane, place: Place, group: &Group) -> bool {
+        match (pane, place) {
+            (Pane::Albums, _) if place.has_albums() => {
+                if self.album_id != 0 {
+                    group.id == self.album_id
+                } else {
+                    !self.album.is_empty() && group.name.eq_ignore_ascii_case(&self.album)
+                }
+            }
+            (Pane::Artists, Place::Folders) => !self.folder.is_empty() && group.name == self.folder,
+            (Pane::Artists, Place::Genres) => group.name == self.genre,
+            (Pane::Artists, Place::Audio | Place::Source(_)) => {
+                if self.album_artist.is_empty() && self.artist.is_empty() {
+                    group.name.is_empty()
+                } else {
+                    (!self.album_artist.is_empty()
+                        && group.name.eq_ignore_ascii_case(&self.album_artist))
+                        || (!self.artist.is_empty()
+                            && group.name.eq_ignore_ascii_case(&self.artist))
+                }
+            }
+            _ => false,
+        }
+    }
+
+    fn matches_remote(&self, pane: Pane, place: Place, group: &alpaca_sources::Group) -> bool {
+        match (pane, place) {
+            (Pane::Albums, _) if place.has_albums() => {
+                !self.album.is_empty() && group.name.eq_ignore_ascii_case(&self.album)
+            }
+            (Pane::Artists, Place::Audio | Place::Source(_)) => {
+                (!self.album_artist.is_empty()
+                    && group.name.eq_ignore_ascii_case(&self.album_artist))
+                    || (!self.artist.is_empty() && group.name.eq_ignore_ascii_case(&self.artist))
+            }
+            _ => false,
+        }
     }
 }

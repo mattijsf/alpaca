@@ -102,7 +102,7 @@ impl Window {
             Outcome::Nothing | Outcome::Changed | Outcome::Resized | Outcome::Folded(..)
         );
         self.start = outcome == Outcome::PlayAll || (self.start && idle);
-        self.add = self.add && idle;
+        self.add = outcome == Outcome::EnqueueAll || (self.add && idle);
         if let Some(index) = index {
             match outcome {
                 Outcome::Picked(pane) => self.picked(index, pane),
@@ -114,6 +114,15 @@ impl Window {
                 Outcome::Follow(Pane::Tracks, row, column) => self.led(index, row, column),
                 // a source's playlists show under it, or no more
                 Outcome::Folded(Pane::Side, row) => self.fold(index, row),
+                Outcome::PlayRow(pane, row) | Outcome::EnqueueRow(pane, row) => {
+                    let play = matches!(outcome, Outcome::PlayRow(..));
+                    tracks = self.row_tracks(index, pane, row, play);
+                    if play {
+                        if let Some(first) = tracks.first() {
+                            self.reveal_track(index, Path::new(&first.location));
+                        }
+                    }
+                }
                 Outcome::Play | Outcome::Enqueue => {
                     tracks = self.chosen(index);
                     if self.browser.compact() {
@@ -143,8 +152,12 @@ impl Window {
             Outcome::Close => Asked::Close,
             Outcome::Write => Asked::Write,
             Outcome::Extra if !again => Asked::Folders,
-            Outcome::Play | Outcome::Start if !tracks.is_empty() => Asked::Play(tracks, from),
-            Outcome::Enqueue if !tracks.is_empty() => Asked::Enqueue(tracks),
+            Outcome::Play | Outcome::Start | Outcome::PlayRow(..) if !tracks.is_empty() => {
+                Asked::Play(tracks, from)
+            }
+            Outcome::Enqueue | Outcome::EnqueueRow(..) if !tracks.is_empty() => {
+                Asked::Enqueue(tracks)
+            }
             _ => Asked::Nothing,
         }
     }
@@ -253,6 +266,12 @@ impl Window {
         (stamp, pages): (Option<u64>, Pages),
         pictures: &Pictures,
     ) -> Painted {
+        self.browser
+            .list_mut(Pane::Artists)
+            .mark(&pages.playing_artists);
+        self.browser
+            .list_mut(Pane::Albums)
+            .mark(&pages.playing_albums);
         self.browser.list_mut(Pane::Tracks).mark(&pages.playing);
         // the row of all albums, when there is one album, shows that album's cover
         let albums = self.browser.list(Pane::Albums);

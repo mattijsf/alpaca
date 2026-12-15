@@ -131,8 +131,8 @@ impl Shell {
                         }
                     });
                 }
-                if double {
-                    // double_click already ended the press/drag; unlock clustering immediately
+                if double && self.ids.get(&window).is_some_and(|&id| id < 0x8000_0000) {
+                    // double_click already ended the skin press/drag; unlock clustering immediately
                     // so a shaded/unshaded window stays merged with its docked neighbors
                     self.pressed = false;
                     self.drag = DragState::Idle;

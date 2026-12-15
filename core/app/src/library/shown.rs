@@ -137,7 +137,18 @@ impl App {
     fn play_asked(&mut self, asked: Asked) {
         match asked {
             Asked::Play(tracks, from) => {
+                let whole = from.is_none();
                 self.play_library(&tracks, from.map_or(Put::Whole, Put::From));
+                if whole {
+                    let playing = self.player.borrow().entry().map(|entry| entry.path.clone());
+                    if let (Some(path), Some(window), Some(index)) = (
+                        playing,
+                        self.library.window.as_mut(),
+                        self.library.index.as_ref(),
+                    ) {
+                        window.reveal_track(index, &path);
+                    }
+                }
             }
             Asked::Enqueue(tracks) => self.play_library(&tracks, Put::After),
             _ => {}
@@ -162,9 +173,16 @@ impl App {
     /// The rows of the window's tracks that show the track that plays: they stand out
     /// from the others. Empty while nothing plays, and when its row is not in sight.
     pub fn library_playing(&self) -> Vec<usize> {
+        self.library_playing_in(Pane::Tracks)
+    }
+
+    /// The marked rows of `pane` in the library's window: tracks that play, or the
+    /// active artist and album rows and tiles. Empty while nothing plays or none is in
+    /// sight.
+    pub fn library_playing_in(&self, pane: Pane) -> Vec<usize> {
         let window = self.library.window.as_ref();
         window.map_or(Vec::new(), |window| {
-            window.browser.list(Pane::Tracks).marked().to_vec()
+            window.browser.list(pane).marked().to_vec()
         })
     }
 
@@ -224,13 +242,19 @@ impl App {
         let mut covers = std::mem::take(&mut self.library.covers);
         covers.reader().keep_in(self.config.as_deref());
         covers.reader().sources.clone_from(&sources);
-        // where the track that plays is played from: its row stands out
-        let playing = {
+        // where the track that plays is played from: its rows stand out and animate while playing
+        let (playing, active_play) = {
             let player = self.player.borrow();
-            let stopped = player.status() == alpaca_player::Status::Stopped;
+            let status = player.status();
+            let stopped = status == alpaca_player::Status::Stopped;
             let entry = player.entry().filter(|_| !stopped);
-            entry.map(|entry| entry.path.clone())
+            (
+                entry.map(|entry| entry.path.clone()),
+                status == alpaca_player::Status::Playing,
+            )
         };
+        window.browser.set_playing_active(active_play);
+        window.browser.animate(std::time::Instant::now());
         let mut large = std::mem::take(&mut self.library.cover);
         large.reader().keep_in(self.config.as_deref());
         large.reader().sources = sources;
@@ -322,6 +346,12 @@ impl App {
             opacity: 100,
             passive: false,
         })
+    }
+
+    /// Milliseconds until the library window has a brief button confirmation to clear, if any.
+    pub(crate) fn library_due_ms(&self) -> Option<i64> {
+        let window = self.library.window.as_ref()?;
+        window.browser.next_due_ms(std::time::Instant::now())
     }
 
     /// Translates the library window by `(dx, dy)` points when open.
