@@ -654,7 +654,7 @@ impl Window {
             Col::Album => track.album.clone(),
             Col::Length => length(track.length_ms),
             Col::Year => some(i64::from(track.year)),
-            Col::Plays => some(i64::from(track.plays)),
+            Col::Plays => track.plays.to_string(),
             Col::Source => {
                 let of = self.sources.iter().find(|shelf| shelf.row == track.source);
                 of.map(|shelf| shelf.name.clone()).unwrap_or_default()
