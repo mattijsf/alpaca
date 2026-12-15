@@ -523,7 +523,7 @@ internal class WalEngine(
         x: Int,
         y: Int,
         seq: Int = 0,
-    ) = postTouch("down") { it.pointerDown(x, y, seq) }
+    ) = postTouch("down") { classicAwarePointerDown(it, classic, published.get()?.stack, x, y, seq) }
 
     /** A pointer move; moves that arrive faster than the engine handles them are merged into the latest. */
     fun pointerMove(
@@ -954,3 +954,107 @@ private fun drawPlanned(
     now: Long,
 ): Pair<List<Pair<Rect, List<DrawCmd>>>, List<WindowPlan>?> =
     if (WalRender.layers) runtime.drawPlanned(now).let { it.stack to it.plans } else runtime.drawWindows() to null
+
+/**
+ * Dispatches [SkinRuntime.pointerDown] while keeping touches in a classic main window's upper bezel
+ * (`y = 14..23`, directly below the 14 px title bar) from snapping via [Presentation.touchSlop] to
+ * the song-title ticker (`117..267, 24..36`) or time readout (`36..97, 26..40`) instead of dragging
+ * the window. Bordering small buttons (`Menu`, `Minimize`, `Shade`, `Close`, `Clutter O`) retain up
+ * to [CLASSIC_SMALL_BUTTON_SLOP] px of reach whenever one of them is closer than the LCD displays.
+ */
+private fun classicAwarePointerDown(
+    runtime: SkinRuntime,
+    classic: Boolean,
+    drawnStack: List<Pair<Rect, List<DrawCmd>>>?,
+    x: Int,
+    y: Int,
+    seq: Int,
+) {
+    val overrideSlop = classicMainBezelSlop(runtime, classic, drawnStack, x, y)
+    if (overrideSlop == null) {
+        runtime.pointerDown(x, y, seq)
+        return
+    }
+    val before = runtime.presentation
+    runtime.presentation = before.copy(touchSlop = overrideSlop)
+    try {
+        runtime.pointerDown(x, y, seq)
+    } finally {
+        runtime.presentation = runtime.presentation.copy(touchSlop = before.touchSlop)
+    }
+}
+
+private fun classicMainBezelSlop(
+    runtime: SkinRuntime,
+    classic: Boolean,
+    drawnStack: List<Pair<Rect, List<DrawCmd>>>?,
+    x: Int,
+    y: Int,
+): Int? {
+    val slop = runtime.presentation.touchSlop
+    val main = if (classic && slop > 0) runtime.mainWindow else null
+    val mainRect = main?.let(runtime::windowRect) ?: return null
+    val inUpperBezel =
+        mainRect.height > CLASSIC_TITLE_BAR_H &&
+            rectHolds(mainRect, x, y) &&
+            (y - mainRect.top) in CLASSIC_TITLE_BAR_H until CLASSIC_BEZEL_BOTTOM &&
+            mainIsTopWindowAt(runtime, main, mainRect, drawnStack, x, y)
+    if (!inUpperBezel) return null
+    val px = x - mainRect.left
+    val py = y - mainRect.top
+    val reach = minOf(slop, CLASSIC_SMALL_BUTTON_SLOP)
+    val smallDist2 = CLASSIC_BEZEL_SMALL_BUTTONS.minOf { boxDist2(px, py, it) }
+    val displayDist2 = CLASSIC_BEZEL_DISPLAYS.minOf { boxDist2(px, py, it) }
+    return if (smallDist2 <= reach * reach && smallDist2 < displayDist2) reach else 0
+}
+
+private fun mainIsTopWindowAt(
+    runtime: SkinRuntime,
+    main: WindowId,
+    mainRect: Rect,
+    drawnStack: List<Pair<Rect, List<DrawCmd>>>?,
+    x: Int,
+    y: Int,
+): Boolean {
+    val topDrawn = drawnStack?.lastOrNull { (r, _) -> rectHolds(r, x, y) }?.first
+    return if (topDrawn != null) {
+        topDrawn == mainRect
+    } else {
+        runtime.windowIds.none { it != main && rectHolds(runtime.windowRect(it), x, y) }
+    }
+}
+
+private fun rectHolds(
+    r: Rect,
+    x: Int,
+    y: Int,
+): Boolean = x in r.left until r.right && y in r.top until r.bottom
+
+private fun boxDist2(
+    px: Int,
+    py: Int,
+    box: Rect,
+): Int {
+    val dx = maxOf(box.left - px, px - (box.right - 1), 0)
+    val dy = maxOf(box.top - py, py - (box.bottom - 1), 0)
+    return dx * dx + dy * dy
+}
+
+private const val CLASSIC_TITLE_BAR_H = 14
+private const val CLASSIC_BEZEL_BOTTOM = 24
+private const val CLASSIC_SMALL_BUTTON_SLOP = 6
+
+private val CLASSIC_BEZEL_SMALL_BUTTONS =
+    listOf(
+        Rect(5, 3, 13, 11), // Menu
+        Rect(244, 3, 10, 10), // Minimize
+        Rect(254, 3, 9, 10), // Shade
+        Rect(264, 3, 9, 10), // Close
+        Rect(11, 24, 9, 8), // Clutter O
+    )
+
+private val CLASSIC_BEZEL_DISPLAYS =
+    listOf(
+        Rect(36, 26, 61, 14), // Time
+        Rect(117, 24, 150, 12), // TitleText (song ticker)
+    )
