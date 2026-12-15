@@ -78,6 +78,13 @@ impl SkinPlayer {
     fn quiet(&self) -> bool {
         self.1.get() && self.0.borrow().status() == Status::Playing
     }
+
+    /// Current track rating on Winamp's `0..=5` star scale (`0` = unrated), ready to be
+    /// bridged into `walkit::player::Player::rating` once `walkit` exposes it.
+    pub fn rating_stars(&self) -> i32 {
+        let r = self.0.borrow().rating();
+        i32::from(((u16::from(r.min(100)) + 10) / 20).min(5))
+    }
 }
 
 impl walkit::player::Player for SkinPlayer {
@@ -141,6 +148,13 @@ impl walkit::player::Player for SkinPlayer {
             }
             slot.1.clone()
         })
+    }
+    fn rating(&self) -> i32 {
+        self.rating_stars()
+    }
+    fn set_rating(&mut self, rating: i32) {
+        let stars = rating.clamp(0, 5) as u8;
+        self.0.borrow_mut().request_rating(stars.saturating_mul(20));
     }
     fn volume(&self) -> i32 {
         self.0.borrow().volume()

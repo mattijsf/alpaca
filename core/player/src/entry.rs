@@ -57,6 +57,8 @@ pub struct Entry {
     /// Whether the file was read. One put back from a kept list is not: it shows what the
     /// list kept of it, and its format and tags come when it plays or is read later.
     pub read: bool,
+    /// Cached listener rating on a `0..=100` scale (`0` = unrated).
+    pub rating: u8,
 }
 
 impl Entry {
@@ -81,6 +83,7 @@ impl Entry {
                 codec: "PCM".into(),
             },
             read: true,
+            rating: 0,
         }
     }
 
@@ -95,6 +98,7 @@ impl Entry {
                 ..FileInfo::default()
             },
             read: false,
+            rating: 0,
         }
     }
 
@@ -127,14 +131,20 @@ impl Entry {
                 title: path.to_string_lossy().into_owned(),
                 info: FileInfo::default(),
                 read: true,
+                rating: 0,
             });
         }
         let info = decode::probe(path)?;
+        let rating = ["fmps_rating", "rating", "rate", "popularimeter"]
+            .iter()
+            .find_map(|k| info.tags.get(*k))
+            .map_or(0, |v| alpaca_tags::parse_rating(v));
         Ok(Entry {
             path: path.to_path_buf(),
             title: Entry::title_of(path, &info),
             info,
             read: true,
+            rating,
         })
     }
 }

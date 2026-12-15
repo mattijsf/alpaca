@@ -276,7 +276,7 @@ impl EditCapabilities {
             can_edit_custom_tags: true,
             can_edit_lyrics: true,
             can_edit_artwork: true,
-            can_rate: false,
+            can_rate: true,
             can_favorite: false,
             read_only_reason: String::new(),
         }

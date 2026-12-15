@@ -238,7 +238,7 @@ dependencies = [
 [[package]]
 name = "alpaca-source-jellyfin"
 version = "0.1.0"
-source = "git+https://github.com/mattijsf/alpaca-sources?rev=0a33e8d0c55173179d1857d28aa50cfc06204032#0a33e8d0c55173179d1857d28aa50cfc06204032"
+source = "git+https://github.com/mattijsf/alpaca-sources?rev=585f05dbb2ffd1043437e15ca184fc0885427b8b#585f05dbb2ffd1043437e15ca184fc0885427b8b"
 dependencies = [
  "alpaca-sources",
  "serde_json",
@@ -248,7 +248,7 @@ dependencies = [
 [[package]]
 name = "alpaca-source-plex"
 version = "0.1.0"
-source = "git+https://github.com/mattijsf/alpaca-sources?rev=0a33e8d0c55173179d1857d28aa50cfc06204032#0a33e8d0c55173179d1857d28aa50cfc06204032"
+source = "git+https://github.com/mattijsf/alpaca-sources?rev=585f05dbb2ffd1043437e15ca184fc0885427b8b#585f05dbb2ffd1043437e15ca184fc0885427b8b"
 dependencies = [
  "alpaca-sources",
  "serde_json",
@@ -258,7 +258,7 @@ dependencies = [
 [[package]]
 name = "alpaca-source-subsonic"
 version = "0.1.0"
-source = "git+https://github.com/mattijsf/alpaca-sources?rev=0a33e8d0c55173179d1857d28aa50cfc06204032#0a33e8d0c55173179d1857d28aa50cfc06204032"
+source = "git+https://github.com/mattijsf/alpaca-sources?rev=585f05dbb2ffd1043437e15ca184fc0885427b8b#585f05dbb2ffd1043437e15ca184fc0885427b8b"
 dependencies = [
  "alpaca-sources",
  "serde_json",
@@ -268,12 +268,12 @@ dependencies = [
 [[package]]
 name = "alpaca-sources"
 version = "0.1.0"
-source = "git+https://github.com/mattijsf/alpaca-sources?rev=0a33e8d0c55173179d1857d28aa50cfc06204032#0a33e8d0c55173179d1857d28aa50cfc06204032"
+source = "git+https://github.com/mattijsf/alpaca-sources?rev=585f05dbb2ffd1043437e15ca184fc0885427b8b#585f05dbb2ffd1043437e15ca184fc0885427b8b"
 
 [[package]]
 name = "alpaca-sources-builtin"
 version = "0.1.0"
-source = "git+https://github.com/mattijsf/alpaca-sources?rev=0a33e8d0c55173179d1857d28aa50cfc06204032#0a33e8d0c55173179d1857d28aa50cfc06204032"
+source = "git+https://github.com/mattijsf/alpaca-sources?rev=585f05dbb2ffd1043437e15ca184fc0885427b8b#585f05dbb2ffd1043437e15ca184fc0885427b8b"
 dependencies = [
  "alpaca-source-jellyfin",
  "alpaca-source-plex",
@@ -3886,9 +3886,9 @@ dependencies = [
 
 [[package]]
 name = "walkit"
-version = "1.0.0"
+version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad41a56d087446e109dc1a93a1e3bee8707872035a12b16c36c76a8765f73626"
+checksum = "44e759b56be0d5ddbc6febf93cf10a2d90e2553342103eeb7d7fae2432e5fe1f"
 dependencies = [
  "skrifa",
 ]

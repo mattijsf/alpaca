@@ -482,4 +482,40 @@ impl Player {
     pub fn entry(&self) -> Option<&Entry> {
         self.playlist.get(self.index)
     }
+
+    /// Cached listener rating (`0..=100`, `0` = unrated) for the current playlist entry.
+    pub fn rating(&self) -> u8 {
+        self.entry().map_or(0, |e| e.rating)
+    }
+
+    /// Updates the cached listener rating (`0..=100`) on every playlist entry matching `path`.
+    pub fn set_rating_for_path(&mut self, path: &Path, rating: u8) {
+        let clamped = rating.min(100);
+        for entry in &mut self.playlist {
+            if entry.path == path {
+                entry.rating = clamped;
+            }
+        }
+    }
+
+    /// Optimistically sets the current track's rating (`0..=100`, `0` clears) and queues a
+    /// persistence request for the app to drain. Radio streams are ignored so non-ratable
+    /// entries remain `0`.
+    pub fn request_rating(&mut self, rating: u8) {
+        let Some(path) = self.entry().map(|e| e.path.clone()) else {
+            return;
+        };
+        if decode::is_url(&path) {
+            return;
+        }
+        let clamped = rating.min(100);
+        self.set_rating_for_path(&path, clamped);
+        self.pending_ratings.retain(|(p, _)| p != &path);
+        self.pending_ratings.push((path, clamped));
+    }
+
+    /// Drains pending rating writes requested via [`Player::request_rating`].
+    pub fn take_rating_requests(&mut self) -> Vec<(PathBuf, u8)> {
+        std::mem::take(&mut self.pending_ratings)
+    }
 }

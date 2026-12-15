@@ -34,7 +34,7 @@ publish = false
 rust-version = "1.89"
 
 [workspace.dependencies]
-walkit = { version = "1.0.0", features = ["truetype"] }
+walkit = { version = "1.3.0", features = ["truetype"] }
 alpaca-android = { path = "core/android" }
 alpaca-app = { path = "core/app", default-features = false }
 alpaca-audio = { path = "core/audio" }
@@ -53,9 +53,9 @@ alpaca-shelves = { path = "core/shelves" }
 alpaca-skin = { path = "core/skin" }
 # the contract with music sources, shared with the sources, by revision until it
 # is tagged
-alpaca-sources = { git = "https://github.com/mattijsf/alpaca-sources", rev = "0a33e8d0c55173179d1857d28aa50cfc06204032" }
+alpaca-sources = { git = "https://github.com/mattijsf/alpaca-sources", rev = "585f05dbb2ffd1043437e15ca184fc0885427b8b" }
 # the music sources built into the player: the one build file that names them
-alpaca-sources-builtin = { git = "https://github.com/mattijsf/alpaca-sources", rev = "0a33e8d0c55173179d1857d28aa50cfc06204032", features = ["subsonic", "jellyfin", "plex"] }
+alpaca-sources-builtin = { git = "https://github.com/mattijsf/alpaca-sources", rev = "585f05dbb2ffd1043437e15ca184fc0885427b8b", features = ["subsonic", "jellyfin", "plex"] }
 alpaca-tags = { path = "core/tags" }
 alpaca-ui = { path = "core/ui" }
 # the containers and codecs the player plays and the tags are read from

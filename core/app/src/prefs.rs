@@ -670,6 +670,7 @@ impl App {
             "milk.fps" => self
                 .settings
                 .set(id, Some(if value == "60" { "60" } else { "30" })),
+            "library.write_ratings" => self.settings.set(id, Some(if on { "1" } else { "0" })),
             "milk.mesh" => self
                 .settings
                 .set(id, Some(if value == "coarse" { "coarse" } else { "fine" })),

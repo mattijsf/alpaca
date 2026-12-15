@@ -287,6 +287,7 @@ impl SourceManager {
                             length_ms: t.length_ms,
                             added: 0,
                             folder: String::new(),
+                            rating: t.rating,
                         },
                     )
                 })
@@ -605,5 +606,6 @@ fn read_local_tags(path: &Path) -> Option<Read> {
         length_ms: tags.length_ms,
         added: 0,
         folder,
+        rating: tags.rating(),
     })
 }

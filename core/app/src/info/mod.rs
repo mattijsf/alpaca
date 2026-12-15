@@ -158,6 +158,35 @@ impl App {
         }
     }
 
+    fn inspect_local_file(
+        &self,
+        path: &Path,
+        location: &str,
+        entry: Option<&alpaca_player::Entry>,
+    ) -> FileInfo {
+        let mut info = alpaca_tags::inspect(path).unwrap_or_else(|err| {
+            let mut fallback = match entry {
+                Some(e) => file_info_from_entry(e, false),
+                None => FileInfo {
+                    location: location.to_string(),
+                    display_name: path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or(location)
+                        .to_string(),
+                    ..FileInfo::default()
+                },
+            };
+            fallback.capabilities = alpaca_tags::EditCapabilities::read_only(err);
+            fallback
+        });
+        let db_rating = self.library_rating(path);
+        if db_rating > 0 {
+            info.stats.rating = db_rating;
+        }
+        info
+    }
+
     fn open_info_target(
         &mut self,
         location: &str,
@@ -210,23 +239,7 @@ impl App {
             };
             (info, false, None)
         } else {
-            let info = alpaca_tags::inspect(&path).unwrap_or_else(|err| {
-                let mut fallback = match entry {
-                    Some(e) => file_info_from_entry(e, false),
-                    None => FileInfo {
-                        location: location.to_string(),
-                        display_name: path
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or(location)
-                            .to_string(),
-                        ..FileInfo::default()
-                    },
-                };
-                fallback.capabilities = alpaca_tags::EditCapabilities::read_only(err);
-                fallback
-            });
-            (info, false, None)
+            (self.inspect_local_file(&path, location, entry), false, None)
         };
 
         let doc = to_info_doc(&data, &win_title, nav, loading);
@@ -379,57 +392,67 @@ impl App {
         }
         let win_title = self.tr(alpaca_i18n::Key::DialogTrackInfo).to_string();
         let total = self.player.borrow().entries().len();
-        let Some(host) = self.info.as_mut() else {
-            return;
-        };
-        for reply in replies {
-            match reply {
-                AsyncReply::Detail { seq, result } if seq == host.seq => match result {
-                    Ok(info) => {
-                        let nav = host.row.map(|r| (r, total));
-                        let doc = to_info_doc(&info, &win_title, nav, false);
-                        host.data = info;
-                        host.window.set_doc(doc, true);
-                        self.info_moved = true;
+        let mut saved_ratings: Vec<(PathBuf, u8)> = Vec::new();
+        {
+            let Some(host) = self.info.as_mut() else {
+                return;
+            };
+            for reply in replies {
+                match reply {
+                    AsyncReply::Detail { seq, result } if seq == host.seq => match result {
+                        Ok(info) => {
+                            let nav = host.row.map(|r| (r, total));
+                            let doc = to_info_doc(&info, &win_title, nav, false);
+                            host.data = info;
+                            host.window.set_doc(doc, true);
+                            self.info_moved = true;
+                        }
+                        Err(err) => {
+                            host.window.doc.loading = false;
+                            host.window.set_status(err, true);
+                        }
+                    },
+                    AsyncReply::Saved { seq, result } if seq == host.seq => match result {
+                        Ok(info) => {
+                            saved_ratings.push((PathBuf::from(&info.location), info.stats.rating));
+                            let nav = host.row.map(|r| (r, total));
+                            let doc = to_info_doc(&info, &win_title, nav, false);
+                            host.data = info;
+                            host.window.set_doc(doc, true);
+                            host.window.set_status("Saved changes to source", false);
+                            self.info_moved = true;
+                        }
+                        Err(err) => {
+                            host.window.set_status(err, true);
+                        }
+                    },
+                    AsyncReply::Art {
+                        seq,
+                        art_id,
+                        result: Ok((mime, bytes)),
+                    } if seq == host.seq => {
+                        let (w, h) = alpaca_tags::image_dimensions(&bytes).unwrap_or((0, 0));
+                        let details = art_details_string(&mime, w, h, bytes.len() as u64, "");
+                        if let Some(pic) = decode_preview(&bytes, 432) {
+                            host.window.set_artwork_picture(&art_id, pic, details);
+                        }
+                        if let Some(slot) = host.data.artworks.iter_mut().find(|a| a.id == art_id) {
+                            slot.mime = mime;
+                            slot.width = w;
+                            slot.height = h;
+                            slot.size_bytes = bytes.len() as u64;
+                            slot.bytes = bytes;
+                        }
                     }
-                    Err(err) => {
-                        host.window.doc.loading = false;
-                        host.window.set_status(err, true);
-                    }
-                },
-                AsyncReply::Saved { seq, result } if seq == host.seq => match result {
-                    Ok(info) => {
-                        let nav = host.row.map(|r| (r, total));
-                        let doc = to_info_doc(&info, &win_title, nav, false);
-                        host.data = info;
-                        host.window.set_doc(doc, true);
-                        host.window.set_status("Saved changes to source", false);
-                        self.info_moved = true;
-                    }
-                    Err(err) => {
-                        host.window.set_status(err, true);
-                    }
-                },
-                AsyncReply::Art {
-                    seq,
-                    art_id,
-                    result: Ok((mime, bytes)),
-                } if seq == host.seq => {
-                    let (w, h) = alpaca_tags::image_dimensions(&bytes).unwrap_or((0, 0));
-                    let details = art_details_string(&mime, w, h, bytes.len() as u64, "");
-                    if let Some(pic) = decode_preview(&bytes, 432) {
-                        host.window.set_artwork_picture(&art_id, pic, details);
-                    }
-                    if let Some(slot) = host.data.artworks.iter_mut().find(|a| a.id == art_id) {
-                        slot.mime = mime;
-                        slot.width = w;
-                        slot.height = h;
-                        slot.size_bytes = bytes.len() as u64;
-                        slot.bytes = bytes;
-                    }
+                    _ => {}
                 }
-                _ => {}
             }
+        }
+        for (loc_path, saved_rating) in saved_ratings {
+            let _ = self.set_library_rating(&loc_path, saved_rating);
+            self.player
+                .borrow_mut()
+                .set_rating_for_path(&loc_path, saved_rating);
         }
     }
 
@@ -701,10 +724,7 @@ impl App {
             }
             InfoOutcome::LoadArtwork(art_id) => self.load_source_artwork(&art_id),
             InfoOutcome::SetRating(rating) => {
-                self.save_source_edit(SourceEdit {
-                    rating: Some(rating),
-                    ..SourceEdit::default()
-                });
+                self.apply_rating_edit(rating);
             }
             InfoOutcome::ToggleFavorite(fav) => {
                 self.save_source_edit(SourceEdit {
@@ -736,6 +756,108 @@ impl App {
                 });
             }
             _ => {}
+        }
+    }
+
+    fn apply_rating_edit(&mut self, rating: u8) {
+        let clamped = rating.min(100);
+        let origin = self.info.as_ref().map(|h| {
+            (
+                h.data.source.clone(),
+                PathBuf::from(&h.data.location),
+                h.row,
+            )
+        });
+        let Some((source, path, row)) = origin else {
+            return;
+        };
+        match source {
+            SourceOrigin::LocalFile => {
+                let in_library = self.set_library_rating(&path, clamped);
+                self.player.borrow_mut().set_rating_for_path(&path, clamped);
+                if self.write_ratings_to_files() {
+                    self.write_local_edit(
+                        &TagEdit {
+                            rating: Some(clamped),
+                            ..TagEdit::default()
+                        },
+                        if in_library {
+                            "Saved rating to library and file"
+                        } else {
+                            "Saved rating to file"
+                        },
+                    );
+                } else {
+                    let win_title = self.tr(alpaca_i18n::Key::DialogTrackInfo).to_string();
+                    let total = self.player.borrow().entries().len();
+                    let nav = row.map(|r| (r, total));
+                    if let Some(host) = self.info.as_mut() {
+                        host.data.stats.rating = clamped;
+                        let doc = to_info_doc(&host.data, &win_title, nav, false);
+                        host.window.set_doc(doc, true);
+                        host.window.set_status(
+                            if in_library {
+                                "Saved rating to library"
+                            } else {
+                                "Updated rating (not in library; enable file tag writing to persist)"
+                            },
+                            false,
+                        );
+                    }
+                    self.info_moved = true;
+                }
+            }
+            SourceOrigin::MusicSource { .. } => {
+                self.save_source_edit(SourceEdit {
+                    rating: Some(clamped),
+                    ..SourceEdit::default()
+                });
+            }
+            SourceOrigin::RadioStream { .. } => {}
+        }
+    }
+
+    /// Persists a rating (`0..=100`) requested from a skin (e.g. Bento's star bar) without
+    /// blocking the skin tick: updates the library DB immediately, spawns background tag or
+    /// source writes as needed, and keeps an open File Info window in sync.
+    pub(super) fn persist_skin_rating(&mut self, path: &Path, rating: u8) {
+        let clamped = rating.min(100);
+        let _ = self.set_library_rating(path, clamped);
+        if let Some((src_id, track_id)) = alpaca_sources::parts(path) {
+            if let Some(source) = self.source_by_id(&src_id) {
+                let edit = SourceEdit {
+                    rating: Some(clamped),
+                    ..SourceEdit::default()
+                };
+                let _ = std::thread::Builder::new()
+                    .name("skin-source-rate".into())
+                    .spawn(move || {
+                        let _ = source.update_track(&track_id, &edit);
+                    });
+            }
+        } else if self.write_ratings_to_files() {
+            let file = path.to_path_buf();
+            let edit = TagEdit {
+                rating: Some(clamped),
+                ..TagEdit::default()
+            };
+            let _ = std::thread::Builder::new()
+                .name("skin-tag-rate".into())
+                .spawn(move || {
+                    let _ = alpaca_tags::write(&file, &edit);
+                });
+        }
+        let loc = path.to_string_lossy();
+        let total = self.player.borrow().entries().len();
+        let win_title = self.tr(alpaca_i18n::Key::DialogTrackInfo).to_string();
+        if let Some(host) = self.info.as_mut() {
+            if host.data.location == loc {
+                host.data.stats.rating = clamped;
+                let nav = host.row.map(|r| (r, total));
+                let doc = to_info_doc(&host.data, &win_title, nav, false);
+                host.window.set_doc(doc, true);
+                self.info_moved = true;
+            }
         }
     }
 

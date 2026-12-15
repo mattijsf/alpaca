@@ -97,6 +97,7 @@ pub(crate) fn page(bytes: &[u8]) -> Option<Page> {
             length_ms: from.int()?,
             added: from.long()?,
             folder: from.text()?,
+            rating: 0,
         };
         tracks.push((id, read));
     }

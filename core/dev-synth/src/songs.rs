@@ -136,6 +136,7 @@ impl SongSpec {
             year: self.year,
             genre: self.genre.to_string(),
             album_artist: self.artist.to_string(),
+            rating: 80,
         }
     }
 }

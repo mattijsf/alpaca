@@ -231,33 +231,55 @@ impl App {
             Menu::Sort => self.sorts(&mut m, rows > 1),
             Menu::RemoveMisc => self.remove_misc(&mut m, some, rows > 1),
             Menu::MiscOptions => self.misc_options(&mut m, some),
-            Menu::LibraryRow => {
-                // Return plays a track's list from the track on, which this does not
-                m.keyed(command::LIBRARY_PLAY, self.tr(Key::MenuPlay), "", true);
-                m.keyed(
-                    command::LIBRARY_ENQUEUE,
-                    self.tr(Key::CommonEnqueue),
-                    "shift+return",
-                    true,
-                );
-                m.separator();
-                let picked_any = self.library_picked_location().is_some();
-                m.keyed(
-                    command::LIBRARY_INFO,
-                    self.tr(Key::MenuViewFileInfoDots),
-                    "",
-                    picked_any,
-                );
-                let file = self.library_picked_file().is_some();
-                m.keyed(
-                    command::LIBRARY_REVEAL,
-                    self.tr(Key::MenuShowInFolder),
-                    "",
-                    file,
-                );
-            }
+            Menu::LibraryRow => self.library_row(&mut m),
         }
         m.0
+    }
+
+    /// Context menu for selected rows in the Media Library.
+    fn library_row(&self, m: &mut Lines) {
+        // Return plays a track's list from the track on, which this does not
+        m.keyed(command::LIBRARY_PLAY, self.tr(Key::MenuPlay), "", true);
+        m.keyed(
+            command::LIBRARY_ENQUEUE,
+            self.tr(Key::CommonEnqueue),
+            "shift+return",
+            true,
+        );
+        m.separator();
+        let picked_loc = self.library_picked_location();
+        let picked_any = picked_loc.is_some();
+        m.keyed(
+            command::LIBRARY_INFO,
+            self.tr(Key::MenuViewFileInfoDots),
+            "",
+            picked_any,
+        );
+        if let Some(loc) = picked_loc {
+            let current_stars =
+                ((u16::from(self.library_rating(Path::new(&loc)).min(100)) + 10) / 20).min(5);
+            m.sub("Rating");
+            m.item(command::LIBRARY_RATE_5, "★★★★★", "", current_stars == 5);
+            m.item(command::LIBRARY_RATE_4, "★★★★", "", current_stars == 4);
+            m.item(command::LIBRARY_RATE_3, "★★★", "", current_stars == 3);
+            m.item(command::LIBRARY_RATE_2, "★★", "", current_stars == 2);
+            m.item(command::LIBRARY_RATE_1, "★", "", current_stars == 1);
+            m.separator();
+            m.item(
+                command::LIBRARY_RATE_CLEAR,
+                "Clear Rating",
+                "",
+                current_stars == 0,
+            );
+            m.end();
+        }
+        let file = self.library_picked_file().is_some();
+        m.keyed(
+            command::LIBRARY_REVEAL,
+            self.tr(Key::MenuShowInFolder),
+            "",
+            file,
+        );
     }
 
     /// Context menu for selected rows in the playlist editor.

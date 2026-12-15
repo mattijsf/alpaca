@@ -157,6 +157,18 @@ pub mod command {
     pub const LIBRARY_REVEAL: i32 = 89;
     /// Open File Info for the track picked in the Media Library.
     pub const LIBRARY_INFO: i32 = 93;
+    /// Clear the rating of the track picked in the Media Library.
+    pub const LIBRARY_RATE_CLEAR: i32 = 110;
+    /// Rate the track picked in the Media Library 1 star.
+    pub const LIBRARY_RATE_1: i32 = 111;
+    /// Rate the track picked in the Media Library 2 stars.
+    pub const LIBRARY_RATE_2: i32 = 112;
+    /// Rate the track picked in the Media Library 3 stars.
+    pub const LIBRARY_RATE_3: i32 = 113;
+    /// Rate the track picked in the Media Library 4 stars.
+    pub const LIBRARY_RATE_4: i32 = 114;
+    /// Rate the track picked in the Media Library 5 stars.
+    pub const LIBRARY_RATE_5: i32 = 115;
     /// Play everything the first music source has, and one more for each source after it.
     pub const SOURCE: i32 = 400;
     /// How many sources have a number.

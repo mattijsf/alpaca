@@ -80,6 +80,18 @@ impl Tags {
         let digits = text.bytes().take_while(u8::is_ascii_digit).count();
         text[..digits].parse().ok()
     }
+
+    /// Listener rating parsed from `fmps_rating`, `rating`, `rate`, or `popularimeter` on a
+    /// `0..=100` scale (`0` when unrated or absent).
+    pub fn rating(&self) -> u8 {
+        lofty_backend::rating_from_map(&self.named)
+    }
+}
+
+/// Parses a raw rating tag string (`0.0..=1.0`, `1..=5`, `6..=100`, or `email|stars|count`)
+/// into the canonical `0..=100` scale.
+pub fn parse_rating(raw: &str) -> u8 {
+    lofty_backend::parse_rating_value(raw)
 }
 
 /// A picture a file carries, as the file has it: a JPEG or a PNG as a rule.
@@ -179,6 +191,7 @@ pub fn collect(revision: &MetadataRevision, tags: &mut BTreeMap<String, String>)
             Some(StandardTagKey::DiscNumber) => "disc".to_string(),
             Some(StandardTagKey::Comment) => "comment".to_string(),
             Some(StandardTagKey::Composer) => "composer".to_string(),
+            Some(StandardTagKey::Rating) => "rating".to_string(),
             _ => tag.key.to_lowercase(),
         };
         // a WAV file ends its names with a zero, and some writers pad with spaces

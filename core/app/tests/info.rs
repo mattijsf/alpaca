@@ -288,3 +288,71 @@ fn desktop_file_info_fetches_rich_music_source_detail_and_artwork() {
         .expect("INFO_WINDOW open");
     assert_eq!(view.pixels.len(), (view.w * view.h) as usize);
 }
+
+#[test]
+fn write_ratings_preference_defaults_off_and_toggles() {
+    let dir = scratch("desktop-rating-pref");
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(dir),
+        Player::silent(),
+    );
+    app.start();
+    assert!(!app.write_ratings_to_files());
+
+    app.set_preference("library.write_ratings", "1");
+    assert!(app.write_ratings_to_files());
+
+    app.set_preference("library.write_ratings", "0");
+    assert!(!app.write_ratings_to_files());
+}
+
+#[test]
+fn skin_rating_request_updates_entry_and_persists_to_source_async() {
+    use walkit::player::Player as WalkitPlayer;
+
+    let dir = scratch("desktop-skin-rating");
+    let source = RichFakeSource::new();
+    let mut player = Player::silent();
+    player.set_sources(vec![source.clone()]);
+    player.add_entry(Entry::unread(
+        Path::new("source:fakecloud/t:42"),
+        "Sky Ensemble - Cloud Song",
+        215_000,
+    ));
+
+    let mut app = App::with(
+        Options::default(),
+        &resources(),
+        (1728, 1000),
+        Some(dir),
+        player,
+    );
+    app.start();
+    app.step();
+
+    // Simulate a modern skin (e.g. Bento) calling System.setCurrentTrackRating(4)
+    let mut skin_player = alpaca_app::SkinPlayer(
+        app.player.clone(),
+        std::rc::Rc::new(std::cell::Cell::new(false)),
+    );
+    assert_eq!(skin_player.rating(), 0);
+    skin_player.set_rating(4);
+    assert_eq!(skin_player.rating(), 4);
+
+    // App::step drains pending rating requests and persists to the source asynchronously
+    app.step();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while source.edits.lock().unwrap().is_empty() {
+        assert!(
+            std::time::Instant::now() < until,
+            "timed out waiting for background skin rating edit"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let edits = source.edits.lock().unwrap();
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].rating, Some(80));
+}

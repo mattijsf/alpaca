@@ -143,6 +143,8 @@ pub struct Player {
     filled: bool,
     /// Moves whenever `playlist` or an entry's shown title or length changes.
     playlist_version: u64,
+    /// Ratings requested from a skin (`0..=100`), drained by the app to persist asynchronously.
+    pending_ratings: Vec<(std::path::PathBuf, u8)>,
 }
 
 impl Player {
@@ -190,6 +192,7 @@ impl Player {
             reading: Vec::new(),
             filled: false,
             playlist_version: 0,
+            pending_ratings: Vec::new(),
         }
     }
 

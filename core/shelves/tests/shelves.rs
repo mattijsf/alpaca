@@ -54,6 +54,7 @@ fn a_library_of_files_alone_has_its_places_and_no_sources() {
             (Place::Genres, "Genres"),
             (Place::Added, "Recently Added"),
             (Place::MostPlayed, "Most Played"),
+            (Place::TopRated, "Top Rated"),
             (Place::LastPlayed, "Recently Played"),
             (Place::Unplayed, "Never Played"),
         ]
@@ -89,7 +90,7 @@ fn a_source_is_a_place_and_has_its_playlists_under_it_when_they_are_shown() {
     // out of sight until a source's are asked for
     let rows = side_rows(&sources, &lists, &[]);
     assert_eq!(
-        places(&rows)[8..],
+        places(&rows)[9..],
         [
             (Place::Playlists, "Playlists"),
             (Place::Source(FILES), "Files"),
@@ -97,11 +98,11 @@ fn a_source_is_a_place_and_has_its_playlists_under_it_when_they_are_shown() {
             (Place::Source(5), "Club"),
         ]
     );
-    assert_eq!(rows[11], SideRow::Head("Sources"));
+    assert_eq!(rows[12], SideRow::Head("Sources"));
     // each under its source, by its place among all of them
     let rows = side_rows(&sources, &lists, &["shop".to_string()]);
     assert_eq!(
-        places(&rows)[9..],
+        places(&rows)[10..],
         [
             (Place::Source(FILES), "Files"),
             (Place::Source(3), "The Shop"),
@@ -138,6 +139,10 @@ fn a_place_says_which_tracks_it_has_and_how_they_come() {
     assert_eq!(
         Place::MostPlayed.tracks(picked),
         (Scope::Played, (Sort::Plays, true))
+    );
+    assert_eq!(
+        Place::TopRated.tracks(picked),
+        (Scope::Rated, (Sort::Rating, true))
     );
     assert_eq!(
         Place::LastPlayed.tracks(picked),

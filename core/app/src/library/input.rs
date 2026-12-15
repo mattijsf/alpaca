@@ -281,6 +281,15 @@ impl App {
                     self.show_file_info_for_location(&loc);
                 }
             }
+            command::LIBRARY_RATE_CLEAR..=command::LIBRARY_RATE_5 => {
+                if let Some(loc) = self.library_picked_location() {
+                    let stars = (id - command::LIBRARY_RATE_CLEAR) as u8;
+                    let rating = stars.saturating_mul(20);
+                    let path = std::path::PathBuf::from(&loc);
+                    self.player.borrow_mut().set_rating_for_path(&path, rating);
+                    self.persist_skin_rating(&path, rating);
+                }
+            }
             _ => {}
         }
     }

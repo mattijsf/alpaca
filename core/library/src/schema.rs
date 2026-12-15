@@ -12,7 +12,7 @@ use crate::{said, Read};
 
 /// The tables' version, kept in the file. A file of a version there is no way on from
 /// is emptied and filled again by the next scan.
-const VERSION: i32 = 7;
+const VERSION: i32 = 8;
 
 /// What makes a file of the version before this one's: its tracks and what was played
 /// stay.
@@ -75,6 +75,12 @@ INSERT INTO said (name, value) VALUES ('unsettled', 1)
     ON CONFLICT (name) DO UPDATE SET value = 1;
 ";
 
+/// What makes a file of version 7 this one's: each track gains a listener rating (`0..=100`).
+const FROM_7: &str = "
+ALTER TABLE track ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX track_rating ON track (rating);
+";
+
 /// The tables. A track of a file is known by its folder and its name there, a track of a
 /// catalog by the catalog's row as its `source` and its id there as its name; a file's
 /// `source` is 0. `album_by`, the three ids, `shown`, `pos` and `spot` are worked out
@@ -118,6 +124,7 @@ CREATE TABLE track (
     added INTEGER NOT NULL DEFAULT 0,
     plays INTEGER NOT NULL DEFAULT 0,
     last_played INTEGER NOT NULL DEFAULT 0,
+    rating INTEGER NOT NULL DEFAULT 0,
     album_by TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
     artist_id INTEGER NOT NULL DEFAULT 0,
     track_artist_id INTEGER NOT NULL DEFAULT 0,
@@ -138,6 +145,7 @@ CREATE INDEX track_title ON track (title);
 CREATE INDEX track_added ON track (added);
 CREATE INDEX track_plays ON track (plays);
 CREATE INDEX track_last ON track (last_played);
+CREATE INDEX track_rating ON track (rating);
 CREATE TABLE artist (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -280,10 +288,11 @@ impl Index {
         }
         if version != VERSION {
             let change = match version {
-                3 => format!("{FROM_3} {FROM_4} {LENT} {FROM_5} {FROM_6}"),
-                4 => format!("{FROM_4} {LENT} {FROM_5} {FROM_6}"),
-                5 => format!("{FROM_5} {FROM_6}"),
-                6 => FROM_6.to_string(),
+                3 => format!("{FROM_3} {FROM_4} {LENT} {FROM_5} {FROM_6} {FROM_7}"),
+                4 => format!("{FROM_4} {LENT} {FROM_5} {FROM_6} {FROM_7}"),
+                5 => format!("{FROM_5} {FROM_6} {FROM_7}"),
+                6 => format!("{FROM_6} {FROM_7}"),
+                7 => FROM_7.to_string(),
                 _ => format!("{GONE} {TABLES} {LENT}"),
             };
             let fresh =
@@ -375,6 +384,81 @@ impl Index {
             .map_err(said)?;
         if changed > 0 {
             self.unkeep_plays();
+        }
+        Ok(changed > 0)
+    }
+
+    /// The stored listener rating (`0..=100`, `0` when unrated or absent) for `location`,
+    /// a file or a catalog's track.
+    ///
+    /// # Errors
+    /// Says why the file could not be read.
+    pub fn rating(&self, location: &Path) -> Result<u8, String> {
+        if let (Some(folder), Some(name)) = (location.parent(), location.file_name()) {
+            let found: Option<i64> = self
+                .db
+                .query_row(
+                    "SELECT rating FROM track
+                     WHERE source = 0 AND name = ?2
+                       AND folder = (SELECT id FROM folder WHERE path = ?1)",
+                    params![folder.to_string_lossy(), name.to_string_lossy()],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(said)?;
+            if let Some(r) = found {
+                return Ok(r.clamp(0, 100) as u8);
+            }
+        }
+        let found: Option<i64> = self
+            .db
+            .query_row(
+                "SELECT rating FROM track
+                 WHERE source <> 0 AND (source, name) IN (
+                    SELECT s.id, substr(?1, length(s.place) + 1) FROM source s
+                    WHERE substr(?1, 1, length(s.place)) = s.place)",
+                params![location.to_string_lossy()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(said)?;
+        Ok(found.map_or(0, |r| r.clamp(0, 100) as u8))
+    }
+
+    /// Sets the listener rating (`0..=100`, `0` clears) for `location`, a file or a
+    /// catalog's track. False when the library has no such track.
+    ///
+    /// # Errors
+    /// Says why it was not written.
+    pub fn set_rating(&self, location: &Path, rating: u8) -> Result<bool, String> {
+        let clamped = i64::from(rating.min(100));
+        if let (Some(folder), Some(name)) = (location.parent(), location.file_name()) {
+            let changed = self
+                .db
+                .execute(
+                    "UPDATE track SET rating = ?3
+                     WHERE source = 0 AND name = ?2
+                       AND folder = (SELECT id FROM folder WHERE path = ?1)",
+                    params![folder.to_string_lossy(), name.to_string_lossy(), clamped],
+                )
+                .map_err(said)?;
+            if changed > 0 {
+                self.unkeep_ratings();
+                return Ok(true);
+            }
+        }
+        let changed = self
+            .db
+            .execute(
+                "UPDATE track SET rating = ?2
+                 WHERE source <> 0 AND (source, name) IN (
+                    SELECT s.id, substr(?1, length(s.place) + 1) FROM source s
+                    WHERE substr(?1, 1, length(s.place)) = s.place)",
+                params![location.to_string_lossy(), clamped],
+            )
+            .map_err(said)?;
+        if changed > 0 {
+            self.unkeep_ratings();
         }
         Ok(changed > 0)
     }
@@ -518,12 +602,13 @@ impl Index {
             .db
             .prepare_cached(
                 "INSERT INTO track (folder, name, file_time, file_size, title, artist, album,
-                    album_artist, genre, year, track, disc, length_ms, added)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                    album_artist, genre, year, track, disc, length_ms, added, rating)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                  ON CONFLICT (source, folder, name) DO UPDATE SET
                     file_time = ?3, file_size = ?4, title = ?5, artist = ?6, album = ?7,
                     album_artist = ?8, genre = ?9, year = ?10, track = ?11, disc = ?12,
-                    length_ms = ?13",
+                    length_ms = ?13,
+                    rating = CASE WHEN ?15 > 0 THEN ?15 ELSE track.rating END",
             )
             .map_err(said)?;
         put.execute(params![
@@ -540,7 +625,8 @@ impl Index {
             read.track,
             read.disc,
             read.length_ms,
-            now
+            now,
+            i64::from(read.rating.min(100))
         ])
         .map(|_| ())
         .map_err(said)
@@ -612,7 +698,9 @@ mod tests {
                      DROP INDEX track_pos;
                      DROP INDEX track_spot;
                      DROP INDEX track_track_artist;
+                     DROP INDEX track_rating;
                      ALTER TABLE track DROP COLUMN track_artist_id;
+                     ALTER TABLE track DROP COLUMN rating;
                      CREATE INDEX track_pos ON track (pos, artist_id, album_id, genre_id, folder, source);
                      CREATE INDEX track_spot ON track (spot, artist_id, album_id, genre_id, folder, source);
                      DROP TABLE artist_album;
@@ -640,7 +728,9 @@ mod tests {
                  DROP INDEX track_pos;
                  DROP INDEX track_spot;
                  DROP INDEX track_track_artist;
+                 DROP INDEX track_rating;
                  ALTER TABLE track DROP COLUMN track_artist_id;
+                 ALTER TABLE track DROP COLUMN rating;
                  CREATE INDEX track_pos ON track (pos, artist_id, album_id, genre_id, folder, source);
                  CREATE INDEX track_spot ON track (spot, artist_id, album_id, genre_id, folder, source);
                  DROP TABLE artist_album;
@@ -677,7 +767,9 @@ mod tests {
                  DROP INDEX track_pos;
                  DROP INDEX track_spot;
                  DROP INDEX track_track_artist;
+                 DROP INDEX track_rating;
                  ALTER TABLE track DROP COLUMN track_artist_id;
+                 ALTER TABLE track DROP COLUMN rating;
                  CREATE INDEX track_pos ON track (pos, artist_id, album_id, genre_id, folder, source);
                  CREATE INDEX track_spot ON track (spot, artist_id, album_id, genre_id, folder, source);
                  DROP TABLE artist_album;
@@ -700,5 +792,60 @@ mod tests {
             })
             .unwrap();
         assert_eq!(plays, 3);
+    }
+
+    #[test]
+    fn ratings_survive_v6_migration_and_update_local_and_catalog_tracks() {
+        let dir = alpaca_scratch::folder("v6_rating");
+        let file = dir.join("Library.db");
+        {
+            let index = Index::open(&file).unwrap();
+            index
+                .run(
+                    "INSERT INTO folder (path, root) VALUES ('/music', 1);
+                     INSERT INTO source (key, name, place, rank) VALUES ('sub', 'Subsonic', 'source:sub/', 1);
+                     INSERT INTO track (source, folder, name, title) VALUES (0, 1, 'a.mp3', 'Local');
+                     INSERT INTO track (source, folder, name, title) VALUES (1, 0, 't:1', 'Remote');
+                     DROP INDEX track_rating;
+                     ALTER TABLE track DROP COLUMN rating;
+                     PRAGMA user_version = 7;",
+                )
+                .unwrap();
+        }
+        let index = Index::open(&file).unwrap();
+        let local = Path::new("/music/a.mp3");
+        let remote = Path::new("source:sub/t:1");
+        assert_eq!(index.rating(local).unwrap(), 0);
+        assert_eq!(index.rating(remote).unwrap(), 0);
+
+        assert!(index.set_rating(local, 80).unwrap());
+        assert!(index.set_rating(remote, 100).unwrap());
+        assert_eq!(index.rating(local).unwrap(), 80);
+        assert_eq!(index.rating(remote).unwrap(), 100);
+
+        // Rescanning an untagged local file preserves its DB rating.
+        let folder_id: i64 = index
+            .db
+            .query_row("SELECT id FROM folder WHERE path = '/music'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        index
+            .put(
+                (folder_id, "a.mp3"),
+                (100, 200),
+                &Read {
+                    title: "Local Updated".into(),
+                    rating: 0,
+                    ..Read::default()
+                },
+                500,
+            )
+            .unwrap();
+        assert_eq!(index.rating(local).unwrap(), 80);
+
+        // Clearing local rating works.
+        assert!(index.set_rating(local, 0).unwrap());
+        assert_eq!(index.rating(local).unwrap(), 0);
     }
 }

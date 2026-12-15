@@ -716,6 +716,7 @@ mod tests {
                 year: 2026,
                 genre: "Electronic".into(),
                 album_artist: "Artist".into(),
+                rating: 0,
             }],
             groups: vec![Group {
                 id: "a:1".into(),

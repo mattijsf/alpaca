@@ -44,7 +44,7 @@ fn what_a_music_source_has_is_in_the_library_beside_the_files() {
         ("Sky - Rain".to_string(), "source:shop/r1".to_string())
     );
     // down the side the sources come last: the files, then the shop with all it has
-    let shop = library_row(Pane::Side, Narrow::Two, 13);
+    let shop = library_row(Pane::Side, Narrow::Two, 14);
     library_click(&mut app, shop, false);
     app.step();
     app.key_in(LIBRARY_WINDOW, "return");
@@ -69,9 +69,9 @@ fn a_sources_playlists_show_and_play_in_its_order() {
     let mut app = with_shop("library-playlists");
     app.command(command::LIBRARY);
     app.step();
-    // Playlists is down the side after the seven places every library has
+    // Playlists is down the side after the eight places every library has
     app.key_in(LIBRARY_WINDOW, "tab");
-    for _ in 0..8 {
+    for _ in 0..9 {
         app.key_in(LIBRARY_WINDOW, "down");
     }
     answered(&mut app);
@@ -105,7 +105,7 @@ fn a_playlist_pressed_twice_plays_when_its_source_has_said_what_is_in_it() {
     app.command(command::LIBRARY);
     app.step();
     app.key_in(LIBRARY_WINDOW, "tab");
-    for _ in 0..8 {
+    for _ in 0..9 {
         app.key_in(LIBRARY_WINDOW, "down");
     }
     answered(&mut app);
@@ -168,7 +168,7 @@ fn a_search_also_finds_what_the_source_has_and_the_library_does_not() {
     assert_eq!(played(&app)[0].1, "source:shop/r1");
     // in the shop alone, the last source down the side, the same; in the files, nothing
     app.key_in(LIBRARY_WINDOW, "escape");
-    library_click(&mut app, library_row(Pane::Side, Narrow::Two, 13), false);
+    library_click(&mut app, library_row(Pane::Side, Narrow::Two, 14), false);
     app.type_text(LIBRARY_WINDOW, "hail");
     answered(&mut app);
     app.key_in(LIBRARY_WINDOW, "shift+return");
@@ -339,7 +339,7 @@ fn an_artist_a_source_lists_shows_with_what_the_source_has_of_it() {
     app.key_in(LIBRARY_WINDOW, "return");
     assert_eq!(titles(&app), ["Sky - Rain", "Sky - Hail"]);
     // among the files alone there is no Gale and no Sky: the last artist is Apple
-    library_click(&mut app, library_row(Pane::Side, Narrow::Two, 12), false);
+    library_click(&mut app, library_row(Pane::Side, Narrow::Two, 13), false);
     app.step();
     for key in ["tab", "end"] {
         app.key_in(LIBRARY_WINDOW, key);
@@ -375,7 +375,7 @@ fn a_place_down_the_side_is_picked_with_the_mouse() {
             .frame
     };
     let zoom = app.zoom();
-    let row = library_row(Pane::Side, Narrow::Two, 10);
+    let row = library_row(Pane::Side, Narrow::Two, 11);
     let point = (frame.x + row.0, frame.y + row.1);
     app.set_pointer_point(point.0, point.1);
     app.pointer_down(point.0 / zoom, point.1 / zoom, 1);
@@ -511,7 +511,7 @@ fn a_tracks_source_leads_to_the_source_and_a_playlists_track_to_its_album() {
     assert!(["Files", "The Shop"].contains(&source.as_str()), "{source}");
     // a playlist's tracks are the shop's to say: `row` of them, its album pressed
     let album_of = |app: &mut App, row: i32| {
-        library_click(app, library_row(Pane::Side, Narrow::Two, 10), false);
+        library_click(app, library_row(Pane::Side, Narrow::Two, 11), false);
         answered(app);
         assert_eq!(app.library_place(), "Playlists");
         library_click(app, library_row(Pane::Artists, Narrow::One, 0), false);

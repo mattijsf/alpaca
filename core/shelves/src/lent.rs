@@ -21,6 +21,7 @@ pub(crate) fn track(shelf: &Shelf, track: &alpaca_sources::Track) -> Track {
         track: track.number,
         length_ms: track.length_ms,
         plays: 0,
+        rating: track.rating,
         album_id: 0,
     }
 }

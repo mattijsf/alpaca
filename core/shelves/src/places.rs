@@ -21,6 +21,8 @@ pub enum Place {
     Added,
     /// The tracks that were played, the most played first.
     MostPlayed,
+    /// The tracks that were rated, the highest rated first.
+    TopRated,
     /// The tracks that were played, the last played first.
     LastPlayed,
     /// The tracks that never were.
@@ -83,6 +85,7 @@ impl Place {
             Place::Playlists | Place::List(_) => (Scope::All, (Sort::Library, false)),
             Place::Added => (Scope::All, (Sort::Added, true)),
             Place::MostPlayed => (Scope::Played, (Sort::Plays, true)),
+            Place::TopRated => (Scope::Rated, (Sort::Rating, true)),
             Place::LastPlayed => (Scope::Played, (Sort::LastPlayed, true)),
             Place::Unplayed => (Scope::Unplayed, (Sort::Library, false)),
         }
@@ -143,6 +146,7 @@ pub fn side_rows(sources: &[Shelf], lists: &[(String, Group)], open: &[String]) 
         SideRow::Head("Lists"),
         at(Place::Added, "Recently Added"),
         at(Place::MostPlayed, "Most Played"),
+        at(Place::TopRated, "Top Rated"),
         at(Place::LastPlayed, "Recently Played"),
         at(Place::Unplayed, "Never Played"),
     ];
