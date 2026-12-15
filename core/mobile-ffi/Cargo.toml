@@ -16,6 +16,7 @@ default = ["dev-music"]
 dev-music = ["alpaca-mobile/dev-music"]
 
 [dependencies]
+alpaca-avs = { workspace = true }
 alpaca-milkdrop-shader = { workspace = true }
 alpaca-mobile = { workspace = true }
 serde = { workspace = true }

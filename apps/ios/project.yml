@@ -75,6 +75,10 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes:
               - nl.mattix.alpaca.milk
+          - CFBundleTypeName: "AVS Preset"
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - nl.mattix.alpaca.avs
           - CFBundleTypeName: "Audio File"
             LSHandlerRank: Alternate
             LSItemContentTypes:
@@ -109,6 +113,13 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension:
                 - milk
+          - UTTypeIdentifier: nl.mattix.alpaca.avs
+            UTTypeDescription: "AVS Preset"
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - avs
     sources:
       - path: AlpacaApp
         excludes:

@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 pub mod audio_out;
+pub mod avs;
 pub mod eq_presets;
 pub mod file_info;
 mod library;

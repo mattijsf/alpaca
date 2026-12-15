@@ -42,6 +42,7 @@ name = "alpaca-app"
 version = "0.1.0"
 dependencies = [
  "alpaca-audio",
+ "alpaca-avs",
  "alpaca-browse",
  "alpaca-dev-synth",
  "alpaca-i18n",
@@ -95,6 +96,7 @@ name = "alpaca-desktop"
 version = "0.1.0"
 dependencies = [
  "alpaca-app",
+ "alpaca-avs",
  "alpaca-milkdrop-shader",
  "alpaca-player",
  "block2 0.6.2",
@@ -150,6 +152,7 @@ dependencies = [
 name = "alpaca-mobile"
 version = "0.1.0"
 dependencies = [
+ "alpaca-avs",
  "alpaca-dev-synth",
  "alpaca-i18n",
  "alpaca-library",
@@ -174,6 +177,7 @@ dependencies = [
 name = "alpaca-mobile-ffi"
 version = "0.1.0"
 dependencies = [
+ "alpaca-avs",
  "alpaca-library",
  "alpaca-milkdrop-shader",
  "alpaca-mobile",
