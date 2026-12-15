@@ -456,9 +456,11 @@ impl Window {
         let (id, album) = (self.album?, self.album_of.as_ref()?);
         let artist = self.artist.as_ref().map(|(id, _)| *id);
         let scope = self.place().narrowed(Some(id), artist);
-        let view = View::of(scope).within(self.source());
+        let view = View::of(scope)
+            .within(self.source())
+            .searched(self.browser.field.text());
         let long = index.length_ms(&view).unwrap_or(0);
-        let tracks = match album.tracks {
+        let tracks = match self.indexed {
             1 => "1 track".to_string(),
             tracks => format!("{tracks} tracks"),
         };

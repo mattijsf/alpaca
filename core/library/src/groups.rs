@@ -95,20 +95,15 @@ impl Index {
         }
     }
 
-    /// A condition that keeps the rows of a list to what a search found, by their `id`
-    /// in `table`; nothing while the lists are whole.
-    fn found(&self, table: &str, id: &str) -> String {
-        if self.narrowed.get() {
-            format!("AND {id} IN (SELECT id FROM {table})")
-        } else {
-            String::new()
-        }
-    }
-
     /// The artists of `source` whose name has `named` in it: all the music's, or those
     /// one source has a track of or lists.
     fn artists_list(&self, source: Option<i64>, named: &str) -> Result<List, String> {
-        let found = self.found("found_artist", "a.id");
+        let narrowed = self.narrowed.get();
+        let join = if narrowed {
+            "JOIN found_artist fa ON fa.id = a.id"
+        } else {
+            ""
+        };
         let like = "a.name LIKE ? ESCAPE '\\'";
         let list = |albums, tracks, from, values, own| List {
             kind: Kind::Artists,
@@ -125,18 +120,18 @@ impl Index {
         };
         Ok(match self.part(source)?.source {
             None => list(
-                "a.albums",
-                "a.tracks",
-                format!("FROM artist a WHERE {like} {found}"),
+                if narrowed { "fa.albums" } else { "a.albums" },
+                if narrowed { "fa.tracks" } else { "a.tracks" },
+                format!("FROM artist a {join} WHERE {like}"),
                 vec![Value::Text(having(named))],
                 "a.id",
             ),
             Some(source) => list(
-                "i.albums",
-                "i.tracks",
+                if narrowed { "fa.albums" } else { "i.albums" },
+                if narrowed { "fa.tracks" } else { "i.tracks" },
                 format!(
-                    "FROM source_artist i JOIN artist a ON a.id = i.artist
-                     WHERE i.source = ? AND {like} {found}"
+                    "FROM source_artist i JOIN artist a ON a.id = i.artist {join}
+                     WHERE i.source = ? AND {like}"
                 ),
                 vec![Value::Integer(source), Value::Text(having(named))],
                 "i.artist",
@@ -150,7 +145,7 @@ impl Index {
         (source, artist): (Option<i64>, Option<i64>),
         named: &str,
     ) -> Result<List, String> {
-        let found = self.found("found_album", "b.id");
+        let narrowed = self.narrowed.get();
         let like = "b.title LIKE ? ESCAPE '\\'";
         let list = |tracks, from, values, own| List {
             kind: Kind::Albums,
@@ -167,44 +162,69 @@ impl Index {
         };
         let mut list = match (self.part(source)?.source, artist) {
             (None, None) => {
+                let join = if narrowed {
+                    "JOIN found_album fb ON fb.id = b.id"
+                } else {
+                    ""
+                };
                 let from =
-                    format!("FROM album b JOIN artist a ON a.id = b.artist WHERE {like} {found}");
-                list("b.tracks", from, vec![], "b.id")
+                    format!("FROM album b JOIN artist a ON a.id = b.artist {join} WHERE {like}");
+                list(
+                    if narrowed { "fb.tracks" } else { "b.tracks" },
+                    from,
+                    vec![],
+                    "b.id",
+                )
             }
             (None, Some(artist_id)) => {
+                let join = if narrowed {
+                    "JOIN found_artist_album fb ON fb.artist = aa.artist AND fb.album = aa.album"
+                } else {
+                    ""
+                };
                 let from = format!(
                     "FROM artist_album aa JOIN album b ON b.id = aa.album
-                     JOIN artist a ON a.id = b.artist
-                     WHERE aa.artist = ? AND {like} {found}"
+                     JOIN artist a ON a.id = b.artist {join}
+                     WHERE aa.artist = ? AND {like}"
                 );
                 list(
-                    "aa.tracks",
+                    if narrowed { "fb.tracks" } else { "aa.tracks" },
                     from,
                     vec![Value::Integer(artist_id)],
                     "aa.album",
                 )
             }
             (Some(source), None) => {
+                let join = if narrowed {
+                    "JOIN found_album fb ON fb.id = b.id"
+                } else {
+                    ""
+                };
                 let from = format!(
                     "FROM source_album i JOIN album b ON b.id = i.album
-                     JOIN artist a ON a.id = b.artist
-                     WHERE i.source = ? AND i.artist = b.artist AND {like} {found}"
+                     JOIN artist a ON a.id = b.artist {join}
+                     WHERE i.source = ? AND i.artist = b.artist AND {like}"
                 );
                 list(
-                    "i.tracks",
+                    if narrowed { "fb.tracks" } else { "i.tracks" },
                     from,
                     vec![Value::Integer(source)],
                     "i.artist, i.album",
                 )
             }
             (Some(source), Some(artist_id)) => {
+                let join = if narrowed {
+                    "JOIN found_artist_album fb ON fb.artist = i.artist AND fb.album = i.album"
+                } else {
+                    ""
+                };
                 let from = format!(
                     "FROM source_album i JOIN album b ON b.id = i.album
-                     JOIN artist a ON a.id = b.artist
-                     WHERE i.source = ? AND i.artist = ? AND {like} {found}"
+                     JOIN artist a ON a.id = b.artist {join}
+                     WHERE i.source = ? AND i.artist = ? AND {like}"
                 );
                 list(
-                    "i.tracks",
+                    if narrowed { "fb.tracks" } else { "i.tracks" },
                     from,
                     vec![Value::Integer(source), Value::Integer(artist_id)],
                     "i.artist, i.album",
@@ -217,7 +237,21 @@ impl Index {
 
     /// The folders that hold tracks and whose path has `named` in it.
     fn folders_list(&self, named: &str) -> List {
-        let found = self.found("found_folder", "f.id");
+        let (tracks, from) = if self.narrowed.get() {
+            (
+                "ff.tracks",
+                "FROM folder f JOIN found_folder ff ON ff.id = f.id
+                 WHERE f.path LIKE ? ESCAPE '\\'"
+                    .to_string(),
+            )
+        } else {
+            (
+                IN_FOLDER,
+                "FROM folder f WHERE f.path LIKE ? ESCAPE '\\'
+                 AND EXISTS (SELECT 1 FROM track t WHERE t.folder = f.id)"
+                    .to_string(),
+            )
+        };
         List {
             kind: Kind::Folders,
             id: "f.id",
@@ -225,11 +259,8 @@ impl Index {
             by: "''",
             year: "0",
             albums: "0",
-            tracks: IN_FOLDER,
-            from: format!(
-                "FROM folder f WHERE f.path LIKE ? ESCAPE '\\' {found}
-                 AND EXISTS (SELECT 1 FROM track t WHERE t.folder = f.id)"
-            ),
+            tracks,
+            from,
             values: vec![Value::Text(having(named))],
             own: "f.path",
             whole: named.is_empty(),
@@ -238,7 +269,14 @@ impl Index {
 
     /// The genres of all the music.
     fn genres_list(&self) -> List {
-        let found = self.found("found_genre", "g.id");
+        let (tracks, from) = if self.narrowed.get() {
+            (
+                "fg.tracks",
+                "FROM genre g JOIN found_genre fg ON fg.id = g.id WHERE g.tracks > 0".to_string(),
+            )
+        } else {
+            ("g.tracks", "FROM genre g WHERE g.tracks > 0".to_string())
+        };
         List {
             kind: Kind::Genres,
             id: "g.id",
@@ -246,8 +284,8 @@ impl Index {
             by: "''",
             year: "0",
             albums: "0",
-            tracks: "g.tracks",
-            from: format!("FROM genre g WHERE g.tracks > 0 {found}"),
+            tracks,
+            from,
             values: Vec::new(),
             own: "g.id",
             whole: true,
