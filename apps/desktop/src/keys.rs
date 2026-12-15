@@ -18,6 +18,22 @@ pub(crate) fn cycles(event: &KeyEvent, held: ModifiersState) -> Option<bool> {
     (tab && ctrl_only).then(|| held.shift_key())
 }
 
+/// Whether `event` is the standard shortcut to close the focused auxiliary window:
+/// Command+W on macOS, Control+W elsewhere.
+pub(crate) fn closes(event: &KeyEvent, held: ModifiersState) -> bool {
+    let Key::Character(letter) = event.key_without_modifiers() else {
+        return false;
+    };
+    if !letter.eq_ignore_ascii_case("w") {
+        return false;
+    }
+    if cfg!(target_os = "macos") {
+        held.super_key() && !held.control_key() && !held.alt_key() && !held.shift_key()
+    } else {
+        held.control_key() && !held.super_key() && !held.alt_key() && !held.shift_key()
+    }
+}
+
 /// The name the app knows the key of `event` by (`App::key_in`): the key itself, a letter in
 /// lowercase or a word for a key with no letter (`left`, `delete`, `f1`, `num1` for a digit
 /// of the number pad), with `ctrl+`, `alt+` and `shift+` before it, in that order, for those

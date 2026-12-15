@@ -5,7 +5,10 @@
 
 use std::sync::Arc;
 
-use super::{Hit, Link, List, BAR_W, FOLD_W, HEAD_H, INSET, MORE_W, THUMB, TILE_PAD};
+use super::{
+    Hit, Link, List, ACTION_INSET, ACTION_W, BAR_W, FOLD_W, HEAD_H, INSET, MORE_W, PICTURE,
+    SHARE_LEAST, THUMB, TILE_ACTION, TILE_ACTION_GAP, TILE_ACTION_PAD, TILE_PAD,
+};
 use crate::icon::{self, Icon};
 use crate::paint::{Color, Picture};
 use crate::panel::Palette;
@@ -69,13 +72,18 @@ impl List {
             let top = (rows.top + n as i32 * high) as f32 - nudge;
             let head = there && self.is_head(index);
             let chosen = there && self.is_picked(index);
-            let under = there && over.and_then(Hit::row) == Some(index);
+            let under = there && over.and_then(Hit::on_row) == Some(index);
             let marked = there && self.marked.contains(&index);
+            let playing_tint = if crate::tint::dark(p.card) {
+                p.accent.alpha(32)
+            } else {
+                p.accent.alpha(22)
+            };
             let back = match (chosen, lit, under) {
                 (true, true, _) => p.accent,
                 (true, false, _) => p.select,
                 (false, _, true) => p.hover,
-                (false, _, false) if self.touch && marked => p.accent.alpha(32),
+                (false, _, false) if marked => playing_tint,
                 (false, _, false) => Color(0),
             };
             self.draw_row_back(out, (x, top, w, high as f32), back);
@@ -86,7 +94,7 @@ impl List {
             let shown = if has { picture(like) } else { None };
             let own = (like != index).then(|| row(like));
             let name = self.tint_name(own.as_deref().unwrap_or(&cells));
-            self.draw_picture(out, p, (x, top), (has, shown), name);
+            self.draw_picture(out, p, (x, top), (has, marked, shown), name);
             // or the icon, and the mark at the row's end
             if !self.icons.is_empty() {
                 let row = (x, top, w, high as f32);
@@ -97,73 +105,385 @@ impl List {
                 self.draw_stacked(out, p, row, &cells, (there, bright, marked, main));
                 continue;
             }
-            for (place, (column, (left, wide))) in self.columns.iter().zip(&spans).enumerate() {
-                let said = cells.get(place).map_or("", String::as_str);
-                // one column says what the row is; the others say more of it
-                let names = place == main;
-                // what leads somewhere, under the mouse
-                let leads = there && over == Some(Hit::Link(index, place));
-                let ink = match (bright, names) {
-                    _ if head => p.dim,
-                    (true, _) => p.knob,
-                    (false, true) if marked => p.accent,
-                    (false, true) => p.text,
-                    (false, false) if leads => p.text,
-                    (false, false) => p.dim,
-                };
-                let cy = top + high as f32 / 2.0;
-                // the first column starts after the picture or the icon; a heading
-                // has neither
-                let taken = if place == 0 && !head {
-                    self.lead() + self.nest(index)
-                } else {
-                    0
-                };
-                // what names a row ends before the mark at the row's end
-                let mark = if names && self.fold(index).is_some() {
-                    FOLD_W - INSET
-                } else {
-                    0
-                };
-                let inset = if self.touch { 14 } else { INSET };
-                let room = (*wide - 2 * inset - taken - mark).max(0) as f32;
-                let from = x + (*left + inset + taken) as f32;
-                // a column that is left out says nothing
-                let said = if *wide > 0 { said } else { "" };
-                let (start, drawn) = if head {
-                    // lower in its row, over the rows it names
-                    let small = self.small();
-                    let drawn =
-                        out.text(said, from + 2.0, cy + 3.0, small, true, ink, room, Cut::End);
-                    (from + 2.0, drawn)
-                } else if column.right {
-                    let drawn = out.text_right(said, from + room, cy, self.text(), ink, room);
-                    (from + room - drawn, drawn)
-                } else {
-                    let bold = marked && names;
-                    let drawn = out.text(said, from, cy, self.text(), bold, ink, room, Cut::End);
-                    (from, drawn)
-                };
-                if !column.link {
-                    continue;
-                }
-                // the line under it, and where the mouse finds it
-                let line = if leads { ink } else { Color(0) };
-                out.hair(start, cy + UNDER, drawn, 0.0, line);
-                if there && !head && drawn > 0.0 {
-                    let left = (start - x).floor() as i32;
-                    links.push(Link {
-                        row: index,
-                        column: place,
-                        left,
-                        right: (start - x + drawn).ceil() as i32,
-                    });
-                }
+            let action_room = at.width - BAR_W >= 2 * ACTION_W + ACTION_INSET + SHARE_LEAST;
+            let confirmed = self.confirmed(index);
+            let action_show =
+                self.has_actions() && action_room && !head && (under || confirmed.is_some());
+            self.draw_cells(
+                out,
+                p,
+                (x, top, at.width, high),
+                &spans,
+                &cells,
+                (index, there, head, bright, marked, main, action_show),
+                over,
+                &mut links,
+            );
+            if self.has_actions() {
+                Self::draw_row_actions(
+                    out,
+                    p,
+                    (x, top, w, high as f32),
+                    (index, action_show, under, bright, confirmed),
+                    over,
+                );
             }
         }
         out.clip(None);
         self.links = links;
         self.draw_bar(out, at, p, over);
+    }
+
+    /// The columns of one desktop row, keeping track of link hit-spans and leaving room
+    /// for inline hover actions when `action_show` is true.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_cells(
+        &self,
+        out: &mut Pen,
+        p: &Palette,
+        (x, top, width, high): (f32, f32, i32, i32),
+        spans: &[(i32, i32)],
+        cells: &[String],
+        (index, there, head, bright, marked, main, action_show): (
+            usize,
+            bool,
+            bool,
+            bool,
+            bool,
+            usize,
+            bool,
+        ),
+        over: Option<Hit>,
+        links: &mut Vec<Link>,
+    ) {
+        let action_limit = width - BAR_W - ACTION_INSET - 2 * ACTION_W;
+        for (place, (column, (left, wide))) in self.columns.iter().zip(spans).enumerate() {
+            let said = cells.get(place).map_or("", String::as_str);
+            let names = place == main;
+            let leads = there && over == Some(Hit::Link(index, place));
+            let ink = match (bright, names) {
+                _ if head => p.dim,
+                (true, _) => p.knob,
+                (false, true) if marked => p.accent,
+                (false, true) => p.text,
+                (false, false) if leads => p.text,
+                (false, false) => p.dim,
+            };
+            let cy = top + high as f32 / 2.0;
+            let taken = if place == 0 && !head {
+                self.lead() + self.nest(index)
+            } else {
+                0
+            };
+            let mark = if names && self.fold(index).is_some() {
+                FOLD_W - INSET
+            } else {
+                0
+            };
+            let inset = if self.touch { 14 } else { INSET };
+            let eff_wide = if action_show && !column.right {
+                (*wide).min((action_limit - *left).max(0))
+            } else {
+                *wide
+            };
+            let hidden = action_show && column.right && *left + *wide > action_limit;
+            let room = (eff_wide - 2 * inset - taken - mark).max(0) as f32;
+            let from = x + (*left + inset + taken) as f32;
+            let said = if eff_wide > 0 && !hidden { said } else { "" };
+            // Rows without a full album cover square show the 3-bar equalizer inline
+            // before their main title (artists, folders, genres, and tracks).
+            let inline_viz = names && self.side() < PICTURE;
+            let show_viz = inline_viz && there && marked && !head && eff_wide > 0;
+            if inline_viz {
+                let viz_ink = if show_viz { ink } else { Color(0) };
+                self.draw_equalizer(out, (from, cy + 5.0, 2.2, 1.6, 10.5), viz_ink);
+            }
+            let viz_shift = if show_viz { 14.0 } else { 0.0 };
+            let text_from = from + viz_shift;
+            let text_room = (room - viz_shift).max(0.0);
+            let (start, drawn) = if head {
+                let small = self.small();
+                let drawn = out.text(said, from + 2.0, cy + 3.0, small, true, ink, room, Cut::End);
+                (from + 2.0, drawn)
+            } else if column.right {
+                let drawn = out.text_right(said, from + room, cy, self.text(), ink, room);
+                (from + room - drawn, drawn)
+            } else {
+                let bold = marked && names;
+                let drawn = out.text(
+                    said,
+                    text_from,
+                    cy,
+                    self.text(),
+                    bold,
+                    ink,
+                    text_room,
+                    Cut::End,
+                );
+                (text_from, drawn)
+            };
+            if !column.link {
+                continue;
+            }
+            let line = if leads { ink } else { Color(0) };
+            out.hair(start, cy + UNDER, drawn, 0.0, line);
+            if there && !head && drawn > 0.0 {
+                let left = (start - x).floor() as i32;
+                links.push(Link {
+                    row: index,
+                    column: place,
+                    left,
+                    right: (start - x + drawn).ceil() as i32,
+                });
+            }
+        }
+    }
+
+    /// Inline play (`▶`) and enqueue (`+` / `✓`) buttons at the right end of a hovered or
+    /// just-confirmed row. Always seven shapes per row slot.
+    fn draw_row_actions(
+        out: &mut Pen,
+        p: &Palette,
+        (x, top, w, high): (f32, f32, f32, f32),
+        (index, show, under, bright, confirmed): (usize, bool, bool, bool, Option<(bool, f32)>),
+        over: Option<Hit>,
+    ) {
+        let end = x + w - (BAR_W + ACTION_INSET) as f32;
+        let cy = top + high / 2.0;
+        let side = 18.0_f32;
+        let px_c = end - 1.5 * ACTION_W as f32;
+        let qx_c = end - 0.5 * ACTION_W as f32;
+        Self::draw_action_pair(
+            out,
+            p,
+            ((px_c, cy), (qx_c, cy), side),
+            (
+                show,
+                under,
+                bright,
+                over == Some(Hit::Play(index)),
+                over == Some(Hit::Enqueue(index)),
+                confirmed,
+            ),
+        );
+    }
+
+    /// Linearly blends two premultiplied-alpha-like RGBA colors by `t` in `0.0..=1.0`.
+    fn blend_color(from: Color, to: Color, t: f32) -> Color {
+        let t = t.clamp(0.0, 1.0);
+        let lerp = |a: u8, b: u8| {
+            (f32::from(a) + (f32::from(b) - f32::from(a)) * t)
+                .round()
+                .clamp(0.0, 255.0) as u8
+        };
+        let a = lerp((from.0 >> 24) as u8, (to.0 >> 24) as u8);
+        let r = lerp((from.0 >> 16) as u8, (to.0 >> 16) as u8);
+        let g = lerp((from.0 >> 8) as u8, (to.0 >> 8) as u8);
+        let b = lerp(from.0 as u8, to.0 as u8);
+        Color((u32::from(a) << 24) | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b))
+    }
+
+    /// Smoothstep progress `0.0..=1.0` for settling a confirmation back to its resting look
+    /// starting at `start`.
+    fn confirm_settle(t: f32, start: f32) -> f32 {
+        if t <= start {
+            0.0
+        } else {
+            let u = ((t - start) / (1.0 - start)).clamp(0.0, 1.0);
+            u * u * (3.0 - 2.0 * u)
+        }
+    }
+
+    /// Elastic pop scale (`1.0 -> 1.20 -> 1.0`) during the first quarter of confirmation.
+    fn confirm_pop(t: f32) -> f32 {
+        if t < 0.24 {
+            1.0 + 0.20 * (t / 0.24 * std::f32::consts::PI).sin()
+        } else {
+            1.0
+        }
+    }
+
+    /// Draws the unboxed `▶` and `+` icon pair centered at `play` and `queue` with
+    /// hit-plate `side`: calm `dim` icons on row hover, a subtle `4px`-rounded plate on
+    /// the hovered icon, and a pop + expanding ripple + smooth settle back to resting
+    /// state when `confirmed` is set. Always seven shapes.
+    fn draw_action_pair(
+        out: &mut Pen,
+        p: &Palette,
+        (play, queue, side): ((f32, f32), (f32, f32), f32),
+        (show, under, bright, over_play, over_queue, confirmed): (
+            bool,
+            bool,
+            bool,
+            bool,
+            bool,
+            Option<(bool, f32)>,
+        ),
+    ) {
+        let play_t = confirmed.and_then(|(is_play, t)| is_play.then_some(t));
+        let queue_t = confirmed.and_then(|(is_play, t)| (!is_play).then_some(t));
+        let (rest_play_bg, rest_play_ink) = if !under {
+            (Color(0), Color(0))
+        } else if bright {
+            if over_play {
+                (p.knob.alpha(48), p.knob)
+            } else {
+                (Color(0), p.knob.alpha(200))
+            }
+        } else if over_play {
+            (p.control_lit, p.accent)
+        } else {
+            (Color(0), p.dim)
+        };
+        let (play_bg, play_ink) = if !show {
+            (Color(0), Color(0))
+        } else if let Some(t) = play_t {
+            let s = Self::confirm_settle(t, 0.45);
+            let (bg, ink) = if bright {
+                (p.knob, p.accent)
+            } else {
+                (p.accent, p.knob)
+            };
+            (
+                Self::blend_color(bg, rest_play_bg, s),
+                Self::blend_color(ink, rest_play_ink, s),
+            )
+        } else {
+            (rest_play_bg, rest_play_ink)
+        };
+        let (rest_queue_bg, rest_queue_ink) = if !under {
+            (Color(0), Color(0))
+        } else if bright {
+            if over_queue {
+                (p.knob.alpha(48), p.knob)
+            } else {
+                (Color(0), p.knob.alpha(200))
+            }
+        } else if over_queue {
+            (p.control_lit, p.text)
+        } else {
+            (Color(0), p.dim)
+        };
+        let (queue_bg, queue_ink) = if !show {
+            (Color(0), Color(0))
+        } else if let Some(t) = queue_t {
+            let s = Self::confirm_settle(t, 0.70);
+            let (bg, ink) = if bright {
+                (p.knob.alpha(64), p.knob)
+            } else {
+                (p.accent.alpha(48), p.accent)
+            };
+            (
+                Self::blend_color(bg, rest_queue_bg, s),
+                Self::blend_color(ink, Color(0), s),
+            )
+        } else {
+            (rest_queue_bg, rest_queue_ink)
+        };
+        let play_scale = play_t.map_or(1.0, Self::confirm_pop);
+        let queue_scale = queue_t.map_or(1.0, Self::confirm_pop);
+        let play_side = side * play_scale;
+        let queue_side = side * queue_scale;
+        let play_s = play_side / 18.0;
+        let queue_s = queue_side / 18.0;
+        let radius = 4.0;
+        out.fill(
+            play.0 - play_side / 2.0,
+            play.1 - play_side / 2.0,
+            play_side,
+            play_side,
+            radius,
+            play_bg,
+        );
+        out.line(
+            &[
+                (play.0 - 2.2 * play_s, play.1 - 3.6 * play_s),
+                (play.0 + 3.6 * play_s, play.1),
+                (play.0 - 2.2 * play_s, play.1 + 3.6 * play_s),
+                (play.0 - 2.2 * play_s, play.1 - 3.6 * play_s),
+            ],
+            1.3 * play_s,
+            play_ink,
+        );
+        out.line(
+            &[
+                (play.0 - 1.1 * play_s, play.1 - 1.7 * play_s),
+                (play.0 + 1.5 * play_s, play.1),
+                (play.0 - 1.1 * play_s, play.1 + 1.7 * play_s),
+                (play.0 - 1.1 * play_s, play.1 - 1.7 * play_s),
+            ],
+            1.5 * play_s,
+            play_ink,
+        );
+
+        out.fill(
+            queue.0 - queue_side / 2.0,
+            queue.1 - queue_side / 2.0,
+            queue_side,
+            queue_side,
+            radius,
+            queue_bg,
+        );
+        Self::draw_plus_or_check(out, queue, queue_s, queue_t.is_some(), queue_ink);
+
+        let (rc, rt) = match (play_t, queue_t) {
+            (Some(t), _) => (play, Some(t)),
+            (_, Some(t)) => (queue, Some(t)),
+            _ => (queue, None),
+        };
+        Self::draw_confirm_ripple(out, p, rc, side, radius, bright, rt);
+    }
+
+    /// Expanding accent ring drawn during the first half of a button confirmation.
+    /// Always one shape.
+    fn draw_confirm_ripple(
+        out: &mut Pen,
+        p: &Palette,
+        (cx, cy): (f32, f32),
+        side: f32,
+        radius: f32,
+        bright: bool,
+        t: Option<f32>,
+    ) {
+        let Some(t) = t.filter(|&t| t < 0.60) else {
+            out.ring(cx, cy, 0.0, 0.0, 0.0, Color(0));
+            return;
+        };
+        let rt = (t / 0.60).clamp(0.0, 1.0);
+        let eased = 1.0 - (1.0 - rt).powi(3);
+        let grow = 12.0 * eased;
+        let rw = side + grow;
+        let alpha = (200.0 * (1.0 - rt) * (1.0 - rt)).round().clamp(0.0, 255.0) as u8;
+        let ink = if bright { p.knob } else { p.accent }.alpha(alpha);
+        out.ring(
+            cx - rw / 2.0,
+            cy - rw / 2.0,
+            rw,
+            rw,
+            radius + grow / 2.0,
+            ink,
+        );
+    }
+
+    /// Draws either a `+` (enqueue) or a `✓` (confirmed) centered at `(cx, cy)` using
+    /// exactly two line shapes.
+    fn draw_plus_or_check(out: &mut Pen, (cx, cy): (f32, f32), s: f32, checked: bool, ink: Color) {
+        if checked {
+            out.line(
+                &[(cx - 3.4 * s, cy + 0.3 * s), (cx - 0.9 * s, cy + 2.8 * s)],
+                1.6 * s,
+                ink,
+            );
+            out.line(
+                &[(cx - 0.9 * s, cy + 2.8 * s), (cx + 3.7 * s, cy - 2.6 * s)],
+                1.6 * s,
+                ink,
+            );
+        } else {
+            let arm = 3.8 * s;
+            out.line(&[(cx - arm, cy), (cx + arm, cy)], 1.4 * s, ink);
+            out.line(&[(cx, cy - arm), (cx, cy + arm)], 1.4 * s, ink);
+        }
     }
 
     /// Background pill behind a row.
@@ -183,13 +503,14 @@ impl List {
     }
 
     /// A row's picture at its start, the row's left edge and top at `at`: whether the row
-    /// has a place for one, and the picture, or nothing yet. Always one shape.
+    /// has a place for one, whether it is marked as playing, and the picture. Constant
+    /// shape count.
     fn draw_picture(
         &self,
         out: &mut Pen,
         p: &Palette,
         (x, top): (f32, f32),
-        (has, shown): (bool, Option<Arc<Picture>>),
+        (has, marked, shown): (bool, bool, Option<Arc<Picture>>),
         name: Option<&str>,
     ) {
         let side = self.side() as f32;
@@ -198,6 +519,46 @@ impl List {
         let inset = if self.touch { 16 } else { INSET };
         let at = (x + inset as f32, top + edge);
         Self::draw_cover(out, p, (at.0, at.1, side, round), (has, shown), name);
+        // Desktop album rows overlay a dark scrim and 3-bar equalizer on the cover when playing,
+        // matching mobile album rows.
+        if !self.touch && self.side() >= PICTURE {
+            let show = has && marked;
+            let scrim = if show { p.window.alpha(150) } else { Color(0) };
+            let bars = if show { p.accent } else { Color(0) };
+            out.fill(at.0, at.1, side, side, round, scrim);
+            let (bar_w, gap, max_h) = (2.4_f32, 1.8_f32, 12.0_f32);
+            let start_x = at.0 + (side - (3.0 * bar_w + 2.0 * gap)) / 2.0;
+            let base_y = at.1 + f32::midpoint(side, max_h);
+            self.draw_equalizer(out, (start_x, base_y, bar_w, gap, max_h), bars);
+        }
+    }
+
+    /// Three pill-rounded equalizer bars anchored at `(x, base_y)` growing upward up to
+    /// `max_h`. Animates smoothly with `self.viz_phase` when playing and rests calmly
+    /// when static. Always three shapes.
+    fn draw_equalizer(
+        &self,
+        out: &mut Pen,
+        (x, base_y, bar_w, gap, max_h): (f32, f32, f32, f32, f32),
+        color: Color,
+    ) {
+        let levels = if self.viz_phase == 0.0 {
+            [0.65_f32, 1.0, 0.45]
+        } else {
+            let t = self.viz_phase;
+            [
+                0.5 + 0.5 * (t * 5.2).sin(),
+                0.5 + 0.5 * (t * 6.8 + 1.9).sin(),
+                0.5 + 0.5 * (t * 4.4 + 3.7).sin(),
+            ]
+        };
+        let min_h = bar_w.max(3.0);
+        let radius = bar_w / 2.0;
+        for (i, level) in levels.iter().enumerate() {
+            let bh = min_h + (max_h - min_h).max(0.0) * level;
+            let bx = x + i as f32 * (bar_w + gap);
+            out.fill(bx, base_y - bh, bar_w, bh, radius, color);
+        }
     }
 
     /// The text that picks the colors of what stands for a row's picture: the row's
@@ -278,23 +639,7 @@ impl List {
         let left = (room - tail - INSET as f32).max(0.0);
         // 3-bar playing equalizer indicator right in front of the playing track's title
         let viz_color = if there && marked { ink } else { Color(0) };
-        let (bar_w, bar_gap, max_h, min_h) = (2.2_f32, 1.6_f32, 11.0_f32, 3.0_f32);
-        let base_y = first + 5.0;
-        let levels = if self.viz_phase == 0.0 {
-            [0.65_f32, 1.0, 0.45]
-        } else {
-            let t = self.viz_phase;
-            [
-                0.5 + 0.5 * (t * 5.2).sin(),
-                0.5 + 0.5 * (t * 6.8 + 1.9).sin(),
-                0.5 + 0.5 * (t * 4.4 + 3.7).sin(),
-            ]
-        };
-        for (i, level) in levels.iter().enumerate() {
-            let bh = min_h + (max_h - min_h) * level;
-            let bx = from + i as f32 * (bar_w + bar_gap);
-            out.fill(bx, base_y - bh, bar_w, bh, 1.0, viz_color);
-        }
+        self.draw_equalizer(out, (from, first + 5.0, 2.2, 1.6, 11.0), viz_color);
         let viz_shift = if there && marked { 15.0 } else { 0.0 };
         let title_left = (left - viz_shift).max(0.0);
         out.text(
@@ -398,7 +743,8 @@ impl List {
             let left = (rows.left + tile_edge + (n % across) as i32 * wide) as f32;
             let top = (rows.top + (n / across) as i32 * high) as f32 - nudge;
             let chosen = there && self.is_picked(index);
-            let under = there && over.and_then(Hit::row) == Some(index);
+            let under = there && over.and_then(Hit::on_row) == Some(index);
+            let marked = there && self.marked.contains(&index);
             let back = if self.touch {
                 Color(0)
             } else {
@@ -439,12 +785,30 @@ impl List {
             } else {
                 Icon::blank(out);
             }
+            let fits = side as i32 >= 2 * TILE_ACTION + TILE_ACTION_GAP + 2 * TILE_ACTION_PAD;
+            let confirmed = self.confirmed(index);
+            let action_show = self.has_actions() && fits && (under || confirmed.is_some());
+            self.draw_tile_playing(
+                out,
+                p,
+                (left + pad, top + pad, side),
+                marked && !action_show,
+            );
+            if self.has_actions() {
+                Self::draw_tile_actions(
+                    out,
+                    p,
+                    (left + pad, top + pad, side),
+                    (index, action_show, under, confirmed),
+                    over,
+                );
+            }
             let bright = !self.touch && chosen && lit;
             let said = |cell: usize| cells.get(cell).map_or("", String::as_str);
-            let (ink, dim) = if bright {
-                (p.knob, p.knob)
-            } else {
-                (p.text, p.dim)
+            let (ink, dim) = match (bright, marked) {
+                (true, _) => (p.knob, p.knob),
+                (false, true) => (p.accent, p.dim),
+                (false, false) => (p.text, p.dim),
             };
             let under_it = top + pad + side;
             out.text(
@@ -452,7 +816,7 @@ impl List {
                 left + pad,
                 under_it + 12.0,
                 self.text(),
-                false,
+                marked,
                 ink,
                 side,
                 Cut::End,
@@ -468,6 +832,132 @@ impl List {
                 Cut::End,
             );
         }
+    }
+
+    /// Circular badge with 3 equalizer bars at the bottom-right corner of a marked tile's
+    /// cover (matching mobile `AlbumGridTile`). Always four shapes per tile slot.
+    fn draw_tile_playing(
+        &self,
+        out: &mut Pen,
+        p: &Palette,
+        (cx, cy, side): (f32, f32, f32),
+        show: bool,
+    ) {
+        let badge = 24.0_f32;
+        let (bx, by) = (cx + side - 6.0 - badge, cy + side - 6.0 - badge);
+        let pill = if show { p.window.alpha(205) } else { Color(0) };
+        let bar = if show { p.accent } else { Color(0) };
+        out.fill(bx, by, badge, badge, badge / 2.0, pill);
+        let (bar_w, gap, max_h) = (2.2_f32, 1.6_f32, 11.0_f32);
+        let start_x = bx + (badge - (3.0 * bar_w + 2.0 * gap)) / 2.0;
+        let base_y = by + f32::midpoint(badge, max_h);
+        self.draw_equalizer(out, (start_x, base_y, bar_w, gap, max_h), bar);
+    }
+
+    /// Floating play (`▶`) and enqueue (`+` / `✓`) buttons at the bottom-right corner of
+    /// a hovered or just-confirmed tile's cover. Always seven shapes per tile slot.
+    fn draw_tile_actions(
+        out: &mut Pen,
+        p: &Palette,
+        (cx, cy, side): (f32, f32, f32),
+        (index, show, under, confirmed): (usize, bool, bool, Option<(bool, f32)>),
+        over: Option<Hit>,
+    ) {
+        let btn = TILE_ACTION as f32;
+        let pad = TILE_ACTION_PAD as f32;
+        let gap = TILE_ACTION_GAP as f32;
+        let mid_y = cy + side - pad - btn / 2.0;
+        let qx_c = cx + side - pad - btn / 2.0;
+        let px_c = qx_c - gap - btn;
+        // Over cover artwork, always use solid high-contrast circular buttons.
+        let over_play = over == Some(Hit::Play(index));
+        let over_queue = over == Some(Hit::Enqueue(index));
+        let play_t = confirmed.and_then(|(is_play, t)| is_play.then_some(t));
+        let queue_t = confirmed.and_then(|(is_play, t)| (!is_play).then_some(t));
+        let play_btn = btn * play_t.map_or(1.0, Self::confirm_pop);
+        let queue_btn = btn * queue_t.map_or(1.0, Self::confirm_pop);
+        let play_s = play_btn / 18.0;
+        let queue_s = queue_btn / 18.0;
+        let (rest_play_bg, rest_play_ink) = if !under {
+            (Color(0), Color(0))
+        } else if over_play {
+            (p.accent, p.knob)
+        } else {
+            (p.window.alpha(205), p.text)
+        };
+        let (play_bg, play_ink) = if !show {
+            (Color(0), Color(0))
+        } else if let Some(t) = play_t {
+            let s = Self::confirm_settle(t, 0.45);
+            (
+                Self::blend_color(p.accent, rest_play_bg, s),
+                Self::blend_color(p.knob, rest_play_ink, s),
+            )
+        } else {
+            (rest_play_bg, rest_play_ink)
+        };
+        out.fill(
+            px_c - play_btn / 2.0,
+            mid_y - play_btn / 2.0,
+            play_btn,
+            play_btn,
+            play_btn / 2.0,
+            play_bg,
+        );
+        out.line(
+            &[
+                (px_c - 2.0 * play_s, mid_y - 3.3 * play_s),
+                (px_c + 3.6 * play_s, mid_y),
+                (px_c - 2.0 * play_s, mid_y + 3.3 * play_s),
+                (px_c - 2.0 * play_s, mid_y - 3.3 * play_s),
+            ],
+            1.4 * play_s,
+            play_ink,
+        );
+        out.line(
+            &[
+                (px_c - 1.0 * play_s, mid_y - 1.6 * play_s),
+                (px_c + 1.6 * play_s, mid_y),
+                (px_c - 1.0 * play_s, mid_y + 1.6 * play_s),
+                (px_c - 1.0 * play_s, mid_y - 1.6 * play_s),
+            ],
+            1.6 * play_s,
+            play_ink,
+        );
+
+        let (rest_queue_bg, rest_queue_ink) = if !under {
+            (Color(0), Color(0))
+        } else if over_queue {
+            (p.control_lit, p.text)
+        } else {
+            (p.window.alpha(205), p.dim)
+        };
+        let (queue_bg, queue_ink) = if !show {
+            (Color(0), Color(0))
+        } else if let Some(t) = queue_t {
+            let s = Self::confirm_settle(t, 0.70);
+            (
+                Self::blend_color(p.accent, rest_queue_bg, s),
+                Self::blend_color(p.knob, Color(0), s),
+            )
+        } else {
+            (rest_queue_bg, rest_queue_ink)
+        };
+        out.fill(
+            qx_c - queue_btn / 2.0,
+            mid_y - queue_btn / 2.0,
+            queue_btn,
+            queue_btn,
+            queue_btn / 2.0,
+            queue_bg,
+        );
+        Self::draw_plus_or_check(out, (qx_c, mid_y), queue_s, queue_t.is_some(), queue_ink);
+        let (rc, rt) = match (play_t, queue_t) {
+            (Some(t), _) => ((px_c, mid_y), Some(t)),
+            (_, Some(t)) => ((qx_c, mid_y), Some(t)),
+            _ => ((qx_c, mid_y), None),
+        };
+        Self::draw_confirm_ripple(out, p, rc, btn, btn / 2.0, false, rt);
     }
 
     /// The titles of the columns, with a mark at the one the rows are sorted by.

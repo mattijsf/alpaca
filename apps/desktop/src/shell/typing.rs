@@ -19,6 +19,19 @@ impl Shell {
             self.pump(event_loop, true);
             return;
         }
+        if keys::closes(event, self.held) && id >= 0x8000_0000 {
+            if let Some(app) = self.app.as_mut() {
+                app.guarded((), |app| {
+                    if id == alpaca_app::LIBRARY_WINDOW {
+                        app.show_library(false);
+                    } else {
+                        let _ = app.key_in(id, "escape");
+                    }
+                });
+            }
+            self.pump(event_loop, true);
+            return;
+        }
         // in a window with a field, what is typed goes into the field
         if self.app.as_ref().is_some_and(|app| app.takes_text(id)) {
             let typed = keys::typed(event, self.held);

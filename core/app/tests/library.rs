@@ -749,3 +749,125 @@ fn the_window_opens_inside_a_small_screen_and_its_left_edge_sizes_it() {
         "{now:?} from {at:?}"
     );
 }
+
+#[test]
+fn inline_buttons_and_header_card_play_or_enqueue_albums_and_artists_and_mark_active_rows() {
+    use alpaca_ui::browser::Browser;
+    use alpaca_ui::list::{ACTION_INSET, ACTION_W, HEAD_H, PICTURED_H, ROW_H, TILE_ACTION};
+    let config = scratch("library-inline-play");
+    let music = config.join("Music");
+    for (path, tags) in [
+        ("Apple/Core/01.wav", ("Apple", "Core", 1, "Seed")),
+        ("Zebra/Dust/01.wav", ("Zebra", "Dust", 1, "Plain")),
+        ("Zebra/Stripes/01.wav", ("Zebra", "Stripes", 1, "Mane")),
+        ("Zebra/Stripes/02.wav", ("Zebra", "Stripes", 2, "Hoof")),
+    ] {
+        tagged(&music, path, tags);
+    }
+    std::fs::remove_file(music.join("silence.wav")).unwrap();
+    let mut app = start("", &config);
+    app.add_library_folders(&[music.to_string_lossy().into_owned()]);
+    scanned(&mut app);
+    app.command(command::LIBRARY);
+    app.step();
+
+    let ref_browser = Browser::new("", Vec::new(), alpaca_ui::panel::Palette::default());
+    let artists_rect = ref_browser.rect(Pane::Artists);
+    let albums_rect = ref_browser.rect(Pane::Albums);
+
+    // Single-click inline Play on Zebra (row 2 of Artists) plays all 3 Zebra tracks
+    // without changing the current filter (all 4 tracks remain visible).
+    let zebra_y = artists_rect.top + HEAD_H + 2 * ROW_H + ROW_H / 2;
+    let zebra_play = (
+        artists_rect.right() - 12 - ACTION_INSET - ACTION_W - ACTION_W / 2,
+        zebra_y,
+    );
+    library_click(&mut app, zebra_play, false);
+    app.player.borrow_mut().pause();
+    app.step();
+    assert_eq!(
+        titles(&app),
+        ["Zebra - Plain", "Zebra - Mane", "Zebra - Hoof"]
+    );
+    assert_eq!(app.library_says(), "4 tracks");
+    // Both Zebra in Artists (row 2) and Dust in Albums (row 2: All, Core, Dust, Stripes) are marked
+    assert_eq!(app.library_playing_in(Pane::Artists), [2]);
+    assert_eq!(app.library_playing_in(Pane::Albums), [2]);
+
+    // Single-click inline Enqueue on Apple's Core (row 1 of Albums) appends Core
+    let core_y = albums_rect.top + HEAD_H + PICTURED_H + PICTURED_H / 2;
+    let core_queue = (
+        albums_rect.right() - 12 - ACTION_INSET - ACTION_W / 2,
+        core_y,
+    );
+    library_click(&mut app, core_queue, false);
+    assert_eq!(
+        titles(&app),
+        [
+            "Zebra - Plain",
+            "Zebra - Mane",
+            "Zebra - Hoof",
+            "Apple - Seed",
+        ]
+    );
+
+    // Pick Zebra -> Stripes so the album header card shows, then pick only track #2 in Tracks.
+    // Clicking Play and + Queue on the album header card acts on all of Stripes, not just track #2.
+    library_click(&mut app, library_row(Pane::Artists, Narrow::Two, 2), false);
+    library_click(&mut app, library_row(Pane::Albums, Narrow::Two, 2), false);
+    app.step();
+    assert_eq!(app.library_head().map(|h| h.0).as_deref(), Some("Stripes"));
+    library_click(
+        &mut app,
+        (
+            ref_browser.rect(Pane::Tracks).left + 12,
+            library_row(Pane::Tracks, Narrow::Two, 1).1 + 82,
+        ),
+        false,
+    );
+    let tracks_top = ref_browser.rect(Pane::Tracks).top;
+    let head_y = tracks_top + 36;
+    let head_right = albums_rect.right();
+    let head_queue = (head_right - 12 - 44, head_y);
+    let head_play = (head_right - 12 - 88 - 8 - 40, head_y);
+    library_click(&mut app, head_play, false);
+    app.player.borrow_mut().pause();
+    app.step();
+    assert_eq!(titles(&app), ["Zebra - Mane", "Zebra - Hoof"]);
+    assert_eq!(app.library_playing_in(Pane::Artists), [2]);
+    assert_eq!(app.library_playing_in(Pane::Albums), [2]);
+    library_click(&mut app, head_queue, false);
+    assert_eq!(
+        titles(&app),
+        [
+            "Zebra - Mane",
+            "Zebra - Hoof",
+            "Zebra - Mane",
+            "Zebra - Hoof",
+        ]
+    );
+
+    // Albums tile grid: inline Play on Core (tile 1) starts Core in one click and marks tile 1
+    library_click(&mut app, library_row(Pane::Side, Narrow::Two, 2), false);
+    app.step();
+    let mut tile_browser = Browser::new("", Vec::new(), alpaca_ui::panel::Palette::default());
+    tile_browser.set_panes(Narrow::Tiles);
+    let tiles_rect = tile_browser.rect(Pane::Albums);
+    let across = tile_browser.list(Pane::Albums).across() as i32;
+    let tile_w = (tiles_rect.width - 12) / across;
+    let pic = tile_browser.list(Pane::Albums).tile_picture();
+    let core_tile_play = (
+        tiles_rect.left + tile_w + 8 + pic - 6 - TILE_ACTION - 4 - TILE_ACTION / 2,
+        tiles_rect.top + HEAD_H + 8 + pic - 6 - TILE_ACTION / 2,
+    );
+    library_click(&mut app, core_tile_play, false);
+    app.player.borrow_mut().pause();
+    app.step();
+    assert_eq!(titles(&app), ["Apple - Seed"]);
+    assert_eq!(app.library_playing_in(Pane::Albums), [1]);
+
+    // Stopping playback clears active artist and album marks
+    app.player.borrow_mut().stop();
+    app.step();
+    assert!(app.library_playing_in(Pane::Albums).is_empty());
+}

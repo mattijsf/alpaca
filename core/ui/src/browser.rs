@@ -56,6 +56,8 @@ const FIELD_H: i32 = 28;
 const BUTTON_W: i32 = 92;
 const BUTTON_H: i32 = 28;
 const EXTRA_W: i32 = 116;
+const HEAD_PLAY_W: i32 = 80;
+const HEAD_QUEUE_W: i32 = 88;
 /// The corner the window is sized by.
 const GRIP: i32 = 16;
 /// How far in from the window's edge a press sizes the window by that edge.
@@ -152,6 +154,10 @@ pub enum Spot {
     Play,
     /// The button that adds to the playlist.
     Enqueue,
+    /// The button in the desktop header card ([`Browser::head`]) that plays all of it.
+    HeadPlay,
+    /// The button in the desktop header card ([`Browser::head`]) that enqueues all of it.
+    HeadEnqueue,
     /// The button the place picked brings ([`Browser::extra`]).
     Extra,
     /// The corner it is sized by.
@@ -215,8 +221,17 @@ pub enum Outcome {
     /// a row of the tracks pressed twice.
     Start,
     /// Every track that shows is to play: a row of another list than the tracks was
-    /// pressed twice.
+    /// pressed twice, or the play button of the card over the tracks ([`Browser::head`]).
     PlayAll,
+    /// Every track that shows is to join the playlist: the enqueue button of the card
+    /// over the tracks ([`Browser::head`]).
+    EnqueueAll,
+    /// All tracks of a row or tile in one of the lists over the tracks are to play:
+    /// its inline play button ([`Hit::Play`]).
+    PlayRow(Pane, usize),
+    /// All tracks of a row or tile in one of the lists over the tracks are to join the
+    /// playlist: its inline enqueue button ([`Hit::Enqueue`]).
+    EnqueueRow(Pane, usize),
     /// What is chosen is to join the playlist.
     Enqueue,
     /// The button the place picked brings was pressed ([`Browser::extra`]).
@@ -335,6 +350,8 @@ pub struct Browser {
     /// Whether the currently marked track is actively playing (animates the 3-bar viz).
     pub(crate) playing_active: bool,
     pub(crate) viz_since: Option<Instant>,
+    /// Brief visual confirmation on the desktop header card Play (`true`) or `+ Queue` (`false`) button.
+    pub(crate) head_confirm: Option<(bool, Instant)>,
     /// When the user pressed down on the compact Back button (for long-press to root).
     pub(crate) back_held: Option<Instant>,
     /// Filter chips for direct browsing in compact mode (Direction B).
@@ -386,11 +403,16 @@ impl Browser {
             extra: None,
             head: None,
             side: List::new(vec![Column::new("", 0)], false),
-            artists: List::new(artists, true),
+            artists: {
+                let mut artists = List::new(artists, true);
+                artists.set_actions(true);
+                artists
+            },
             albums: {
                 // an album with no cover shows the colors its name picks
                 let mut albums = List::new(albums, true);
                 albums.set_tint_by(Some(0));
+                albums.set_actions(true);
                 albums
             },
             tracks: {
@@ -419,6 +441,7 @@ impl Browser {
             menu: None,
             playing_active: false,
             viz_since: None,
+            head_confirm: None,
             back_held: None,
             chips: Vec::new(),
             sources: Vec::new(),
@@ -594,8 +617,9 @@ impl Browser {
         self.compact && self.searching
     }
 
-    /// Tells the compact browser whether playback is actively running so the playing track's
-    /// 3-bar equalizer indicator animates while playing and rests calmly when paused.
+    /// Tells the browser whether playback is actively running so the playing indicators
+    /// on marked artist, album, and track rows and tiles animate while playing and rest
+    /// calmly when paused.
     pub fn set_playing_active(&mut self, active: bool) {
         if self.playing_active == active {
             return;
@@ -605,6 +629,8 @@ impl Browser {
             self.viz_since = Some(Instant::now());
         } else {
             self.viz_since = None;
+            self.artists.set_viz_phase(0.0);
+            self.albums.set_viz_phase(0.0);
             self.tracks.set_viz_phase(0.0);
         }
     }
@@ -670,6 +696,17 @@ impl Browser {
     /// as each says: a mark at the row's end shows or hides them ([`Outcome::Folded`]).
     pub fn set_folds(&mut self, rows: Vec<(usize, bool)>) {
         self.side.set_folds(rows);
+    }
+
+    /// Scrolls `pane` so `row` is in sight, placing it near the top if it was out of view.
+    /// Returns true when the scroll position changed.
+    pub fn reveal(&mut self, pane: Pane, row: usize) -> bool {
+        let height = self.rect(pane).height;
+        let (first, showing) = self.list(pane).shown(height);
+        if row >= first && row < first + showing.saturating_sub(1).max(1) {
+            return false;
+        }
+        self.list_mut(pane).scroll_to(row.saturating_sub(1), height)
     }
 
     /// Where the card over the tracks is; nowhere without one.
@@ -1095,6 +1132,26 @@ impl Browser {
         Rect::new(right - BUTTON_W, top, BUTTON_W, BUTTON_H)
     }
 
+    /// Play (`play = true`) or `+ Queue` (`play = false`) button inside the desktop
+    /// header card ([`Browser::head`]).
+    pub(crate) fn head_button_rect(&self, play: bool) -> Rect {
+        if self.compact || self.head.is_none() {
+            return Rect::default();
+        }
+        let head = self.head_rect();
+        if head.width <= 0 || head.height <= 0 {
+            return Rect::default();
+        }
+        let top = head.top + (head.height - BUTTON_H) / 2;
+        let queue_left = head.right() - 12 - HEAD_QUEUE_W;
+        let play_left = queue_left - 8 - HEAD_PLAY_W;
+        if play {
+            Rect::new(play_left, top, HEAD_PLAY_W, BUTTON_H)
+        } else {
+            Rect::new(queue_left, top, HEAD_QUEUE_W, BUTTON_H)
+        }
+    }
+
     /// Where the third button is, wider than the two for a few words; nowhere without
     /// one.
     fn extra_rect(&self) -> Rect {
@@ -1187,6 +1244,8 @@ impl Browser {
             (self.grip_rect(), Spot::Grip),
             (self.button_rect(true), Spot::Play),
             (self.button_rect(false), Spot::Enqueue),
+            (self.head_button_rect(true), Spot::HeadPlay),
+            (self.head_button_rect(false), Spot::HeadEnqueue),
             (self.extra_rect(), Spot::Extra),
             (self.back_rect(), Spot::Back),
         ];
@@ -1272,7 +1331,7 @@ impl Browser {
                     (false, false)
                 };
                 self.list_mut(pane).press_with(rect, x, y, held);
-                if hit.row().is_some() {
+                if hit.row().is_some() && !matches!(hit, Hit::Play(_) | Hit::Enqueue(_)) {
                     self.focus = pane;
                 }
                 if self.list(pane).picked() == before {
@@ -1357,7 +1416,25 @@ impl Browser {
             Some(Spot::Close) => Outcome::Close,
             Some(Spot::Play) => Outcome::Play,
             Some(Spot::Enqueue) => Outcome::Enqueue,
+            Some(Spot::HeadPlay) => {
+                self.head_confirm = Some((true, Instant::now()));
+                Outcome::PlayAll
+            }
+            Some(Spot::HeadEnqueue) => {
+                self.head_confirm = Some((false, Instant::now()));
+                Outcome::EnqueueAll
+            }
             Some(Spot::Extra) => Outcome::Extra,
+            Some(Spot::In(pane, Hit::Play(row))) => {
+                self.list_mut(pane)
+                    .confirm_action(row, true, Instant::now());
+                Outcome::PlayRow(pane, row)
+            }
+            Some(Spot::In(pane, Hit::Enqueue(row))) => {
+                self.list_mut(pane)
+                    .confirm_action(row, false, Instant::now());
+                Outcome::EnqueueRow(pane, row)
+            }
             // not with a key held that picks more rows: that press was a pick
             Some(Spot::In(pane, Hit::Link(row, column))) if self.held_keys == (false, false) => {
                 // what shows there next is not what the mouse was on

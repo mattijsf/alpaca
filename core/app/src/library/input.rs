@@ -204,17 +204,20 @@ impl App {
         let Some(window) = self.library.window.as_mut() else {
             return false;
         };
-        // the mark at a row's end is the row for this button
+        // the mark or inline button at a row's end is the row for this button
         let spot = window.browser.spot(local.0, local.1);
         let on = match spot {
             Some(Spot::In(pane, Hit::Fold(row))) => Some((pane, row)),
-            Some(Spot::In(pane, hit)) => hit.row().map(|row| (pane, row)),
+            Some(Spot::In(pane, hit)) => hit.on_row().map(|row| (pane, row)),
             _ => None,
         };
         let Some((pane, row)) = on else {
             return true;
         };
-        let on_mark = matches!(spot, Some(Spot::In(_, Hit::Fold(_))));
+        let on_mark = matches!(
+            spot,
+            Some(Spot::In(_, Hit::Fold(_) | Hit::Play(_) | Hit::Enqueue(_)))
+        );
         let list = window.browser.list(pane);
         let among = |(first, last): &(usize, usize)| (*first..=*last).contains(&row);
         let picked = pane == Pane::Tracks && list.picked().iter().any(among);

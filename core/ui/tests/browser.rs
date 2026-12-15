@@ -1399,3 +1399,164 @@ fn a_row_that_stands_in_for_another_shows_its_picture_and_colors() {
     assert_eq!(tints.len(), 2);
     assert_eq!(tints[0], tints[1]);
 }
+
+#[test]
+fn inline_actions_and_header_buttons_play_or_enqueue_in_constant_shapes() {
+    use alpaca_ui::browser::{Head, Rows};
+    use alpaca_ui::list::{ACTION_INSET, ACTION_W};
+    let mut browser = browser();
+    browser.set_size(860, 600);
+    browser.list_mut(Pane::Albums).set_pictured(true);
+    browser.choose(Pane::Artists, Some(1));
+    browser.choose(Pane::Albums, Some(2));
+    browser.head = Some(Head {
+        title: "Stripes".into(),
+        detail: "Zebra · 11 tracks".into(),
+        pictured: true,
+    });
+    let mut fonts = UiFonts::new(None, None);
+    let mut draw_count = |browser: &mut Browser| {
+        let artist = |r: usize| vec![format!("Artist {r}"), "2".into(), "11".into()];
+        let album = |r: usize| vec![format!("Album {r}"), "1991".into(), "11".into()];
+        let track = |r: usize| vec![format!("Track {r}"), "3:10".into()];
+        let side = |r: usize| vec![format!("Place {r}")];
+        let rows = Rows {
+            side: &side,
+            artists: &artist,
+            albums: &album,
+            tracks: &track,
+            covers: &|_| None,
+            thumbs: &|_| None,
+            cover: None,
+        };
+        browser.draw(&mut fonts, true, 1.0, &rows)
+    };
+    let baseline = draw_count(&mut browser).len();
+
+    // Artist row inline Play and Enqueue buttons do not change selection or shape count
+    let artists_rect = browser.rect(Pane::Artists);
+    let artist_y = artists_rect.top + HEAD_H + 3 * ROW_H + ROW_H / 2;
+    let artist_end = artists_rect.right() - 12 - ACTION_INSET;
+    let artist_play = (artist_end - ACTION_W - ACTION_W / 2, artist_y);
+    let artist_queue = (artist_end - ACTION_W / 2, artist_y);
+    assert_eq!(
+        browser.spot(artist_play.0, artist_play.1),
+        Some(Spot::In(Pane::Artists, Hit::Play(3)))
+    );
+    assert_eq!(
+        browser.spot(artist_queue.0, artist_queue.1),
+        Some(Spot::In(Pane::Artists, Hit::Enqueue(3)))
+    );
+    browser.hover(artist_play.0, artist_play.1);
+    assert_eq!(draw_count(&mut browser).len(), baseline);
+    assert_eq!(
+        click(&mut browser, artist_play, false).1,
+        Outcome::PlayRow(Pane::Artists, 3)
+    );
+    assert_eq!(
+        click(&mut browser, artist_queue, false).1,
+        Outcome::EnqueueRow(Pane::Artists, 3)
+    );
+    assert_eq!(browser.list(Pane::Artists).chosen(), Some(1));
+
+    // Album row inline Play and Enqueue buttons
+    let albums_rect = browser.rect(Pane::Albums);
+    let album_y = albums_rect.top + HEAD_H + PICTURED_H + PICTURED_H / 2;
+    let album_end = albums_rect.right() - 12 - ACTION_INSET;
+    let album_play = (album_end - ACTION_W - ACTION_W / 2, album_y);
+    let album_queue = (album_end - ACTION_W / 2, album_y);
+    assert_eq!(
+        click(&mut browser, album_play, false).1,
+        Outcome::PlayRow(Pane::Albums, 1)
+    );
+    assert_eq!(
+        click(&mut browser, album_queue, false).1,
+        Outcome::EnqueueRow(Pane::Albums, 1)
+    );
+    assert_eq!(browser.list(Pane::Albums).chosen(), Some(2));
+
+    // Desktop header card Play and + Queue buttons act on the whole card
+    let tracks_rect = browser.rect(Pane::Tracks);
+    let head_y = tracks_rect.top - 10 - 36;
+    let head_play_x = (tracks_rect.left..tracks_rect.right())
+        .find(|&x| browser.spot(x, head_y) == Some(Spot::HeadPlay))
+        .expect("desktop HeadPlay button");
+    let head_queue_x = (tracks_rect.left..tracks_rect.right())
+        .find(|&x| browser.spot(x, head_y) == Some(Spot::HeadEnqueue))
+        .expect("desktop HeadEnqueue button");
+    assert_eq!(
+        click(&mut browser, (head_play_x, head_y), false).1,
+        Outcome::PlayAll
+    );
+    assert_eq!(
+        click(&mut browser, (head_queue_x, head_y), false).1,
+        Outcome::EnqueueAll
+    );
+    // Confirmation feedback stays pending and keeps shape count constant until it expires
+    assert!(browser.next_due_ms(Instant::now()).is_some());
+    assert_eq!(draw_count(&mut browser).len(), baseline);
+    assert!(browser.animate(Instant::now() + Duration::from_secs(1)));
+    assert_eq!(browser.next_due_ms(Instant::now()), None);
+    assert_eq!(draw_count(&mut browser).len(), baseline);
+}
+
+#[test]
+fn inline_tile_actions_and_marked_tiles_keep_constant_shapes() {
+    use alpaca_ui::browser::Rows;
+    use alpaca_ui::list::TILE_ACTION;
+    use alpaca_ui::paint::Shape;
+    let mut browser = browser();
+    browser.set_size(860, 600);
+    browser.set_panes(Narrow::Tiles);
+    browser.list_mut(Pane::Albums).reset(12);
+    let mut fonts = UiFonts::new(None, None);
+    let mut draw_count = |browser: &mut Browser| {
+        let album = |r: usize| vec![format!("Album {r}"), "1991".into()];
+        let none = |_: usize| Vec::new();
+        let rows = Rows {
+            side: &none,
+            artists: &none,
+            albums: &album,
+            tracks: &none,
+            covers: &|_| None,
+            thumbs: &|_| None,
+            cover: None,
+        };
+        browser.draw(&mut fonts, true, 1.0, &rows)
+    };
+    let tiles_base = draw_count(&mut browser).len();
+    let tiles_rect = browser.rect(Pane::Albums);
+    let pic = browser.list(Pane::Albums).tile_picture();
+    let tile_y = tiles_rect.top + HEAD_H + 8 + pic - 6 - TILE_ACTION / 2;
+    let tile_queue_x = tiles_rect.left + 8 + pic - 6 - TILE_ACTION / 2;
+    let tile_play_x = tile_queue_x - 4 - TILE_ACTION;
+    assert_eq!(
+        browser.spot(tile_play_x, tile_y),
+        Some(Spot::In(Pane::Albums, Hit::Play(0)))
+    );
+    assert_eq!(
+        browser.spot(tile_queue_x, tile_y),
+        Some(Spot::In(Pane::Albums, Hit::Enqueue(0)))
+    );
+    browser.hover(tile_play_x, tile_y);
+    browser.list_mut(Pane::Albums).mark(&[2]);
+    let shapes = draw_count(&mut browser);
+    assert_eq!(shapes.len(), tiles_base);
+    let palette = Palette::default();
+    let marked_tile = shapes.into_iter().find_map(|s| match s {
+        Shape::Text {
+            text, bold, color, ..
+        } if text == "Album 2" => Some((bold, color)),
+        _ => None,
+    });
+    assert_eq!(marked_tile, Some((true, palette.accent)));
+
+    // Desktop equalizer bars animate while actively playing and stop when paused
+    assert!(!browser.moving());
+    browser.set_playing_active(true);
+    assert!(browser.moving());
+    assert!(browser.animate(Instant::now() + Duration::from_millis(60)));
+    assert_eq!(draw_count(&mut browser).len(), tiles_base);
+    browser.set_playing_active(false);
+    assert!(!browser.moving());
+}
