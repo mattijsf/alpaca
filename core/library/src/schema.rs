@@ -12,7 +12,7 @@ use crate::{said, Read};
 
 /// The tables' version, kept in the file. A file of a version there is no way on from
 /// is emptied and filled again by the next scan.
-const VERSION: i32 = 6;
+const VERSION: i32 = 7;
 
 /// What makes a file of the version before this one's: its tracks and what was played
 /// stay.
@@ -51,6 +51,26 @@ DROP INDEX track_pos; DROP INDEX track_spot;
 CREATE INDEX track_pos ON track (pos, artist_id, album_id, genre_id, folder, source);
 CREATE INDEX track_spot ON track (spot, artist_id, album_id, genre_id, folder, source);
 REINDEX;
+INSERT INTO said (name, value) VALUES ('unsettled', 1)
+    ON CONFLICT (name) DO UPDATE SET value = 1;
+";
+
+/// What makes a file of version 6 this one's: individual track artists are listed
+/// alongside album artists (e.g. both `Various Artists` and each performer on a
+/// compilation). `track_artist_id` holds a track's own artist row when it differs from
+/// `artist_id`, and `artist_album` maps each artist to every album they appear on.
+const FROM_6: &str = "
+ALTER TABLE track ADD COLUMN track_artist_id INTEGER NOT NULL DEFAULT 0;
+DROP INDEX track_pos; DROP INDEX track_spot;
+CREATE INDEX track_pos ON track (pos, artist_id, track_artist_id, album_id, genre_id, folder, source);
+CREATE INDEX track_spot ON track (spot, artist_id, track_artist_id, album_id, genre_id, folder, source);
+CREATE INDEX track_track_artist ON track (track_artist_id, pos) WHERE track_artist_id > 0;
+CREATE TABLE artist_album (
+    artist INTEGER NOT NULL,
+    album INTEGER NOT NULL,
+    tracks INTEGER NOT NULL,
+    PRIMARY KEY (artist, album)
+) WITHOUT ROWID;
 INSERT INTO said (name, value) VALUES ('unsettled', 1)
     ON CONFLICT (name) DO UPDATE SET value = 1;
 ";
@@ -100,6 +120,7 @@ CREATE TABLE track (
     last_played INTEGER NOT NULL DEFAULT 0,
     album_by TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
     artist_id INTEGER NOT NULL DEFAULT 0,
+    track_artist_id INTEGER NOT NULL DEFAULT 0,
     album_id INTEGER NOT NULL DEFAULT 0,
     genre_id INTEGER NOT NULL DEFAULT 0,
     shown INTEGER NOT NULL DEFAULT 1,
@@ -107,9 +128,10 @@ CREATE TABLE track (
     spot INTEGER,
     UNIQUE (source, folder, name)
 );
-CREATE INDEX track_pos ON track (pos, artist_id, album_id, genre_id, folder, source);
-CREATE INDEX track_spot ON track (spot, artist_id, album_id, genre_id, folder, source);
+CREATE INDEX track_pos ON track (pos, artist_id, track_artist_id, album_id, genre_id, folder, source);
+CREATE INDEX track_spot ON track (spot, artist_id, track_artist_id, album_id, genre_id, folder, source);
 CREATE INDEX track_artist ON track (artist_id, pos);
+CREATE INDEX track_track_artist ON track (track_artist_id, pos) WHERE track_artist_id > 0;
 CREATE INDEX track_album ON track (album_id, pos);
 CREATE INDEX track_genre ON track (genre_id, pos);
 CREATE INDEX track_title ON track (title);
@@ -122,6 +144,12 @@ CREATE TABLE artist (
     albums INTEGER NOT NULL,
     tracks INTEGER NOT NULL
 );
+CREATE TABLE artist_album (
+    artist INTEGER NOT NULL,
+    album INTEGER NOT NULL,
+    tracks INTEGER NOT NULL,
+    PRIMARY KEY (artist, album)
+) WITHOUT ROWID;
 CREATE TABLE album (
     id INTEGER PRIMARY KEY,
     artist INTEGER NOT NULL,
@@ -176,6 +204,7 @@ DROP TABLE IF EXISTS search_source;
 DROP TABLE IF EXISTS track;
 DROP TABLE IF EXISTS folder;
 DROP TABLE IF EXISTS artist;
+DROP TABLE IF EXISTS artist_album;
 DROP TABLE IF EXISTS album;
 DROP TABLE IF EXISTS genre;
 DROP TABLE IF EXISTS source;
@@ -251,9 +280,10 @@ impl Index {
         }
         if version != VERSION {
             let change = match version {
-                3 => format!("{FROM_3} {FROM_4} {LENT} {FROM_5}"),
-                4 => format!("{FROM_4} {LENT} {FROM_5}"),
-                5 => FROM_5.to_string(),
+                3 => format!("{FROM_3} {FROM_4} {LENT} {FROM_5} {FROM_6}"),
+                4 => format!("{FROM_4} {LENT} {FROM_5} {FROM_6}"),
+                5 => format!("{FROM_5} {FROM_6}"),
+                6 => FROM_6.to_string(),
                 _ => format!("{GONE} {TABLES} {LENT}"),
             };
             let fresh =
@@ -267,8 +297,8 @@ impl Index {
              CREATE TEMP TABLE found_place (pos INTEGER PRIMARY KEY);
              CREATE TEMP TABLE found_genre (id INTEGER PRIMARY KEY);
              CREATE TEMP TABLE found_folder (id INTEGER PRIMARY KEY);
-             CREATE TEMP TABLE found_of (artist INTEGER, album INTEGER, genre INTEGER,
-                                         folder INTEGER);
+             CREATE TEMP TABLE found_of (artist INTEGER, track_artist INTEGER, album INTEGER,
+                                         genre INTEGER, folder INTEGER);
              CREATE TEMP TABLE ranked (kind INTEGER, row INTEGER, id INTEGER,
                                        PRIMARY KEY (kind, row)) WITHOUT ROWID;
              CREATE INDEX temp.ranked_id ON ranked (kind, id);
@@ -579,6 +609,13 @@ mod tests {
                      INSERT INTO track (source, name, title, plays) VALUES (1, 't1', 'Kept', 7);
                      ALTER TABLE source DROP COLUMN stamp;
                      ALTER TABLE source DROP COLUMN lent_stamp;
+                     DROP INDEX track_pos;
+                     DROP INDEX track_spot;
+                     DROP INDEX track_track_artist;
+                     ALTER TABLE track DROP COLUMN track_artist_id;
+                     CREATE INDEX track_pos ON track (pos, artist_id, album_id, genre_id, folder, source);
+                     CREATE INDEX track_spot ON track (spot, artist_id, album_id, genre_id, folder, source);
+                     DROP TABLE artist_album;
                      DROP TABLE lent;
                      PRAGMA user_version = 3;",
                 )
@@ -598,7 +635,17 @@ mod tests {
         // version 4 as a build of that version leaves a newer file it emptied: the list
         // of artists is still there, with rows of sources that are no more
         index
-            .run("ALTER TABLE source DROP COLUMN lent_stamp; PRAGMA user_version = 4;")
+            .run(
+                "ALTER TABLE source DROP COLUMN lent_stamp;
+                 DROP INDEX track_pos;
+                 DROP INDEX track_spot;
+                 DROP INDEX track_track_artist;
+                 ALTER TABLE track DROP COLUMN track_artist_id;
+                 CREATE INDEX track_pos ON track (pos, artist_id, album_id, genre_id, folder, source);
+                 CREATE INDEX track_spot ON track (spot, artist_id, album_id, genre_id, folder, source);
+                 DROP TABLE artist_album;
+                 PRAGMA user_version = 4;",
+            )
             .unwrap();
         drop(index);
         let index = Index::open(&file).unwrap();
@@ -627,6 +674,13 @@ mod tests {
                     (1, 't3', 'Three', 'Zebra', 'Stripes', 0);
                  INSERT INTO artist (id, name, albums, tracks) VALUES
                     (1, 'BJÖRK', 1, 1), (2, 'Björk', 1, 1), (3, 'Zebra', 1, 1);
+                 DROP INDEX track_pos;
+                 DROP INDEX track_spot;
+                 DROP INDEX track_track_artist;
+                 ALTER TABLE track DROP COLUMN track_artist_id;
+                 CREATE INDEX track_pos ON track (pos, artist_id, album_id, genre_id, folder, source);
+                 CREATE INDEX track_spot ON track (spot, artist_id, album_id, genre_id, folder, source);
+                 DROP TABLE artist_album;
                  PRAGMA user_version = 5;",
             )
             .unwrap();

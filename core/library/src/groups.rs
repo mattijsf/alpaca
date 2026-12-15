@@ -165,30 +165,31 @@ impl Index {
             own,
             whole: named.is_empty(),
         };
-        let mut list = match self.part(source)?.source {
-            None => {
-                let by = if artist.is_some() {
-                    "b.artist = ? AND"
-                } else {
-                    ""
-                };
-                let from = format!(
-                    "FROM album b JOIN artist a ON a.id = b.artist WHERE {by} {like} {found}"
-                );
+        let mut list = match (self.part(source)?.source, artist) {
+            (None, None) => {
+                let from =
+                    format!("FROM album b JOIN artist a ON a.id = b.artist WHERE {like} {found}");
                 list("b.tracks", from, vec![], "b.id")
             }
-            Some(source) => {
-                let by = if artist.is_some() {
-                    "i.artist = ? AND"
-                } else {
-                    ""
-                };
+            (None, Some(artist_id)) => {
+                let from = format!(
+                    "FROM artist_album aa JOIN album b ON b.id = aa.album
+                     JOIN artist a ON a.id = b.artist
+                     WHERE aa.artist = ? AND {like} {found}"
+                );
+                list(
+                    "aa.tracks",
+                    from,
+                    vec![Value::Integer(artist_id)],
+                    "aa.album",
+                )
+            }
+            (Some(source), None) => {
                 let from = format!(
                     "FROM source_album i JOIN album b ON b.id = i.album
                      JOIN artist a ON a.id = b.artist
-                     WHERE i.source = ? AND {by} {like} {found}"
+                     WHERE i.source = ? AND i.artist = b.artist AND {like} {found}"
                 );
-                // albums are numbered artist after artist, as a source's list has them
                 list(
                     "i.tracks",
                     from,
@@ -196,8 +197,20 @@ impl Index {
                     "i.artist, i.album",
                 )
             }
+            (Some(source), Some(artist_id)) => {
+                let from = format!(
+                    "FROM source_album i JOIN album b ON b.id = i.album
+                     JOIN artist a ON a.id = b.artist
+                     WHERE i.source = ? AND i.artist = ? AND {like} {found}"
+                );
+                list(
+                    "i.tracks",
+                    from,
+                    vec![Value::Integer(source), Value::Integer(artist_id)],
+                    "i.artist, i.album",
+                )
+            }
         };
-        list.values.extend(artist.map(Value::Integer));
         list.values.push(Value::Text(having(named)));
         Ok(list)
     }

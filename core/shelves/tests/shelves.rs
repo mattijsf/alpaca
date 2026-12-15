@@ -157,8 +157,12 @@ fn what_is_picked_narrows_by_what_the_place_lists_first() {
     assert_eq!(Place::Playlists.narrowed(None, Some(4)), Scope::Artist(4));
     assert_eq!(Place::Folders.narrowed(None, Some(4)), Scope::Folder(4));
     assert_eq!(Place::Genres.narrowed(None, Some(4)), Scope::Genre(4));
-    // an album picked is what the tracks are of, wherever
-    for place in [Place::Audio, Place::Folders, Place::Genres, Place::Albums] {
+    // an album picked alongside an artist narrows to that artist's tracks on the album
+    for place in [Place::Audio, Place::Source(2)] {
+        assert_eq!(place.narrowed(Some(7), Some(4)), Scope::ArtistAlbum(4, 7));
+        assert_eq!(place.narrowed(Some(7), None), Scope::Album(7));
+    }
+    for place in [Place::Folders, Place::Genres, Place::Albums] {
         assert_eq!(place.narrowed(Some(7), Some(4)), Scope::Album(7));
     }
     assert_eq!(Place::Albums.narrowed(None, None), Scope::All);

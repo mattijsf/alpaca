@@ -20,10 +20,12 @@ pub const FILES: i64 = 0;
 pub enum Scope {
     /// Every track.
     All,
-    /// The tracks on the albums by an artist, by the artist's id.
+    /// The tracks on the albums by an artist or performed by them, by the artist's id.
     Artist(i64),
     /// The tracks of an album, by its id.
     Album(i64),
+    /// The tracks of an album that belong to an artist (as album artist or track artist).
+    ArtistAlbum(i64, i64),
     /// The tracks of a genre, by its id.
     Genre(i64),
     /// The tracks in a folder, by the folder's id.
@@ -260,20 +262,36 @@ impl Part {
 /// scope, and the search as the places it finds.
 pub(crate) fn conditions(view: &View, part: Part) -> (Vec<String>, Vec<Value>) {
     let (mut conditions, mut values) = (Vec::new(), Vec::new());
-    let scope = match view.scope {
-        Scope::All => None,
-        Scope::Artist(id) => Some(("t.artist_id = ?", Some(id))),
-        Scope::Album(id) => Some(("t.album_id = ?", Some(id))),
-        Scope::Genre(id) => Some(("t.genre_id = ?", Some(id))),
-        Scope::Folder(id) => Some(("t.folder = ?", Some(id))),
+    match view.scope {
+        Scope::All => {}
+        Scope::Artist(id) => {
+            conditions.push("(t.artist_id = ? OR t.track_artist_id = ?)".to_string());
+            values.push(Value::Integer(id));
+            values.push(Value::Integer(id));
+        }
+        Scope::Album(id) => {
+            conditions.push("t.album_id = ?".to_string());
+            values.push(Value::Integer(id));
+        }
+        Scope::ArtistAlbum(artist, album) => {
+            conditions
+                .push("t.album_id = ? AND (t.artist_id = ? OR t.track_artist_id = ?)".to_string());
+            values.push(Value::Integer(album));
+            values.push(Value::Integer(artist));
+            values.push(Value::Integer(artist));
+        }
+        Scope::Genre(id) => {
+            conditions.push("t.genre_id = ?".to_string());
+            values.push(Value::Integer(id));
+        }
+        Scope::Folder(id) => {
+            conditions.push("t.folder = ?".to_string());
+            values.push(Value::Integer(id));
+        }
         // every track is looked at for these: the index of the plays would be the
         // longer way round
-        Scope::Played => Some(("+t.plays > 0", None)),
-        Scope::Unplayed => Some(("+t.plays = 0", None)),
-    };
-    if let Some((condition, id)) = scope {
-        conditions.push(condition.to_string());
-        values.extend(id.map(Value::Integer));
+        Scope::Played => conditions.push("+t.plays > 0".to_string()),
+        Scope::Unplayed => conditions.push("+t.plays = 0".to_string()),
     }
     if let Some(source) = part.source {
         // not a way to find the tracks by: the scope's index is the shorter one
@@ -512,10 +530,12 @@ impl Index {
         // each track found is looked at once: what it is of, then each list from that
         self.run(&format!(
             "INSERT INTO found_of
-                 SELECT t.artist_id, t.album_id, t.genre_id,
+                 SELECT t.artist_id, t.track_artist_id, t.album_id, t.genre_id,
                         CASE WHEN t.folder > 0 THEN t.folder END
                  FROM found_place f CROSS JOIN track t ON {place} = f.pos;
              INSERT OR IGNORE INTO found_artist SELECT artist FROM found_of;
+             INSERT OR IGNORE INTO found_artist SELECT track_artist FROM found_of
+                 WHERE track_artist > 0;
              INSERT OR IGNORE INTO found_album SELECT album FROM found_of;
              INSERT OR IGNORE INTO found_genre SELECT genre FROM found_of;
              INSERT OR IGNORE INTO found_folder SELECT folder FROM found_of
