@@ -176,8 +176,13 @@ impl App {
                 dialog
             }
             Asked::MilkdropPresets => {
+                let title = if self.vis_engine() == crate::VisEngine::Avs {
+                    "AVS presets"
+                } else {
+                    "Milkdrop presets"
+                };
                 let hint = "Type to find, Return loads preset, Ctrl+F toggles favorite";
-                Dialog::new("Milkdrop presets", hint, "Load", true, palette)
+                Dialog::new(title, hint, "Load", true, palette)
             }
             Asked::Bookmarks => {
                 let hint = "Return plays one; Delete, with nothing typed, takes it out";

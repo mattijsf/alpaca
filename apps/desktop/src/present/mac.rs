@@ -32,7 +32,9 @@ use objc2_io_surface::{
     kIOSurfaceBytesPerElement, kIOSurfaceColorSpace, kIOSurfaceHeight, kIOSurfacePixelFormat,
     kIOSurfaceWidth, IOSurfaceLockOptions, IOSurfaceRef,
 };
-use objc2_quartz_core::{kCAFilterNearest, kCAGravityResize, CALayer, CATransaction};
+use objc2_quartz_core::{
+    kCAFilterLinear, kCAFilterNearest, kCAGravityResize, CALayer, CATransaction,
+};
 use winit::dpi::{LogicalPosition, LogicalSize, Position, Size};
 use winit::event_loop::ActiveEventLoop;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -148,6 +150,72 @@ impl Surface {
             points: (0, 0),
             shadow: false,
         }
+    }
+
+    /// Creates an opaque `CALayer` surface inside `window` for CPU-rendered visualizers (AVS)
+    /// without altering the window's movability, opacity, or shadow.
+    pub(crate) fn new_vis(window: &Rc<Window>) -> Surface {
+        let layer = CALayer::new();
+        layer.setOpaque(true);
+        unsafe {
+            layer.setContentsGravity(kCAGravityResize);
+            layer.setMagnificationFilter(kCAFilterLinear);
+            layer.setMinificationFilter(kCAFilterLinear);
+        }
+        let view = view(handle(window));
+        let ns_window = view.as_ref().and_then(|view| view.window());
+        if let Some(view) = &view {
+            view.setWantsLayer(true);
+            if let Some(backing) = view.layer() {
+                backing.addSublayer(&layer);
+            }
+        }
+        Surface {
+            window: window.clone(),
+            ns_window,
+            layer,
+            surfaces: Vec::new(),
+            behind: [None, None],
+            shown: 0,
+            size: (0, 0),
+            points: (0, 0),
+            shadow: false,
+        }
+    }
+
+    /// Presents `pixels` (`w` by `h`, `0xAARRGGBB`) into the window's current bounds without
+    /// moving or resizing the OS window.
+    pub(crate) fn present_vis(&mut self, pixels: &[u32], w: i32, h: i32) {
+        if w <= 0 || h <= 0 || pixels.len() < (w * h) as usize {
+            return;
+        }
+        let whole = Part { x: 0, y: 0, w, h };
+        if self.size != (w, h) || self.surfaces.len() < 2 {
+            self.size = (w, h);
+            self.surfaces = (0..2).filter_map(|_| surface(w, h)).collect();
+            self.behind = [None, None];
+            self.shown = 0;
+        }
+        if self.surfaces.len() < 2 {
+            return;
+        }
+        let next = 1 - self.shown;
+        let surface = &self.surfaces[next];
+        copy(surface, pixels, w, whole);
+        let density = density(self.window.scale_factor());
+        let inner = self.window.inner_size();
+        let pt_w = f64::from(inner.width) / density;
+        let pt_h = f64::from(inner.height) / density;
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        self.layer
+            .setFrame(CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(pt_w, pt_h)));
+        unsafe {
+            let contents: &AnyObject = &*std::ptr::from_ref::<IOSurfaceRef>(surface).cast();
+            self.layer.setContents(Some(contents));
+        }
+        CATransaction::commit();
+        self.shown = next;
     }
 
     /// Says whether the window has the system's shadow under it, around what it shows. Said

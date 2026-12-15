@@ -554,13 +554,15 @@ impl Shell {
             } if in_window && event.state == ElementState::Pressed => {
                 if let Some(back) = keys::cycles(&event, self.held) {
                     self.cycle(back);
-                } else if let (Some(key), Some(app)) =
-                    (keys::name(&event, self.held), self.app.as_mut())
-                {
-                    // its own keys change the preset; the rest are the player's, as in
-                    // the main window
-                    let main = app.main_window().unwrap_or(0);
-                    app.guarded(false, |app| app.vis_key(&key) || app.key_in(main, &key));
+                } else if let Some(key) = keys::name(&event, self.held) {
+                    if key == "escape" {
+                        self.show_milkdrop(event_loop, false);
+                    } else if let Some(app) = self.app.as_mut() {
+                        // its own keys change the preset; the rest are the player's, as in
+                        // the main window
+                        let main = app.main_window().unwrap_or(0);
+                        app.guarded(false, |app| app.vis_key(&key) || app.key_in(main, &key));
+                    }
                 }
                 self.pump(event_loop, true);
             }

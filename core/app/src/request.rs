@@ -42,6 +42,10 @@ pub mod command {
     pub const VISUALIZER: i32 = 23;
     /// Open the Milkdrop window, or close it.
     pub const MILKDROP_WINDOW: i32 = 29;
+    /// Select `MilkDrop` as the active visualization plug-in.
+    pub const VIS_PLUGIN_MILKDROP: i32 = 94;
+    /// Select Advanced Visualization Studio (AVS) as the active visualization plug-in.
+    pub const VIS_PLUGIN_AVS: i32 = 95;
     /// Pick the preset after a stay at random, or the next by name.
     pub const RANDOM_PRESETS: i32 = 63;
     /// Let the listener pick the folder of Milkdrop presets.

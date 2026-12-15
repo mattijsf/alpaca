@@ -71,6 +71,9 @@ C	81	0	0	Jump to file...	j
 >	Visualization
 C	23	0	0	Start/Stop plug-in	ctrl+shift+k
 S
+C	94	1	0	MilkDrop	
+C	95	0	0	Advanced Visualization Studio (AVS)	
+S
 C	60	1	0	Spectrum Analyzer	
 C	61	0	0	Oscilloscope	
 C	62	0	0	Off	

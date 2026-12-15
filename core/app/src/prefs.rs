@@ -187,12 +187,13 @@ impl App {
         }
     }
 
-    /// The folder of Milkdrop presets the listener picked.
+    /// The folder of presets the listener picked for the active visualization plug-in.
     fn presets_folder(&self) -> Option<PathBuf> {
-        self.options
-            .presets
-            .clone()
-            .or_else(|| self.settings.get("presets").map(PathBuf::from))
+        self.options.presets.clone().or_else(|| {
+            self.settings
+                .get(self.custom_presets_key())
+                .map(PathBuf::from)
+        })
     }
 
     // the window
@@ -414,17 +415,30 @@ impl App {
         let removable_pack = source
             .strip_prefix("pack:")
             .is_some_and(|name| packs.iter().any(|p| p.name == name && !p.built_in));
+        let is_avs = self.vis_engine() == crate::VisEngine::Avs;
         let mut rows = vec![
-            heading(self.tr(Key::PrefsSectionMilkdropWindow)),
+            heading("Visualization Plug-in"),
             choice(
                 "vis.engine",
-                "Engine",
+                "Active plug-in",
                 self.vis_engine().as_str(),
-                &[("MilkDrop", "milkdrop"), ("AVS", "avs")],
+                &[
+                    ("MilkDrop", "milkdrop"),
+                    ("Advanced Visualization Studio (AVS)", "avs"),
+                ],
             ),
+            heading(if is_avs {
+                "Advanced Visualization Studio (AVS)"
+            } else {
+                self.tr(Key::PrefsSectionMilkdropWindow)
+            }),
             toggle(
                 "milk.open",
-                self.tr(Key::PrefsMilkShowWindow),
+                if is_avs {
+                    "Show AVS window"
+                } else {
+                    self.tr(Key::PrefsMilkShowWindow)
+                },
                 self.milkdrop_shown(),
             ),
             choice(
@@ -433,8 +447,22 @@ impl App {
                 &source,
                 &source_refs,
             ),
-            action("milk.browse", self.tr(Key::PrefsMilkBrowsePresets)),
-            action("milk.import", self.tr(Key::PrefsMilkImportPack)),
+            action(
+                "milk.browse",
+                if is_avs {
+                    "Browse AVS presets..."
+                } else {
+                    self.tr(Key::PrefsMilkBrowsePresets)
+                },
+            ),
+            action(
+                "milk.import",
+                if is_avs {
+                    "Import AVS pack or preset..."
+                } else {
+                    self.tr(Key::PrefsMilkImportPack)
+                },
+            ),
             fav_row,
         ];
         if removable_pack {
@@ -443,7 +471,13 @@ impl App {
                 self.tr(Key::PrefsMilkRemovePack),
             ));
         }
-        rows.extend([
+        rows.extend(self.vis_playback_rows(is_avs));
+        rows
+    }
+
+    /// Folder, cycling, frame rate, and (for `MilkDrop`) warp mesh rows.
+    fn vis_playback_rows(&self, is_avs: bool) -> Vec<Row> {
+        let mut rows = vec![
             text(
                 self.tr(Key::PrefsMilkPresetsFolder),
                 &folder(self.presets_folder())
@@ -468,7 +502,9 @@ impl App {
                 &self.vis_fps().to_string(),
                 &[("30", "30"), ("60", "60")],
             ),
-            choice(
+        ];
+        if !is_avs {
+            rows.push(choice(
                 "milk.mesh",
                 self.tr(Key::PrefsMilkWarpDetail),
                 if self.vis_mesh() == (24, 16) {
@@ -480,8 +516,8 @@ impl App {
                     (self.tr(Key::PrefsMilkFine), "fine"),
                     (self.tr(Key::PrefsMilkCoarse), "coarse"),
                 ],
-            ),
-        ]);
+            ));
+        }
         rows
     }
 

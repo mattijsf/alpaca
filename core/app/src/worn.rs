@@ -398,6 +398,7 @@ impl App {
             };
             self.request(Request::VisArea);
         }
+        skin.set_vis_title(self.vis_engine().window_title());
         self.skin = Some(Box::new(skin));
         self.worn = Some(file.to_path_buf());
         // the new skin's list starts at its top, and is brought to the current song again
