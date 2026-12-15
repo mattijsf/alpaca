@@ -61,19 +61,33 @@ pub(crate) fn spawn_discovery(shared: Arc<DiscoveryShared>) {
     let listen_shared = Arc::clone(&shared);
     let _ = thread::Builder::new()
         .name("alpaca-connect-disc-rx".into())
-        .stack_size(256 * 1024)
         .spawn(move || run_listener(&listen_shared));
 
     let _ = thread::Builder::new()
         .name("alpaca-connect-disc-tx".into())
-        .stack_size(256 * 1024)
         .spawn(move || run_announcer(&shared));
+}
+
+fn detect_lan_ipv4() -> Option<Ipv4Addr> {
+    let sock = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    // Connecting a UDP socket sends no packets; it asks the OS routing table which local
+    // interface carries LAN/internet traffic (avoiding VPN/loopback/awdl0).
+    if sock.connect(("1.1.1.1", 80)).is_err() {
+        let _ = sock.connect(("192.168.0.1", 80));
+    }
+    match sock.local_addr().ok()? {
+        SocketAddr::V4(v4) if !v4.ip().is_loopback() && !v4.ip().is_unspecified() => Some(*v4.ip()),
+        _ => None,
+    }
 }
 
 fn run_listener(shared: &DiscoveryShared) {
     let Ok(sock) = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, shared.port)) else {
         return;
     };
+    if let Some(lan) = detect_lan_ipv4() {
+        let _ = sock.join_multicast_v4(&DISCOVERY_MULTICAST_V4, &lan);
+    }
     let _ = sock.join_multicast_v4(&DISCOVERY_MULTICAST_V4, &Ipv4Addr::UNSPECIFIED);
     let _ = sock.set_read_timeout(Some(Duration::from_millis(250)));
 
@@ -117,11 +131,15 @@ fn handle_packet(bytes: &[u8], src: SocketAddr, shared: &DiscoveryShared) {
 }
 
 fn run_announcer(shared: &DiscoveryShared) {
-    let Ok(sock) = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)) else {
+    let bind_ip = detect_lan_ipv4().unwrap_or(Ipv4Addr::UNSPECIFIED);
+    let Ok(sock) = UdpSocket::bind(SocketAddrV4::new(bind_ip, 0))
+        .or_else(|_| UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)))
+    else {
         return;
     };
     let _ = sock.set_broadcast(true);
     let _ = sock.set_multicast_loop_v4(true);
+    let _ = sock.set_multicast_ttl_v4(4);
     let multicast_dest = SocketAddrV4::new(DISCOVERY_MULTICAST_V4, shared.port);
     let broadcast_dest = SocketAddrV4::new(Ipv4Addr::BROADCAST, shared.port);
 

@@ -2,6 +2,8 @@
 
 package nl.mattix.alpaca.ui.menu
 
+import android.content.Context
+import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
@@ -48,8 +50,21 @@ fun AndroidConnectHost(vm: WinampViewModel) {
             }.getOrNull()
         }
 
-    DisposableEffect(bridge) {
-        onDispose { bridge?.close() }
+    DisposableEffect(bridge, context) {
+        val multicastLock =
+            runCatching {
+                val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                wifi?.createMulticastLock("alpaca-connect")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }.getOrNull()
+        onDispose {
+            runCatching {
+                if (multicastLock?.isHeld == true) multicastLock.release()
+            }
+            bridge?.close()
+        }
     }
 
     LaunchedEffect(bridge) {
