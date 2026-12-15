@@ -26,7 +26,7 @@ alpaca-app: alpaca-avs alpaca-dev-synth alpaca-i18n alpaca-library alpaca-shelve
 alpaca-desktop: alpaca-app alpaca-avs alpaca-player alpaca-milkdrop-shader
 alpaca-android: alpaca-browse alpaca-dev-synth alpaca-library alpaca-shelves alpaca-ui
 alpaca-mobile: alpaca-avs alpaca-dev-synth alpaca-i18n alpaca-library alpaca-player alpaca-shelves alpaca-skin alpaca-tags
-alpaca-mobile-ffi: alpaca-avs alpaca-mobile alpaca-milkdrop-shader
+alpaca-mobile-ffi: alpaca-mobile alpaca-milkdrop-shader
 alpaca-uniffi-bindgen:
 # for tests only: every crate may name it under its dev-dependencies
 alpaca-scratch:
