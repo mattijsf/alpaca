@@ -28,7 +28,15 @@ internal object BundledPlugins {
      * version of Karaoke the tests use lives in the test resources.
      */
     internal val FILES =
-        listOf("preamp.lua", "tone.lua", "virtualbass.lua", "width.lua", "leveler.lua", "crossfeed.lua")
+        listOf(
+            "preamp.lua",
+            "tone.lua",
+            "eq_24.lua",
+            "virtualbass.lua",
+            "width.lua",
+            "leveler.lua",
+            "crossfeed.lua",
+        )
 
     /**
      * Loads the bundled plug-ins and [installed], the Lua sources the listener
@@ -91,6 +99,7 @@ internal object BundledPlugins {
                         displayScale = it.displayScale,
                         displayDecimals = it.displayDecimals,
                         displayZero = it.displayZero,
+                        taper = if (it.logTaper) ParamSpec.Taper.LOG else ParamSpec.Taper.LINEAR,
                     )
                 },
             ui = plugin.ui,

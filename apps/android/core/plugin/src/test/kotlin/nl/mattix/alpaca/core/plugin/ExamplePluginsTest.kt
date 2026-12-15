@@ -48,9 +48,11 @@ class ExamplePluginsTest {
         val borrowed =
             bundled.luaFiles().mapNotNull { file ->
                 val loaded = load(file) as? PluginLoader.Result.Loaded ?: return@mapNotNull null
-                "${file.name}: ${loaded.plugin.id}".takeUnless { loaded.plugin.id.startsWith("$OURS.") }
+                "${file.name}: ${loaded.plugin.id}".takeUnless {
+                    BUNDLED_NAMESPACES.any { prefix -> loaded.plugin.id.startsWith(prefix) }
+                }
             }
-        assertTrue("every bundled plug-in id starts with $OURS: $borrowed", borrowed.isEmpty())
+        assertTrue("every bundled plug-in id starts with $BUNDLED_NAMESPACES: $borrowed", borrowed.isEmpty())
     }
 
     @Test
@@ -109,6 +111,7 @@ class ExamplePluginsTest {
     private companion object {
         /** The id namespace of bundled plug-ins and examples, under the app's old name: a saved rack refers to the ids. */
         const val OURS = "nl.mattix.andamp"
+        val BUNDLED_NAMESPACES = listOf("$OURS.", "nl.mattix.rackkit.")
 
         const val RATE = 44_100
         const val CHANNELS = 2

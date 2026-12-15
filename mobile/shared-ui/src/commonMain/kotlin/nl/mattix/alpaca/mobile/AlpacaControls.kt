@@ -59,6 +59,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.ln
+import kotlin.math.pow
 
 /**
  * Custom-rendered rounded card (`14dp` radius, `1dp` hairline border) replacing stock Material3
@@ -168,6 +170,7 @@ fun AlpacaSlider(
     onValueChange: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     enabled: Boolean = true,
+    logarithmic: Boolean = false,
     onValueChangeFinished: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -179,8 +182,15 @@ fun AlpacaSlider(
         label = "sliderThumb",
     )
 
+    val useLog = logarithmic && valueRange.start > 0f && valueRange.endInclusive > valueRange.start
     val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
-    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val fraction =
+        if (useLog) {
+            val clamped = value.coerceIn(valueRange.start, valueRange.endInclusive)
+            (ln(clamped / valueRange.start) / ln(valueRange.endInclusive / valueRange.start)).coerceIn(0f, 1f)
+        } else {
+            ((value - valueRange.start) / span).coerceIn(0f, 1f)
+        }
     val trackInactive = palette.controlLit
     val trackActive = if (enabled) palette.accent else palette.dim.copy(alpha = 0.45f)
     val thumbFill = if (enabled) Color.White else palette.dim
@@ -201,7 +211,7 @@ fun AlpacaSlider(
                         onValueChangeFinished?.invoke()
                         true
                     }
-                }.pointerInput(enabled, valueRange) {
+                }.pointerInput(enabled, valueRange, useLog) {
                     if (!enabled) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -211,7 +221,11 @@ fun AlpacaSlider(
 
                         fun valueFor(x: Float): Float {
                             val f = ((x - pad) / usable).coerceIn(0f, 1f)
-                            return valueRange.start + f * span
+                            return if (useLog) {
+                                valueRange.start * (valueRange.endInclusive / valueRange.start).pow(f)
+                            } else {
+                                valueRange.start + f * span
+                            }
                         }
                         onValueChange(valueFor(down.position.x))
                         while (true) {

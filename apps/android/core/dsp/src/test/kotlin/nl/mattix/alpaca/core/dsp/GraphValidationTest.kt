@@ -238,7 +238,7 @@ class GraphValidationTest {
 
     @Test
     fun `more nodes than the budget is refused`() {
-        val many = List(600) { input() }
+        val many = List(Budgets.DEFAULT.maxNodes + 1) { input() }
 
         assertTrue("nodeBudget" in codes(many))
     }

@@ -606,7 +606,13 @@ impl ApplicationHandler<Wake> for Shell {
                 }
                 self.pump(event_loop, true);
             }
-            WindowEvent::ModifiersChanged(modifiers) => self.held = modifiers.state(),
+            WindowEvent::ModifiersChanged(modifiers) => {
+                self.held = modifiers.state();
+                let (add, range) = (self.held.control_key(), self.held.shift_key());
+                if let Some(app) = self.app.as_mut() {
+                    app.guarded((), |app| app.set_modifiers(add, range));
+                }
+            }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 self.sync_scale(event_loop, scale_factor);
                 self.pump(event_loop, true);
@@ -638,12 +644,12 @@ impl ApplicationHandler<Wake> for Shell {
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let at = self.layout_mouse();
-                let (delta, precise) = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => (y, false),
-                    MouseScrollDelta::PixelDelta(p) => (p.y as f32, true),
+                let (dx, dy, precise) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => (x, y, false),
+                    MouseScrollDelta::PixelDelta(p) => (p.x as f32, p.y as f32, true),
                 };
                 if let Some(app) = self.app.as_mut() {
-                    app.guarded((), |app| app.wheel(at, delta, precise));
+                    app.guarded((), |app| app.wheel_xy(at, dx, dy, precise));
                 }
                 self.pump(event_loop, true);
                 // other rows are under the mouse now

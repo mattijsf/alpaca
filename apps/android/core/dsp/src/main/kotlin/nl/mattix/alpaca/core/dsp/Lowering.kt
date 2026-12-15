@@ -279,6 +279,8 @@ internal class Lowering(
     ) {
         val base = state(node, Primitive.BIQUAD.stateWords)
         val slow = listOf("freq", "q", "gainDb").all { steady(at.edges[it]) }
+        val kind = BiquadKind.valueOf(Args.text(at, "kind").uppercase()).ordinal
+        val matched = if (Args.optionalText(at, "design", "rbj") == "matched") 1 else 0
         pending +=
             Pending(
                 Op.BIQUAD_COEFFICIENTS,
@@ -286,7 +288,7 @@ internal class Lowering(
                 slot(at, "q"),
                 optionalSlot(at, "gainDb", 0f),
                 base,
-                BiquadKind.valueOf(Args.text(at, "kind").uppercase()).ordinal,
+                kind or (matched shl 8),
                 slow,
             )
         result(node, Op.BIQUAD, slot(at, "input"), state = base)

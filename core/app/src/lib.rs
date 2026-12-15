@@ -150,6 +150,8 @@ pub struct App {
     effects_loaded: bool,
     /// The ids of the plug-ins the listener added, which can be removed again.
     own: BTreeSet<String>,
+    /// User collapse/expand overrides for effect UI groups, keyed by `(plugin_id, group_key)`.
+    collapsed_groups: std::collections::BTreeMap<(String, String), bool>,
     started: bool,
     /// What the system asked to open before the app was up.
     waiting: Vec<String>,
@@ -295,6 +297,7 @@ impl App {
             menu_handler: None,
             effects_loaded: false,
             own: BTreeSet::new(),
+            collapsed_groups: std::collections::BTreeMap::new(),
             started: false,
             waiting: Vec::new(),
             playlist_due: 0,

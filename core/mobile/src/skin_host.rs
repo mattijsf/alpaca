@@ -20,7 +20,7 @@ use alpaca_player::{Entry, Player, Status as PlayerStatus, EQ_PRESETS, REQUEST_O
 use alpaca_skin::fonts::Fonts;
 use alpaca_skin::Skin;
 use alpaca_sources::MusicSource;
-use rackkit::lua::{Kind as ParamKind, Widget as UiWidget};
+use rackkit::lua::{Kind as ParamKind, Taper as ParamTaper, Widget as UiWidget};
 use serde::{Deserialize, Serialize};
 use walkit::classic::vis::VisMode;
 use walkit::files::MemoryFiles;
@@ -81,6 +81,7 @@ const BUNDLED_FONTS: &[(&str, &[u8])] = &[
 const BUNDLED_EFFECTS: &[&str] = &[
     include_str!("../../resources/plugins/preamp.lua"),
     include_str!("../../resources/plugins/tone.lua"),
+    include_str!("../../resources/plugins/eq_24.lua"),
     include_str!("../../resources/plugins/virtualbass.lua"),
     include_str!("../../resources/plugins/width.lua"),
     include_str!("../../resources/plugins/crossfeed.lua"),
@@ -214,6 +215,12 @@ pub struct RackParamVm {
     pub value: f32,
     /// Formatted value readout (e.g. `"+3.0 dB"`, `"45%"`).
     pub readout: String,
+    /// LV2 unit symbol (e.g. `"db"`, `"hz"`, `"pc"`, or `""`).
+    #[serde(default)]
+    pub unit: String,
+    /// Slider travel taper (`"linear"` or `"log"`).
+    #[serde(default)]
+    pub taper: String,
     /// Optional tooltip / help text.
     pub help: String,
     /// Named options when `kind == "choice"`.
@@ -253,12 +260,28 @@ pub enum RackUiNodeVm {
         /// Optional help override.
         help: Option<String>,
     },
+    /// One vertical fader widget bound to numeric `param` (e.g. graphic EQ band).
+    Fader {
+        /// Parameter index.
+        param: usize,
+        /// Optional label override.
+        label: Option<String>,
+        /// Optional help override.
+        help: Option<String>,
+    },
     /// Informational text line.
     Label {
         /// Text content.
         text: String,
     },
-    /// Grouped sub-card with optional gating toggle parameter.
+    /// Horizontal row of controls, faders, or groups.
+    Row {
+        /// Child widgets laid out left-to-right.
+        items: Vec<RackUiNodeVm>,
+        /// Optional help text for the row.
+        help: Option<String>,
+    },
+    /// Grouped sub-card with optional gating toggle parameter and initial collapse state.
     Group {
         /// Optional group title.
         name: Option<String>,
@@ -268,6 +291,9 @@ pub enum RackUiNodeVm {
         enabled_by: Option<usize>,
         /// Optional help text for the group.
         help: Option<String>,
+        /// Whether the group starts collapsed.
+        #[serde(default)]
+        collapsed: bool,
     },
 }
 
@@ -1198,42 +1224,41 @@ fn save_remembered(data_dir: &Path, map: &RememberedMap) {
     }
 }
 
-fn convert_ui_nodes(widgets: &[UiWidget], out: &mut Vec<RackUiNodeVm>) {
-    for w in widgets {
-        match w {
-            UiWidget::Control { param, label, help } | UiWidget::Fader { param, label, help } => {
-                out.push(RackUiNodeVm::Control {
-                    param: *param,
-                    label: label.clone(),
-                    help: help.clone(),
-                });
-            }
-            UiWidget::Label(text) => out.push(RackUiNodeVm::Label { text: text.clone() }),
-            UiWidget::Row { items, .. } => convert_ui_nodes(items, out),
-            UiWidget::Group {
-                name,
-                items,
-                enabled_by,
-                help,
-                ..
-            } => {
-                let mut children = Vec::new();
-                convert_ui_nodes(items, &mut children);
-                out.push(RackUiNodeVm::Group {
-                    name: name.clone(),
-                    items: children,
-                    enabled_by: *enabled_by,
-                    help: help.clone(),
-                });
-            }
-        }
+fn convert_ui_node(w: &UiWidget) -> RackUiNodeVm {
+    match w {
+        UiWidget::Control { param, label, help } => RackUiNodeVm::Control {
+            param: *param,
+            label: label.clone(),
+            help: help.clone(),
+        },
+        UiWidget::Fader { param, label, help } => RackUiNodeVm::Fader {
+            param: *param,
+            label: label.clone(),
+            help: help.clone(),
+        },
+        UiWidget::Label(text) => RackUiNodeVm::Label { text: text.clone() },
+        UiWidget::Row { items, help } => RackUiNodeVm::Row {
+            items: items.iter().map(convert_ui_node).collect(),
+            help: help.clone(),
+        },
+        UiWidget::Group {
+            name,
+            items,
+            enabled_by,
+            help,
+            collapsed,
+        } => RackUiNodeVm::Group {
+            name: name.clone(),
+            items: items.iter().map(convert_ui_node).collect(),
+            enabled_by: *enabled_by,
+            help: help.clone(),
+            collapsed: *collapsed,
+        },
     }
 }
 
 fn convert_ui_list(widgets: &[UiWidget]) -> Vec<RackUiNodeVm> {
-    let mut out = Vec::new();
-    convert_ui_nodes(widgets, &mut out);
-    out
+    widgets.iter().map(convert_ui_node).collect()
 }
 
 fn build_rack_vm(data_dir: &Path, player: &Player) -> Vec<RackEffectVm> {
@@ -1274,6 +1299,11 @@ fn build_rack_vm(data_dir: &Path, player: &Player) -> Vec<RackEffectVm> {
                         default: p.default,
                         value: val,
                         readout: p.readout(val),
+                        unit: p.unit.clone(),
+                        taper: match p.taper {
+                            ParamTaper::Linear => "linear".to_string(),
+                            ParamTaper::Log => "log".to_string(),
+                        },
                         help: p.help.clone(),
                         choices,
                     }
@@ -2478,6 +2508,69 @@ mod tests {
         let loaded = host.load_playlist_file(&m3u).expect("load m3u8");
         assert_eq!(loaded, 2);
         assert_eq!(host.playlist_entries().len(), 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn eq_24_rack_vm_preserves_faders_rows_collapsed_groups_and_log_taper() {
+        let dir = unique_test_dir("eq24_vm");
+        let host = SkinHost::start(&dir);
+
+        let effects = host.rack_vm();
+        let eq = effects
+            .iter()
+            .find(|e| e.id == "nl.mattix.rackkit.eq_24")
+            .expect("eq_24 ships bundled in rack_vm");
+
+        // Verify log-taper frequency parameters and units survive serialization.
+        let lpf_freq = eq
+            .params
+            .iter()
+            .find(|p| p.id == "lpf_freq")
+            .expect("lpf_freq param");
+        assert_eq!(lpf_freq.taper, "log");
+        assert_eq!(lpf_freq.unit, "hz");
+
+        // Verify the 24-band fader bank is serialized as a Group containing a Row of 24 Faders.
+        let has_24_fader_row = eq.ui.iter().any(|node| match node {
+            RackUiNodeVm::Group { items, .. } => items.iter().any(|child| match child {
+                RackUiNodeVm::Row { items, .. } => {
+                    items.len() == 24
+                        && items
+                            .iter()
+                            .all(|f| matches!(f, RackUiNodeVm::Fader { .. }))
+                }
+                _ => false,
+            }),
+            _ => false,
+        });
+        assert!(has_24_fader_row, "expected 24-band fader row in rack_vm");
+
+        // Verify the side-by-side Low-Cut / High-Cut row of groups is preserved.
+        let has_filter_row = eq.ui.iter().any(|node| match node {
+            RackUiNodeVm::Row { items, .. } => {
+                items.len() == 2
+                    && items.iter().all(|child| {
+                        matches!(
+                            child,
+                            RackUiNodeVm::Group {
+                                enabled_by: Some(_),
+                                ..
+                            }
+                        )
+                    })
+            }
+            _ => false,
+        });
+        assert!(has_filter_row, "expected side-by-side filter groups row");
+
+        // Verify JSON round-trip matches what AlpacaRackScreen.kt parses.
+        let json = serde_json::to_string(&eq).expect("serialize RackEffectVm");
+        assert!(json.contains("\"type\":\"fader\""));
+        assert!(json.contains("\"type\":\"row\""));
+        assert!(json.contains("\"taper\":\"log\""));
+        assert!(json.contains("\"collapsed\":"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

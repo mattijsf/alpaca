@@ -172,9 +172,15 @@ class PluginLoader(
         }
     }
 
-    /** Every group in the tree, nested ones included. */
+    /** Every group in the tree, including those nested inside groups or rows. */
     private fun groups(ui: List<UiNode>): List<UiNode.Group> =
-        ui.filterIsInstance<UiNode.Group>().flatMap { listOf(it) + groups(it.items) }
+        ui.flatMap { node ->
+            when (node) {
+                is UiNode.Group -> listOf(node) + groups(node.items)
+                is UiNode.Row -> groups(node.items)
+                else -> emptyList()
+            }
+        }
 
     /** A number from the parameter's `display` table, or [fallback] when the key is absent. */
     private fun display(
@@ -339,6 +345,22 @@ class PluginLoader(
                     val max = at.get("max").optdouble(1.0).toFloat()
                     val default = at.get("default").checkdouble().toFloat()
                     if (default !in min..max) throw Refusal(PluginError.DefaultOutOfRange(id, default, min, max))
+                    val taperRaw = at.get("taper").takeIf { !it.isnil() }?.checkjstring()
+                    val logTaper =
+                        when (taperRaw) {
+                            null, "linear" -> {
+                                false
+                            }
+
+                            "log" -> {
+                                if (min <= 0f) throw LuaError("parameter '$id': log taper needs min above 0")
+                                true
+                            }
+
+                            else -> {
+                                throw LuaError("parameter '$id': taper is '$taperRaw'; it is one of linear, log")
+                            }
+                        }
                     into +=
                         GraphParam(
                             id = id,
@@ -352,6 +374,7 @@ class PluginLoader(
                             displayScale = display(at, "scale", 1.0).toFloat(),
                             displayDecimals = display(at, "decimals", -1.0).toInt(),
                             displayZero = displayText(at, "zero"),
+                            logTaper = logTaper,
                         )
                     return LuaTable().also { it.set("param", into.size - 1) }
                 }
@@ -378,7 +401,7 @@ class PluginLoader(
         val TOGGLE_KEYS = setOf("id", "name", "default", "smooth", "help")
         val CHOICE_KEYS = setOf("id", "name", "options", "default", "help")
         val NUMBER_KEYS =
-            setOf("id", "name", "min", "max", "default", "smooth", "help", "unit", "display")
+            setOf("id", "name", "min", "max", "default", "smooth", "help", "unit", "display", "taper")
 
         /** The host version a plug-in's `api` must match. */
         const val API = 1
