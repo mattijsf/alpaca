@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.serialization.encodeToString
 import nl.mattix.alpaca.mobile.AlbumRowVm
 import nl.mattix.alpaca.mobile.ArtistRowVm
+import nl.mattix.alpaca.mobile.ConnectPeerVm
 import nl.mattix.alpaca.mobile.CoverLoader
 import nl.mattix.alpaca.mobile.DispatchSnapshot
 import nl.mattix.alpaca.mobile.FileInfoJson
@@ -27,6 +28,7 @@ import nl.mattix.alpaca.mobile.SettingsVm
 import nl.mattix.alpaca.mobile.SourceAuthFlowVm
 import nl.mattix.alpaca.mobile.SourcesVm
 import nl.mattix.alpaca.mobile.TrackRowVm
+import nl.mattix.alpaca.mobile.decodeConnectPeers
 import nl.mattix.alpaca.state.BuiltinSourceRegistry
 import uniffi.alpaca_mobile_ffi.AlpacaMobileSession
 import java.io.Closeable
@@ -117,6 +119,30 @@ class AndroidMobileBridge(
         runCatching {
             FileInfoJson.decodeFromString<Map<String, String>>(session.guessTagsFromFilenameJson(location))
         }.getOrDefault(emptyMap())
+
+    override fun startConnect(deviceName: String) {
+        runCatching { session.startConnect(deviceName) }
+    }
+
+    override fun connectPeers(): List<ConnectPeerVm> =
+        runCatching { decodeConnectPeers(session.connectPeersJson()) }.getOrDefault(emptyList())
+
+    override fun updateConnectStateJson(stateJson: String) {
+        runCatching { session.updateConnectStateJson(stateJson) }
+    }
+
+    override fun pollConnectEventsJson(): String = runCatching { session.pollConnectEventsJson() }.getOrDefault("[]")
+
+    override fun handoffToPeerJson(
+        peerId: String,
+        payloadJson: String,
+    ): String = runCatching { session.handoffToPeerJson(peerId, payloadJson) }.getOrElse { it.message ?: "Handoff failed" }
+
+    override fun sendRemoteCommand(
+        peerId: String,
+        command: String,
+        value: Int,
+    ): String = runCatching { session.sendRemoteCommand(peerId, command, value) }.getOrElse { it.message ?: "Command failed" }
 
     override fun close() {
         session.close()

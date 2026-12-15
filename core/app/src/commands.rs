@@ -46,6 +46,8 @@ impl App {
             ..super::command::COLOR_THEME + super::command::COLOR_THEMES as i32;
         let skin_options = super::command::SKIN_OPTION
             ..super::command::SKIN_OPTION + super::command::SKIN_OPTIONS as i32;
+        let handoffs =
+            super::command::HANDOFF..super::command::HANDOFF + super::command::HANDOFFS as i32;
         match id {
             id if bookmarks.contains(&id) => {
                 self.play_bookmark((id - super::command::BOOKMARK) as usize);
@@ -227,6 +229,9 @@ impl App {
             }
             id if skin_options.contains(&id) => {
                 self.toggle_skin_option_index((id - super::command::SKIN_OPTION) as usize);
+            }
+            id if handoffs.contains(&id) => {
+                self.handoff_to_peer_index((id - super::command::HANDOFF) as usize);
             }
             _ => {}
         }

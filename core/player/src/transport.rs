@@ -199,6 +199,28 @@ impl Player {
         rate: u32,
     ) -> (Arc<Stream>, rtrb::Consumer<f32>) {
         let Some((id, track)) = sources::parts(&entry.path) else {
+            // An HTTP URL with a known duration (e.g. a LAN Connect range stream) uses the
+            // seekable HTTP Range decoder so initial handoff position and seeking work.
+            if decode::is_url(&entry.path) && entry.info.length_ms > 0 {
+                let url = entry.path.to_string_lossy().into_owned();
+                let extension = entry
+                    .path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(str::to_ascii_lowercase)
+                    .unwrap_or_default();
+                let open: decode::SourceOpener = Box::new(move || {
+                    Ok(alpaca_sources::Sound::Stream(
+                        alpaca_sources::StreamAddress {
+                            url,
+                            headers: Vec::new(),
+                            extension,
+                            sought: false,
+                        },
+                    ))
+                });
+                return decode::spawn_source(open, start_ms, entry.title.clone());
+            }
             return decode::spawn(entry.path.clone(), start_ms, rate);
         };
         let source = self.sources.iter().find(|s| s.id() == id).cloned();
@@ -389,9 +411,14 @@ impl Player {
 
     /// Makes entry `index` current and plays it.
     pub fn play_index(&mut self, index: usize) {
+        self.play_index_at(index, 0);
+    }
+
+    /// Makes entry `index` current and starts playing it from `start_ms` milliseconds.
+    pub fn play_index_at(&mut self, index: usize, start_ms: i32) {
         if index < self.playlist.len() {
             self.index = index;
-            self.load(0, true);
+            self.load(start_ms.max(0), true);
         }
     }
 
@@ -492,8 +519,11 @@ impl Player {
 
     /// Moves the current song to `ms` milliseconds.
     pub fn seek_to(&mut self, ms: i32) {
-        // a radio stream has no other place to go to
-        if self.entry().is_some_and(|e| decode::is_url(&e.path)) {
+        // a live radio stream (URL with no known length) has no other place to go to
+        if self
+            .entry()
+            .is_some_and(|e| decode::is_url(&e.path) && e.info.length_ms <= 0)
+        {
             return;
         }
         let length = self.length_ms();

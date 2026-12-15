@@ -8,6 +8,7 @@ members = [
     "core/app",
     "core/audio",
     "core/browse",
+    "core/connect",
     "core/dev-synth",
     "core/i18n",
     "core/library",
@@ -37,6 +38,7 @@ alpaca-android = { path = "core/android" }
 alpaca-app = { path = "core/app", default-features = false }
 alpaca-audio = { path = "core/audio" }
 alpaca-browse = { path = "core/browse" }
+alpaca-connect = { path = "core/connect" }
 alpaca-dev-synth = { path = "core/dev-synth" }
 alpaca-i18n = { path = "core/i18n" }
 rackkit = "1.0.1"

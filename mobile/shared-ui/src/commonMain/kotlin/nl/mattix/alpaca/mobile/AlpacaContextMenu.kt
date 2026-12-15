@@ -330,6 +330,8 @@ interface MainMenuActions {
 
     fun openJumpToTime() {}
 
+    fun openHandoff() {}
+
     fun openAbout()
 }
 
@@ -420,6 +422,7 @@ fun buildAlpacaMainMenu(
             AlpacaMenuNode.Submenu(strings.menuVisualization, vis),
             AlpacaMenuNode.Submenu(strings.menuSkins, skins),
             AlpacaMenuNode.Divider,
+            AlpacaMenuNode.Action("Connect to a Device…", onClick = actions::openHandoff),
             AlpacaMenuNode.Action(strings.menuAboutAlpacaDots, onClick = actions::openAbout),
         )
 

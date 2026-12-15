@@ -273,6 +273,16 @@ interface IosMobileCoreCallbacks {
 
     fun playIndex(index: Int)
 
+    fun connectPeersJson(): String = "[]"
+
+    fun handoffToPeer(peerId: String): String = ""
+
+    fun sendRemoteCommand(
+        peerId: String,
+        command: String,
+        value: Int,
+    ): String = ""
+
     fun importLocalMusic()
 
     fun importSkinFile()
@@ -795,6 +805,7 @@ private fun AlpacaIosRootScreen(
     var trackInfoDialog by remember { mutableStateOf(false) }
     var aboutDialog by remember { mutableStateOf(false) }
     var jumpToFileDialog by remember { mutableStateOf(false) }
+    var connectDialog by remember { mutableStateOf(false) }
     var jumpToTimeDialog by remember { mutableStateOf(false) }
     var eqPresetPicker by remember { mutableStateOf<AlpacaPresetPickerSpec?>(null) }
     var eqNamePrompt by remember { mutableStateOf<AlpacaNamePromptSpec?>(null) }
@@ -931,6 +942,10 @@ private fun AlpacaIosRootScreen(
 
                 override fun openJumpToTime() {
                     jumpToTimeDialog = true
+                }
+
+                override fun openHandoff() {
+                    connectDialog = true
                 }
 
                 override fun openAbout() {
@@ -1283,6 +1298,28 @@ private fun AlpacaIosRootScreen(
                     durationMs = info?.lengthMs ?: 0,
                     onJumpMs = { ms -> playback.seek(ms) },
                     onDismiss = { jumpToTimeDialog = false },
+                )
+            }
+            if (connectDialog) {
+                val connectActions =
+                    remember(callbacks) {
+                        object : ConnectActions {
+                            override fun peers(): List<ConnectPeerVm> =
+                                decodeConnectPeers(callbacks.connectPeersJson())
+
+                            override fun handoffTo(peerId: String): String =
+                                callbacks.handoffToPeer(peerId)
+
+                            override fun sendCommand(
+                                peerId: String,
+                                command: String,
+                                value: Int,
+                            ): String = callbacks.sendRemoteCommand(peerId, command, value)
+                        }
+                    }
+                AlpacaConnectDialog(
+                    actions = connectActions,
+                    onDismiss = { connectDialog = false },
                 )
             }
             AlpacaAboutOverlay(

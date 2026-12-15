@@ -87,7 +87,7 @@ class WinampViewModel
         override val state = WinampState()
 
         private val backend = createBackend(viewModelScope)
-        private val facade = PlayerFacade(backend)
+        internal val facade = PlayerFacade(backend)
 
         /** Not a constructor parameter: tests reach it through the prefs the app writes. */
         private val visualsStore = VisualsStore(app)

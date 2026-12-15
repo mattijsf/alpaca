@@ -189,7 +189,7 @@ class MainMenuTest {
         // sources where there are more
         val asks = vm.librarySources.present.size > 1
         assertEquals(
-            listOf("View file info", "Playlist Editor", "Equalizer") +
+            listOf("View file info", "Connect to a Device…", "Playlist Editor", "Equalizer") +
                 listOfNotNull("Media Library".takeIf { !asks }) +
                 listOf("Support Alpaca...", "Exit"),
             actions(menu.items).map { it.label },

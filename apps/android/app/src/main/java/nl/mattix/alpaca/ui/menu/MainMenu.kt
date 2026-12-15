@@ -84,6 +84,7 @@ internal fun mainMenu(
                 vm.trackInfoOps.show(vm.state.lastPlayed)
             },
             AmpMenuItem.Submenu(vm.words.get(R.string.menu_bookmarks), bookmarks),
+            AmpMenuItem.Action("Connect to a Device…", needsTheApp = true) { vm.state.connectOpen = true },
             AmpMenuItem.Divider,
             // Winamp ticks its open windows here. There is no Main Window entry because the player
             // cannot be closed, and no Minibrowser because there is none
