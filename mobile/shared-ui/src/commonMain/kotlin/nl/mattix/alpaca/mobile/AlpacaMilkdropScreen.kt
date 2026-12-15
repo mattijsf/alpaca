@@ -120,6 +120,12 @@ interface MilkdropBridge {
     fun deletePack(name: String): MilkdropStateVm
 
     fun importPack()
+
+    fun supportsAvs(): Boolean = false
+
+    fun activeEngine(): String = "milkdrop"
+
+    fun setEngine(engine: String): MilkdropStateVm = state()
 }
 
 private const val TAB_PRESETS = 0
@@ -156,6 +162,7 @@ fun AlpacaMilkdropScreen(
 ) {
     val palette = LocalAlpacaPalette.current
     val density = LocalDensity.current
+    var engine by remember(bridge, revision) { mutableStateOf(bridge.activeEngine()) }
     var state by remember(bridge, revision) { mutableStateOf(bridge.state()) }
     var tab by remember { mutableIntStateOf(TAB_PRESETS) }
     var query by remember { mutableStateOf("") }
@@ -169,7 +176,7 @@ fun AlpacaMilkdropScreen(
     ) {
         if (showTopBar) {
             AlpacaPrefsTopBar(
-                title = "Milkdrop",
+                title = if (engine == "avs") "AVS" else "Milkdrop",
                 deeper = true,
                 backDescription = "Back",
                 topPadding = topPadding,
@@ -218,6 +225,53 @@ fun AlpacaMilkdropScreen(
                                     text = "Fullscreen",
                                     color = Color.White,
                                     fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (bridge.supportsAvs()) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("milkdrop" to "MilkDrop", "avs" to "AVS").forEach { (id, label) ->
+                            val selected = engine == id
+                            val bg by animateColorAsState(
+                                targetValue = if (selected) palette.accent else palette.control,
+                                label = "visEngineBg",
+                            )
+                            val fg = if (selected) palette.window else palette.text
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(bg)
+                                        .border(1.dp, palette.control, RoundedCornerShape(8.dp))
+                                        .selectable(
+                                            selected = selected,
+                                            role = Role.Tab,
+                                            onClick = {
+                                                if (!selected) {
+                                                    engine = id
+                                                    state = bridge.setEngine(id)
+                                                }
+                                            },
+                                        ).padding(vertical = 7.dp)
+                                        .testTag("vis.engine.$id"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = fg,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }

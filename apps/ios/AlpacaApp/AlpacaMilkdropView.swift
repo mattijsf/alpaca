@@ -36,6 +36,7 @@ struct MilkdropRuntimeState: Decodable, Equatable {
 
 @MainActor
 final class AlpacaMilkdropModel: ObservableObject {
+    @Published var engine: String = "milkdrop"
     @Published var state: MilkdropRuntimeState = MilkdropRuntimeState()
     @Published var fullscreen: Bool = false
     @Published var embeddedRect: CGRect = .zero
@@ -53,6 +54,7 @@ final class AlpacaMilkdropModel: ObservableObject {
     func attach(core: IosCoreBridge, onOpenPresets: @escaping () -> Void) {
         self.core = core
         self.onOpenPresets = onOpenPresets
+        engine = core.visEngine()
         applyJson(core.milkdropStateJson())
         startCycleTimer()
     }
@@ -158,16 +160,30 @@ struct AlpacaMilkdropLayer: View {
             ZStack {
                 Color.black.ignoresSafeArea()
 
-                AlpacaMilkdropMetalView(
-                    presetPath: model.state.currentPath,
-                    textureDirs: model.state.currentTextureDirs,
-                    locked: model.state.locked
-                )
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        showHud.toggle()
+                if model.engine == "avs" {
+                    AlpacaAvsView(
+                        presetPath: model.state.currentPath,
+                        running: true
+                    )
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showHud.toggle()
+                        }
+                    }
+                } else {
+                    AlpacaMilkdropMetalView(
+                        presetPath: model.state.currentPath,
+                        textureDirs: model.state.currentTextureDirs,
+                        locked: model.state.locked
+                    )
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showHud.toggle()
+                        }
                     }
                 }
 
@@ -175,7 +191,7 @@ struct AlpacaMilkdropLayer: View {
                     VStack(spacing: 0) {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("MILKDROP · METAL")
+                                Text(model.engine == "avs" ? "AVS · CPU" : "MILKDROP · METAL")
                                     .font(.caption2.weight(.bold))
                                     .foregroundStyle(Color(red: 0.72, green: 0.96, blue: 0.30))
                                 Text(model.state.currentName)
@@ -262,12 +278,20 @@ struct AlpacaMilkdropLayer: View {
         } else if model.embeddedRect.width > 4 && model.embeddedRect.height > 4 {
             let rect = model.embeddedRect
             ZStack(alignment: .bottomTrailing) {
-                AlpacaMilkdropMetalView(
-                    presetPath: model.state.currentPath,
-                    textureDirs: model.state.currentTextureDirs,
-                    locked: model.state.locked
-                )
-                .allowsHitTesting(false)
+                if model.engine == "avs" {
+                    AlpacaAvsView(
+                        presetPath: model.state.currentPath,
+                        running: true
+                    )
+                    .allowsHitTesting(false)
+                } else {
+                    AlpacaMilkdropMetalView(
+                        presetPath: model.state.currentPath,
+                        textureDirs: model.state.currentTextureDirs,
+                        locked: model.state.locked
+                    )
+                    .allowsHitTesting(false)
+                }
 
                 Color.clear
                     .contentShape(EmbeddedMilkdropHitShape(notch: model.embeddedInSkin ? 24 : 0))

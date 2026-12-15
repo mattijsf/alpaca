@@ -303,6 +303,10 @@ interface IosMobileCoreCallbacks {
 
     fun importMilkdropPack()
 
+    fun visEngine(): String
+
+    fun setVisEngine(engine: String): String
+
     fun startSourceSignIn(id: String)
 
     fun pollSourceSignInJson(): String
@@ -723,6 +727,12 @@ private class IosMobileBridge(
     override fun deletePack(name: String): MilkdropStateVm = decodeMilkdrop(callbacks.milkdropDeletePack(name))
 
     override fun importPack() = callbacks.importMilkdropPack()
+
+    override fun supportsAvs(): Boolean = true
+
+    override fun activeEngine(): String = callbacks.visEngine()
+
+    override fun setEngine(engine: String): MilkdropStateVm = decodeMilkdrop(callbacks.setVisEngine(engine))
 }
 
 /**

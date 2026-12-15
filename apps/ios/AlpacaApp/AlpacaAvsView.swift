@@ -24,10 +24,23 @@ private func alpacaAvsRenderFromPlayer(
     _ outLen: UInt32
 ) -> UInt32
 
+/// Owns a heap-allocated Rust `AvsRunner` handle so it can be destroyed cleanly in Swift 6.
+private final class AvsRunnerBox: @unchecked Sendable {
+    let raw: UnsafeMutableRawPointer?
+
+    init(width: UInt32, height: UInt32) {
+        self.raw = alpacaAvsCreate(width, height)
+    }
+
+    deinit {
+        alpacaAvsDestroy(raw)
+    }
+}
+
 /// CPU-rendered Winamp AVS visualizer view backed by `core/avs` (`alpaca-avs`) via `AlpacaMobileFFI`.
 final class AlpacaAvsCanvasView: UIView {
     private static let maxLongEdge = 240
-    private var handle: UnsafeMutableRawPointer?
+    private let runner: AvsRunnerBox
     private var displayLink: CADisplayLink?
     private var renderWidth: Int = 196
     private var renderHeight: Int = 147
@@ -36,11 +49,11 @@ final class AlpacaAvsCanvasView: UIView {
     private let colorSpace = CGColorSpaceCreateDeviceRGB()
 
     override init(frame: CGRect) {
+        self.runner = AvsRunnerBox(width: UInt32(196), height: UInt32(147))
         super.init(frame: frame)
         backgroundColor = .black
         layer.magnificationFilter = .linear
         layer.contentsGravity = .resizeAspectFill
-        handle = alpacaAvsCreate(UInt32(renderWidth), UInt32(renderHeight))
         pixelBuffer = Array(repeating: 0xFF00_0000, count: renderWidth * renderHeight)
     }
 
@@ -48,16 +61,17 @@ final class AlpacaAvsCanvasView: UIView {
         fatalError("init(coder:) is not supported")
     }
 
-    deinit {
-        stop()
-        alpacaAvsDestroy(handle)
-        handle = nil
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        if newWindow == nil {
+            stop()
+        }
     }
 
     func setPresetPath(_ path: String?) {
         guard loadedPath != path else { return }
         loadedPath = path
-        guard let handle else { return }
+        guard let handle = runner.raw else { return }
         if let path, !path.isEmpty {
             _ = path.withCString { cstr in
                 alpacaAvsLoadFile(handle, cstr)
@@ -93,7 +107,7 @@ final class AlpacaAvsCanvasView: UIView {
             renderWidth = targetW
             renderHeight = targetH
             pixelBuffer = Array(repeating: 0xFF00_0000, count: renderWidth * renderHeight)
-            alpacaAvsResize(handle, UInt32(renderWidth), UInt32(renderHeight))
+            alpacaAvsResize(runner.raw, UInt32(renderWidth), UInt32(renderHeight))
         }
     }
 
@@ -111,7 +125,7 @@ final class AlpacaAvsCanvasView: UIView {
     }
 
     @objc private func tick() {
-        guard let handle else { return }
+        guard let handle = runner.raw else { return }
         let count = pixelBuffer.count
         guard count > 0 else { return }
         let written = pixelBuffer.withUnsafeMutableBufferPointer { buf in
