@@ -12,6 +12,7 @@
 // no console window on Windows; what the app reports still goes to a redirected stderr
 #![windows_subsystem = "windows"]
 
+mod avs;
 mod keys;
 mod milkdrop;
 mod present;

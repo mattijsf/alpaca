@@ -22,8 +22,8 @@ alpaca-player: alpaca-tags
 alpaca-audio: alpaca-player
 alpaca-ui:
 alpaca-skin:
-alpaca-app: alpaca-dev-synth alpaca-i18n alpaca-library alpaca-shelves alpaca-browse alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
-alpaca-desktop: alpaca-app alpaca-player alpaca-milkdrop-shader
+alpaca-app: alpaca-avs alpaca-dev-synth alpaca-i18n alpaca-library alpaca-shelves alpaca-browse alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
+alpaca-desktop: alpaca-app alpaca-avs alpaca-player alpaca-milkdrop-shader
 alpaca-android: alpaca-browse alpaca-dev-synth alpaca-library alpaca-shelves alpaca-ui
 alpaca-mobile: alpaca-dev-synth alpaca-i18n alpaca-library alpaca-player alpaca-shelves alpaca-skin alpaca-tags
 alpaca-mobile-ffi: alpaca-mobile alpaca-milkdrop-shader

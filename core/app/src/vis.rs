@@ -14,6 +14,43 @@ use std::path::{Path, PathBuf};
 /// Seconds a preset stays before the next one blends in.
 pub const STAY_SECONDS: u32 = 30;
 
+/// Active visualizer rendering engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VisEngine {
+    /// `MilkDrop` (`.milk`, GPU via libprojectM / Metal / OpenGL).
+    #[default]
+    Milkdrop,
+    /// Winamp Advanced Visualization Studio (`.avs`, shared CPU `alpaca-avs`).
+    Avs,
+}
+
+impl VisEngine {
+    /// Setting string representation (`"milkdrop"` or `"avs"`).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Milkdrop => "milkdrop",
+            Self::Avs => "avs",
+        }
+    }
+
+    /// Parses a setting value into a [`VisEngine`], defaulting to [`Self::Milkdrop`].
+    pub fn from_setting(value: &str) -> Self {
+        if value.eq_ignore_ascii_case("avs") {
+            Self::Avs
+        } else {
+            Self::Milkdrop
+        }
+    }
+
+    /// Preset file extension handled by this engine (`"milk"` or `"avs"`).
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Milkdrop => "milk",
+            Self::Avs => "avs",
+        }
+    }
+}
+
 /// What a key did in the Visualizer window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
@@ -39,26 +76,32 @@ pub struct Presets {
 }
 
 impl Presets {
-    /// Reads the presets of `folder` and the folders under it, by name, and makes the first
-    /// current.
+    /// Reads the `.milk` presets of `folder` and the folders under it, by name, and makes the
+    /// first current.
     pub fn read(&mut self, folder: &Path) {
-        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        self.read_for(folder, VisEngine::Milkdrop);
+    }
+
+    /// Reads the presets matching `engine` (`.milk` or `.avs`) under `folder`, by name, and makes
+    /// the first current.
+    pub fn read_for(&mut self, folder: &Path, engine: VisEngine) {
+        fn walk(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
             let Ok(entries) = std::fs::read_dir(dir) else {
                 return;
             };
             for path in entries.flatten().map(|e| e.path()) {
                 if path.is_dir() {
-                    walk(&path, out);
+                    walk(&path, ext, out);
                 } else if path
                     .extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("milk"))
+                    .is_some_and(|e| e.eq_ignore_ascii_case(ext))
                 {
                     out.push(path);
                 }
             }
         }
         self.files.clear();
-        walk(folder, &mut self.files);
+        walk(folder, engine.extension(), &mut self.files);
         self.files
             .sort_by(|a, b| by_name(&a.to_string_lossy(), &b.to_string_lossy()));
         self.index = 0;

@@ -13,12 +13,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use alpaca_app::{App, Area, MILKDROP_SMALLEST};
+use alpaca_app::{App, Area, VisEngine, MILKDROP_SMALLEST};
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowAttributes, WindowId};
 
 use super::{level, Shell};
+use crate::avs::Avs;
 use crate::keys;
 use crate::milkdrop::{Library, Milkdrop};
 use crate::present;
@@ -37,7 +38,70 @@ enum Place {
     Skin(u32),
 }
 
-/// Milkdrop as the shell shows it.
+/// Active desktop visualizer backend (`MilkDrop` via GPU or AVS via CPU).
+enum VisBackend {
+    Milkdrop(Milkdrop),
+    Avs(Box<Avs>),
+}
+
+impl VisBackend {
+    fn engine(&self) -> VisEngine {
+        match self {
+            Self::Milkdrop(_) => VisEngine::Milkdrop,
+            Self::Avs(_) => VisEngine::Avs,
+        }
+    }
+
+    fn window(&self) -> &Rc<Window> {
+        match self {
+            Self::Milkdrop(m) => m.window(),
+            Self::Avs(a) => a.window(),
+        }
+    }
+
+    fn resized(&mut self) {
+        match self {
+            Self::Milkdrop(m) => m.resized(),
+            Self::Avs(a) => a.resized(),
+        }
+    }
+
+    fn load(&mut self, file: &std::path::Path, blend: bool) {
+        match self {
+            Self::Milkdrop(m) => m.load(file, blend),
+            Self::Avs(a) => a.load(file),
+        }
+    }
+
+    fn frame(&mut self, heard: &[f32]) {
+        match self {
+            Self::Milkdrop(m) => m.frame(heard),
+            Self::Avs(a) => a.frame(heard),
+        }
+    }
+
+    fn picture(&mut self, heard: &[f32]) -> Option<(i32, i32, Vec<u32>)> {
+        match self {
+            Self::Milkdrop(m) => m.picture(heard),
+            Self::Avs(a) => Some(a.picture(heard)),
+        }
+    }
+
+    fn cost(&self) -> (u64, Duration) {
+        match self {
+            Self::Milkdrop(m) => m.cost(),
+            Self::Avs(a) => a.cost(),
+        }
+    }
+
+    fn set_pace(&self, fps: i32, mesh: (i32, i32)) {
+        if let Self::Milkdrop(m) = self {
+            m.set_pace(fps, mesh);
+        }
+    }
+}
+
+/// Visualizer as the shell shows it (`MilkDrop` or AVS).
 #[derive(Default)]
 pub(super) struct Vis {
     /// The engine's library, once it was found.
@@ -45,7 +109,7 @@ pub(super) struct Vis {
     /// Why Milkdrop cannot show on this system, once that is known: the engine is not
     /// beside the app, or the system has no OpenGL for it.
     cannot: Option<String>,
-    milkdrop: Option<Milkdrop>,
+    backend: Option<VisBackend>,
     place: Option<Place>,
     /// Where the window over the skin is on the desktop, as last put.
     frame: Area,
@@ -75,20 +139,20 @@ pub(super) struct Vis {
 }
 
 impl Vis {
-    /// Whether `window` is the one Milkdrop shows in.
+    /// Whether `window` is the one the visualizer shows in.
     pub(super) fn is(&self, window: WindowId) -> bool {
-        self.milkdrop
+        self.backend
             .as_ref()
-            .is_some_and(|milkdrop| milkdrop.window().id() == window)
+            .is_some_and(|backend| backend.window().id() == window)
     }
 
-    /// Milkdrop's window while the mouse is in it: the skin's cursor for that place has
+    /// Visualizer's window while the mouse is in it: the skin's cursor for that place has
     /// to be set on it, since it is the window the system asks.
     pub(super) fn under_mouse(&self) -> Option<&Rc<Window>> {
-        self.milkdrop
+        self.backend
             .as_ref()
             .filter(|_| self.mouse_in)
-            .map(Milkdrop::window)
+            .map(VisBackend::window)
     }
 
     /// When it next has a frame to draw or a preset to change; `None` while it rests.
@@ -101,18 +165,18 @@ impl Vis {
 
     /// Frames drawn so far and the seconds they took, for `--bench`.
     pub(super) fn cost(&self) -> (u64, f64) {
-        self.milkdrop.as_ref().map_or((0, 0.0), |milkdrop| {
-            let (frames, spent) = milkdrop.cost();
+        self.backend.as_ref().map_or((0, 0.0), |backend| {
+            let (frames, spent) = backend.cost();
             (frames, spent.as_secs_f64())
         })
     }
 
-    /// The app asked for the preset at `file`, with `title` for the Milkdrop window.
+    /// The app asked for the preset at `file`, with `title` for the visualizer window.
     pub(super) fn load(&mut self, file: PathBuf, title: String, blend: bool) {
         self.preset = Some(file.clone());
         self.wanted = Some((file, blend));
-        if let (Some(Place::Window), Some(milkdrop)) = (self.place, &self.milkdrop) {
-            milkdrop.window().set_title(&title);
+        if let (Some(Place::Window), Some(backend)) = (self.place, &self.backend) {
+            backend.window().set_title(&title);
         }
         self.title = title;
     }
@@ -155,14 +219,48 @@ impl Shell {
         folders
     }
 
-    /// Puts Milkdrop into a new window with `attributes`, starting the engine when it does
-    /// not run. False when Milkdrop cannot show: the engine is not beside the app, or the
-    /// system gave no window with OpenGL.
+    /// Puts the active visualizer engine into a new window with `attributes`, starting it when
+    /// it does not run.
     fn milkdrop_into(
         &mut self,
         event_loop: &ActiveEventLoop,
         attributes: WindowAttributes,
     ) -> bool {
+        let wanted_engine = self
+            .app
+            .as_ref()
+            .map_or(VisEngine::Milkdrop, App::vis_engine);
+        if self
+            .vis
+            .backend
+            .as_ref()
+            .is_some_and(|b| b.engine() != wanted_engine)
+        {
+            self.vis.backend = None;
+        }
+        if wanted_engine == VisEngine::Avs {
+            let moved = match self.vis.backend.as_mut() {
+                Some(VisBackend::Avs(avs)) => avs.move_to(event_loop, attributes),
+                _ => match Avs::open(event_loop, attributes) {
+                    Ok(avs) => {
+                        if let (Some(file), None) = (&self.vis.preset, &self.vis.wanted) {
+                            self.vis.wanted = Some((file.clone(), false));
+                        }
+                        self.vis.pace = (0, (0, 0));
+                        self.vis.backend = Some(VisBackend::Avs(Box::new(avs)));
+                        Ok(())
+                    }
+                    Err(error) => {
+                        self.vis_cannot(&format!("AVS cannot show here: {error}."));
+                        return false;
+                    }
+                },
+            };
+            if let Err(error) = &moved {
+                eprintln!("alpaca: AVS stays where it is: {error}");
+            }
+            return moved.is_ok();
+        }
         if self.vis.cannot.is_some() {
             return false;
         }
@@ -176,9 +274,9 @@ impl Shell {
             );
             return false;
         };
-        let moved = match self.vis.milkdrop.as_mut() {
-            Some(milkdrop) => milkdrop.move_to(event_loop, attributes),
-            None => match Milkdrop::open(&library, event_loop, attributes) {
+        let moved = match self.vis.backend.as_mut() {
+            Some(VisBackend::Milkdrop(milkdrop)) => milkdrop.move_to(event_loop, attributes),
+            _ => match Milkdrop::open(&library, event_loop, attributes) {
                 Ok(milkdrop) => {
                     // an engine made anew starts on the preset that shows, and is told
                     // its pace
@@ -186,7 +284,7 @@ impl Shell {
                         self.vis.wanted = Some((file.clone(), false));
                     }
                     self.vis.pace = (0, (0, 0));
-                    self.vis.milkdrop = Some(milkdrop);
+                    self.vis.backend = Some(VisBackend::Milkdrop(milkdrop));
                     Ok(())
                 }
                 Err(error) => {
@@ -229,17 +327,17 @@ impl Shell {
             }
             // winit takes the place a window is made at as its frame's corner on one
             // system and as its picture's on another: said again, it is the frame's on all
-            if let Some(milkdrop) = &self.vis.milkdrop {
+            if let Some(backend) = &self.vis.backend {
                 let at = present::position(frame.x, frame.y);
-                milkdrop.window().set_outer_position(at);
+                backend.window().set_outer_position(at);
             }
             self.vis.place = Some(Place::Window);
             self.vis.covered = false;
         } else if !open && shown {
             self.vis.place = None;
             self.vis.focused = false;
-            if let Some(milkdrop) = &self.vis.milkdrop {
-                milkdrop.window().set_visible(false);
+            if let Some(backend) = &self.vis.backend {
+                backend.window().set_visible(false);
             }
         }
         if let Some(app) = self.app.as_mut() {
@@ -249,10 +347,20 @@ impl Shell {
         self.stale = true;
     }
 
-    /// Keeps Milkdrop over the skin's place for the visualizer while the app says the skin
-    /// shows it there. Called once the skin's windows are where they belong.
+    /// Keeps the visualizer over the skin's place for it (or reopens the standalone window when
+    /// the listener switched engines). Called once the skin's windows are where they belong.
     pub(super) fn follow_vis(&mut self, event_loop: &ActiveEventLoop) {
         if self.vis.place == Some(Place::Window) {
+            let mismatch = self.app.as_ref().is_some_and(|app| {
+                self.vis
+                    .backend
+                    .as_ref()
+                    .is_some_and(|b| b.engine() != app.vis_engine())
+            });
+            if mismatch {
+                self.vis.place = None;
+                self.show_milkdrop(event_loop, true);
+            }
             return;
         }
         let Some(app) = self.app.as_ref() else {
@@ -275,7 +383,12 @@ impl Shell {
             self.vis.place = None;
             return;
         };
-        if self.vis.place != Some(Place::Skin(host)) {
+        let engine_mismatch = self
+            .vis
+            .backend
+            .as_ref()
+            .is_some_and(|b| b.engine() != app.vis_engine());
+        if self.vis.place != Some(Place::Skin(host)) || engine_mismatch {
             // what happens there is the skin's (see `skin_window_for`): a drag moves its
             // window, a double click asks for the Milkdrop window
             let attributes = WindowAttributes::default()
@@ -290,55 +403,55 @@ impl Shell {
             if !self.milkdrop_into(event_loop, attributes) {
                 return;
             }
-            if let Some(milkdrop) = &self.vis.milkdrop {
-                present::show_over(milkdrop.window());
+            if let Some(backend) = &self.vis.backend {
+                present::show_over(backend.window());
                 let owner = present::handle(&host_window);
-                present::hold(owner, present::handle(milkdrop.window()));
+                present::hold(owner, present::handle(backend.window()));
             }
             self.vis.place = Some(Place::Skin(host));
             self.vis.frame = frame;
             self.vis.inside = inside;
             self.vis.opacity = 100;
-        } else if let (true, Some(milkdrop)) = (
+        } else if let (true, Some(backend)) = (
             frame != self.vis.frame || inside != self.vis.inside,
-            &self.vis.milkdrop,
+            &mut self.vis.backend,
         ) {
-            let window = milkdrop.window();
+            let window = backend.window().clone();
             window.set_outer_position(present::over_place(frame, inside));
             if (frame.w, frame.h) != (self.vis.frame.w, self.vis.frame.h) {
                 let _ = window.request_inner_size(present::size(frame.w, frame.h));
-                milkdrop.resized();
+                backend.resized();
             }
             self.vis.frame = frame;
             self.vis.inside = inside;
         }
         // as much of it shows as of the skin's window it is in
-        if let (true, Some(milkdrop)) = (opacity != self.vis.opacity, &self.vis.milkdrop) {
-            present::fade(milkdrop.window(), opacity);
+        if let (true, Some(backend)) = (opacity != self.vis.opacity, &self.vis.backend) {
+            present::fade(backend.window(), opacity);
             self.vis.opacity = opacity;
         }
     }
 
-    /// Brings Milkdrop's pace and its timers up to date after a step: it draws while it
+    /// Brings the visualizer's pace and timers up to date after a step: it draws while it
     /// can be seen, and ends when it shows nowhere.
     pub(super) fn settle_vis(&mut self) {
         let Some(place) = self.vis.place else {
-            if self.vis.milkdrop.is_some() {
+            if self.vis.backend.is_some() {
                 self.vis.end();
             }
             return;
         };
-        let (Some(app), Some(milkdrop)) = (self.app.as_ref(), self.vis.milkdrop.as_ref()) else {
+        let (Some(app), Some(backend)) = (self.app.as_ref(), self.vis.backend.as_ref()) else {
             return;
         };
         let pace = (app.vis_fps(), app.vis_mesh());
         if pace != self.vis.pace {
-            milkdrop.set_pace(pace.0, pace.1);
+            backend.set_pace(pace.0, pace.1);
             self.vis.pace = pace;
         }
         let stay = app.vis_stay();
         let seen = match place {
-            Place::Window => !self.vis.covered && milkdrop.window().is_minimized() != Some(true),
+            Place::Window => !self.vis.covered && backend.window().is_minimized() != Some(true),
             Place::Skin(_) => self.in_sight(),
         };
         let now = Instant::now();
@@ -356,15 +469,15 @@ impl Shell {
     /// Draws a frame when one is due. True when a preset's stay ended: the app then has
     /// something to ask.
     pub(super) fn step_vis(&mut self, now: Instant) -> bool {
-        let (Some(app), Some(milkdrop)) = (self.app.as_mut(), self.vis.milkdrop.as_mut()) else {
+        let (Some(app), Some(backend)) = (self.app.as_mut(), self.vis.backend.as_mut()) else {
             return false;
         };
         if let Some(at) = self.vis.next_frame.filter(|at| *at <= now) {
             if let Some((file, blend)) = self.vis.wanted.take() {
-                milkdrop.load(&file, blend);
+                backend.load(&file, blend);
             }
             let heard = app.player.borrow_mut().take_wave(WAVE);
-            milkdrop.frame(&heard);
+            backend.frame(&heard);
             let every = Duration::from_secs_f64(1.0 / f64::from(self.vis.pace.0.max(1)));
             // a frame that came late is not made up for
             let next = at + every;
@@ -379,17 +492,17 @@ impl Shell {
         false
     }
 
-    /// A frame of Milkdrop as a picture, after some that let the preset move on: width,
+    /// A frame of the visualizer as a picture, after some that let the preset move on: width,
     /// height and `0xAARRGGBB` from the top row down. For `--dump`.
     pub(super) fn vis_picture(&mut self) -> Option<(i32, i32, Vec<u32>)> {
-        let (app, milkdrop) = (self.app.as_ref()?, self.vis.milkdrop.as_mut()?);
+        let (app, backend) = (self.app.as_ref()?, self.vis.backend.as_mut()?);
         if let Some((file, blend)) = self.vis.wanted.take() {
-            milkdrop.load(&file, blend);
+            backend.load(&file, blend);
         }
         for _ in 0..DUMP_FRAMES {
-            milkdrop.frame(&app.player.borrow_mut().take_wave(WAVE));
+            backend.frame(&app.player.borrow_mut().take_wave(WAVE));
         }
-        milkdrop.picture(&app.player.borrow_mut().take_wave(WAVE))
+        backend.picture(&app.player.borrow_mut().take_wave(WAVE))
     }
 
     /// The skin's window that `event` in Milkdrop's window belongs to: the one Milkdrop is
@@ -423,8 +536,8 @@ impl Shell {
                 self.pump(event_loop, true);
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                if let Some(milkdrop) = &self.vis.milkdrop {
-                    milkdrop.resized();
+                if let Some(backend) = &mut self.vis.backend {
+                    backend.resized();
                 }
                 self.keep_milkdrop_frame();
                 // the picture follows the edge as it is dragged
@@ -461,12 +574,12 @@ impl Shell {
         }
     }
 
-    /// Tells the app where the Milkdrop window is, for when it opens again.
+    /// Tells the app where the visualizer window is, for when it opens again.
     fn keep_milkdrop_frame(&mut self) {
-        let (Some(Place::Window), Some(milkdrop)) = (self.vis.place, &self.vis.milkdrop) else {
+        let (Some(Place::Window), Some(backend)) = (self.vis.place, &self.vis.backend) else {
             return;
         };
-        let window = milkdrop.window();
+        let window = backend.window();
         let density = present::density(window.scale_factor());
         let (Ok(at), size) = (window.outer_position(), window.inner_size()) else {
             return;

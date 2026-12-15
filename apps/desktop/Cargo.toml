@@ -18,6 +18,7 @@ dev-music = ["alpaca-app/dev-music"]
 
 [dependencies]
 alpaca-app = { workspace = true }
+alpaca-avs = { workspace = true }
 # the status the shell reads while no window is in sight
 alpaca-player = { workspace = true }
 winit = { version = "0.30.12", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }

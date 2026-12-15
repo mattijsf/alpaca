@@ -23,6 +23,7 @@ pub mod settings;
 pub mod vis;
 
 mod accounts;
+pub mod avs_host;
 mod bookmarks;
 mod checks;
 mod commands;
@@ -52,6 +53,7 @@ mod update;
 mod visualizer;
 mod worn;
 
+pub use avs_host::{CorePackImages, CoreTextPainter};
 pub use bookmarks::Bookmark;
 pub use checks::{milkdrop_line, Cost, Picture, Run};
 pub use dialogs::DIALOG_WINDOW;
@@ -68,6 +70,7 @@ pub use request::{command, Ask, Menu, Picker, Request};
 pub use screens::{into_view, seen, Area};
 pub use skin_player::SkinPlayer;
 pub use tips::TOOLTIP_WINDOW;
+pub use vis::VisEngine;
 pub use visualizer::MILKDROP_SMALLEST;
 pub use worn::panic_text;
 
