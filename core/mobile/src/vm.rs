@@ -25,6 +25,9 @@ pub struct LibraryVm {
     pub view: LibraryViewKind,
     /// Editorial split album header shown above track rows when viewing a single album.
     pub album_header: Option<AlbumHeaderVm>,
+    /// Action header shown above an artist's albums when viewing a single artist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist_header: Option<ArtistHeaderVm>,
     /// Total rows or tiles in the current view (for virtualized `LazyColumn`/`LazyVerticalGrid`).
     pub item_count: usize,
     /// URI/location of the currently playing track, if any.
@@ -96,6 +99,15 @@ pub struct AlbumHeaderVm {
     pub cover_location: Option<String>,
 }
 
+/// Action header displayed above an artist's albums when drilled into an artist.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ArtistHeaderVm {
+    /// Artist display name.
+    pub name: String,
+    /// Summary subtitle (album and track counts).
+    pub subtitle: String,
+}
+
 /// One album item returned by [`crate::AlpacaMobile::albums_page`].
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AlbumRowVm {
@@ -117,6 +129,9 @@ pub struct AlbumRowVm {
     /// Optional remote album id within `source_key`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_id: Option<String>,
+    /// Whether the currently playing track belongs to this album.
+    #[serde(default)]
+    pub is_playing: bool,
 }
 
 /// One artist item returned by [`crate::AlpacaMobile::artists_page`].
@@ -134,6 +149,9 @@ pub struct ArtistRowVm {
     /// Optional remote artist id within `source_key`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_id: Option<String>,
+    /// Whether the currently playing track is by this artist.
+    #[serde(default)]
+    pub is_playing: bool,
 }
 
 /// One genre, folder, or remote playlist item returned by [`crate::AlpacaMobile::groups_page`].

@@ -13,7 +13,7 @@ use alpaca_sources::{Account, MusicSource, Question, Setting, Sound, Value, SAMP
 
 use crate::store::MobileStore;
 use crate::vm::{
-    AddedSourceVm, SettingValueVm, SignInFieldVm, SourceAccountVm, SourceDescriptorVm,
+    AddedSourceVm, PlayTrackVm, SettingValueVm, SignInFieldVm, SourceAccountVm, SourceDescriptorVm,
     SourceSettingVm, SourceStreamVm, SourcesVm,
 };
 use crate::MobileError;
@@ -337,6 +337,39 @@ impl SourceManager {
             .map(|e| Arc::clone(&e.source))
     }
 
+    /// Fetches all tracks for a remote album, artist, or playlist `group_id` on `source_key`.
+    ///
+    /// Falls back to expanding `Question::Albums(group_id)` when a source does not return
+    /// tracks directly for an artist id.
+    pub(crate) fn group_tracks(&self, source_key: &str, group_id: &str) -> Vec<PlayTrackVm> {
+        const MAX_TRACKS: usize = alpaca_shelves::looks::TRACKS;
+        let Some(entry) = self
+            .added
+            .iter()
+            .find(|e| e.id.eq_ignore_ascii_case(source_key) && e.account.is_ready())
+        else {
+            return Vec::new();
+        };
+        let mut out = collect_remote_tracks(entry.source.as_ref(), &entry.id, group_id, MAX_TRACKS);
+        if out.is_empty() && !group_id.is_empty() {
+            if let Ok(albums) = entry.source.ask(&Question::Albums(group_id.to_string()), 0) {
+                for album in albums.groups {
+                    if album.id.is_empty() || out.len() >= MAX_TRACKS {
+                        break;
+                    }
+                    let rem = MAX_TRACKS - out.len();
+                    out.extend(collect_remote_tracks(
+                        entry.source.as_ref(),
+                        &entry.id,
+                        &album.id,
+                        rem,
+                    ));
+                }
+            }
+        }
+        out
+    }
+
     #[cfg(test)]
     pub(crate) fn add_test_source(&mut self, id: &str, name: &str, source: Arc<dyn MusicSource>) {
         self.added.push(OpenSource {
@@ -408,6 +441,44 @@ fn parse_source_location(location: &str) -> Option<(String, String)> {
     }
     let (scheme, item_id) = location.split_once(':')?;
     Some((scheme.to_string(), item_id.to_string()))
+}
+
+fn collect_remote_tracks(
+    source: &dyn MusicSource,
+    scheme: &str,
+    group_id: &str,
+    max_tracks: usize,
+) -> Vec<PlayTrackVm> {
+    let mut out = Vec::new();
+    let question = Question::Tracks(group_id.to_string());
+    let mut page = 0u32;
+    while out.len() < max_tracks {
+        let Ok(answer) = source.ask(&question, page) else {
+            break;
+        };
+        if answer.tracks.is_empty() {
+            break;
+        }
+        for t in answer.tracks {
+            if out.len() >= max_tracks {
+                break;
+            }
+            let location = alpaca_sources::address(scheme, &t.id)
+                .to_string_lossy()
+                .into_owned();
+            out.push(PlayTrackVm {
+                location,
+                title: t.title,
+                artist: t.artist,
+                length_ms: t.length_ms,
+            });
+        }
+        if !answer.more {
+            break;
+        }
+        page += 1;
+    }
+    out
 }
 
 fn account_state(source: &dyn MusicSource) -> SourceAccountVm {
