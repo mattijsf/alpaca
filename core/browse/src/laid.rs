@@ -19,6 +19,7 @@ use crate::window::{
 fn icon(place: Place) -> Icon {
     match place {
         Place::Audio => Icon::Music,
+        Place::Artists => Icon::Artist,
         Place::Albums => Icon::Album,
         Place::Folders => Icon::Folder,
         Place::Genres => Icon::Genre,

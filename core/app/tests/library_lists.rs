@@ -15,8 +15,8 @@ use common::*;
 
 /// The rows down the side with the shop there: the places under their headings, the
 /// files, the shop, and under the shop its playlist.
-const SHOP: i32 = 14;
-const MIX: i32 = 15;
+const SHOP: i32 = 15;
+const MIX: i32 = 16;
 
 fn side(app: &mut App, row: i32) {
     library_click(app, library_row(Pane::Side, Narrow::Two, row), false);
@@ -150,7 +150,7 @@ fn a_sources_playlists_fold_away_and_which_show_is_kept() {
     answered(&mut app);
     assert_eq!(app.library_place(), "Files");
     // the place of all the playlists has it as before
-    side(&mut app, 11);
+    side(&mut app, 12);
     assert_eq!(tracks(&app), "1 playlist");
     // left at a playlist, the window opens again at the playlist's source: the place
     // that is there before the source has said its playlists

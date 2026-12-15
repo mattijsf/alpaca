@@ -245,8 +245,6 @@ pub struct List {
     tiles: bool,
     /// How wide the list is, as it was last told: what tiles are laid out by.
     wide: i32,
-    /// How far the wheel has turned short of a line of tiles, in units.
-    turned: i32,
     count: usize,
     first: usize,
     /// In a list for a finger, how far the rows have gone up past the top of the first
@@ -300,7 +298,6 @@ impl List {
             folds: Vec::new(),
             tiles: false,
             wide: 0,
-            turned: 0,
             count: 0,
             first: 0,
             nudge: 0.0,
@@ -872,9 +869,9 @@ impl List {
     }
 
     /// The first row in sight in a list `height` high, and how far the rows have gone up
-    /// past the top of its line: nothing but in a list for a finger.
+    /// past the top of its line: for touch lists and tile grids.
     fn top(&self, height: i32) -> (usize, f32) {
-        if !self.touch {
+        if !self.touch && !self.tiles {
             return (self.first.min(self.last_first(height)), 0.0);
         }
         let offset = self.offset().min(self.reach(height));
@@ -883,10 +880,15 @@ impl List {
         (line as usize * self.across(), offset - line * high)
     }
 
-    /// How many rows a list `height` high draws: those that fit, and in a list for a
-    /// finger a line more at each end, for the rows taken past part of a line.
+    /// How many rows a list `height` high draws: those that fit, and in a touch list or
+    /// tile grid a line more at each end, for the rows taken past part of a line.
     fn drawn(&self, height: i32) -> usize {
-        self.fit(height) + if self.touch { 2 * self.across() } else { 0 }
+        self.fit(height)
+            + if self.touch || self.tiles {
+                2 * self.across()
+            } else {
+                0
+            }
     }
 
     /// The highest row that can be the first in sight: the first of a line.
@@ -952,7 +954,8 @@ impl List {
     fn handle(&self, at: Rect) -> Option<(i32, i32)> {
         let rows = self.rows_rect(at);
         let fit = self.fit(at.height);
-        let all = if self.touch {
+        let smooth = self.touch || self.tiles;
+        let all = if smooth {
             self.reach(at.height) <= 0.0
         } else {
             self.count <= fit
@@ -963,7 +966,7 @@ impl List {
         let track = rows.height - 4;
         let tall = ((fit as f32 / self.count as f32 * track as f32) as i32).max(HANDLE_LEAST);
         let (first, _) = self.shown(at.height);
-        let gone = if self.touch {
+        let gone = if smooth {
             self.offset().min(self.reach(at.height)) / self.reach(at.height).max(1.0)
         } else {
             first as f32 / self.last_first(at.height) as f32
@@ -1107,6 +1110,10 @@ impl List {
         let rows = self.rows_rect(at);
         let reach = (rows.height - 4 - tall).max(1);
         let down = (y - held - rows.top - 2).clamp(0, reach);
+        if self.tiles {
+            let offset = down as f32 / reach as f32 * self.reach(at.height);
+            return self.scroll_by_offset(offset, at.height);
+        }
         let last = self.last_first(at.height);
         let first = (down as f64 / f64::from(reach) * last as f64).round() as usize;
         let first = first - first % self.across();
@@ -1120,21 +1127,20 @@ impl List {
         self.held = None;
     }
 
+    /// Smoothly scrolls a list `height` high by `delta` units (down for more than 0).
+    /// True when the scroll offset changed.
+    pub fn wheel_pixels(&mut self, delta: f32, height: i32) -> bool {
+        self.scroll_by_offset(self.offset() + delta, height)
+    }
+
     /// The wheel turned by `rows` rows over a list `height` high, down for more than 0.
     /// True when other rows show now.
     pub fn wheel(&mut self, rows: i32, height: i32) -> bool {
+        if self.tiles {
+            return self.wheel_pixels((rows * ROW_H) as f32, height);
+        }
         let last = self.last_first(height) as i64;
-        // tiles are several rows high: the wheel moves them as far as it moves rows,
-        // a line once it has turned by a line's height
-        let lines = if self.tiles {
-            self.turned += rows * ROW_H;
-            let lines = self.turned / self.row_height();
-            self.turned -= lines * self.row_height();
-            i64::from(lines) * self.across() as i64
-        } else {
-            i64::from(rows)
-        };
-        let first = (self.first as i64 + lines).clamp(0, last) as usize;
+        let first = (self.first as i64 + i64::from(rows)).clamp(0, last) as usize;
         let changed = first != self.first;
         (self.first, self.nudge) = (first, 0.0);
         changed

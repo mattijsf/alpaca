@@ -104,7 +104,7 @@ impl Picked<'_> {
                 look.asking = listing && self.place == Place::Playlists;
                 self.list_tracks(asked, (typed, settled), &mut look);
             }
-            Place::Audio | Place::Source(_) => {
+            Place::Audio | Place::Artists | Place::Source(_) => {
                 if typed.chars().count() >= SHORTEST {
                     self.found_by(index, asked, (typed, rested), &mut look);
                 }

@@ -11,6 +11,8 @@ use alpaca_sources::Group;
 pub enum Place {
     /// All the music, with artists and albums to narrow it by.
     Audio,
+    /// All the artists down the side, with the picked artist's albums by cover and tracks.
+    Artists,
     /// All the albums by their covers, and the tracks of the one picked.
     Albums,
     /// The music by the folders it lies in.
@@ -47,12 +49,12 @@ impl Place {
 
     /// Whether the place has artists and albums to narrow its tracks by.
     pub fn by_artist(self) -> bool {
-        matches!(self, Place::Audio | Place::Source(_))
+        matches!(self, Place::Audio | Place::Artists | Place::Source(_))
     }
 
     /// Whether the place has a list of albums.
     pub fn has_albums(self) -> bool {
-        self.by_artist() || self == Place::Albums
+        self.by_artist() || matches!(self, Place::Albums | Place::Genres)
     }
 
     /// Whether the tracks are a playlist's: of the one picked among all of them, or of
@@ -66,6 +68,7 @@ impl Place {
     pub fn narrowed(self, album: Option<i64>, first: Option<i64>) -> Scope {
         match (album, first, self) {
             (Some(album), Some(artist), _) if self.by_artist() => Scope::ArtistAlbum(artist, album),
+            (Some(album), Some(genre), Place::Genres) => Scope::GenreAlbum(genre, album),
             (Some(album), ..) => Scope::Album(album),
             (None, Some(folder), Place::Folders) => Scope::Folder(folder),
             (None, Some(genre), Place::Genres) => Scope::Genre(genre),
@@ -79,9 +82,12 @@ impl Place {
     /// turned round. A playlist's tracks are not the index's.
     pub fn tracks(self, narrowed: Scope) -> (Scope, (Sort, bool)) {
         match self {
-            Place::Audio | Place::Albums | Place::Folders | Place::Genres | Place::Source(_) => {
-                (narrowed, (Sort::Library, false))
-            }
+            Place::Audio
+            | Place::Artists
+            | Place::Albums
+            | Place::Folders
+            | Place::Genres
+            | Place::Source(_) => (narrowed, (Sort::Library, false)),
             Place::Playlists | Place::List(_) => (Scope::All, (Sort::Library, false)),
             Place::Added => (Scope::All, (Sort::Added, true)),
             Place::MostPlayed => (Scope::Played, (Sort::Plays, true)),
@@ -140,6 +146,7 @@ pub fn side_rows(sources: &[Shelf], lists: &[(String, Group)], open: &[String]) 
     let mut rows = vec![
         SideRow::Head("Library"),
         at(Place::Audio, "Music"),
+        at(Place::Artists, "Artists"),
         at(Place::Albums, "Albums"),
         at(Place::Folders, "Folders"),
         at(Place::Genres, "Genres"),

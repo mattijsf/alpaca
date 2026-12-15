@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use alpaca_library::{Group, Index, Kind, Scope, Sort, Track, View, FILES};
 use alpaca_ui::browser::{Browser, Narrow, Pane};
+use alpaca_ui::list::Column;
 use alpaca_ui::paint::Shape;
 use alpaca_ui::{Canvas, Rect};
 
@@ -349,7 +350,7 @@ impl Window {
         let place = self.place();
         if from == Pane::Side {
             let first = match place {
-                Place::Audio | Place::Source(_) => {
+                Place::Audio | Place::Artists | Place::Source(_) => {
                     index.artist_count(self.source(), "").unwrap_or(0) + 1
                 }
                 Place::Folders => index.folder_count("").unwrap_or(0) + 1,
@@ -368,13 +369,19 @@ impl Window {
             self.found.held.0 = first;
         }
         if matches!(from, Pane::Side | Pane::Artists) {
-            let artist = self.artist.as_ref().map(|(id, _)| *id);
+            let first = self.artist.as_ref().map(|(id, _)| *id);
             let albums = match place {
                 // an artist found at a source has the albums to itself: the index has
                 // none of it
-                Place::Audio | Place::Source(_) if self.found.artist.is_some() => 1,
-                Place::Audio | Place::Source(_) | Place::Albums => {
-                    index.album_count(self.source(), artist, "").unwrap_or(0) + 1
+                Place::Audio | Place::Artists | Place::Source(_) if self.found.artist.is_some() => {
+                    1
+                }
+                Place::Genres => match first {
+                    Some(genre) => index.genre_album_count(genre, "").unwrap_or(0) + 1,
+                    None => index.album_count(self.source(), None, "").unwrap_or(0) + 1,
+                },
+                Place::Audio | Place::Artists | Place::Source(_) | Place::Albums => {
+                    index.album_count(self.source(), first, "").unwrap_or(0) + 1
                 }
                 _ => 0,
             };
@@ -460,24 +467,37 @@ impl Window {
             Pane::Side => {
                 self.browser.set_panes(match place {
                     Place::Audio | Place::Source(_) => Narrow::Two,
+                    Place::Artists | Place::Genres => Narrow::Split,
+                    Place::Folders => Narrow::Beside,
                     Place::Albums => Narrow::Tiles,
-                    Place::Folders | Place::Genres | Place::Playlists => Narrow::One,
+                    Place::Playlists => Narrow::One,
                     _ => Narrow::None,
                 });
-                let first = &mut self.browser.list_mut(Pane::Artists).columns;
-                let titles = match place {
-                    Place::Folders => ["Folder", "", "Tracks"],
-                    Place::Genres => ["Genre", "", "Tracks"],
-                    Place::Playlists => ["Playlist", "", SOURCE_COLUMN],
-                    _ => ["Artist", "Albums", "Tracks"],
+                let count = |title: &str, width: i32| Column::new(title, width).right();
+                let columns = match place {
+                    Place::Artists => vec![Column::new("Artist", 0), count("Albums", 54)],
+                    Place::Folders => vec![Column::new("Folder", 0), count("Tracks", 54)],
+                    Place::Genres => vec![Column::new("Genre", 0), count("Tracks", 54)],
+                    Place::Playlists => vec![
+                        Column::new("Playlist", 0),
+                        count("", 58),
+                        count(SOURCE_COLUMN, 58),
+                    ],
+                    _ => vec![
+                        Column::new("Artist", 0),
+                        count("Albums", 58),
+                        count("Tracks", 58),
+                    ],
                 };
-                for (column, title) in first.iter_mut().zip(titles) {
-                    column.title = title.to_string();
-                }
+                let cols = columns.len();
+                self.browser.list_mut(Pane::Artists).columns = columns;
                 (self.artist, self.album) = (None, None);
                 self.sort = None;
                 // each list in the order it was last given
-                let first = self.kind().and_then(|kind| self.marks[kind as usize]);
+                let first = self
+                    .kind()
+                    .and_then(|kind| self.marks[kind as usize])
+                    .filter(|(column, _)| *column < cols);
                 self.browser.list_mut(Pane::Artists).sorted = first;
                 self.browser.list_mut(Pane::Albums).sorted = self.marks[Kind::Albums as usize];
                 self.narrow(index, NARROWED_BY);
@@ -513,9 +533,14 @@ impl Window {
             }
             Pane::Albums => {
                 self.found.album = None;
-                let artist = self.artist.as_ref().map(|(id, _)| *id);
+                let first = self.artist.as_ref().map(|(id, _)| *id);
                 let source = self.source();
-                let group = (row > 0).then(|| index.albums(source, artist, "", row - 1, 1).ok());
+                let group = (row > 0).then(|| match (place, first) {
+                    (Place::Genres, Some(genre)) => index.genre_albums(genre, "", row - 1, 1).ok(),
+                    _ => index
+                        .albums(source, first.filter(|_| self.by_artist()), "", row - 1, 1)
+                        .ok(),
+                });
                 let group = group.flatten().and_then(|mut found| found.pop());
                 self.album = group.as_ref().map(|group| group.id);
                 self.album_of = group;
@@ -604,7 +629,10 @@ impl Window {
                 (Pane::Artists, Place::Folders) => index.folders("", from, own),
                 (Pane::Artists, Place::Genres) => index.genres(from, own),
                 (Pane::Artists, _) => index.artists(source, "", from, own),
-                _ => index.albums(source, artist, "", from, own),
+                (_, Place::Genres) if artist.is_some() => {
+                    index.genre_albums(artist.unwrap_or(0), "", from, own)
+                }
+                _ => index.albums(source, artist.filter(|_| place.by_artist()), "", from, own),
             };
             let found = found.unwrap_or_default();
             let mut rows: Vec<Vec<String>> = Vec::new();
@@ -655,16 +683,12 @@ impl Window {
             (first, rows.collect())
         } else if folders {
             groups(Pane::Artists, "folders", &|group| {
-                vec![
-                    inside(&group.name, roots),
-                    String::new(),
-                    some(group.tracks),
-                ]
+                vec![inside(&group.name, roots), some(group.tracks)]
             })
         } else if place == Place::Genres {
             groups(Pane::Artists, "genres", &|group| {
                 let name = named(&group.name, "(no genre)");
-                vec![name, String::new(), some(group.tracks)]
+                vec![name, some(group.tracks)]
             })
         } else {
             groups(Pane::Artists, "artists", &|group| {
@@ -820,15 +844,20 @@ impl Window {
             }
             return tracks;
         }
-        let artist = self.artist.as_ref().map(|(id, _)| *id);
-        let group = index
-            .albums(source, artist, "", row - 1, 1)
-            .ok()
-            .and_then(|mut found| found.pop());
+        let first = self.artist.as_ref().map(|(id, _)| *id);
+        let place = self.place();
+        let group = match (place, first) {
+            (Place::Genres, Some(genre)) => index.genre_albums(genre, "", row - 1, 1).ok(),
+            _ => index
+                .albums(source, first.filter(|_| place.by_artist()), "", row - 1, 1)
+                .ok(),
+        }
+        .and_then(|mut found| found.pop());
         let Some(group) = group else {
             return Vec::new();
         };
-        let view = View::of(Scope::Album(group.id)).within(source);
+        let scope = place.narrowed(Some(group.id), first);
+        let view = View::of(scope).within(source);
         index.tracks(&view, 0, MOST).unwrap_or_default()
     }
 
@@ -1014,7 +1043,7 @@ impl PlayingInfo {
             }
             (Pane::Artists, Place::Folders) => !self.folder.is_empty() && group.name == self.folder,
             (Pane::Artists, Place::Genres) => group.name == self.genre,
-            (Pane::Artists, Place::Audio | Place::Source(_)) => {
+            (Pane::Artists, Place::Audio | Place::Artists | Place::Source(_)) => {
                 if self.album_artist.is_empty() && self.artist.is_empty() {
                     group.name.is_empty()
                 } else {
@@ -1033,7 +1062,7 @@ impl PlayingInfo {
             (Pane::Albums, _) if place.has_albums() => {
                 !self.album.is_empty() && group.name.eq_ignore_ascii_case(&self.album)
             }
-            (Pane::Artists, Place::Audio | Place::Source(_)) => {
+            (Pane::Artists, Place::Audio | Place::Artists | Place::Source(_)) => {
                 (!self.album_artist.is_empty()
                     && group.name.eq_ignore_ascii_case(&self.album_artist))
                     || (!self.artist.is_empty() && group.name.eq_ignore_ascii_case(&self.artist))

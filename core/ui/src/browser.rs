@@ -80,6 +80,12 @@ const PANES_PART: f32 = 0.42;
 const PANES_LEAST: i32 = 112;
 /// The part tiles take: more, a tile being as high as several rows.
 const TILES_PART: f32 = 0.66;
+/// The part the album tiles take in the artist master-detail split, leaving room for tracks.
+const SPLIT_TILES_PART: f32 = 0.50;
+/// The part of the content width the full-height artists column takes in [`Narrow::Split`].
+const SPLIT_ARTISTS_PART: f32 = 0.30;
+const SPLIT_ARTISTS_MIN: i32 = 160;
+const SPLIT_ARTISTS_MAX: i32 = 260;
 /// The compact layout: top navigation bar (Source pill or Back + title, Search toggle,
 /// Overflow menu, Close), collapsible search bar, horizontal filter chip strip on root
 /// views, full-bleed list, and a slim status footer.
@@ -137,6 +143,12 @@ pub enum Narrow {
     Two,
     /// The second alone, across the window, its rows as tiles: albums by their covers.
     Tiles,
+    /// The first full height down the left, and to its right the second as tiles over
+    /// the tracks: artists or genres with their albums by cover.
+    Split,
+    /// The first full height down the left, and to its right the tracks full height:
+    /// folders alongside their tracks.
+    Beside,
 }
 
 /// A part of the window that answers the mouse.
@@ -761,7 +773,8 @@ impl Browser {
     fn lay(&mut self) {
         let wide = self.rect(Pane::Albums).width;
         self.albums.set_wide(wide);
-        self.albums.set_tiles(self.panes == Narrow::Tiles);
+        self.albums
+            .set_tiles(matches!(self.panes, Narrow::Tiles | Narrow::Split));
     }
 
     /// The window's size in pixels where a unit is `scale` pixels.
@@ -839,6 +852,34 @@ impl Browser {
         let left = PAD + SIDE_W + GAP;
         let wide = w - left - PAD;
         let high = h - TOP - BOTTOM;
+        if matches!(self.panes, Narrow::Split | Narrow::Beside) {
+            let artists_w = ((wide as f32 * SPLIT_ARTISTS_PART) as i32)
+                .clamp(SPLIT_ARTISTS_MIN, SPLIT_ARTISTS_MAX)
+                .min((wide - GAP) / 2);
+            let right_left = left + artists_w + GAP;
+            let right_wide = (wide - artists_w - GAP).max(0);
+            let head = if self.head.is_some() { HEAD + GAP } else { 0 };
+            if self.panes == Narrow::Beside {
+                return match pane {
+                    Pane::Side => Rect::new(PAD, TOP, SIDE_W, h - TOP - PAD),
+                    Pane::Artists => Rect::new(left, TOP, artists_w, high),
+                    Pane::Albums => Rect::new(right_left, TOP, 0, 0),
+                    Pane::Tracks => Rect::new(right_left, TOP + head, right_wide, high - head),
+                };
+            }
+            let line = self.albums.row_height().max(1);
+            let lines = (((high as f32 * SPLIT_TILES_PART) as i32 - HEAD_H) / line).max(1);
+            let panes = HEAD_H + lines * line + 4;
+            return match pane {
+                Pane::Side => Rect::new(PAD, TOP, SIDE_W, h - TOP - PAD),
+                Pane::Artists => Rect::new(left, TOP, artists_w, high),
+                Pane::Albums => Rect::new(right_left, TOP, right_wide, panes),
+                Pane::Tracks => {
+                    let top = TOP + panes + GAP + head;
+                    Rect::new(right_left, top, right_wide, h - BOTTOM - top)
+                }
+            };
+        }
         let panes = match self.panes {
             Narrow::None => 0,
             // as many whole lines of tiles as that part holds, and no more room than
@@ -891,8 +932,8 @@ impl Browser {
     /// The lists the place has, in the order a pick goes on through them.
     fn order(&self) -> &'static [Pane] {
         match self.panes {
-            Narrow::Two => &[Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks],
-            Narrow::One => &[Pane::Side, Pane::Artists, Pane::Tracks],
+            Narrow::Two | Narrow::Split => &[Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks],
+            Narrow::One | Narrow::Beside => &[Pane::Side, Pane::Artists, Pane::Tracks],
             Narrow::Tiles => &[Pane::Side, Pane::Albums, Pane::Tracks],
             Narrow::None => &[Pane::Side, Pane::Tracks],
         }
@@ -1689,6 +1730,18 @@ impl Browser {
         for pane in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
             self.list_mut(pane).release();
         }
+    }
+
+    /// Smoothly scrolls a tile list under `x`, `y` by `delta` units (down for more than 0).
+    /// Returns `None` when the list under `x`, `y` is not a tile list.
+    pub fn wheel_tiles(&mut self, x: i32, y: i32, delta: f32) -> Option<bool> {
+        let panes = self.panes().iter();
+        let pane = panes.copied().find(|pane| inside(self.rect(*pane), x, y))?;
+        if !self.list(pane).tiles() {
+            return None;
+        }
+        let height = self.rect(pane).height;
+        Some(self.list_mut(pane).wheel_pixels(delta, height))
     }
 
     /// The wheel turned by `rows` rows at `x`, `y`, down for more than 0: the list under

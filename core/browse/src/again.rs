@@ -30,7 +30,7 @@ impl Window {
     /// it is the sources' to say.
     pub fn kind(&self) -> Option<Kind> {
         match self.place() {
-            Place::Audio | Place::Source(_) => Some(Kind::Artists),
+            Place::Audio | Place::Artists | Place::Source(_) => Some(Kind::Artists),
             Place::Albums => Some(Kind::Albums),
             Place::Folders => Some(Kind::Folders),
             Place::Genres => Some(Kind::Genres),
@@ -81,6 +81,7 @@ impl Window {
             (_, 0) => Some(By::Name),
             (Kind::Artists, 1) => Some(By::Albums),
             (Kind::Albums, 1) => Some(By::Year),
+            (Kind::Folders | Kind::Genres, 1) => Some(By::Tracks),
             (_, 2) => Some(By::Tracks),
             _ => None,
         };
@@ -170,9 +171,18 @@ impl Window {
             self.found.artist = lent.0;
             self.count(index, Pane::Artists);
         }
-        let artist = self.artist.as_ref().map(|(id, _)| *id);
+        let first = self.artist.as_ref().map(|(id, _)| *id);
         let again = album.filter(|_| self.has_albums()).and_then(|album| {
-            let found = index.album_named(self.source(), artist, (&album.name, &album.by));
+            let found = match (place, first) {
+                (Place::Genres, Some(genre)) => {
+                    index.genre_album_named(genre, (&album.name, &album.by))
+                }
+                _ => index.album_named(
+                    self.source(),
+                    first.filter(|_| self.by_artist()),
+                    (&album.name, &album.by),
+                ),
+            };
             found.ok().flatten()
         });
         if let Some((row, group)) = again {

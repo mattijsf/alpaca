@@ -49,6 +49,7 @@ fn a_library_of_files_alone_has_its_places_and_no_sources() {
         places(&rows),
         [
             (Place::Audio, "Music"),
+            (Place::Artists, "Artists"),
             (Place::Albums, "Albums"),
             (Place::Folders, "Folders"),
             (Place::Genres, "Genres"),
@@ -90,7 +91,7 @@ fn a_source_is_a_place_and_has_its_playlists_under_it_when_they_are_shown() {
     // out of sight until a source's are asked for
     let rows = side_rows(&sources, &lists, &[]);
     assert_eq!(
-        places(&rows)[9..],
+        places(&rows)[10..],
         [
             (Place::Playlists, "Playlists"),
             (Place::Source(FILES), "Files"),
@@ -98,11 +99,11 @@ fn a_source_is_a_place_and_has_its_playlists_under_it_when_they_are_shown() {
             (Place::Source(5), "Club"),
         ]
     );
-    assert_eq!(rows[12], SideRow::Head("Sources"));
+    assert_eq!(rows[13], SideRow::Head("Sources"));
     // each under its source, by its place among all of them
     let rows = side_rows(&sources, &lists, &["shop".to_string()]);
     assert_eq!(
-        places(&rows)[10..],
+        places(&rows)[11..],
         [
             (Place::Source(FILES), "Files"),
             (Place::Source(3), "The Shop"),
@@ -122,6 +123,7 @@ fn a_place_says_which_tracks_it_has_and_how_they_come() {
     // where artists, albums, folders or genres narrow the tracks, what is picked does
     for (place, picked) in [
         (Place::Audio, Scope::Artist(4)),
+        (Place::Artists, Scope::Artist(4)),
         (Place::Source(2), Scope::Artist(4)),
         (Place::Albums, Scope::Album(7)),
         (Place::Folders, Scope::Folder(4)),
@@ -157,17 +159,23 @@ fn a_place_says_which_tracks_it_has_and_how_they_come() {
 #[test]
 fn what_is_picked_narrows_by_what_the_place_lists_first() {
     assert_eq!(Place::Audio.narrowed(None, Some(4)), Scope::Artist(4));
+    assert_eq!(Place::Artists.narrowed(None, Some(4)), Scope::Artist(4));
     assert_eq!(Place::Source(2).narrowed(None, Some(4)), Scope::Artist(4));
     assert_eq!(Place::Albums.narrowed(None, Some(4)), Scope::Artist(4));
     assert_eq!(Place::Playlists.narrowed(None, Some(4)), Scope::Artist(4));
     assert_eq!(Place::Folders.narrowed(None, Some(4)), Scope::Folder(4));
     assert_eq!(Place::Genres.narrowed(None, Some(4)), Scope::Genre(4));
     // an album picked alongside an artist narrows to that artist's tracks on the album
-    for place in [Place::Audio, Place::Source(2)] {
+    for place in [Place::Audio, Place::Artists, Place::Source(2)] {
         assert_eq!(place.narrowed(Some(7), Some(4)), Scope::ArtistAlbum(4, 7));
         assert_eq!(place.narrowed(Some(7), None), Scope::Album(7));
     }
-    for place in [Place::Folders, Place::Genres, Place::Albums] {
+    assert_eq!(
+        Place::Genres.narrowed(Some(7), Some(4)),
+        Scope::GenreAlbum(4, 7)
+    );
+    assert_eq!(Place::Genres.narrowed(Some(7), None), Scope::Album(7));
+    for place in [Place::Folders, Place::Albums] {
         assert_eq!(place.narrowed(Some(7), Some(4)), Scope::Album(7));
     }
     assert_eq!(Place::Albums.narrowed(None, None), Scope::All);
@@ -175,10 +183,11 @@ fn what_is_picked_narrows_by_what_the_place_lists_first() {
         (Place::Source(2).source(), Place::Audio.source()),
         (Some(2), None)
     );
-    let narrowed_by_artist = [Place::Audio, Place::Source(FILES)];
+    let narrowed_by_artist = [Place::Audio, Place::Artists, Place::Source(FILES)];
     assert!(narrowed_by_artist.iter().all(|place| place.by_artist()));
     assert!(!Place::Albums.by_artist() && Place::Albums.has_albums());
-    assert!(!Place::Genres.has_albums() && !Place::Genres.in_list());
+    assert!(!Place::Genres.by_artist() && Place::Genres.has_albums() && !Place::Genres.in_list());
+    assert!(!Place::Folders.has_albums() && !Place::Folders.in_list());
     assert!(Place::Playlists.in_list() && Place::List(0).in_list());
 }
 

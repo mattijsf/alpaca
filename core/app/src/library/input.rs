@@ -347,13 +347,26 @@ impl App {
         let Some(local) = self.library_local(at.0, at.1) else {
             return false;
         };
-        // up is towards a list's start
-        let rows = if precise {
-            -delta / POINTS_A_ROW
-        } else {
-            -delta * ROWS_A_NOTCH
-        };
         if let Some(window) = self.library.window.as_mut() {
+            let pixels = if precise {
+                -delta
+            } else {
+                -delta * ROWS_A_NOTCH * alpaca_ui::list::ROW_H as f32
+            };
+            if window
+                .browser
+                .wheel_tiles(local.0, local.1, pixels)
+                .is_some()
+            {
+                window.wheel = 0.0;
+                return true;
+            }
+            // up is towards a list's start
+            let rows = if precise {
+                -delta / POINTS_A_ROW
+            } else {
+                -delta * ROWS_A_NOTCH
+            };
             window.wheel += rows;
             let whole = window.wheel.trunc();
             window.wheel -= whole;
