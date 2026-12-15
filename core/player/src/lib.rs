@@ -41,6 +41,7 @@ mod transport;
 
 pub use entry::{location_kind, Entry, LocationKind, AUDIO_TYPES, LIST_TYPES, SKIN_TYPES};
 pub use heard::{spectrum, EQ_PRESETS, SPECTRUM_BANDS, WAVE_SAMPLES};
+pub use rack::{BUILTIN_EQ_ID, BUILTIN_EQ_LUA};
 pub use transport::{Failure, GIVES_UP_AFTER};
 
 use std::sync::Arc;
@@ -122,9 +123,8 @@ pub struct Player {
     sources: Vec<Arc<dyn MusicSource>>,
     repeat: bool,
     crossfade: bool,
-    eq_bands: [i32; 10],
-    eq_preamp: i32,
-    eq_on: bool,
+    /// Moves whenever the player's EQ API mutates the built-in EQ DSP.
+    eq_version: u64,
     requests: u32,
     fft: Arc<dyn Fft<f32>>,
     /// The entries played since shuffle came on, so that previous goes back through them.
@@ -133,7 +133,7 @@ pub struct Player {
     /// How the audio device is opened; `None` for a player that makes no sound, as the
     /// tests' is.
     open: Option<device::Open>,
-    /// The effects the audio passes through after the equalizer.
+    /// The effects the audio passes through, including the built-in 10-band equalizer.
     pub rack: Rack,
     /// Up to where the visualizer window has taken the samples heard.
     wave_cursor: usize,
@@ -179,9 +179,7 @@ impl Player {
             sources: Vec::new(),
             repeat: false,
             crossfade: false,
-            eq_bands: [128; 10],
-            eq_preamp: 128,
-            eq_on: false,
+            eq_version: 0,
             requests: 0,
             fft: FftPlanner::new().plan_fft_forward(heard::FFT_SIZE),
             shuffled: Vec::new(),
@@ -200,6 +198,11 @@ impl Player {
     /// the skin engine reads the playlist once per change instead of on every tick.
     pub fn playlist_version(&self) -> u64 {
         self.playlist_version
+    }
+
+    /// A number that moves whenever the player's EQ API updates the built-in EQ DSP.
+    pub fn eq_version(&self) -> u64 {
+        self.eq_version
     }
 
     pub(crate) fn playlist_changed(&mut self) {

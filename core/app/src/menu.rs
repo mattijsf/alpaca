@@ -157,13 +157,7 @@ impl App {
         match menu {
             Menu::Bar => self.bar(&mut m),
             Menu::Popup => self.main_menu(&mut m),
-            Menu::Equalizer => {
-                m.item(command::EQ_PRESET, self.tr(Key::MenuEqFlat), "", false);
-                m.separator();
-                for (n, (name, _, _)) in EQ_PRESETS.iter().enumerate() {
-                    m.item(command::EQ_PRESET + 1 + n as i32, name, "", false);
-                }
-            }
+            Menu::Equalizer => self.equalizer_menu(&mut m),
             Menu::Options => self.options(&mut m),
             Menu::Visualization => self.visualization(&mut m),
             // the playlist's buttons, each a stack in Winamp, top to bottom
@@ -234,6 +228,16 @@ impl App {
             Menu::LibraryRow => self.library_row(&mut m),
         }
         m.0
+    }
+
+    fn equalizer_menu(&self, m: &mut Lines) {
+        m.item(command::EQ_PRESET, self.tr(Key::MenuEqFlat), "", false);
+        m.separator();
+        for (n, (name, _, _)) in EQ_PRESETS.iter().enumerate() {
+            m.item(command::EQ_PRESET + 1 + n as i32, name, "", false);
+        }
+        m.separator();
+        m.item(command::EFFECTS, self.tr(Key::MenuEqMoreEffects), "", false);
     }
 
     /// Context menu for selected rows in the Media Library.

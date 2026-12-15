@@ -199,6 +199,7 @@ pub struct App {
     active: bool,
     /// Set when what a panel's rows show may have changed: the next step reads them again.
     panels_stale: bool,
+    seen_eq_version: u64,
     /// When the panels' rows were last read.
     panels_read: std::time::Instant,
     /// How large the panels are shown.
@@ -330,6 +331,7 @@ impl App {
             info_moved: false,
             active: true,
             panels_stale: false,
+            seen_eq_version: 0,
             panels_read: std::time::Instant::now(),
             panel_look: panels::Look::default(),
             dark: true,

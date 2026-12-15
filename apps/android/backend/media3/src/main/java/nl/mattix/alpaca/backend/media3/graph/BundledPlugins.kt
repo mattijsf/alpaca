@@ -30,6 +30,7 @@ internal object BundledPlugins {
     internal val FILES =
         listOf(
             "preamp.lua",
+            "eq_10.lua",
             "tone.lua",
             "eq_24.lua",
             "virtualbass.lua",

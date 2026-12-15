@@ -5,6 +5,7 @@
     <string name="eq_menu_load">Load</string>
     <string name="eq_menu_save">Save</string>
     <string name="eq_menu_delete">Delete</string>
+    <string name="eq_menu_more_effects">More effects…</string>
     <string name="eq_menu_preset">Preset...</string>
     <string name="eq_menu_default">Default</string>
     <!-- Winamp's wording for a curve that belongs to one track -->

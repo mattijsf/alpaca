@@ -1634,8 +1634,15 @@ fn step_skin(
 fn init_player(data_dir: &Path) -> Rc<RefCell<Player>> {
     let mut raw_player = Player::new(audio_out::open_pull_device);
     audio_out::set_vis_shared(raw_player.vis_shared());
+    raw_player.rack.ensure_builtin_eq();
     for src in BUNDLED_EFFECTS {
         let _ = raw_player.rack.add(src);
+    }
+    // Keep the pinned Preamp first in the mobile rack ahead of the built-in 10-Band EQ.
+    if let Some(preamp_idx) = raw_player.rack.index_of(PINNED_INPUT_ID) {
+        if preamp_idx != 0 {
+            raw_player.rack.move_effect(preamp_idx, 0);
+        }
     }
     let user_plugins = data_dir.join("plugins");
     if let Ok(entries) = std::fs::read_dir(&user_plugins) {
@@ -2012,6 +2019,18 @@ fn restore_effect_state(data_dir: &Path, player: &mut Player, eff_idx: usize) {
     }
 }
 
+fn mutate_effect(
+    data_dir: &Path,
+    player: &Rc<RefCell<Player>>,
+    eff_idx: usize,
+    edit: impl FnOnce(&mut Player),
+) -> bool {
+    let mut p = player.borrow_mut();
+    edit(&mut p);
+    save_audio_state(data_dir, &p);
+    p.rack.eq_index() == Some(eff_idx)
+}
+
 fn handle_rack_and_settings_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, cmd: Cmd) -> bool {
     match cmd {
         Cmd::RackVm(reply) => {
@@ -2019,22 +2038,17 @@ fn handle_rack_and_settings_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, c
             false
         }
         Cmd::SetEffectOn(idx, on) => {
-            let mut p = player.borrow_mut();
-            p.rack.set_on(idx, on);
-            save_audio_state(data_dir, &p);
-            false
+            mutate_effect(data_dir, player, idx, |p| p.rack.set_on(idx, on))
         }
         Cmd::SetEffectParam(eff_idx, param_idx, val) => {
-            let mut p = player.borrow_mut();
-            p.rack.set_value(eff_idx, param_idx, val);
-            save_audio_state(data_dir, &p);
-            false
+            mutate_effect(data_dir, player, eff_idx, |p| {
+                p.rack.set_value(eff_idx, param_idx, val);
+            })
         }
         Cmd::ApplyEffectPreset(eff_idx, preset_idx) => {
-            let mut p = player.borrow_mut();
-            p.rack.apply_preset(eff_idx, preset_idx);
-            save_audio_state(data_dir, &p);
-            false
+            mutate_effect(data_dir, player, eff_idx, |p| {
+                p.rack.apply_preset(eff_idx, preset_idx);
+            })
         }
         Cmd::MoveEffect(from_idx, to_idx) => {
             let mut p = player.borrow_mut();
@@ -2059,20 +2073,21 @@ fn handle_rack_and_settings_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, c
             false
         }
         Cmd::RestoreEffect(eff_idx) => {
-            restore_effect_state(data_dir, &mut player.borrow_mut(), eff_idx);
-            false
+            let mut p = player.borrow_mut();
+            restore_effect_state(data_dir, &mut p, eff_idx);
+            p.rack.eq_index() == Some(eff_idx)
         }
         Cmd::ApplyEffectValues(eff_idx, values) => {
             let mut p = player.borrow_mut();
             p.rack.set_values(eff_idx, &values);
             save_audio_state(data_dir, &p);
-            false
+            p.rack.eq_index() == Some(eff_idx)
         }
         Cmd::ResetEffect(eff_idx) => {
             let mut p = player.borrow_mut();
             p.rack.reset(eff_idx);
             save_audio_state(data_dir, &p);
-            false
+            p.rack.eq_index() == Some(eff_idx)
         }
         Cmd::SetLimiterOn(on) => {
             audio_out::set_limiter_on(on);

@@ -9,8 +9,7 @@
 //! crosses in atomics ([`Shared`]); a new stretch of audio crosses in a small ring of its own.
 //! Nothing in this file knows which system it runs on.
 
-use std::f32::consts::PI;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use crate::decode::Stream;
@@ -22,9 +21,7 @@ pub const EQ_BANDS: [f32; 10] = [
     60.0, 170.0, 310.0, 600.0, 1000.0, 3000.0, 6000.0, 12000.0, 14000.0, 16000.0,
 ];
 /// How far a band or the preamp goes either way, in dB.
-const EQ_RANGE_DB: f32 = 12.0;
-/// How wide a band is.
-const EQ_Q: f32 = 1.2;
+pub const EQ_RANGE_DB: f32 = 12.0;
 /// How many of the last samples the visualizer can read.
 pub const TAP_SAMPLES: usize = 2048;
 
@@ -140,15 +137,6 @@ pub struct Shared {
     pub left: AtomicF32,
     /// The right side's gain.
     pub right: AtomicF32,
-    /// The equalizer: on or off, ten bands and the preamp 0..255 with 128 in the middle, and a
-    /// count that goes up when any of them changes.
-    pub eq_on: AtomicBool,
-    /// The equalizer's ten bands, 0..255 with 128 in the middle.
-    pub eq_bands: [AtomicI32; 10],
-    /// The equalizer's preamp, 0..255 with 128 in the middle.
-    pub eq_preamp: AtomicI32,
-    /// A count that goes up when the equalizer changes, so the output works its filters out again.
-    pub eq_version: AtomicU32,
     /// The last samples heard.
     pub tap: Tap,
     /// The loudest sample of each side in the last block, 0..1.
@@ -167,10 +155,6 @@ impl Shared {
             volume: AtomicF32::new(1.0),
             left: AtomicF32::new(1.0),
             right: AtomicF32::new(1.0),
-            eq_on: AtomicBool::new(false),
-            eq_bands: std::array::from_fn(|_| AtomicI32::new(128)),
-            eq_preamp: AtomicI32::new(128),
-            eq_version: AtomicU32::new(1),
             tap: Tap::new(),
             level_left: AtomicF32::new(0.0),
             level_right: AtomicF32::new(0.0),
@@ -179,119 +163,27 @@ impl Shared {
     }
 }
 
-/// A band's or the preamp's value 0..255 as dB.
+/// A band's or the preamp's value `0..=255` (128 = 0 dB) as dB in `±EQ_RANGE_DB`.
 pub fn eq_db(value: i32) -> f32 {
-    ((value - 128) as f32 / 127.0 * EQ_RANGE_DB).clamp(-EQ_RANGE_DB, EQ_RANGE_DB)
-}
-
-/// One band: a peaking filter and what it remembers of each side.
-#[derive(Clone, Copy, Default)]
-struct Band {
-    on: bool,
-    b0: f32,
-    b1: f32,
-    b2: f32,
-    a1: f32,
-    a2: f32,
-    z: [[f32; 2]; 2],
-}
-
-impl Band {
-    fn set(&mut self, hz: f32, db: f32, sample_rate: f32) {
-        // a flat band, or one above what the sample rate carries, does nothing
-        self.on = db.abs() > 0.05 && hz < sample_rate * 0.45;
-        if !self.on {
-            return;
-        }
-        let a = 10f32.powf(db / 40.0);
-        let w = 2.0 * PI * hz / sample_rate;
-        let alpha = w.sin() / (2.0 * EQ_Q);
-        let a0 = 1.0 + alpha / a;
-        self.b0 = (1.0 + alpha * a) / a0;
-        self.b1 = -2.0 * w.cos() / a0;
-        self.b2 = (1.0 - alpha * a) / a0;
-        self.a1 = self.b1;
-        self.a2 = (1.0 - alpha / a) / a0;
-    }
-
-    #[inline(always)]
-    fn run(&mut self, side: usize, x: f32) -> f32 {
-        let z = &mut self.z[side];
-        let y = self.b0 * x + z[0];
-        z[0] = self.b1 * x - self.a1 * y + z[1];
-        z[1] = self.b2 * x - self.a2 * y;
-        y
+    let v = value.clamp(0, 255);
+    if v <= 128 {
+        (v - 128) as f32 / 128.0 * EQ_RANGE_DB
+    } else {
+        (v - 128) as f32 / 127.0 * EQ_RANGE_DB
     }
 }
 
-/// The ten bands and the preamp, as the audio thread runs them.
-pub struct Equalizer {
-    bands: [Band; 10],
-    preamp: f32,
-    version: u32,
-    sample_rate: f32,
-}
-
-impl Equalizer {
-    /// An equalizer for audio at `sample_rate`, flat until told otherwise.
-    pub fn new(sample_rate: u32) -> Self {
-        Equalizer {
-            bands: [Band::default(); 10],
-            preamp: 1.0,
-            version: 0,
-            sample_rate: sample_rate as f32,
-        }
-    }
-
-    /// Takes the bands and the preamp from `shared` when they changed.
-    fn follow(&mut self, shared: &Shared) {
-        let version = shared.eq_version.load(Ordering::Relaxed);
-        if version == self.version {
-            return;
-        }
-        self.version = version;
-        for (band, (hz, value)) in self
-            .bands
-            .iter_mut()
-            .zip(EQ_BANDS.iter().zip(&shared.eq_bands))
-        {
-            band.set(*hz, eq_db(value.load(Ordering::Relaxed)), self.sample_rate);
-        }
-        self.preamp = 10f32.powf(eq_db(shared.eq_preamp.load(Ordering::Relaxed)) / 20.0);
-    }
-
-    /// Forgets what the filters remember: a new song starts clean.
-    fn clear(&mut self) {
-        for band in &mut self.bands {
-            band.z = [[0.0; 2]; 2];
-        }
-    }
-
-    /// Runs `samples` (left and right in turn) through the preamp and the bands.
-    pub fn run(&mut self, samples: &mut [f32]) {
-        for frame in samples.chunks_exact_mut(2) {
-            for (side, sample) in frame.iter_mut().enumerate() {
-                let mut x = *sample * self.preamp;
-                for band in &mut self.bands {
-                    if band.on {
-                        x = band.run(side, x);
-                    }
-                }
-                *sample = x;
-            }
-        }
-    }
-
-    /// An equalizer with these bands and this preamp, for tests and offline use.
-    pub fn with(sample_rate: u32, bands: [i32; 10], preamp: i32) -> Self {
-        let shared = Shared::new();
-        for (slot, value) in shared.eq_bands.iter().zip(bands) {
-            slot.store(value, Ordering::Relaxed);
-        }
-        shared.eq_preamp.store(preamp, Ordering::Relaxed);
-        let mut eq = Equalizer::new(sample_rate);
-        eq.follow(&shared);
-        eq
+/// A dB gain in `±EQ_RANGE_DB` mapped back to Winamp's `0..=255` scale (128 = 0 dB).
+pub fn db_to_eq(db: f32) -> i32 {
+    let clamped = db.clamp(-EQ_RANGE_DB, EQ_RANGE_DB);
+    if clamped <= 0.0 {
+        (128.0 + (clamped / EQ_RANGE_DB) * 128.0)
+            .round()
+            .clamp(0.0, 128.0) as i32
+    } else {
+        (128.0 + (clamped / EQ_RANGE_DB) * 127.0)
+            .round()
+            .clamp(128.0, 255.0) as i32
     }
 }
 
@@ -315,8 +207,7 @@ struct Voice {
     current: Option<Source>,
     /// The next song, decoded ahead: it takes over in the block where the current one ends.
     queued: Option<Source>,
-    eq: Equalizer,
-    /// The effects, after the equalizer.
+    /// The effects rack, including the built-in 10-band equalizer.
     rack: RackVoice,
     tap_at: usize,
 }
@@ -338,7 +229,6 @@ impl Voice {
             {
                 let _ = self.done.push(old);
             }
-            self.eq.clear();
         }
         let shared = &*self.shared;
         if self.current.is_none() || !shared.playing.load(Ordering::Relaxed) {
@@ -381,10 +271,6 @@ impl Voice {
         }
         out[got..].fill(0.0);
         let heard = &mut out[..got];
-        if shared.eq_on.load(Ordering::Relaxed) {
-            self.eq.follow(shared);
-            self.eq.run(heard);
-        }
         self.rack.run(heard);
         // the visualizer and the levels read what is heard before the volume
         let (mut peak_left, mut peak_right) = (0f32, 0f32);
@@ -439,7 +325,6 @@ impl Output {
             done,
             current: None,
             queued: None,
-            eq: Equalizer::new(sample_rate),
             rack,
             tap_at: 0,
         };
@@ -490,7 +375,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
 
-    use super::{Equalizer, RackVoice, Shared, Source, Stream, Voice};
+    use super::{RackVoice, Shared, Source, Stream, Voice};
 
     /// A source whose decoder is done, holding `frames` frames of `value`.
     fn source(frames: usize, value: f32, follows: bool) -> Source {
@@ -524,7 +409,6 @@ mod tests {
             done,
             current: None,
             queued: None,
-            eq: Equalizer::new(44_100),
             rack: RackVoice::empty(),
             tap_at: 0,
         };

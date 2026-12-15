@@ -60,7 +60,14 @@ fn the_menu_shows_the_skins_and_the_switches() {
 
     let presets = app.menu(Menu::Equalizer);
     assert!(presets.starts_with("C\t300\t0\t0\tFlat\t\nS\n"));
-    assert_eq!(presets.lines().count(), 2 + alpaca_player::EQ_PRESETS.len());
+    assert!(
+        presets.ends_with(&format!(
+            "S\nC\t{}\t0\t0\tMore effects…\t\n",
+            command::EFFECTS
+        )),
+        "equalizer presets menu ends with More effects…: {presets}"
+    );
+    assert_eq!(presets.lines().count(), 4 + alpaca_player::EQ_PRESETS.len());
 }
 
 #[test]

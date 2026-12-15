@@ -262,6 +262,7 @@ impl App {
                 // the first is flat, the rest the factory presets in order
                 let preset = usize::try_from(id - EQ_PRESET - 1).ok();
                 self.player.borrow_mut().apply_eq_preset(preset);
+                self.panels_stale = true;
             }
             id if color_themes.contains(&id) => {
                 self.select_color_theme_index((id - super::command::COLOR_THEME) as usize);

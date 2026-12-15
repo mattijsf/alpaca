@@ -8,7 +8,7 @@ use std::f32::consts::PI;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use alpaca_player::output::Equalizer;
+use alpaca_player::rack::Rack;
 use alpaca_player::{spectrum, Entry, Player, Status};
 use rustfft::FftPlanner;
 
@@ -216,33 +216,43 @@ fn a_tone_shows_in_its_own_band_of_the_spectrum() {
 
 #[test]
 fn the_equalizer_lifts_its_band_and_leaves_the_others() {
-    /// How loud `hz` comes out of `eq`, against going in.
-    fn gain_db(eq: &mut Equalizer, hz: f32) -> f32 {
+    /// How loud `hz` comes out of the built-in 10-band EQ DSP, against going in.
+    fn gain_db(bands: [i32; 10], preamp: i32, hz: f32) -> f32 {
+        let mut player = Player::silent();
+        player.set_eq_enabled(true);
+        player.set_eq_preamp(preamp);
+        for (band, value) in bands.into_iter().enumerate() {
+            player.set_eq_band(band, value);
+        }
+        let mut voice = player.rack.connect(44100);
         let mut samples: Vec<f32> = (0..44100)
             .flat_map(|i| {
                 let v = (2.0 * PI * hz * i as f32 / 44100.0).sin() * 0.1;
                 [v, v]
             })
             .collect();
-        eq.run(&mut samples);
-        // the second half, after the filter settled
+        voice.run(&mut samples);
+        // the second half, after smoothing and the filter settled
         let rms = |s: &[f32]| (s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32).sqrt();
         20.0 * (rms(&samples[44100..]) / (0.1 / 2f32.sqrt())).log10()
     }
     let mut bands = [128; 10];
     bands[4] = 255; // 1 kHz all the way up
-    let mut eq = Equalizer::with(44100, bands, 128);
-    let at_band = gain_db(&mut eq, 1000.0);
+    let at_band = gain_db(bands, 128, 1000.0);
     assert!((at_band - 12.0).abs() < 0.5, "12 dB at the band: {at_band}");
-    let far = gain_db(&mut Equalizer::with(44100, bands, 128), 60.0);
+    let far = gain_db(bands, 128, 60.0);
     assert!(far.abs() < 0.5, "nothing far from it: {far}");
-    let flat = gain_db(&mut Equalizer::with(44100, [128; 10], 128), 1000.0);
+    let flat = gain_db([128; 10], 128, 1000.0);
     assert!(flat.abs() < 0.01, "flat is flat: {flat}");
-    let preamp = gain_db(&mut Equalizer::with(44100, [128; 10], 0), 1000.0);
+    let preamp = gain_db([128; 10], 0, 1000.0);
     assert!(
         (preamp + 12.0).abs() < 0.2,
         "the preamp all the way down takes 12 dB: {preamp}"
     );
+    // Also verify Rack::ensure_builtin_eq is idempotent.
+    let mut rack = Rack::default();
+    let idx = rack.ensure_builtin_eq();
+    assert_eq!(rack.ensure_builtin_eq(), idx);
 }
 
 #[test]
