@@ -2064,6 +2064,89 @@ fn handle_rack_and_settings_cmd(data_dir: &Path, player: &Rc<RefCell<Player>>, c
     }
 }
 
+fn box_dist2(px: i32, py: i32, (bx, by, bw, bh): (i32, i32, i32, i32)) -> i32 {
+    let dx = (bx - px).max(px - (bx + bw - 1)).max(0);
+    let dy = (by - py).max(py - (by + bh - 1)).max(0);
+    dx * dx + dy * dy
+}
+
+/// Touch-slop override for the unshaded classic main window's upper bezel (`y = 14..24`, between
+/// the 14 px title bar and the LCD row at `y = 24`), so a press slightly under the title bar
+/// drags the window instead of snapping to the song ticker (`117..267, 24..36`) or time display
+/// (`36..97, 26..40`). Neighboring small buttons keep up to 6 px of slop when closer than both.
+fn classic_main_bezel_slop(skin: &mut Skin, x: i32, y: i32) -> Option<i32> {
+    const TITLE_BAR_H: i32 = 14;
+    const BEZEL_BOTTOM: i32 = 24;
+    const SMALL_BUTTON_SLOP: i32 = 6;
+    const SMALL_BUTTONS: [(i32, i32, i32, i32); 5] = [
+        (5, 3, 13, 11),   // Menu
+        (244, 3, 10, 10), // Minimize
+        (254, 3, 9, 10),  // Shade
+        (264, 3, 9, 10),  // Close
+        (11, 24, 9, 8),   // Clutter O
+    ];
+    const DISPLAYS: [(i32, i32, i32, i32); 2] = [
+        (36, 26, 61, 14),   // Time
+        (117, 24, 150, 12), // TitleText
+    ];
+
+    if !skin.classic {
+        return None;
+    }
+    let slop = skin.runtime.presentation().touch_slop;
+    if slop <= 0 {
+        return None;
+    }
+    let main = skin.runtime.main_window()?;
+    let top = skin
+        .runtime
+        .drawn_window_ids()
+        .into_iter()
+        .rev()
+        .find(|&id| {
+            let r = skin.runtime.window_rect(id);
+            x >= r.left && x < r.left + r.width && y >= r.top && y < r.top + r.height
+        })?;
+    if top != main {
+        return None;
+    }
+    let rect = skin.runtime.window_rect(main);
+    if rect.height <= TITLE_BAR_H {
+        return None;
+    }
+    let (px, py) = (x - rect.left, y - rect.top);
+    if !(TITLE_BAR_H..BEZEL_BOTTOM).contains(&py) {
+        return None;
+    }
+    let reach = slop.min(SMALL_BUTTON_SLOP);
+    let d2_small = SMALL_BUTTONS
+        .into_iter()
+        .map(|b| box_dist2(px, py, b))
+        .min()
+        .unwrap_or(i32::MAX);
+    let d2_display = DISPLAYS
+        .into_iter()
+        .map(|b| box_dist2(px, py, b))
+        .min()
+        .unwrap_or(i32::MAX);
+    if d2_small <= reach * reach && d2_small < d2_display {
+        Some(reach)
+    } else {
+        Some(0)
+    }
+}
+
+fn skin_pointer_down(skin: &mut Skin, x: i32, y: i32, touch: i32) {
+    if let Some(override_slop) = classic_main_bezel_slop(skin, x, y) {
+        let saved = skin.runtime.presentation().touch_slop;
+        skin.runtime.set_touch_slop(override_slop);
+        skin.runtime.pointer_down(x, y, touch);
+        skin.runtime.set_touch_slop(saved);
+    } else {
+        skin.runtime.pointer_down(x, y, touch);
+    }
+}
+
 fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
     let fonts = Rc::new(Fonts::stand_ins(fonts_dir));
     let player = init_player(data_dir);
@@ -2116,7 +2199,7 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
             Cmd::PointerDown(x, y) => {
                 let (touch, is_double) = taps.press(x, y);
                 if let Some(s) = skin.as_mut() {
-                    s.runtime.pointer_down(x, y, touch);
+                    skin_pointer_down(s, x, y, touch);
                     if is_double {
                         s.runtime.double_tap(x, y, touch);
                     }
@@ -2571,6 +2654,90 @@ mod tests {
         assert!(json.contains("\"type\":\"row\""));
         assert!(json.contains("\"taper\":\"log\""));
         assert!(json.contains("\"collapsed\":"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dragging_slightly_under_classic_main_title_bar_moves_window_instead_of_song_ticker() {
+        let dir = unique_test_dir("classic_bezel_drag");
+        let host = SkinHost::start(&dir);
+        host.select_skin("classic").expect("select classic skin");
+        host.set_viewport(640, 420);
+        let mut prefs = host.player_prefs();
+        prefs.tap_assist = true;
+        host.set_player_prefs(prefs);
+        host.play_tracks(
+            vec![SkinQueueTrack {
+                location: "https://example.invalid/long.mp3".to_string(),
+                title: "This Song Title Is Intentionally Way Too Long To Fit In The Marquee"
+                    .to_string(),
+                artist: "The Marquee Scrollers".to_string(),
+                length_ms: 263_000,
+            }],
+            0,
+        );
+
+        let step0 = host.step(HashMap::new());
+        let main0 = step0
+            .windows
+            .iter()
+            .find(|w| w.x == 0 && w.y == 0)
+            .expect("classic main window at top-left");
+
+        let grab_x = main0.x + 170;
+        let grab_y = main0.y + 18;
+        host.pointer_down(grab_x, grab_y);
+        host.pointer_move(grab_x + 45, grab_y + 35);
+        host.pointer_up(grab_x + 45, grab_y + 35);
+
+        let step1 = host.step(HashMap::new());
+        let main1 = step1
+            .windows
+            .iter()
+            .find(|w| w.id == main0.id)
+            .expect("classic main window after bezel drag");
+        assert!(
+            main1.x > main0.x && main1.y > main0.y,
+            "expected drag slightly under title bar to move main window from ({}, {}), got ({}, {})",
+            main0.x,
+            main0.y,
+            main1.x,
+            main1.y
+        );
+
+        let ticker_x = main1.x + 170;
+        let ticker_y = main1.y + 29;
+        host.pointer_down(ticker_x, ticker_y);
+        host.pointer_move(ticker_x - 30, ticker_y + 10);
+        host.pointer_up(ticker_x - 30, ticker_y + 10);
+
+        let step2 = host.step(HashMap::new());
+        let main2 = step2
+            .windows
+            .iter()
+            .find(|w| w.id == main1.id)
+            .expect("classic main window after ticker drag");
+        assert_eq!(
+            (main2.x, main2.y),
+            (main1.x, main1.y),
+            "dragging inside the song ticker should scroll the title without moving the window"
+        );
+
+        let shade_x = main2.x + 258;
+        let shade_y = main2.y + 16;
+        host.pointer_down(shade_x, shade_y);
+        host.pointer_up(shade_x, shade_y);
+
+        let step3 = host.step(HashMap::new());
+        let shaded = step3
+            .windows
+            .iter()
+            .any(|w| w.x == main2.x && w.y == main2.y && w.height == 14);
+        assert!(
+            shaded,
+            "expected tap 3 px below Shade button to shade main window"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
