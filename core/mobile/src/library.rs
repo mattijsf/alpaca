@@ -12,9 +12,10 @@ use alpaca_shelves::looks::{Lent, Look, Picked};
 use alpaca_shelves::{Asks, Place, Shelf};
 use alpaca_sources::{Group as SourceGroup, Kind as SourceKind, MusicSource};
 
+use crate::sources::SourceManager;
 use crate::vm::{
-    AlbumHeaderVm, AlbumRowVm, ArtistRowVm, ChipVm, GroupRowVm, LibraryViewKind, LibraryVm,
-    PlayTrackVm, SourceOptionVm, SourceSwitcherVm, TrackRowVm,
+    AlbumHeaderVm, AlbumRowVm, ArtistHeaderVm, ArtistRowVm, ChipVm, GroupRowVm, LibraryViewKind,
+    LibraryVm, PlayTrackVm, SourceOptionVm, SourceSwitcherVm, TrackRowVm,
 };
 
 /// Filter chips shown on compact root views, in display order.
@@ -422,6 +423,34 @@ impl LibraryState {
             }),
             _ => None,
         };
+        let artist_header = match self.stack.last() {
+            Some(Drill::Artist { id, name }) => {
+                let src = self.source_id(index);
+                let q = self.search_query.trim();
+                let albums = index.album_count(src, Some(*id), q).unwrap_or(0);
+                let tracks = index.count(&self.track_view(index)).unwrap_or(0);
+                Some(ArtistHeaderVm {
+                    name: name.clone(),
+                    subtitle: format_artist_counts(albums, tracks),
+                })
+            }
+            Some(Drill::RemoteArtist { name, .. }) => {
+                let albums = self.live.look.albums.len();
+                let tracks = self.live.look.beyond.len();
+                let subtitle = if tracks > 0 {
+                    format_artist_counts(albums, tracks)
+                } else if albums > 0 {
+                    format!("{albums} {}", if albums == 1 { "album" } else { "albums" })
+                } else {
+                    String::new()
+                };
+                Some(ArtistHeaderVm {
+                    name: name.clone(),
+                    subtitle,
+                })
+            }
+            _ => None,
+        };
         let visible = self.visible_chips();
         let active_chip = visible
             .iter()
@@ -444,6 +473,7 @@ impl LibraryState {
             search_query: self.search_query.clone(),
             view: self.view_kind(),
             album_header,
+            artist_header,
             item_count: self.item_count(index),
             playing_location: self.playing_location.clone(),
             playing_active: self.playing_active,
@@ -561,6 +591,24 @@ impl LibraryState {
         }
     }
 
+    /// Resolves the currently playing track metadata from SQLite or live remote results.
+    fn playing_track(&self, index: &Index) -> Option<Track> {
+        let loc = self.playing_location.as_ref()?;
+        if let Some(found) = index
+            .at(std::slice::from_ref(loc))
+            .ok()
+            .and_then(|mut v| v.pop())
+        {
+            return Some(found);
+        }
+        self.live
+            .look
+            .beyond
+            .iter()
+            .find(|t| &t.location == loc || &normalize_location(&t.location) == loc)
+            .cloned()
+    }
+
     /// Virtualized page of albums for `LazyVerticalGrid` / `LazyColumn`.
     pub(crate) fn albums_page(
         &self,
@@ -568,8 +616,9 @@ impl LibraryState {
         offset: usize,
         limit: usize,
     ) -> Vec<AlbumRowVm> {
+        let playing = self.playing_track(index);
         if matches!(self.stack.last(), Some(Drill::RemoteArtist { .. })) {
-            return self.remote_albums_slice(offset, limit);
+            return self.remote_albums_slice(offset, limit, playing.as_ref());
         }
         let src = self.source_id(index);
         let artist = match self.stack.last() {
@@ -585,6 +634,12 @@ impl LibraryState {
             groups
                 .into_iter()
                 .map(|g| {
+                    let is_playing = playing.as_ref().is_some_and(|t| {
+                        t.album_id == g.id
+                            || (!g.name.is_empty()
+                                && t.album.eq_ignore_ascii_case(&g.name)
+                                && (g.by.is_empty() || t.artist.eq_ignore_ascii_case(&g.by)))
+                    });
                     let title = if g.name.is_empty() {
                         "(no album)".to_string()
                     } else {
@@ -606,6 +661,7 @@ impl LibraryState {
                         tint_seed: title,
                         source_key: None,
                         remote_id: None,
+                        is_playing,
                     }
                 })
                 .collect()
@@ -615,12 +671,17 @@ impl LibraryState {
         if artist.is_none() && out.len() < limit && !self.live.look.albums.is_empty() {
             let rem_offset = offset.saturating_sub(local_total);
             let rem_limit = limit - out.len();
-            out.extend(self.remote_albums_slice(rem_offset, rem_limit));
+            out.extend(self.remote_albums_slice(rem_offset, rem_limit, playing.as_ref()));
         }
         out
     }
 
-    fn remote_albums_slice(&self, offset: usize, limit: usize) -> Vec<AlbumRowVm> {
+    fn remote_albums_slice(
+        &self,
+        offset: usize,
+        limit: usize,
+        playing: Option<&Track>,
+    ) -> Vec<AlbumRowVm> {
         self.live
             .look
             .albums
@@ -636,6 +697,9 @@ impl LibraryState {
                 } else {
                     group.detail.clone()
                 };
+                let is_playing = playing.is_some_and(|t| {
+                    !group.name.is_empty() && t.album.eq_ignore_ascii_case(&group.name)
+                });
                 AlbumRowVm {
                     id: -((offset + idx + 1) as i64),
                     title: group.name.clone(),
@@ -645,6 +709,7 @@ impl LibraryState {
                     tint_seed: group.name.clone(),
                     source_key,
                     remote_id: Some(group.id.clone()),
+                    is_playing,
                 }
             })
             .collect()
@@ -657,6 +722,7 @@ impl LibraryState {
         offset: usize,
         limit: usize,
     ) -> Vec<ArtistRowVm> {
+        let playing = self.playing_track(index);
         let src = self.source_id(index);
         let q = self.search_query.trim();
         let local_total = index.artist_count(src, q).unwrap_or(0);
@@ -665,6 +731,13 @@ impl LibraryState {
             groups
                 .into_iter()
                 .map(|g| {
+                    let is_playing = playing.as_ref().is_some_and(|t| {
+                        if g.name.is_empty() {
+                            t.artist.is_empty()
+                        } else {
+                            t.artist.eq_ignore_ascii_case(&g.name)
+                        }
+                    });
                     let name = if g.name.is_empty() {
                         "(no artist)".to_string()
                     } else {
@@ -683,6 +756,7 @@ impl LibraryState {
                         subtitle,
                         source_key: None,
                         remote_id: None,
+                        is_playing,
                     }
                 })
                 .collect()
@@ -702,12 +776,16 @@ impl LibraryState {
                     .enumerate()
                     .map(|(idx, (at, group))| {
                         let shelf = self.live.shelves.get(*at);
+                        let is_playing = playing.as_ref().is_some_and(|t| {
+                            !group.name.is_empty() && t.artist.eq_ignore_ascii_case(&group.name)
+                        });
                         ArtistRowVm {
                             id: -((rem_offset + idx + 1) as i64),
                             name: group.name.clone(),
                             subtitle: shelf.map_or_else(String::new, |s| s.name.clone()),
                             source_key: shelf.map(|s| s.key.clone()),
                             remote_id: Some(group.id.clone()),
+                            is_playing,
                         }
                     }),
             );
@@ -853,7 +931,20 @@ impl LibraryState {
     }
 
     /// Collects all tracks in the active view for playback or enqueue effects.
-    pub(crate) fn play_tracks(&self, index: &Index) -> Vec<PlayTrackVm> {
+    pub(crate) fn play_tracks(&self, index: &Index, sources: &SourceManager) -> Vec<PlayTrackVm> {
+        if let Some(Drill::RemoteArtist { source_key, id, .. }) = self.stack.last() {
+            if !self.live.look.beyond.is_empty() {
+                return self
+                    .live
+                    .look
+                    .beyond
+                    .iter()
+                    .cloned()
+                    .map(play_track)
+                    .collect();
+            }
+            return sources.group_tracks(source_key, id);
+        }
         if self.is_remote_tracks_drill() {
             return self
                 .live
@@ -876,6 +967,22 @@ impl LibraryState {
             out.extend(self.live.look.beyond.iter().cloned().map(play_track));
         }
         out
+    }
+
+    /// Collects all tracks for an indexed album or artist `scope` within the active source filter.
+    pub(crate) fn scope_tracks(&self, index: &Index, scope: Scope) -> Vec<PlayTrackVm> {
+        let (scope, (sort, descending)) = Place::Audio.tracks(scope);
+        let mut view = View::of(scope).sorted(sort, descending);
+        if let Some(src) = self.source_id(index) {
+            view = view.within(Some(src));
+        }
+        let count = index.count(&view).unwrap_or(0);
+        index
+            .tracks(&view, 0, count)
+            .unwrap_or_default()
+            .into_iter()
+            .map(play_track)
+            .collect()
     }
 
     /// Collects a single track at `row` in the active view.
@@ -950,6 +1057,14 @@ fn play_track(t: Track) -> PlayTrackVm {
         artist: t.artist,
         length_ms: t.length_ms,
     }
+}
+
+fn format_artist_counts(albums: usize, tracks: usize) -> String {
+    format!(
+        "{albums} {} · {tracks} {}",
+        if albums == 1 { "album" } else { "albums" },
+        if tracks == 1 { "track" } else { "tracks" },
+    )
 }
 
 fn format_duration(ms: i32) -> String {

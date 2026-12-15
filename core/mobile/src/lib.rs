@@ -157,6 +157,50 @@ pub enum Action {
     },
     /// Enqueue all tracks in the active view.
     EnqueueAll,
+    /// Play all tracks of a specific album without changing navigation.
+    PlayAlbum {
+        /// Indexed album row id.
+        id: i64,
+        /// Optional remote source key for a live-searched remote album.
+        #[serde(default)]
+        source_key: Option<String>,
+        /// Optional remote album id within `source_key`.
+        #[serde(default)]
+        remote_id: Option<String>,
+    },
+    /// Enqueue all tracks of a specific album without changing navigation.
+    EnqueueAlbum {
+        /// Indexed album row id.
+        id: i64,
+        /// Optional remote source key for a live-searched remote album.
+        #[serde(default)]
+        source_key: Option<String>,
+        /// Optional remote album id within `source_key`.
+        #[serde(default)]
+        remote_id: Option<String>,
+    },
+    /// Play all tracks by a specific artist without changing navigation.
+    PlayArtist {
+        /// Indexed artist row id.
+        id: i64,
+        /// Optional remote source key for a live-searched remote artist.
+        #[serde(default)]
+        source_key: Option<String>,
+        /// Optional remote artist id within `source_key`.
+        #[serde(default)]
+        remote_id: Option<String>,
+    },
+    /// Enqueue all tracks by a specific artist without changing navigation.
+    EnqueueArtist {
+        /// Indexed artist row id.
+        id: i64,
+        /// Optional remote source key for a live-searched remote artist.
+        #[serde(default)]
+        source_key: Option<String>,
+        /// Optional remote artist id within `source_key`.
+        #[serde(default)]
+        remote_id: Option<String>,
+    },
     /// Add a built-in music source by id.
     AddSource {
         /// Built-in source id.
@@ -429,15 +473,21 @@ impl AlpacaMobile {
                 }
                 self.library.search_query = query;
             }
+            other => self.dispatch_playback(other, effects),
+        }
+    }
+
+    fn dispatch_playback(&self, action: Action, effects: &mut Vec<Effect>) {
+        match action {
             Action::PlayTrack { index } => {
-                let tracks = self.library.play_tracks(&self.index);
+                let tracks = self.library.play_tracks(&self.index, &self.sources);
                 if !tracks.is_empty() {
                     let from = index.min(tracks.len() - 1);
                     effects.push(Effect::PlayTracks { tracks, from });
                 }
             }
             Action::PlayAll => {
-                let tracks = self.library.play_tracks(&self.index);
+                let tracks = self.library.play_tracks(&self.index, &self.sources);
                 if !tracks.is_empty() {
                     effects.push(Effect::PlayTracks { tracks, from: 0 });
                 }
@@ -450,18 +500,106 @@ impl AlpacaMobile {
                 }
             }
             Action::EnqueueAll => {
-                let tracks = self.library.play_tracks(&self.index);
+                let tracks = self.library.play_tracks(&self.index, &self.sources);
                 if !tracks.is_empty() {
                     effects.push(Effect::EnqueueTracks { tracks });
                 }
             }
+            Action::PlayAlbum {
+                id,
+                source_key,
+                remote_id,
+            } => {
+                self.push_scope_effect(
+                    alpaca_library::Scope::Album(id),
+                    source_key.as_deref(),
+                    remote_id.as_deref(),
+                    true,
+                    effects,
+                );
+            }
+            Action::EnqueueAlbum {
+                id,
+                source_key,
+                remote_id,
+            } => {
+                self.push_scope_effect(
+                    alpaca_library::Scope::Album(id),
+                    source_key.as_deref(),
+                    remote_id.as_deref(),
+                    false,
+                    effects,
+                );
+            }
+            Action::PlayArtist {
+                id,
+                source_key,
+                remote_id,
+            } => {
+                self.push_scope_effect(
+                    alpaca_library::Scope::Artist(id),
+                    source_key.as_deref(),
+                    remote_id.as_deref(),
+                    true,
+                    effects,
+                );
+            }
+            Action::EnqueueArtist {
+                id,
+                source_key,
+                remote_id,
+            } => {
+                self.push_scope_effect(
+                    alpaca_library::Scope::Artist(id),
+                    source_key.as_deref(),
+                    remote_id.as_deref(),
+                    false,
+                    effects,
+                );
+            }
             Action::PollShelves
+            | Action::SelectChip { .. }
+            | Action::SelectSource { .. }
+            | Action::OpenArtist { .. }
+            | Action::OpenAlbum { .. }
+            | Action::OpenGenre { .. }
+            | Action::OpenFolder { .. }
+            | Action::OpenPlaylist { .. }
+            | Action::OpenRemoteArtist { .. }
+            | Action::OpenRemoteAlbum { .. }
+            | Action::Back
+            | Action::ToRoot
+            | Action::SetSearchOpen { .. }
+            | Action::SetSearchQuery { .. }
             | Action::AddSource { .. }
             | Action::RemoveSource { .. }
             | Action::SignInForm { .. }
             | Action::SignOut { .. }
             | Action::SetSourceSetting { .. }
             | Action::SetSetting { .. } => {}
+        }
+    }
+
+    fn push_scope_effect(
+        &self,
+        scope: alpaca_library::Scope,
+        source_key: Option<&str>,
+        remote_id: Option<&str>,
+        play: bool,
+        effects: &mut Vec<Effect>,
+    ) {
+        let tracks = match (source_key, remote_id) {
+            (Some(sk), Some(rid)) if !sk.is_empty() && !rid.is_empty() => {
+                self.sources.group_tracks(sk, rid)
+            }
+            _ => self.library.scope_tracks(&self.index, scope),
+        };
+        if !tracks.is_empty() {
+            if play {
+                effects.push(Effect::PlayTracks { tracks, from: 0 });
+            } else {
+                effects.push(Effect::EnqueueTracks { tracks });
+            }
         }
     }
 
@@ -1240,5 +1378,128 @@ mod tests {
             })
             .expect("reset system");
         assert_eq!(mobile.settings_vm().locale, "system");
+    }
+
+    #[test]
+    fn artist_screen_and_direct_album_or_artist_playback_work() {
+        let dir = alpaca_scratch::folder("mobile-direct-play");
+        let mut mobile = AlpacaMobile::in_memory(&dir, sample_index(false)).expect("open");
+        mobile
+            .sources
+            .add_test_source("cloud", "Cloud Vault", Arc::new(MockShelfSource));
+
+        // Switch to Artists chip ("music") and inspect artist row
+        let music_chip = mobile
+            .library_vm()
+            .chips
+            .iter()
+            .position(|c| c.id == "music")
+            .expect("music chip");
+        mobile
+            .dispatch(Action::SelectChip { index: music_chip })
+            .unwrap();
+        let artist = mobile.artists_page(0, 10).remove(0);
+        assert_eq!(artist.name, "Apple");
+
+        // Direct PlayArtist & EnqueueArtist without drilling in
+        let play_artist = mobile
+            .dispatch(Action::PlayArtist {
+                id: artist.id,
+                source_key: None,
+                remote_id: None,
+            })
+            .unwrap();
+        assert_eq!(mobile.library_vm().view, LibraryViewKind::ArtistsList);
+        assert!(matches!(
+            play_artist.as_slice(),
+            [Effect::PlayTracks { tracks, from: 0 }] if tracks.len() == 2 && tracks[0].title == "Seed" && tracks[1].title == "Pip"
+        ));
+        let enqueue_artist = mobile
+            .dispatch(Action::EnqueueArtist {
+                id: artist.id,
+                source_key: None,
+                remote_id: None,
+            })
+            .unwrap();
+        assert!(matches!(
+            enqueue_artist.as_slice(),
+            [Effect::EnqueueTracks { tracks }] if tracks.len() == 2
+        ));
+
+        // Drill into artist: exposes artist_header, PlayAll plays all artist tracks,
+        // and PlayAlbum / EnqueueAlbum play a specific album from the artist's albums list.
+        mobile
+            .dispatch(Action::OpenArtist {
+                id: artist.id,
+                name: artist.name.clone(),
+            })
+            .unwrap();
+        let artist_vm = mobile.library_vm();
+        assert_eq!(artist_vm.view, LibraryViewKind::AlbumsList);
+        let header = artist_vm.artist_header.expect("artist header present");
+        assert_eq!(header.name, "Apple");
+        assert_eq!(header.subtitle, "1 album · 2 tracks");
+
+        let play_all = mobile.dispatch(Action::PlayAll).unwrap();
+        assert!(matches!(
+            play_all.as_slice(),
+            [Effect::PlayTracks { tracks, from: 0 }] if tracks.len() == 2
+        ));
+        let enqueue_all = mobile.dispatch(Action::EnqueueAll).unwrap();
+        assert!(matches!(
+            enqueue_all.as_slice(),
+            [Effect::EnqueueTracks { tracks }] if tracks.len() == 2
+        ));
+
+        let album = mobile.albums_page(0, 10).remove(0);
+        assert!(!album.is_playing);
+        let play_album = mobile
+            .dispatch(Action::PlayAlbum {
+                id: album.id,
+                source_key: None,
+                remote_id: None,
+            })
+            .unwrap();
+        assert_eq!(mobile.library_vm().view, LibraryViewKind::AlbumsList);
+        assert!(matches!(
+            play_album.as_slice(),
+            [Effect::PlayTracks { tracks, from: 0 }] if tracks.len() == 2 && tracks[0].title == "Seed"
+        ));
+        mobile.set_playing(Some("content://media/1".into()), true);
+        assert!(mobile.albums_page(0, 10)[0].is_playing);
+        assert!(mobile.artists_page(0, 10)[0].is_playing);
+        let enqueue_album = mobile
+            .dispatch(Action::EnqueueAlbum {
+                id: album.id,
+                source_key: None,
+                remote_id: None,
+            })
+            .unwrap();
+        assert!(matches!(
+            enqueue_album.as_slice(),
+            [Effect::EnqueueTracks { tracks }] if tracks.len() == 2
+        ));
+    }
+
+    #[test]
+    fn remote_artist_playback_falls_back_to_album_tracks() {
+        let dir = alpaca_scratch::folder("mobile-remote-artist-play");
+        let mut mobile = AlpacaMobile::in_memory(&dir, sample_index(false)).expect("open");
+        mobile
+            .sources
+            .add_test_source("cloud", "Cloud Vault", Arc::new(MockShelfSource));
+
+        // Remote artist (even when source only answers Question::Albums -> Question::Tracks(album))
+        let play_remote_artist = mobile
+            .dispatch(Action::PlayArtist {
+                id: -1,
+                source_key: Some("cloud".into()),
+                remote_id: Some("art-nebula".into()),
+            })
+            .unwrap();
+        assert!(matches!(
+            play_remote_artist.as_slice(),
+            [Effect::PlayTracks { tracks, from: 0 }] if tracks.len() == 1 && tracks[0].title == "Nebula Drift"
+        ));
     }
 }

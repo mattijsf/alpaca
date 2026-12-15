@@ -38,6 +38,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -190,6 +192,7 @@ fun AlpacaLibraryScreen(
         }
     }
 
+    CompositionLocalProvider(LocalAlpacaPalette provides palette) {
     Column(
         modifier =
             modifier
@@ -276,6 +279,7 @@ fun AlpacaLibraryScreen(
                         itemCount = pageVm.itemCount,
                         epoch = pageSnap.epoch,
                         initialPage = pageSnap.albums,
+                        playingActive = pageVm.playingActive,
                         coverCache = coverCache,
                         palette = palette,
                         bottomPadding = bottomPadding,
@@ -294,6 +298,18 @@ fun AlpacaLibraryScreen(
                                     dir = 1,
                                 )
                             }
+                        },
+                        onPlayAlbum = { album ->
+                            send(
+                                MobileAction.PlayAlbum(album.id, album.sourceKey, album.remoteId),
+                                dir = 0,
+                            )
+                        },
+                        onEnqueueAlbum = { album ->
+                            send(
+                                MobileAction.EnqueueAlbum(album.id, album.sourceKey, album.remoteId),
+                                dir = 0,
+                            )
                         },
                     )
 
@@ -303,10 +319,14 @@ fun AlpacaLibraryScreen(
                         itemCount = pageVm.itemCount,
                         epoch = pageSnap.epoch,
                         initialPage = pageSnap.albums,
+                        artistHeader = pageVm.artistHeader,
+                        playingActive = pageVm.playingActive,
                         coverCache = coverCache,
                         palette = palette,
                         bottomPadding = bottomPadding,
                         asking = pageVm.asking,
+                        onPlayAllArtist = { send(MobileAction.PlayAll, dir = 0) },
+                        onEnqueueAllArtist = { send(MobileAction.EnqueueAll, dir = 0) },
                         onOpenAlbum = { album ->
                             val sk = album.sourceKey
                             val rid = album.remoteId
@@ -322,6 +342,18 @@ fun AlpacaLibraryScreen(
                                 )
                             }
                         },
+                        onPlayAlbum = { album ->
+                            send(
+                                MobileAction.PlayAlbum(album.id, album.sourceKey, album.remoteId),
+                                dir = 0,
+                            )
+                        },
+                        onEnqueueAlbum = { album ->
+                            send(
+                                MobileAction.EnqueueAlbum(album.id, album.sourceKey, album.remoteId),
+                                dir = 0,
+                            )
+                        },
                     )
 
                 LibraryViewKind.ArtistsList ->
@@ -330,6 +362,7 @@ fun AlpacaLibraryScreen(
                         itemCount = pageVm.itemCount,
                         epoch = pageSnap.epoch,
                         initialPage = pageSnap.artists,
+                        playingActive = pageVm.playingActive,
                         palette = palette,
                         bottomPadding = bottomPadding,
                         asking = pageVm.asking,
@@ -341,6 +374,18 @@ fun AlpacaLibraryScreen(
                             } else {
                                 send(MobileAction.OpenArtist(artist.id, artist.name), dir = 1)
                             }
+                        },
+                        onPlayArtist = { artist ->
+                            send(
+                                MobileAction.PlayArtist(artist.id, artist.sourceKey, artist.remoteId),
+                                dir = 0,
+                            )
+                        },
+                        onEnqueueArtist = { artist ->
+                            send(
+                                MobileAction.EnqueueArtist(artist.id, artist.sourceKey, artist.remoteId),
+                                dir = 0,
+                            )
                         },
                     )
 
@@ -408,6 +453,7 @@ fun AlpacaLibraryScreen(
             }
         }
         }
+    }
     }
 }
 
@@ -740,17 +786,21 @@ private fun <T> rememberPagedItems(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AlbumsGridContent(
     bridge: MobileCoreBridge,
     itemCount: Int,
     epoch: Int,
     initialPage: List<AlbumRowVm>,
+    playingActive: Boolean,
     coverCache: CoverCache,
     palette: AlpacaPalette,
     bottomPadding: Dp,
     asking: Boolean,
     onOpenAlbum: (AlbumRowVm) -> Unit,
+    onPlayAlbum: (AlbumRowVm) -> Unit,
+    onEnqueueAlbum: (AlbumRowVm) -> Unit,
 ) {
     val itemAt = rememberPagedItems(epoch, initialPage) { offset, limit -> bridge.albumsPage(offset, limit) }
     if (itemCount == 0) {
@@ -775,40 +825,82 @@ private fun AlbumsGridContent(
             if (album == null) {
                 AlbumTileSkeleton(palette)
             } else {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(AlpacaTokens.Radius.albumCover))
-                            .clickable { onOpenAlbum(album) },
-                ) {
-                    CoverArt(
-                        location = album.coverLocation,
-                        tintSeed = album.tintSeed.ifEmpty { album.title },
-                        cornerRadius = AlpacaTokens.Radius.albumCover,
-                        cache = coverCache,
-                        palette = palette,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                    )
-                    Spacer(Modifier.height(7.dp))
-                    Text(
-                        text = album.title,
-                        color = palette.text,
-                        fontSize = AlpacaTokens.Type.rowTitle,
-                        lineHeight = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (album.subtitle.isNotEmpty()) {
-                        Spacer(Modifier.height(2.dp))
+                var menuOpen by remember { mutableStateOf(false) }
+                val s = LocalAlpacaStrings.current
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(AlpacaTokens.Radius.albumCover))
+                                .combinedClickable(
+                                    onClick = { onOpenAlbum(album) },
+                                    onLongClick = { menuOpen = true },
+                                ),
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
+                            CoverArt(
+                                location = album.coverLocation,
+                                tintSeed = album.tintSeed.ifEmpty { album.title },
+                                cornerRadius = AlpacaTokens.Radius.albumCover,
+                                cache = coverCache,
+                                palette = palette,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (album.isPlaying) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(8.dp)
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
+                                            .background(palette.window.copy(alpha = 0.78f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    EqualizerBars(active = playingActive, color = palette.accent)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(7.dp))
                         Text(
-                            text = album.subtitle,
-                            color = palette.dim,
-                            fontSize = AlpacaTokens.Type.rowSubtitle,
-                            lineHeight = 18.sp,
+                            text = album.title,
+                            color = if (album.isPlaying) palette.accent else palette.text,
+                            fontSize = AlpacaTokens.Type.rowTitle,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                        )
+                        if (album.subtitle.isNotEmpty()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = album.subtitle,
+                                color = palette.dim,
+                                fontSize = AlpacaTokens.Type.rowSubtitle,
+                                lineHeight = 18.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    AlpacaMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                    ) {
+                        AlpacaMenuItem(
+                            text = s.commonPlay,
+                            onClick = {
+                                menuOpen = false
+                                onPlayAlbum(album)
+                            },
+                        )
+                        AlpacaMenuItem(
+                            text = s.commonEnqueue,
+                            onClick = {
+                                menuOpen = false
+                                onEnqueueAlbum(album)
+                            },
                         )
                     }
                 }
@@ -840,20 +932,27 @@ private fun AlbumTileSkeleton(palette: AlpacaPalette) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AlbumsListContent(
     bridge: MobileCoreBridge,
     itemCount: Int,
     epoch: Int,
     initialPage: List<AlbumRowVm>,
+    artistHeader: ArtistHeaderVm?,
+    playingActive: Boolean,
     coverCache: CoverCache,
     palette: AlpacaPalette,
     bottomPadding: Dp,
     asking: Boolean,
+    onPlayAllArtist: () -> Unit,
+    onEnqueueAllArtist: () -> Unit,
     onOpenAlbum: (AlbumRowVm) -> Unit,
+    onPlayAlbum: (AlbumRowVm) -> Unit,
+    onEnqueueAlbum: (AlbumRowVm) -> Unit,
 ) {
     val itemAt = rememberPagedItems(epoch, initialPage) { offset, limit -> bridge.albumsPage(offset, limit) }
-    if (itemCount == 0) {
+    if (itemCount == 0 && artistHeader == null) {
         EmptyState(palette, asking = asking)
         return
     }
@@ -861,33 +960,77 @@ private fun AlbumsListContent(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 16.dp),
     ) {
+        if (artistHeader != null && itemCount > 0) {
+            item(key = "artist_header") {
+                ArtistActionHeader(
+                    header = artistHeader,
+                    palette = palette,
+                    onPlayAll = onPlayAllArtist,
+                    onEnqueueAll = onEnqueueAllArtist,
+                )
+            }
+        }
+        if (itemCount == 0) {
+            item(key = "empty_artist") {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (asking) "Loading from sources…" else "No items found",
+                        color = palette.dim,
+                        fontSize = AlpacaTokens.Type.rowTitle,
+                    )
+                }
+            }
+        }
         items(count = itemCount) { index ->
             val album = itemAt(index) ?: return@items
+            var menuOpen by remember { mutableStateOf(false) }
+            val rowBg = if (album.isPlaying) palette.playingTint else palette.window
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .height(AlpacaTokens.Spacing.trackRowHeight)
-                        .clickable { onOpenAlbum(album) }
+                        .background(rowBg)
+                        .combinedClickable(
+                            onClick = { onOpenAlbum(album) },
+                            onLongClick = { menuOpen = true },
+                        )
                         .padding(horizontal = AlpacaTokens.Spacing.rowHorizontal),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CoverArt(
-                    location = album.coverLocation,
-                    tintSeed = album.tintSeed.ifEmpty { album.title },
-                    cornerRadius = AlpacaTokens.Radius.trackThumb,
-                    cache = coverCache,
-                    palette = palette,
-                    modifier = Modifier.size(AlpacaTokens.Spacing.trackThumb),
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    CoverArt(
+                        location = album.coverLocation,
+                        tintSeed = album.tintSeed.ifEmpty { album.title },
+                        cornerRadius = AlpacaTokens.Radius.trackThumb,
+                        cache = coverCache,
+                        palette = palette,
+                        modifier = Modifier.size(AlpacaTokens.Spacing.trackThumb),
+                    )
+                    if (album.isPlaying) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(AlpacaTokens.Spacing.trackThumb)
+                                    .clip(RoundedCornerShape(AlpacaTokens.Radius.trackThumb))
+                                    .background(palette.window.copy(alpha = 0.55f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            EqualizerBars(active = playingActive, color = palette.accent)
+                        }
+                    }
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = album.title,
-                        color = palette.text,
+                        color = if (album.isPlaying) palette.accent else palette.text,
                         fontSize = AlpacaTokens.Type.rowTitle,
                         lineHeight = 20.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = if (album.isPlaying) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -902,21 +1045,104 @@ private fun AlbumsListContent(
                         )
                     }
                 }
+                Spacer(Modifier.width(8.dp))
+                RowPlaybackActions(
+                    palette = palette,
+                    menuOpen = menuOpen,
+                    onMenuOpenChange = { menuOpen = it },
+                    onPlay = { onPlayAlbum(album) },
+                    onEnqueue = { onEnqueueAlbum(album) },
+                )
             }
         }
     }
 }
 
 @Composable
+private fun ArtistActionHeader(
+    header: ArtistHeaderVm,
+    palette: AlpacaPalette,
+    onPlayAll: () -> Unit,
+    onEnqueueAll: () -> Unit,
+) {
+    val s = LocalAlpacaStrings.current
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AlpacaTokens.Spacing.screenHorizontal),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
+                        .background(palette.accent)
+                        .clickable(onClick = onPlayAll)
+                        .testTag("library.artist.play")
+                        .padding(horizontal = 16.dp, vertical = 7.dp),
+            ) {
+                Text(
+                    text = s.libraryPlayButton,
+                    color = palette.onAccent,
+                    fontSize = AlpacaTokens.Type.chip,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Box(
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
+                        .background(palette.control)
+                        .clickable(onClick = onEnqueueAll)
+                        .testTag("library.artist.enqueue")
+                        .padding(horizontal = 16.dp, vertical = 7.dp),
+            ) {
+                Text(
+                    text = s.libraryQueueButton,
+                    color = palette.text,
+                    fontSize = AlpacaTokens.Type.chip,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            if (header.subtitle.isNotEmpty()) {
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = header.subtitle,
+                    color = palette.dim,
+                    fontSize = AlpacaTokens.Type.rowSubtitle,
+                    lineHeight = 18.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        HorizontalDivider(color = palette.edge.copy(alpha = 0.6f))
+        Spacer(Modifier.height(4.dp))
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun ArtistsListContent(
     bridge: MobileCoreBridge,
     itemCount: Int,
     epoch: Int,
     initialPage: List<ArtistRowVm>,
+    playingActive: Boolean,
     palette: AlpacaPalette,
     bottomPadding: Dp,
     asking: Boolean,
     onOpenArtist: (ArtistRowVm) -> Unit,
+    onPlayArtist: (ArtistRowVm) -> Unit,
+    onEnqueueArtist: (ArtistRowVm) -> Unit,
 ) {
     val itemAt = rememberPagedItems(epoch, initialPage) { offset, limit -> bridge.artistsPage(offset, limit) }
     if (itemCount == 0) {
@@ -929,40 +1155,130 @@ private fun ArtistsListContent(
     ) {
         items(count = itemCount) { index ->
             val artist = itemAt(index) ?: return@items
-            Column(
+            var menuOpen by remember { mutableStateOf(false) }
+            val rowBg = if (artist.isPlaying) palette.playingTint else palette.window
+            Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenArtist(artist) }
+                        .background(rowBg)
+                        .combinedClickable(
+                            onClick = { onOpenArtist(artist) },
+                            onLongClick = { menuOpen = true },
+                        )
                         .padding(
                             horizontal = AlpacaTokens.Spacing.rowHorizontal,
                             vertical = 11.dp,
                         ),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = artist.name,
-                    color = palette.text,
-                    fontSize = AlpacaTokens.Type.rowTitle,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (artist.subtitle.isNotEmpty()) {
+                if (artist.isPlaying) {
+                    EqualizerBars(active = playingActive, color = palette.accent)
+                    Spacer(Modifier.width(10.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = artist.subtitle,
-                        color = palette.dim,
-                        fontSize = AlpacaTokens.Type.rowSubtitle,
-                        lineHeight = 18.sp,
+                        text = artist.name,
+                        color = if (artist.isPlaying) palette.accent else palette.text,
+                        fontSize = AlpacaTokens.Type.rowTitle,
+                        lineHeight = 20.sp,
+                        fontWeight = if (artist.isPlaying) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (artist.subtitle.isNotEmpty()) {
+                        Text(
+                            text = artist.subtitle,
+                            color = palette.dim,
+                            fontSize = AlpacaTokens.Type.rowSubtitle,
+                            lineHeight = 18.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
+                Spacer(Modifier.width(8.dp))
+                RowPlaybackActions(
+                    palette = palette,
+                    menuOpen = menuOpen,
+                    onMenuOpenChange = { menuOpen = it },
+                    onPlay = { onPlayArtist(artist) },
+                    onEnqueue = { onEnqueueArtist(artist) },
+                )
             }
             HorizontalDivider(
                 color = palette.edge.copy(alpha = 0.45f),
                 modifier = Modifier.padding(start = AlpacaTokens.Spacing.rowHorizontal),
             )
+        }
+    }
+}
+
+@Composable
+private fun RowPlaybackActions(
+    palette: AlpacaPalette,
+    menuOpen: Boolean,
+    onMenuOpenChange: (Boolean) -> Unit,
+    onPlay: () -> Unit,
+    onEnqueue: () -> Unit,
+) {
+    val s = LocalAlpacaStrings.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
+                    .background(palette.control)
+                    .clickable(onClick = onPlay)
+                    .testTag("library.row.play"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "▶",
+                color = palette.text,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Box {
+            Box(
+                modifier =
+                    Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
+                        .clickable { onMenuOpenChange(true) }
+                        .testTag("library.row.more"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "⋯",
+                    color = palette.dim,
+                    fontSize = AlpacaTokens.Type.subTitle,
+                )
+            }
+            AlpacaMenu(
+                expanded = menuOpen,
+                onDismissRequest = { onMenuOpenChange(false) },
+            ) {
+                AlpacaMenuItem(
+                    text = s.commonPlay,
+                    onClick = {
+                        onMenuOpenChange(false)
+                        onPlay()
+                    },
+                )
+                AlpacaMenuItem(
+                    text = s.commonEnqueue,
+                    onClick = {
+                        onMenuOpenChange(false)
+                        onEnqueue()
+                    },
+                )
+            }
         }
     }
 }
@@ -1294,19 +1610,20 @@ private fun TrackRow(
                     fontSize = AlpacaTokens.Type.subTitle,
                 )
             }
+            val s = LocalAlpacaStrings.current
             AlpacaMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
             ) {
                 AlpacaMenuItem(
-                    text = "Play",
+                    text = s.commonPlay,
                     onClick = {
                         menuOpen = false
                         onPlay()
                     },
                 )
                 AlpacaMenuItem(
-                    text = "Enqueue",
+                    text = s.commonEnqueue,
                     onClick = {
                         menuOpen = false
                         onEnqueue()

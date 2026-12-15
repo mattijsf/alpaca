@@ -19,6 +19,7 @@ data class LibraryVm(
     @SerialName("search_query") val searchQuery: String = "",
     val view: LibraryViewKind = LibraryViewKind.AlbumsGrid,
     @SerialName("album_header") val albumHeader: AlbumHeaderVm? = null,
+    @SerialName("artist_header") val artistHeader: ArtistHeaderVm? = null,
     @SerialName("item_count") val itemCount: Int = 0,
     @SerialName("playing_location") val playingLocation: String? = null,
     @SerialName("playing_active") val playingActive: Boolean = false,
@@ -76,6 +77,12 @@ data class AlbumHeaderVm(
 )
 
 @Serializable
+data class ArtistHeaderVm(
+    val name: String,
+    val subtitle: String,
+)
+
+@Serializable
 data class AlbumRowVm(
     val id: Long,
     val title: String,
@@ -85,6 +92,7 @@ data class AlbumRowVm(
     @SerialName("tint_seed") val tintSeed: String = "",
     @SerialName("source_key") val sourceKey: String? = null,
     @SerialName("remote_id") val remoteId: String? = null,
+    @SerialName("is_playing") val isPlaying: Boolean = false,
 )
 
 @Serializable
@@ -94,6 +102,7 @@ data class ArtistRowVm(
     val subtitle: String,
     @SerialName("source_key") val sourceKey: String? = null,
     @SerialName("remote_id") val remoteId: String? = null,
+    @SerialName("is_playing") val isPlaying: Boolean = false,
 )
 
 @Serializable
@@ -314,6 +323,38 @@ sealed interface MobileAction {
     @Serializable
     @SerialName("enqueue_all")
     data object EnqueueAll : MobileAction
+
+    @Serializable
+    @SerialName("play_album")
+    data class PlayAlbum(
+        val id: Long,
+        @SerialName("source_key") val sourceKey: String? = null,
+        @SerialName("remote_id") val remoteId: String? = null,
+    ) : MobileAction
+
+    @Serializable
+    @SerialName("enqueue_album")
+    data class EnqueueAlbum(
+        val id: Long,
+        @SerialName("source_key") val sourceKey: String? = null,
+        @SerialName("remote_id") val remoteId: String? = null,
+    ) : MobileAction
+
+    @Serializable
+    @SerialName("play_artist")
+    data class PlayArtist(
+        val id: Long,
+        @SerialName("source_key") val sourceKey: String? = null,
+        @SerialName("remote_id") val remoteId: String? = null,
+    ) : MobileAction
+
+    @Serializable
+    @SerialName("enqueue_artist")
+    data class EnqueueArtist(
+        val id: Long,
+        @SerialName("source_key") val sourceKey: String? = null,
+        @SerialName("remote_id") val remoteId: String? = null,
+    ) : MobileAction
 
     @Serializable
     @SerialName("add_source")
