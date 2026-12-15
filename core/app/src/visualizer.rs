@@ -136,6 +136,19 @@ impl App {
         }
     }
 
+    /// Opens or closes the window for `engine`, switching to `engine` first if another plug-in
+    /// was active.
+    pub(super) fn toggle_plugin_window(&mut self, engine: VisEngine) {
+        if self.vis_engine() == engine {
+            self.toggle_milkdrop();
+        } else {
+            self.set_vis_engine(engine);
+            if !self.milkdrop_shown() {
+                self.toggle_milkdrop();
+            }
+        }
+    }
+
     /// Whether Milkdrop shows where the Milkdrop Window command puts it: anywhere, in a
     /// classic skin, else in the Milkdrop window.
     pub(super) fn milkdrop_shown(&self) -> bool {
@@ -617,18 +630,37 @@ impl App {
         }
     }
 
-    /// Whether the preset after a stay is one at random, as the listener set it.
+    /// Whether the preset after a stay is one at random for `engine`.
+    pub(super) fn vis_random_for(&self, engine: VisEngine) -> bool {
+        let key = match engine {
+            VisEngine::Milkdrop => "milk.random",
+            VisEngine::Avs => "avs.random",
+        };
+        self.settings.get(key) == Some("1")
+    }
+
+    /// Whether the preset after a stay is one at random for the active plug-in.
     pub fn vis_random(&self) -> bool {
-        self.settings.get("milk.random") == Some("1")
+        self.vis_random_for(self.vis_engine())
+    }
+
+    /// Picks the preset after a stay at random for `engine`.
+    pub(super) fn set_vis_random_for(&mut self, engine: VisEngine, on: bool) {
+        let key = match engine {
+            VisEngine::Milkdrop => "milk.random",
+            VisEngine::Avs => "avs.random",
+        };
+        self.settings.set(key, Some(if on { "1" } else { "0" }));
+        if self.vis_engine() == engine {
+            self.presets.random = on;
+        }
+        self.tell_switches();
+        self.request(Request::Menu);
     }
 
     /// Picks the preset after a stay at random, or the next by name; kept for the next run.
     pub(super) fn set_vis_random(&mut self, on: bool) {
-        self.settings
-            .set("milk.random", Some(if on { "1" } else { "0" }));
-        self.presets.random = on;
-        self.tell_switches();
-        self.request(Request::Menu);
+        self.set_vis_random_for(self.vis_engine(), on);
     }
 
     /// The skin's window the visualizer has to itself, by the engine's id: a classic skin's

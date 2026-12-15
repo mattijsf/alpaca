@@ -46,6 +46,16 @@ pub mod command {
     pub const VIS_PLUGIN_MILKDROP: i32 = 94;
     /// Select Advanced Visualization Studio (AVS) as the active visualization plug-in.
     pub const VIS_PLUGIN_AVS: i32 = 95;
+    /// Open or close the AVS visualizer window (activating AVS if needed).
+    pub const AVS_WINDOW: i32 = 96;
+    /// Toggle random preset picking for AVS.
+    pub const AVS_RANDOM_PRESETS: i32 = 97;
+    /// Browse AVS presets in a searchable list.
+    pub const AVS_PRESETS: i32 = 98;
+    /// Choose a custom folder of AVS presets.
+    pub const AVS_CHOOSE_PRESETS: i32 = 99;
+    /// Import an AVS preset pack (`.zip`) or standalone `.avs` file.
+    pub const AVS_IMPORT_PACK: i32 = 1001;
     /// Pick the preset after a stay at random, or the next by name.
     pub const RANDOM_PRESETS: i32 = 63;
     /// Let the listener pick the folder of Milkdrop presets.

@@ -175,11 +175,11 @@ fn a_classic_skin_shows_the_visualizer_in_its_own_window() {
     assert_eq!((sized.width, sized.height), (650, 522));
     app.take_requests();
 
-    // the Milkdrop Window item and the preference say so too: in a classic skin they are
+    // Start/Stop plug-in and the preference say so too: in a classic skin they are
     // the visualizer window, as in Winamp
     assert!(app.menu(Menu::Visualization).contains(&format!(
-        "C\t{}\t1\t0\tMilkdrop Window\t",
-        command::MILKDROP_WINDOW
+        "C\t{}\t1\t0\tStart/Stop plug-in\tctrl+shift+k",
+        command::VISUALIZER
     )));
     assert!(preferences(&app).contains(
         "\"id\":\"milk.open\",\"kind\":\"toggle\",\"label\":\"Show the Visualizer window\",\"value\":\"1\""

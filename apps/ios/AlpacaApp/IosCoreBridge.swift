@@ -53,6 +53,8 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         }
         self.skinSession = AlpacaSkinSession.open(dataDir: dataDir.path)
         self.skinSession.attachMobileSources(mobile: self.session)
+        let savedVis = UserDefaults.standard.string(forKey: Self.visEngineKey) ?? "milkdrop"
+        self.skinSession.setVisTitle(title: savedVis == "avs" ? "AVS" : "Milkdrop")
         super.init()
         restoreMusicFolderBookmarks()
     }
@@ -680,6 +682,7 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
     func setVisEngine(engine: String) -> String {
         let normalized = engine == "avs" ? "avs" : "milkdrop"
         UserDefaults.standard.set(normalized, forKey: Self.visEngineKey)
+        skinSession.setVisTitle(title: normalized == "avs" ? "AVS" : "Milkdrop")
         onVisEngineChanged?(normalized)
         let json = milkdropStateJson()
         onMilkdropUpdated?(json)

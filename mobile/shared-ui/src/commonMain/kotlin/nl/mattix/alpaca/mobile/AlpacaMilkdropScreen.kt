@@ -241,7 +241,7 @@ fun AlpacaMilkdropScreen(
                                 .selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        listOf("milkdrop" to "MilkDrop", "avs" to "AVS").forEach { (id, label) ->
+                        listOf("avs" to "AVS", "milkdrop" to "Milkdrop").forEach { (id, label) ->
                             val selected = engine == id
                             val bg by animateColorAsState(
                                 targetValue = if (selected) palette.accent else palette.control,

@@ -992,31 +992,16 @@ impl App {
         find(&self.menu_items(menu), key)
     }
 
-    /// What a classic skin's visualizer shows, and the active visualization plug-in.
+    /// Winamp's visualization menu (aligned with Android's `VisualizationMenu.kt`):
+    /// - `Visualization options ▸` (Spectrum Analyzer / Oscilloscope / Off)
+    /// - `Start/Stop plug-in` (`Ctrl+Shift+K`)
+    /// - `Configure plug-in ▸` (active plug-in's own random / browse / import / folder)
+    /// - `Select plug-in ▸` (`AVS` / `Milkdrop`)
     fn visualization(&self, m: &mut Lines) {
         let mode = self.vis_mode();
         let engine = self.vis_engine();
         let is_avs = engine == crate::VisEngine::Avs;
-        m.winamp(
-            command::VISUALIZER,
-            self.tr(Key::MenuStartStopPlugin),
-            "ctrl+shift+k",
-            self.vis_running(),
-        );
-        m.separator();
-        m.item(
-            command::VIS_PLUGIN_MILKDROP,
-            "MilkDrop",
-            "",
-            engine == crate::VisEngine::Milkdrop,
-        );
-        m.item(
-            command::VIS_PLUGIN_AVS,
-            "Advanced Visualization Studio (AVS)",
-            "",
-            is_avs,
-        );
-        m.separator();
+        m.sub("Visualization options");
         m.item(
             command::VIS_ANALYZER,
             self.tr(Key::MenuSpectrumAnalyzerCap),
@@ -1035,48 +1020,64 @@ impl App {
             "",
             mode == VisMode::Off,
         );
+        m.end();
         m.separator();
-        m.item(
-            command::MILKDROP_WINDOW,
-            if is_avs {
-                "AVS Window"
-            } else {
-                self.tr(Key::MenuMilkdropWindow)
-            },
-            "",
-            self.milkdrop_shown(),
+        m.winamp(
+            command::VISUALIZER,
+            self.tr(Key::MenuStartStopPlugin),
+            "ctrl+shift+k",
+            self.vis_running(),
         );
+        m.sub("Configure plug-in");
         m.item(
-            command::RANDOM_PRESETS,
+            if is_avs {
+                command::AVS_RANDOM_PRESETS
+            } else {
+                command::RANDOM_PRESETS
+            },
             self.tr(Key::MenuRandomPresets),
             "",
             self.vis_random(),
         );
         m.item(
-            command::MILKDROP_PRESETS,
             if is_avs {
-                "Browse AVS Presets..."
+                command::AVS_PRESETS
             } else {
-                self.tr(Key::MenuBrowseMilkdropPresets)
+                command::MILKDROP_PRESETS
             },
+            "Browse presets...",
             "",
             false,
         );
         m.item(
-            command::IMPORT_PRESET_PACK,
+            if is_avs {
+                command::AVS_IMPORT_PACK
+            } else {
+                command::IMPORT_PRESET_PACK
+            },
             self.tr(Key::MenuImportPresetPack),
             "",
             false,
         );
         m.item(
-            command::CHOOSE_PRESETS,
             if is_avs {
-                "Choose AVS presets..."
+                command::AVS_CHOOSE_PRESETS
             } else {
-                self.tr(Key::MenuChooseMilkdropPresets)
+                command::CHOOSE_PRESETS
             },
+            "Choose presets folder...",
             "",
             false,
         );
+        m.end();
+        m.sub("Select plug-in");
+        m.item(command::VIS_PLUGIN_AVS, "AVS", "", is_avs);
+        m.item(
+            command::VIS_PLUGIN_MILKDROP,
+            "Milkdrop",
+            "",
+            engine == crate::VisEngine::Milkdrop,
+        );
+        m.end();
     }
 }

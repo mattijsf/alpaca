@@ -1239,6 +1239,11 @@ impl AlpacaSkinSession {
             .state_json()
     }
 
+    /// Sets the classic skin's embedded visualizer window title bar text (`"AVS"` or `"Milkdrop"`).
+    pub fn set_vis_title(&self, title: &str) {
+        self.host.set_vis_title(title);
+    }
+
     /// Selects a `.avs` preset by filesystem path and returns the updated AVS state JSON.
     pub fn avs_select_preset(&self, path: &str) -> String {
         let mut guard = self
