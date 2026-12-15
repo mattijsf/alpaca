@@ -7,6 +7,7 @@ members = [
     "core/android",
     "core/app",
     "core/audio",
+    "core/avs",
     "core/browse",
     "core/connect",
     "core/dev-synth",
@@ -37,6 +38,7 @@ walkit = { version = "1.0.0", features = ["truetype"] }
 alpaca-android = { path = "core/android" }
 alpaca-app = { path = "core/app", default-features = false }
 alpaca-audio = { path = "core/audio" }
+alpaca-avs = { path = "core/avs" }
 alpaca-browse = { path = "core/browse" }
 alpaca-connect = { path = "core/connect" }
 alpaca-dev-synth = { path = "core/dev-synth" }

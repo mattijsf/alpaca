@@ -416,6 +416,12 @@ impl App {
             .is_some_and(|name| packs.iter().any(|p| p.name == name && !p.built_in));
         let mut rows = vec![
             heading(self.tr(Key::PrefsSectionMilkdropWindow)),
+            choice(
+                "vis.engine",
+                "Engine",
+                self.vis_engine().as_str(),
+                &[("MilkDrop", "milkdrop"), ("AVS", "avs")],
+            ),
             toggle(
                 "milk.open",
                 self.tr(Key::PrefsMilkShowWindow),
@@ -606,6 +612,7 @@ impl App {
                 self.settings.set(id, Some(value));
                 self.apply_switches();
             }
+            "vis.engine" => self.set_vis_engine(crate::VisEngine::from_setting(value)),
             "milk.random" => self.set_vis_random(on),
             "milk.open" => {
                 if self.milkdrop_shown() != on {

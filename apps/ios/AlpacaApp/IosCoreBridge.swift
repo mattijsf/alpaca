@@ -32,8 +32,10 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
     private var activeFolderUrls: [URL] = []
     private var pickerDelegate: LocalMusicPickerDelegate?
     private static let folderBookmarksKey = "alpaca.music_folder_bookmarks"
+    private static let visEngineKey = "alpaca.vis_engine"
     var onLibraryUpdated: (@Sendable () -> Void)?
     var onMilkdropUpdated: (@Sendable (String) -> Void)?
+    var onVisEngineChanged: (@Sendable (String) -> Void)?
     var onNowPlayingTick: ((FfiNowPlaying) -> Void)?
 
     override init() {
@@ -178,7 +180,12 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
             DispatchQueue.global(qos: .userInitiated).async {
                 let accessed = url.startAccessingSecurityScopedResource()
                 defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                if let json = try? self.skinSession.milkdropImportFile(path: url.path) {
+                let ext = url.pathExtension.lowercased()
+                if ext == "avs" || (self.visEngine() == "avs" && ext != "milk") {
+                    if let json = try? self.skinSession.avsImportFile(path: url.path) {
+                        self.onMilkdropUpdated?(json)
+                    }
+                } else if let json = try? self.skinSession.milkdropImportFile(path: url.path) {
                     self.onMilkdropUpdated?(json)
                 }
             }
@@ -634,7 +641,15 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
             _ = try? skinSession.importLuaPluginFile(path: url.path)
             onLibraryUpdated?()
         case "milk":
+            UserDefaults.standard.set("milkdrop", forKey: Self.visEngineKey)
+            onVisEngineChanged?("milkdrop")
             if let letJson = try? skinSession.milkdropImportFile(path: url.path) {
+                onMilkdropUpdated?(letJson)
+            }
+        case "avs":
+            UserDefaults.standard.set("avs", forKey: Self.visEngineKey)
+            onVisEngineChanged?("avs")
+            if let letJson = try? skinSession.avsImportFile(path: url.path) {
                 onMilkdropUpdated?(letJson)
             }
         case "m3u", "m3u8", "pls":
@@ -657,6 +672,20 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         skinSession.playIndex(index: UInt32(max(0, index)))
     }
 
+    func visEngine() -> String {
+        let saved = UserDefaults.standard.string(forKey: Self.visEngineKey) ?? "milkdrop"
+        return saved == "avs" ? "avs" : "milkdrop"
+    }
+
+    func setVisEngine(engine: String) -> String {
+        let normalized = engine == "avs" ? "avs" : "milkdrop"
+        UserDefaults.standard.set(normalized, forKey: Self.visEngineKey)
+        onVisEngineChanged?(normalized)
+        let json = milkdropStateJson()
+        onMilkdropUpdated?(json)
+        return json
+    }
+
     func connectPeersJson() -> String {
         skinSession.connectPeersJson()
     }
@@ -670,65 +699,86 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
     }
 
     func milkdropStateJson() -> String {
-        skinSession.milkdropStateJson()
+        visEngine() == "avs" ? skinSession.avsStateJson() : skinSession.milkdropStateJson()
     }
 
     func milkdropSelectPreset(path: String) -> String {
-        let json = skinSession.milkdropSelectPreset(path: path)
+        let json = visEngine() == "avs"
+            ? skinSession.avsSelectPreset(path: path)
+            : skinSession.milkdropSelectPreset(path: path)
         onMilkdropUpdated?(json)
         return json
     }
 
     func milkdropNextPreset() -> String {
-        let json = skinSession.milkdropNextPreset()
+        let json = visEngine() == "avs"
+            ? skinSession.avsNextPreset()
+            : skinSession.milkdropNextPreset()
         onMilkdropUpdated?(json)
         return json
     }
 
     func milkdropPreviousPreset() -> String {
-        let json = skinSession.milkdropPreviousPreset()
+        let json = visEngine() == "avs"
+            ? skinSession.avsPreviousPreset()
+            : skinSession.milkdropPreviousPreset()
         onMilkdropUpdated?(json)
         return json
     }
 
     func milkdropSelectPack(packName: String?) -> String {
-        let json = skinSession.milkdropSelectPack(packName: packName)
+        let json = visEngine() == "avs"
+            ? skinSession.avsSelectPack(packName: packName)
+            : skinSession.milkdropSelectPack(packName: packName)
         onMilkdropUpdated?(json)
         return json
     }
 
     func milkdropSelectFavorites() -> String {
-        let json = skinSession.milkdropSelectFavorites()
+        let json = visEngine() == "avs"
+            ? skinSession.avsSelectFavorites()
+            : skinSession.milkdropSelectFavorites()
         onMilkdropUpdated?(json)
         return json
     }
 
     func milkdropToggleFavorite(path: String) -> String {
-        let json = skinSession.milkdropToggleFavorite(path: path)
+        let json = visEngine() == "avs"
+            ? skinSession.avsToggleFavorite(path: path)
+            : skinSession.milkdropToggleFavorite(path: path)
         onMilkdropUpdated?(json)
         return json
     }
 
     func milkdropSetShuffle(on: Bool) -> String {
-        let json = skinSession.milkdropSetShuffle(on: on)
+        let json = visEngine() == "avs"
+            ? skinSession.avsSetShuffle(on: on)
+            : skinSession.milkdropSetShuffle(on: on)
         onMilkdropUpdated?(json)
         return json
     }
 
     func milkdropSetLocked(locked: Bool) -> String {
-        let json = skinSession.milkdropSetLocked(locked: locked)
+        let json = visEngine() == "avs"
+            ? skinSession.avsSetLocked(locked: locked)
+            : skinSession.milkdropSetLocked(locked: locked)
         onMilkdropUpdated?(json)
         return json
     }
 
     func milkdropSetAutoCycleSeconds(seconds: Int32) -> String {
-        let json = skinSession.milkdropSetAutoCycleSeconds(seconds: UInt32(max(0, seconds)))
+        let secs = UInt32(max(0, seconds))
+        let json = visEngine() == "avs"
+            ? skinSession.avsSetAutoCycleSeconds(seconds: secs)
+            : skinSession.milkdropSetAutoCycleSeconds(seconds: secs)
         onMilkdropUpdated?(json)
         return json
     }
 
     func milkdropDeletePack(name: String) -> String {
-        let json = skinSession.milkdropDeletePack(name: name)
+        let json = visEngine() == "avs"
+            ? skinSession.avsDeletePack(name: name)
+            : skinSession.milkdropDeletePack(name: name)
         onMilkdropUpdated?(json)
         return json
     }

@@ -125,6 +125,11 @@ struct AlpacaApp: App {
                         playbackController?.bumpMilkdropRevision()
                     }
                 }
+                core.onVisEngineChanged = { [weak milkdropModel] engine in
+                    DispatchQueue.main.async {
+                        milkdropModel?.engine = engine
+                    }
+                }
             }
             .preferredColorScheme(.dark)
             .onOpenURL { url in

@@ -494,6 +494,130 @@ pub unsafe extern "C" fn alpaca_milkdrop_free_string(ptr: *mut std::ffi::c_char)
     }
 }
 
+/// Allocates a new CPU AVS runner handle for mobile native visualizer views (`32..=384` per axis).
+///
+/// The caller owns the returned pointer and must free it with [`alpaca_avs_destroy`].
+#[no_mangle]
+pub extern "C" fn alpaca_avs_create(width: u32, height: u32) -> *mut alpaca_mobile::avs::AvsRunner {
+    Box::into_raw(Box::new(alpaca_mobile::avs::AvsRunner::new(
+        width as usize,
+        height as usize,
+    )))
+}
+
+/// Destroys an AVS runner previously created by [`alpaca_avs_create`].
+///
+/// # Safety
+/// `handle` must be null or a valid pointer returned by [`alpaca_avs_create`], freed at most once.
+#[no_mangle]
+pub unsafe extern "C" fn alpaca_avs_destroy(handle: *mut alpaca_mobile::avs::AvsRunner) {
+    if !handle.is_null() {
+        let _ = unsafe { Box::from_raw(handle) };
+    }
+}
+
+/// Resizes an AVS runner's internal framebuffer (`32..=384` per axis).
+///
+/// # Safety
+/// `handle` must be a valid pointer returned by [`alpaca_avs_create`].
+#[no_mangle]
+pub unsafe extern "C" fn alpaca_avs_resize(
+    handle: *mut alpaca_mobile::avs::AvsRunner,
+    width: u32,
+    height: u32,
+) {
+    if let Some(runner) = unsafe { handle.as_mut() } {
+        runner.resize(width as usize, height as usize);
+    }
+}
+
+/// Loads a `.avs` preset file from `path` (or the built-in Idle preset when `path` is null/empty).
+/// Returns `1` when every component in the preset is supported, `0` otherwise.
+///
+/// # Safety
+/// `handle` must be a valid pointer returned by [`alpaca_avs_create`], and `path` must be null or
+/// a valid NUL-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn alpaca_avs_load_file(
+    handle: *mut alpaca_mobile::avs::AvsRunner,
+    path: *const std::ffi::c_char,
+) -> i32 {
+    let Some(runner) = (unsafe { handle.as_mut() }) else {
+        return 0;
+    };
+    let loaded = if path.is_null() {
+        None
+    } else {
+        let s = unsafe { std::ffi::CStr::from_ptr(path) }.to_string_lossy();
+        if s.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(s.into_owned()))
+        }
+    };
+    let missing = runner.load_file(loaded.as_deref());
+    i32::from(missing.is_empty())
+}
+
+/// Renders one AVS frame from interleaved stereo `f32` samples into caller-owned `out_argb`
+/// (`0xAARRGGBB`). Returns the number of pixels written.
+///
+/// # Safety
+/// `handle` must be a valid [`alpaca_avs_create`] pointer, `stereo_pcm` must be null or readable
+/// for `sample_count` `f32` values, and `out_argb` must be writable for `out_len` `u32` values.
+#[no_mangle]
+pub unsafe extern "C" fn alpaca_avs_render_frame(
+    handle: *mut alpaca_mobile::avs::AvsRunner,
+    stereo_pcm: *const f32,
+    sample_count: u32,
+    out_argb: *mut u32,
+    out_len: u32,
+) -> u32 {
+    let Some(runner) = (unsafe { handle.as_mut() }) else {
+        return 0;
+    };
+    if out_argb.is_null() || out_len == 0 {
+        return 0;
+    }
+    let pcm = if stereo_pcm.is_null() || sample_count == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(stereo_pcm, sample_count as usize) }
+    };
+    let pixels = runner.render_stereo(pcm);
+    let copy_len = pixels.len().min(out_len as usize);
+    let dst = unsafe { std::slice::from_raw_parts_mut(out_argb, copy_len) };
+    dst.copy_from_slice(&pixels[..copy_len]);
+    copy_len as u32
+}
+
+/// Drains live player visualization audio directly into the AVS runner and writes one `0xAARRGGBB`
+/// frame into `out_argb`. Returns the number of pixels written.
+///
+/// # Safety
+/// `handle` must be a valid [`alpaca_avs_create`] pointer and `out_argb` must be writable for
+/// `out_len` `u32` values.
+#[no_mangle]
+pub unsafe extern "C" fn alpaca_avs_render_from_player(
+    handle: *mut alpaca_mobile::avs::AvsRunner,
+    out_argb: *mut u32,
+    out_len: u32,
+) -> u32 {
+    let Some(runner) = (unsafe { handle.as_mut() }) else {
+        return 0;
+    };
+    if out_argb.is_null() || out_len == 0 {
+        return 0;
+    }
+    let mut pcm = [0.0_f32; 2048];
+    let drained = audio_out::drain_vis_pcm(&mut pcm);
+    let pixels = runner.render_stereo(&pcm[..drained]);
+    let copy_len = pixels.len().min(out_len as usize);
+    let dst = unsafe { std::slice::from_raw_parts_mut(out_argb, copy_len) };
+    dst.copy_from_slice(&pixels[..copy_len]);
+    copy_len as u32
+}
+
 /// Live playback & audio-device snapshot returned with each [`AlpacaSkinSession::step`].
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiNowPlaying {
@@ -549,6 +673,7 @@ pub struct AlpacaSkinSession {
     data_dir: PathBuf,
     host: SkinHost,
     milkdrop: Mutex<alpaca_mobile::milkdrop::MilkdropStore>,
+    avs: Mutex<alpaca_mobile::avs::AvsStore>,
 }
 
 #[uniffi::export]
@@ -558,9 +683,11 @@ impl AlpacaSkinSession {
     pub fn open(data_dir: &str) -> Self {
         let dir = PathBuf::from(data_dir);
         let milkdrop = Mutex::new(alpaca_mobile::milkdrop::MilkdropStore::open(&dir));
+        let avs = Mutex::new(alpaca_mobile::avs::AvsStore::open(&dir));
         Self {
             host: SkinHost::start(&dir),
             milkdrop,
+            avs,
             data_dir: dir,
         }
     }
@@ -1104,6 +1231,130 @@ impl AlpacaSkinSession {
         serde_json::to_string(&guard.delete_pack(name)).unwrap_or_else(|_| "{}".to_string())
     }
 
+    /// Returns the current AVS preset catalog, active preset, favorites, and settings as JSON.
+    pub fn avs_state_json(&self) -> String {
+        self.avs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .state_json()
+    }
+
+    /// Selects a `.avs` preset by filesystem path and returns the updated AVS state JSON.
+    pub fn avs_select_preset(&self, path: &str) -> String {
+        let mut guard = self
+            .avs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.select_preset(path)).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Advances to the next AVS preset and returns the updated AVS state JSON.
+    pub fn avs_next_preset(&self) -> String {
+        let mut guard = self
+            .avs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.next_preset()).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Steps back to the previous AVS preset and returns the updated AVS state JSON.
+    pub fn avs_previous_preset(&self) -> String {
+        let mut guard = self
+            .avs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.previous_preset()).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Selects an AVS pack by name (`None` for Built-in Idle) and returns updated state JSON.
+    pub fn avs_select_pack(&self, pack_name: Option<String>) -> String {
+        let mut guard = self
+            .avs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.select_pack(pack_name)).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Selects the starred Favorites AVS source and returns updated state JSON.
+    pub fn avs_select_favorites(&self) -> String {
+        let mut guard = self
+            .avs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.select_favorites()).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Stars or unstars an AVS preset by path and returns updated state JSON.
+    pub fn avs_toggle_favorite(&self, path: &str) -> String {
+        let mut guard = self
+            .avs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.toggle_favorite(path)).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Enables or disables AVS preset shuffle and returns updated state JSON.
+    pub fn avs_set_shuffle(&self, on: bool) -> String {
+        let mut guard = self
+            .avs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.set_shuffle(on)).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Locks or unlocks AVS automatic preset cycling and returns updated state JSON.
+    pub fn avs_set_locked(&self, locked: bool) -> String {
+        let mut guard = self
+            .avs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.set_locked(locked)).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Updates AVS auto-cycle interval in seconds and returns updated state JSON.
+    pub fn avs_set_auto_cycle_seconds(&self, seconds: u32) -> String {
+        let mut guard = self
+            .avs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.set_auto_cycle_seconds(seconds))
+            .unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Imports a local `.zip` AVS preset pack or `.avs` file and returns updated AVS state JSON.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Storage`] when reading or extracting the file fails.
+    pub fn avs_import_file(&self, path: &str) -> Result<String, FfiError> {
+        let src = Path::new(path);
+        let bytes = std::fs::read(src).map_err(|e| FfiError::Storage {
+            detail: format!("Failed to read preset file: {e}"),
+        })?;
+        let file_name = src
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("presets.avs");
+        let mut guard = self
+            .avs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let vm = guard
+            .import_bytes(file_name, &bytes)
+            .map_err(|detail| FfiError::Storage { detail })?;
+        serde_json::to_string(&vm).map_err(|e| FfiError::Serialization {
+            detail: e.to_string(),
+        })
+    }
+
+    /// Deletes an installed AVS preset pack by name and returns updated state JSON.
+    pub fn avs_delete_pack(&self, name: &str) -> String {
+        let mut guard = self
+            .avs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::to_string(&guard.delete_pack(name)).unwrap_or_else(|_| "{}".to_string())
+    }
+
     /// Steps the skin engine and returns visible windows (only sending BGRA bytes when generation changed).
     pub fn step(&self, known_ids: Vec<u32>, known_generations: Vec<u64>) -> FfiSkinStep {
         let known: HashMap<u32, u64> = known_ids.into_iter().zip(known_generations).collect();
@@ -1370,5 +1621,38 @@ mod tests {
         let art_id = artworks[0]["id"].as_str().expect("art id");
         let art_bytes = local_file_artwork_bytes(path_str, art_id).expect("art");
         assert_eq!(art_bytes, png);
+    }
+
+    #[test]
+    fn avs_ffi_store_and_c_abi_render_roundtrip() {
+        let dir = alpaca_scratch::folder("mobile-ffi-avs");
+        let skin = AlpacaSkinSession::open(dir.to_str().expect("utf-8 path"));
+        let state: serde_json::Value =
+            serde_json::from_str(&skin.avs_state_json()).expect("decode avs state");
+        assert_eq!(state["presets"].as_array().map(Vec::len), Some(12));
+        let preset_path = state["current_path"].as_str().expect("first preset path");
+        let c_path = std::ffi::CString::new(preset_path).expect("c string");
+
+        let handle = alpaca_avs_create(64, 48);
+        assert!(!handle.is_null());
+        let mut pixels = vec![0_u32; 64 * 48];
+        let pcm = vec![0.4_f32; 1024];
+        unsafe {
+            assert_eq!(alpaca_avs_load_file(handle, c_path.as_ptr()), 1);
+            let mut lit = 0usize;
+            for _ in 0..8 {
+                let written = alpaca_avs_render_frame(
+                    handle,
+                    pcm.as_ptr(),
+                    pcm.len() as u32,
+                    pixels.as_mut_ptr(),
+                    pixels.len() as u32,
+                );
+                assert_eq!(written, 64 * 48);
+                lit = lit.max(pixels.iter().filter(|&&p| p != 0xFF00_0000).count());
+            }
+            assert!(lit > 20, "expected AVS C-ABI render to draw pixels");
+            alpaca_avs_destroy(handle);
+        }
     }
 }

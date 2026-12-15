@@ -13,9 +13,10 @@ use std::path::{Path, PathBuf};
 
 use walkit::draw::Rect;
 
+use super::avs_host::{self, AVS_STARTER_PACK_NAME};
 use super::milkdrop_packs::{self, PackInfo, STARTER_PACK_NAME};
 use super::{seen, App, Area, Request};
-use crate::vis;
+use crate::vis::{self, VisEngine};
 use alpaca_skin::VIS_CONTAINER;
 
 /// Steps a skin's visualizer window has to show a place for the visualizer once it opens.
@@ -259,24 +260,84 @@ impl App {
         self.unsettled = true;
     }
 
+    /// Active visualizer engine (`Milkdrop` or `Avs`).
+    pub fn vis_engine(&self) -> VisEngine {
+        self.settings
+            .get("vis.engine")
+            .map(VisEngine::from_setting)
+            .unwrap_or_default()
+    }
+
+    /// Switches the active visualizer engine, reloads its presets, and shows the first one if open.
+    pub fn set_vis_engine(&mut self, engine: VisEngine) {
+        if self.vis_engine() == engine {
+            return;
+        }
+        self.settings.set("vis.engine", Some(engine.as_str()));
+        self.load_active_presets();
+        self.presets.go(0);
+        if self.vis_running() {
+            self.show_preset(false);
+        }
+        self.panels_stale = true;
+        self.request(Request::Menu);
+    }
+
     /// Folder where managed Milkdrop preset packs are stored (`<config>/Milkdrop`).
     pub(super) fn milkdrop_root(&self) -> Option<PathBuf> {
         self.config.as_ref().map(|config| config.join("Milkdrop"))
     }
 
-    /// Ensures the built-in starter pack is seeded on disk and returns all installed packs.
-    pub(super) fn milkdrop_packs(&self) -> Vec<PackInfo> {
-        let Some(root) = self.milkdrop_root() else {
-            return Vec::new();
-        };
-        let _ = milkdrop_packs::ensure_starter_pack(&root);
-        milkdrop_packs::list_packs(&root)
+    /// Folder where managed AVS preset packs are stored (`<config>/AVS`).
+    pub(super) fn avs_root(&self) -> Option<PathBuf> {
+        self.config.as_ref().map(|config| config.join("AVS"))
     }
 
-    /// Starred Milkdrop preset paths that still exist on disk.
+    /// Ensures the built-in starter pack for the active engine is seeded and returns all packs.
+    pub(super) fn milkdrop_packs(&self) -> Vec<PackInfo> {
+        match self.vis_engine() {
+            VisEngine::Milkdrop => {
+                let Some(root) = self.milkdrop_root() else {
+                    return Vec::new();
+                };
+                let _ = milkdrop_packs::ensure_starter_pack(&root);
+                milkdrop_packs::list_packs(&root)
+            }
+            VisEngine::Avs => {
+                let Some(root) = self.avs_root() else {
+                    return Vec::new();
+                };
+                let _ = avs_host::ensure_avs_starter_pack(&root);
+                avs_host::list_avs_packs(&root)
+            }
+        }
+    }
+
+    fn favorites_key(&self) -> &'static str {
+        match self.vis_engine() {
+            VisEngine::Milkdrop => "milk.favorites",
+            VisEngine::Avs => "avs.favorites",
+        }
+    }
+
+    fn source_key(&self) -> &'static str {
+        match self.vis_engine() {
+            VisEngine::Milkdrop => "milk.source",
+            VisEngine::Avs => "avs.source",
+        }
+    }
+
+    fn starter_pack_name(&self) -> &'static str {
+        match self.vis_engine() {
+            VisEngine::Milkdrop => STARTER_PACK_NAME,
+            VisEngine::Avs => AVS_STARTER_PACK_NAME,
+        }
+    }
+
+    /// Starred preset paths for the active engine that still exist on disk.
     pub(super) fn milkdrop_favorites(&self) -> Vec<PathBuf> {
         self.settings
-            .get("milk.favorites")
+            .get(self.favorites_key())
             .map(|raw| {
                 raw.lines()
                     .filter(|line| !line.trim().is_empty())
@@ -310,18 +371,20 @@ impl App {
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
         let joined = joined.join("\n");
+        let fav_key = self.favorites_key();
+        let src_key = self.source_key();
+        let starter = self.starter_pack_name();
         self.settings.set(
-            "milk.favorites",
+            fav_key,
             if joined.is_empty() {
                 None
             } else {
                 Some(&joined)
             },
         );
-        if self.settings.get("milk.source") == Some("favorites") {
+        if self.settings.get(src_key) == Some("favorites") {
             if favs.is_empty() {
-                self.settings
-                    .set("milk.source", Some(&format!("pack:{STARTER_PACK_NAME}")));
+                self.settings.set(src_key, Some(&format!("pack:{starter}")));
             }
             self.load_active_presets();
             if self.vis_running() {
@@ -344,7 +407,8 @@ impl App {
         if self.options.presets.is_some() {
             return "custom".into();
         }
-        if let Some(saved) = self.settings.get("milk.source") {
+        let src_key = self.source_key();
+        if let Some(saved) = self.settings.get(src_key) {
             if saved == "favorites" && !self.milkdrop_favorites().is_empty() {
                 return "favorites".into();
             }
@@ -357,23 +421,25 @@ impl App {
                 }
             }
         }
-        if self
-            .settings
-            .get("presets")
-            .map(PathBuf::from)
-            .is_some_and(|p| p.exists())
+        if self.vis_engine() == VisEngine::Milkdrop
+            && self
+                .settings
+                .get("presets")
+                .map(PathBuf::from)
+                .is_some_and(|p| p.exists())
         {
             return "custom".into();
         }
-        format!("pack:{STARTER_PACK_NAME}")
+        format!("pack:{}", self.starter_pack_name())
     }
 
     /// Loads presets from the active source into [`App::presets`] without changing the
     /// currently playing preset if it is still part of that source.
     pub(super) fn load_active_presets(&mut self) {
+        let engine = self.vis_engine();
         let prev = self.presets.current().map(Path::to_path_buf);
         if let Some(cli) = self.options.presets.clone() {
-            self.presets.read(&cli);
+            self.presets.read_for(&cli, engine);
         } else {
             let source = self.milkdrop_source_id();
             if source == "favorites" {
@@ -385,7 +451,7 @@ impl App {
                     .map(PathBuf::from)
                     .filter(|f| f.exists())
                 {
-                    self.presets.read(&folder);
+                    self.presets.read_for(&folder, engine);
                 }
             } else if let Some(pack_name) = source.strip_prefix("pack:") {
                 if let Some(pack) = self
@@ -393,7 +459,7 @@ impl App {
                     .into_iter()
                     .find(|p| p.name == pack_name)
                 {
-                    self.presets.read(&pack.dir);
+                    self.presets.read_for(&pack.dir, engine);
                 }
             }
         }
@@ -410,9 +476,10 @@ impl App {
         }
     }
 
-    /// Switches the active Milkdrop preset source and shows its first preset if Milkdrop is open.
+    /// Switches the active preset source and shows its first preset if the visualizer is open.
     pub(super) fn set_milkdrop_source(&mut self, source: &str) {
-        self.settings.set("milk.source", Some(source));
+        let key = self.source_key();
+        self.settings.set(key, Some(source));
         self.load_active_presets();
         self.presets.go(0);
         if self.vis_running() {
@@ -421,24 +488,60 @@ impl App {
         self.panels_stale = true;
     }
 
-    /// Imports a `.zip` preset pack or standalone `.milk` file into `<config>/Milkdrop/`,
-    /// switches to it, and shows it in Milkdrop.
+    /// Imports a `.zip` preset pack or standalone `.milk`/`.avs` file, switches to it, and shows it.
     pub(super) fn import_milkdrop_pack(&mut self, path: &Path) {
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        let is_avs = ext == "avs" || (ext == "zip" && avs_host::zip_has_avs(path));
+        if is_avs {
+            let Some(root) = self.avs_root() else {
+                self.request(Request::Error("No settings folder on this system".into()));
+                return;
+            };
+            let imported = if ext == "avs" {
+                avs_host::import_avs_file(&root, path).map(|(pack, file)| (pack, Some(file)))
+            } else {
+                avs_host::import_avs_zip(&root, path).map(|(pack, _, _)| (pack, None))
+            };
+            match imported {
+                Ok((pack, chosen_file)) => {
+                    self.settings
+                        .set("vis.engine", Some(VisEngine::Avs.as_str()));
+                    self.settings
+                        .set("avs.source", Some(&format!("pack:{pack}")));
+                    self.load_active_presets();
+                    if let Some(file) = chosen_file {
+                        self.presets.select_path(&file);
+                    } else {
+                        self.presets.go(0);
+                    }
+                    self.panels_stale = true;
+                    if self.vis_running() {
+                        self.show_preset(false);
+                    } else {
+                        self.toggle_visualizer();
+                    }
+                }
+                Err(why) => self.request(Request::Error(why)),
+            }
+            return;
+        }
         let Some(root) = self.milkdrop_root() else {
             self.request(Request::Error("No settings folder on this system".into()));
             return;
         };
-        let is_milk = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("milk"));
-        let imported = if is_milk {
+        let imported = if ext == "milk" {
             milkdrop_packs::import_milk_file(&root, path).map(|(pack, file)| (pack, Some(file)))
         } else {
             milkdrop_packs::import_zip(&root, path).map(|(pack, _, _)| (pack, None))
         };
         match imported {
             Ok((pack, chosen_file)) => {
+                self.settings
+                    .set("vis.engine", Some(VisEngine::Milkdrop.as_str()));
                 self.settings
                     .set("milk.source", Some(&format!("pack:{pack}")));
                 self.load_active_presets();
@@ -458,20 +561,26 @@ impl App {
         }
     }
 
-    /// Deletes the currently selected user-imported Milkdrop pack and falls back to the starter pack.
+    /// Deletes the currently selected user-imported preset pack and falls back to the starter pack.
     pub(super) fn delete_selected_milkdrop_pack(&mut self) {
-        let Some(root) = self.milkdrop_root() else {
-            return;
-        };
         let source = self.milkdrop_source_id();
         let Some(pack_name) = source.strip_prefix("pack:") else {
             return;
         };
-        if let Err(why) = milkdrop_packs::delete_pack(&root, pack_name) {
+        let res = match self.vis_engine() {
+            VisEngine::Milkdrop => self
+                .milkdrop_root()
+                .map(|root| milkdrop_packs::delete_pack(&root, pack_name)),
+            VisEngine::Avs => self
+                .avs_root()
+                .map(|root| avs_host::delete_avs_pack(&root, pack_name)),
+        };
+        if let Some(Err(why)) = res {
             self.request(Request::Error(why));
             return;
         }
-        self.set_milkdrop_source(&format!("pack:{STARTER_PACK_NAME}"));
+        let starter = self.starter_pack_name();
+        self.set_milkdrop_source(&format!("pack:{starter}"));
     }
 
     /// The visualizer starts showing: the presets are read and the first one shows.
@@ -539,7 +648,8 @@ impl App {
 
     /// The listener picked a folder of presets: they show, the first one now.
     pub(super) fn presets_picked(&mut self, folder: &Path) {
-        self.presets.read(folder);
+        let engine = self.vis_engine();
+        self.presets.read_for(folder, engine);
         if self.vis_running() {
             self.show_preset(false);
         } else {
