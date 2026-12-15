@@ -18,6 +18,7 @@ alpaca-sources-builtin = { workspace = true }
 alpaca-library = { workspace = true }
 alpaca-shelves = { workspace = true }
 alpaca-browse = { workspace = true }
+alpaca-connect = { workspace = true }
 alpaca-tags = { workspace = true }
 alpaca-player = { workspace = true }
 alpaca-audio = { workspace = true }

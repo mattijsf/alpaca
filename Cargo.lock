@@ -44,6 +44,7 @@ dependencies = [
  "alpaca-audio",
  "alpaca-avs",
  "alpaca-browse",
+ "alpaca-connect",
  "alpaca-dev-synth",
  "alpaca-i18n",
  "alpaca-library",
@@ -89,6 +90,16 @@ dependencies = [
  "alpaca-shelves",
  "alpaca-sources",
  "alpaca-ui",
+]
+
+[[package]]
+name = "alpaca-connect"
+version = "0.1.0"
+dependencies = [
+ "alpaca-scratch",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -153,6 +164,7 @@ name = "alpaca-mobile"
 version = "0.1.0"
 dependencies = [
  "alpaca-avs",
+ "alpaca-connect",
  "alpaca-dev-synth",
  "alpaca-i18n",
  "alpaca-library",

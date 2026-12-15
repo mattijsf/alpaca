@@ -389,6 +389,7 @@ impl App {
         );
         m.separator();
         self.modes(m, "r", "shift+s");
+        self.handoff_items(m);
         m.end();
         m.sub(self.tr(Key::MenuPlaylist));
         m.item(
@@ -503,6 +504,7 @@ impl App {
         }
         m.separator();
         self.bookmark_items(m, some);
+        self.handoff_items(m);
         m.end();
         m.keyed(
             command::FILE_INFO,
@@ -595,6 +597,22 @@ impl App {
         }
         for (n, bookmark) in self.bookmarks().iter().take(command::BOOKMARKS).enumerate() {
             m.item(command::BOOKMARK + n as i32, &bookmark.title, "", false);
+        }
+        m.end();
+    }
+
+    /// Discovered LAN Alpaca peers for one-click playback handoff, when any are online.
+    fn handoff_items(&self, m: &mut Lines) {
+        let peers = self.connect_peers();
+        if peers.is_empty() {
+            return;
+        }
+        m.separator();
+        m.sub("Handoff to Device");
+        for (n, peer) in peers.iter().take(command::HANDOFFS).enumerate() {
+            let label = format!("{} ({})", peer.device.name, peer.device.platform)
+                .replace(['\t', '\n'], " ");
+            m.item(command::HANDOFF + n as i32, &label, "", false);
         }
         m.end();
     }

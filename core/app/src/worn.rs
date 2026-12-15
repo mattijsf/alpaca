@@ -548,6 +548,7 @@ impl App {
         self.let_go_when_due();
         self.fade_step();
         let mut flags = self.skin.as_mut().map_or(0, |skin| skin.step());
+        self.step_connect();
         self.follow_accounts();
         flags |= self.step_panels();
         flags |= self.step_library();
@@ -616,6 +617,8 @@ impl App {
             self.accounts_due_ms(),
             // files read on a thread are taken over as they come
             self.player.borrow().reading().then_some(100),
+            // LAN Connect polls inbound handoffs & remote commands even when paused/idle
+            self.connect_due_ms(),
             // what is said of a song that could not be played goes again by itself
             self.player
                 .borrow()

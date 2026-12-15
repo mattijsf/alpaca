@@ -51,6 +51,7 @@ val crates =
     listOf(
         "core/android",
         "core/browse",
+        "core/connect",
         "core/dev-synth",
         "core/library",
         "core/mobile",

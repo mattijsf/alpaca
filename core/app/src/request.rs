@@ -178,6 +178,10 @@ pub mod command {
     pub const SKIN_OPTION: i32 = 700;
     /// How many skin options have a number.
     pub const SKIN_OPTIONS: usize = 200;
+    /// Hand off current playback to the first discovered LAN device, and one more for each peer.
+    pub const HANDOFF: i32 = 900;
+    /// How many LAN handoff peers have a number.
+    pub const HANDOFFS: usize = 50;
 }
 
 /// One of the app's menus.

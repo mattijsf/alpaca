@@ -285,7 +285,7 @@ class WinampState {
         get() =
             activeMenu != null || namePrompt != null || presetPicker != null ||
                 bookmarkSheet != null || choiceSheet != null || trackInfo != null ||
-                prompt != null || aboutOpen || skinSettings != null
+                prompt != null || aboutOpen || connectOpen || skinSettings != null
 
     /**
      * The magnifier over a title bar, while a finger is holding one open. It is kept here
@@ -295,6 +295,9 @@ class WinampState {
 
     /** The about box, opened from the logo in the corner of the main window. */
     var aboutOpen by mutableStateOf(false)
+
+    /** The Alpaca Connect handoff & remote dialog, opened from Playback > Handoff to Device. */
+    var connectOpen by mutableStateOf(false)
 
     /** The modern skin whose Skin Settings dialog is open, from Options > Skin Settings. */
     internal var skinSettings by mutableStateOf<nl.mattix.alpaca.wal.WalSurface?>(null)
@@ -339,6 +342,7 @@ class WinampState {
             prompt != null ||
             modernOffer != null ||
             aboutOpen ||
+            connectOpen ||
             skinSettings != null
 
     /**

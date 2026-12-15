@@ -22,6 +22,9 @@
       install links, and update checks for installed sources.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- LAN device discovery for Alpaca Connect (UDP multicast beacons on local Wi-Fi). -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <!--
       How a separately installed source is found. Since Android 11 a package

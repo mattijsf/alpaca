@@ -686,6 +686,18 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
         return json
     }
 
+    func connectPeersJson() -> String {
+        skinSession.connectPeersJson()
+    }
+
+    func handoffToPeer(peerId: String) -> String {
+        skinSession.handoffToPeer(peerId: peerId)
+    }
+
+    func sendRemoteCommand(peerId: String, command: String, value: Int32) -> String {
+        skinSession.sendRemoteCommand(peerId: peerId, command: command, value: value)
+    }
+
     func milkdropStateJson() -> String {
         visEngine() == "avs" ? skinSession.avsStateJson() : skinSession.milkdropStateJson()
     }
