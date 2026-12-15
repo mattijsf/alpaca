@@ -5,6 +5,7 @@
     <string name="eq_menu_load">Laden</string>
     <string name="eq_menu_save">Opslaan</string>
     <string name="eq_menu_delete">Verwijderen</string>
+    <string name="eq_menu_more_effects">Meer effecten…</string>
     <string name="eq_menu_preset">Preset...</string>
     <string name="eq_menu_default">Standaard</string>
     <string name="eq_auto_load_preset">Auto-preset</string>

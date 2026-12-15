@@ -35,6 +35,15 @@ class DspOps(
     var rack by mutableStateOf(RackPrefsCodec.decode(prefs, catalogue.map { it.id }).withFirst(BuiltInEffects.PREAMP))
         private set
 
+    /**
+     * Called whenever the built-in 10-band EQ slot is mutated from the Effects rack UI
+     * (toggle, fader, preset, restore, or reset), so the Winamp EQ window stays in sync.
+     */
+    var onEqSlotChanged: ((enabled: Boolean, params: Map<String, Float>) -> Unit)? = null
+
+    /** True when the backend supports DSP and the built-in 10-band EQ plugin is loaded. */
+    val hasBuiltinEq: Boolean get() = available && rack[BUILTIN_EQ_ID] != null
+
     /** Whether [pluginId] keeps a fixed place in the rack and cannot be moved. */
     fun pinned(pluginId: String) = pluginId == BuiltInEffects.PREAMP
 
@@ -54,19 +63,42 @@ class DspOps(
     fun setEnabled(
         pluginId: String,
         enabled: Boolean,
-    ) = update(rack.setEnabled(pluginId, enabled))
+    ) = update(rack.setEnabled(pluginId, enabled), notifyEq = pluginId == BUILTIN_EQ_ID)
 
     fun setValue(
         pluginId: String,
         paramId: String,
         value: Float,
-    ) = update(rack.setValue(pluginId, paramId, value))
+    ) = update(rack.setValue(pluginId, paramId, value), notifyEq = pluginId == BUILTIN_EQ_ID)
 
     /** Applies a preset: several values in one edit. */
     fun apply(
         pluginId: String,
         values: Map<String, Float>,
-    ) = update(rack.setValues(pluginId, values))
+    ) = update(rack.setValues(pluginId, values), notifyEq = pluginId == BUILTIN_EQ_ID)
+
+    /**
+     * Pushes the Winamp EQ window's power switch, preamp, and 10 bands (all in -12..+12 dB)
+     * into the built-in 10-band EQ DSP slot without firing [onEqSlotChanged].
+     * Returns true if the built-in EQ slot is present and updated.
+     */
+    fun syncEq(
+        enabled: Boolean,
+        preampDb: Float,
+        bandsDb: List<Float>,
+    ): Boolean {
+        if (!hasBuiltinEq) return false
+        val values =
+            buildMap(11) {
+                put("preamp", preampDb.coerceIn(-12f, 12f))
+                for (i in 0 until 10) {
+                    val key = "b%02d".format(java.util.Locale.US, i + 1)
+                    put(key, (bandsDb.getOrNull(i) ?: 0f).coerceIn(-12f, 12f))
+                }
+            }
+        update(rack.setEnabled(BUILTIN_EQ_ID, enabled).setValues(BUILTIN_EQ_ID, values), notifyEq = false)
+        return true
+    }
 
     /** Stores this effect's current values, for [restore]. */
     fun remember(pluginId: String) {
@@ -75,14 +107,18 @@ class DspOps(
 
     /** Puts the values stored by [remember] back; does nothing when none are stored. */
     fun restore(pluginId: String) {
-        RackPrefsCodec.remembered(prefs, pluginId)?.let { update(rack.setValues(pluginId, it.values)) }
+        RackPrefsCodec.remembered(prefs, pluginId)?.let {
+            update(rack.setValues(pluginId, it.values), notifyEq = pluginId == BUILTIN_EQ_ID)
+        }
     }
 
     fun hasRemembered(pluginId: String) = RackPrefsCodec.remembered(prefs, pluginId) != null
 
     /** Sets the effect's controls to its own defaults. */
     fun reset(pluginId: String) {
-        catalogue.firstOrNull { it.id == pluginId }?.let { update(rack.setValues(pluginId, it.defaults.values)) }
+        catalogue.firstOrNull { it.id == pluginId }?.let {
+            update(rack.setValues(pluginId, it.defaults.values), notifyEq = pluginId == BUILTIN_EQ_ID)
+        }
     }
 
     /** Puts a plug-in at [position] in the chain, for a drag. */
@@ -116,16 +152,25 @@ class DspOps(
     /** The peak limiter after the rack; see [RackSettings.limiter]. */
     fun setLimiter(on: Boolean) = update(rack.setLimiter(on))
 
-    private fun update(updated: RackSettings) {
+    private fun update(
+        updated: RackSettings,
+        notifyEq: Boolean = false,
+    ) {
         // the Preamp stays first: a move that would put another effect above it lands just
         // below it
         val kept = updated.withFirst(BuiltInEffects.PREAMP)
         rack = kept
         RackPrefsCodec.encode(prefs, kept)
         facade.setDsp(kept)
+        if (notifyEq) {
+            kept[BUILTIN_EQ_ID]?.let { slot -> onEqSlotChanged?.invoke(slot.enabled, slot.params.values) }
+        }
     }
 
-    private companion object {
-        const val PREFS = "dsp"
+    companion object {
+        private const val PREFS = "dsp"
+
+        /** Plugin id of the built-in 10-band EQ wired to the player's EQ window. */
+        const val BUILTIN_EQ_ID = "nl.mattix.andamp.eq_10"
     }
 }

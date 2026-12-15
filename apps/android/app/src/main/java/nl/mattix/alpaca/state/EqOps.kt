@@ -19,6 +19,8 @@ class EqOps(
     private val facade: PlayerFacade,
     private val presets: EqPresetStore,
     private val words: Words,
+    private val dsp: DspOps? = null,
+    private val onMoreEffects: () -> Unit = {},
 ) {
     fun setBand(
         index: Int,
@@ -125,6 +127,8 @@ class EqOps(
                 AmpMenuItem.Submenu(words.get(R.string.eq_menu_load), load),
                 AmpMenuItem.Submenu(words.get(R.string.eq_menu_save), save),
                 AmpMenuItem.Submenu(words.get(R.string.eq_menu_delete), delete),
+                AmpMenuItem.Divider,
+                AmpMenuItem.Action(words.get(R.string.eq_menu_more_effects), onClick = onMoreEffects),
             ),
             anchor,
         )
@@ -176,9 +180,40 @@ class EqOps(
         ) { keys -> keys.forEach(presets.autoPresets::remove) }
     }
 
+    /** Reflects a change made in the Effects rack's 10-band EQ slot back onto the EQ window. */
+    fun syncFromDsp(
+        enabled: Boolean,
+        params: Map<String, Float>,
+    ) {
+        state.eqOn = enabled
+        params["preamp"]?.let { state.preamp = dbToSlider(it) }
+        for (i in state.eqBands.indices) {
+            val key = "b%02d".format(java.util.Locale.US, i + 1)
+            params[key]?.let { state.eqBands[i] = dbToSlider(it) }
+        }
+        // Keep the legacy EqAudioProcessor bypassed while the built-in 10-band EQ DSP owns EQ.
+        facade.setEqualizer(EqSettings.FLAT)
+    }
+
+    /** Pushes the current Winamp EQ state to the built-in 10-band EQ DSP when available. */
+    fun pushToDspIfAvailable() = push()
+
     private fun currentAsPreset(name: String) = EqPreset(name, state.preamp, state.eqBands.toList())
 
-    private fun push() = facade.setEqualizer(settingsOf(state))
+    private fun push() {
+        val synced =
+            dsp?.syncEq(
+                enabled = state.eqOn,
+                preampDb = dspDb(state.preamp),
+                bandsDb = state.eqBands.map(::dspDb),
+            ) == true
+        if (synced) {
+            // Avoid double-EQ: the built-in 10-band EQ DSP runs in the rack.
+            facade.setEqualizer(EqSettings.FLAT)
+        } else {
+            facade.setEqualizer(settingsOf(state))
+        }
+    }
 
     companion object {
         /** The 0 dB position, where the factory presets put a flat band. */
@@ -187,11 +222,39 @@ class EqOps(
         /** The cut in dB at slider value 0; a step is `RANGE_DB / CENTER` dB. */
         const val RANGE_DB = 20f
 
+        /** Range of the built-in 10-band EQ DSP plugin, in dB. */
+        const val DSP_RANGE_DB = 12f
+
         /** The name under which Save > Default keeps the curve; what the listener sees is a resource. */
         const val DEFAULT_NAME = "Default"
 
         /** Winamp slider 0..63 onto dB, with [CENTER] at 0. */
         fun eqDb(value: Int): Float = (value - CENTER) / CENTER.toFloat() * RANGE_DB
+
+        /** Winamp slider 0..63 onto the built-in 10-band EQ DSP's -12..+12 dB scale. */
+        fun dspDb(value: Int): Float {
+            val v = value.coerceIn(0, 63)
+            return if (v <= CENTER) {
+                (v - CENTER) / CENTER.toFloat() * DSP_RANGE_DB
+            } else {
+                (v - CENTER) / (63 - CENTER).toFloat() * DSP_RANGE_DB
+            }
+        }
+
+        /** Inverse of [dspDb]: -12..+12 dB back onto Winamp's 0..63 slider scale. */
+        fun dbToSlider(db: Float): Int {
+            val clamped = db.coerceIn(-DSP_RANGE_DB, DSP_RANGE_DB)
+            val raw =
+                if (clamped <= 0f) {
+                    CENTER + (clamped / DSP_RANGE_DB) * CENTER
+                } else {
+                    CENTER + (clamped / DSP_RANGE_DB) * (63 - CENTER)
+                }
+            return kotlin.math
+                .round(raw)
+                .toInt()
+                .coerceIn(0, 63)
+        }
 
         /** The equalizer on screen, as a backend takes it. */
         fun settingsOf(state: WinampState) =

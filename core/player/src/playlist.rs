@@ -367,19 +367,38 @@ impl Player {
         self.crossfade = on;
     }
 
-    /// Whether the equalizer is on.
+    /// Whether the built-in 10-band equalizer DSP is on.
     pub fn eq_enabled(&self) -> bool {
-        self.eq_on
+        self.rack
+            .eq_index()
+            .and_then(|i| self.rack.effects().get(i))
+            .is_some_and(|e| e.on)
     }
 
-    /// Where the equalizer's ten bands stand.
+    /// Where the built-in equalizer's ten bands stand (`0..=255`, 128 = 0 dB).
     pub fn eq_bands(&self) -> [i32; 10] {
-        self.eq_bands
+        let mut out = [128; 10];
+        if let Some(effect) = self
+            .rack
+            .eq_index()
+            .and_then(|i| self.rack.effects().get(i))
+        {
+            for (band, slot) in out.iter_mut().enumerate() {
+                if let Some(&db) = effect.values.get(band + 1) {
+                    *slot = crate::output::db_to_eq(db);
+                }
+            }
+        }
+        out
     }
 
-    /// Where the equalizer's preamp stands.
+    /// Where the built-in equalizer's preamp stands (`0..=255`, 128 = 0 dB).
     pub fn eq_preamp(&self) -> i32 {
-        self.eq_preamp
+        self.rack
+            .eq_index()
+            .and_then(|i| self.rack.effects().get(i))
+            .and_then(|e| e.values.first().copied())
+            .map_or(128, crate::output::db_to_eq)
     }
 
     /// Asks the app for something, by its `REQUEST_` bits: it reads them with

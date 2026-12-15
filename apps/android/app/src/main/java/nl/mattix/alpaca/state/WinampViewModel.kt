@@ -110,10 +110,23 @@ class WinampViewModel
         /** Whether the welcome screen has been shown; see [WelcomeStore]. */
         val welcome = WelcomeStore(app)
 
-        val eqOps = EqOps(state, facade, presetStore, words)
-
         /** Preferences > Effects. */
         val dspOps = DspOps(app, facade)
+
+        val eqOps =
+            EqOps(
+                state = state,
+                facade = facade,
+                presets = presetStore,
+                words = words,
+                dsp = dspOps,
+                onMoreEffects = {
+                    state.arrivalPage = "effects"
+                    state.arrivalDestination = "preferences"
+                },
+            ).also { eq ->
+                dspOps.onEqSlotChanged = { enabled, params -> eq.syncFromDsp(enabled, params) }
+            }
 
         /** Non-null when the backend can feed real PCM to the visualizer. */
         val audioTap get() = facade.audioTap
@@ -427,6 +440,7 @@ class WinampViewModel
             viewModelScope.launch {
                 facade.effectsFlow.drop(1).collect {
                     dspOps.refresh()
+                    eqOps.pushToDspIfAvailable()
                     pluginOps.settled()
                 }
             }
@@ -516,6 +530,7 @@ class WinampViewModel
             viewModelScope.launch { snapshotFlow { WalGate.on }.drop(1).collect(skinOps::betaChanged) }
             presetOps.start()
             dspOps.start() // pushes the stored rack
+            eqOps.pushToDspIfAvailable()
             // the installed plug-ins reach the backend, and the rack is then decoded again;
             // see PluginOps.start
             pluginOps.start()

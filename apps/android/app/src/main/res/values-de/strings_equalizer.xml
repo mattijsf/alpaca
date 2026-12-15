@@ -5,6 +5,7 @@
     <string name="eq_menu_load">Laden</string>
     <string name="eq_menu_save">Speichern</string>
     <string name="eq_menu_delete">Löschen</string>
+    <string name="eq_menu_more_effects">Weitere Effekte…</string>
     <string name="eq_menu_preset">Voreinstellung...</string>
     <string name="eq_menu_default">Standard</string>
     <string name="eq_auto_load_preset">Automatische Voreinstellung</string>

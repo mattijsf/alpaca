@@ -295,436 +295,438 @@ class AlpacaStrings internal constructor(
         get() = values[114]
     val menuEqLoad: String
         get() = values[115]
-    val menuEqPresetDots: String
+    val menuEqMoreEffects: String
         get() = values[116]
-    val menuEqPresets: String
+    val menuEqPresetDots: String
         get() = values[117]
-    val menuEqualizer: String
+    val menuEqPresets: String
         get() = values[118]
-    val menuExit: String
+    val menuEqualizer: String
         get() = values[119]
-    val menuExploreFolder: String
+    val menuExit: String
         get() = values[120]
-    val menuFile: String
+    val menuExploreFolder: String
         get() = values[121]
-    val menuFileDots: String
+    val menuFile: String
         get() = values[122]
-    val menuFileInfoBar: String
+    val menuFileDots: String
         get() = values[123]
-    val menuFileInfoDots: String
+    val menuFileInfoBar: String
         get() = values[124]
-    val menuFileOrFolder: String
+    val menuFileInfoDots: String
         get() = values[125]
-    val menuFolderDots: String
+    val menuFileOrFolder: String
         get() = values[126]
-    val menuFwd5Seconds: String
+    val menuFolderDots: String
         get() = values[127]
-    val menuGenerateHtml: String
+    val menuFwd5Seconds: String
         get() = values[128]
-    val menuGetMoreSkins: String
+    val menuGenerateHtml: String
         get() = values[129]
-    val menuImportPresetPack: String
+    val menuGetMoreSkins: String
         get() = values[130]
-    val menuInvertSelection: String
+    val menuImportPresetPack: String
         get() = values[131]
-    val menuInvertSelectionBar: String
+    val menuInvertSelection: String
         get() = values[132]
-    val menuJumpToFile: String
+    val menuInvertSelectionBar: String
         get() = values[133]
-    val menuJumpToFileBar: String
+    val menuJumpToFile: String
         get() = values[134]
-    val menuJumpToFileEllipsis: String
+    val menuJumpToFileBar: String
         get() = values[135]
-    val menuJumpToTime: String
+    val menuJumpToFileEllipsis: String
         get() = values[136]
-    val menuJumpToTimeBar: String
+    val menuJumpToTime: String
         get() = values[137]
-    val menuJumpToTimeEllipsis: String
+    val menuJumpToTimeBar: String
         get() = values[138]
-    val menuLoadList: String
+    val menuJumpToTimeEllipsis: String
         get() = values[139]
-    val menuLoadPlaylist: String
+    val menuLoadList: String
         get() = values[140]
-    val menuLoadSkin: String
+    val menuLoadPlaylist: String
         get() = values[141]
-    val menuLoadSkinEllipsis: String
+    val menuLoadSkin: String
         get() = values[142]
-    val menuMediaLibrary: String
+    val menuLoadSkinEllipsis: String
         get() = values[143]
-    val menuMilkdropFullscreen: String
+    val menuMediaLibrary: String
         get() = values[144]
-    val menuMilkdropPresetsMenu: String
+    val menuMilkdropFullscreen: String
         get() = values[145]
-    val menuMilkdropWindow: String
+    val menuMilkdropPresetsMenu: String
         get() = values[146]
-    val menuMiscOptions: String
+    val menuMilkdropWindow: String
         get() = values[147]
-    val menuNewList: String
+    val menuMiscOptions: String
         get() = values[148]
-    val menuNext: String
+    val menuNewList: String
         get() = values[149]
-    val menuNoBookmarksYet: String
+    val menuNext: String
         get() = values[150]
-    val menuOpacity: String
+    val menuNoBookmarksYet: String
         get() = values[151]
-    val menuOpenFiles: String
+    val menuOpacity: String
         get() = values[152]
-    val menuOpenSkin: String
+    val menuOpenFiles: String
         get() = values[153]
-    val menuOptions: String
+    val menuOpenSkin: String
         get() = values[154]
-    val menuOscilloscope: String
+    val menuOptions: String
         get() = values[155]
-    val menuPause: String
+    val menuOscilloscope: String
         get() = values[156]
-    val menuPlay: String
+    val menuPause: String
         get() = values[157]
-    val menuPlayItems: String
+    val menuPlay: String
         get() = values[158]
-    val menuPlaySource: String
+    val menuPlayItems: String
         get() = values[159]
-    val menuPlayback: String
+    val menuPlaySource: String
         get() = values[160]
-    val menuPlaylist: String
+    val menuPlayback: String
         get() = values[161]
-    val menuPlaylistEditor: String
+    val menuPlaylist: String
         get() = values[162]
-    val menuPreferencesDots: String
+    val menuPlaylistEditor: String
         get() = values[163]
-    val menuPreferencesEllipsis: String
+    val menuPreferencesDots: String
         get() = values[164]
-    val menuPrevious: String
+    val menuPreferencesEllipsis: String
         get() = values[165]
-    val menuQuitAlpaca: String
+    val menuPrevious: String
         get() = values[166]
-    val menuRandomPresets: String
+    val menuQuitAlpaca: String
         get() = values[167]
-    val menuRandomizeList: String
+    val menuRandomPresets: String
         get() = values[168]
-    val menuRemoveAll: String
+    val menuRandomizeList: String
         get() = values[169]
-    val menuRemoveDead: String
+    val menuRemoveAll: String
         get() = values[170]
-    val menuRemoveDuplicates: String
+    val menuRemoveDead: String
         get() = values[171]
-    val menuRemoveItems: String
+    val menuRemoveDuplicates: String
         get() = values[172]
-    val menuRemoveMisc: String
+    val menuRemoveItems: String
         get() = values[173]
-    val menuRemoveSelected: String
+    val menuRemoveMisc: String
         get() = values[174]
-    val menuRepeat: String
+    val menuRemoveSelected: String
         get() = values[175]
-    val menuRereadInfo: String
+    val menuRepeat: String
         get() = values[176]
-    val menuReverseList: String
+    val menuRereadInfo: String
         get() = values[177]
-    val menuSaveList: String
+    val menuReverseList: String
         get() = values[178]
-    val menuSavePlaylist: String
+    val menuSaveList: String
         get() = values[179]
-    val menuSelectAll: String
+    val menuSavePlaylist: String
         get() = values[180]
-    val menuSelectAllBar: String
+    val menuSelectAll: String
         get() = values[181]
-    val menuSelectNone: String
+    val menuSelectAllBar: String
         get() = values[182]
-    val menuSelectNoneBar: String
+    val menuSelectNone: String
         get() = values[183]
-    val menuShowInFolder: String
+    val menuSelectNoneBar: String
         get() = values[184]
-    val menuShuffle: String
+    val menuShowInFolder: String
         get() = values[185]
-    val menuSkinBrowserBar: String
+    val menuShuffle: String
         get() = values[186]
-    val menuSkinBrowserDots: String
+    val menuSkinBrowserBar: String
         get() = values[187]
-    val menuSkinMuseumBar: String
+    val menuSkinBrowserDots: String
         get() = values[188]
-    val menuSkinMuseumDots: String
+    val menuSkinMuseumBar: String
         get() = values[189]
-    val menuSkins: String
+    val menuSkinMuseumDots: String
         get() = values[190]
-    val menuSort: String
+    val menuSkins: String
         get() = values[191]
-    val menuSortByFilename: String
+    val menuSort: String
         get() = values[192]
-    val menuSortByPath: String
+    val menuSortByFilename: String
         get() = values[193]
-    val menuSortByTitle: String
+    val menuSortByPath: String
         get() = values[194]
-    val menuSortList: String
+    val menuSortByTitle: String
         get() = values[195]
-    val menuSortListTitle: String
+    val menuSortList: String
         get() = values[196]
-    val menuSpectrumAnalyzer: String
+    val menuSortListTitle: String
         get() = values[197]
-    val menuSpectrumAnalyzerCap: String
+    val menuSpectrumAnalyzer: String
         get() = values[198]
-    val menuStartOfList: String
+    val menuSpectrumAnalyzerCap: String
         get() = values[199]
-    val menuStartStopPlugin: String
+    val menuStartOfList: String
         get() = values[200]
-    val menuStop: String
+    val menuStartStopPlugin: String
         get() = values[201]
-    val menuStopAfterCurrent: String
+    val menuStop: String
         get() = values[202]
-    val menuStopFade: String
+    val menuStopAfterCurrent: String
         get() = values[203]
-    val menuTenTracksBack: String
+    val menuStopFade: String
         get() = values[204]
-    val menuTenTracksFwd: String
+    val menuTenTracksBack: String
         get() = values[205]
-    val menuTimeElapsed: String
+    val menuTenTracksFwd: String
         get() = values[206]
-    val menuTimeRemaining: String
+    val menuTimeElapsed: String
         get() = values[207]
-    val menuUrlDots: String
+    val menuTimeRemaining: String
         get() = values[208]
-    val menuUrlEllipsis: String
+    val menuUrlDots: String
         get() = values[209]
-    val menuView: String
+    val menuUrlEllipsis: String
         get() = values[210]
-    val menuViewFileInfo: String
+    val menuView: String
         get() = values[211]
-    val menuViewFileInfoDots: String
+    val menuViewFileInfo: String
         get() = values[212]
-    val menuVisualization: String
+    val menuViewFileInfoDots: String
         get() = values[213]
-    val menuVisualizer: String
+    val menuVisualization: String
         get() = values[214]
-    val milkdropBuiltinIdle: String
+    val menuVisualizer: String
         get() = values[215]
-    val milkdropCycleInterval: String
+    val milkdropBuiltinIdle: String
         get() = values[216]
-    val milkdropFavorites: String
+    val milkdropCycleInterval: String
         get() = values[217]
-    val milkdropFullscreen: String
+    val milkdropFavorites: String
         get() = values[218]
-    val milkdropHold: String
+    val milkdropFullscreen: String
         get() = values[219]
-    val milkdropImport: String
+    val milkdropHold: String
         get() = values[220]
-    val milkdropSearchHint: String
+    val milkdropImport: String
         get() = values[221]
-    val milkdropShuffle: String
+    val milkdropSearchHint: String
         get() = values[222]
-    val milkdropTitle: String
+    val milkdropShuffle: String
         get() = values[223]
-    val museumBackToMuseum: String
+    val milkdropTitle: String
         get() = values[224]
-    val museumInstall: String
+    val museumBackToMuseum: String
         get() = values[225]
-    val museumInstalled: String
+    val museumInstall: String
         get() = values[226]
-    val museumInstalling: String
+    val museumInstalled: String
         get() = values[227]
-    val museumLoadingMore: String
+    val museumInstalling: String
         get() = values[228]
-    val museumLoadingPreview: String
+    val museumLoadingMore: String
         get() = values[229]
-    val museumReadme: String
+    val museumLoadingPreview: String
         get() = values[230]
-    val museumSearchHint: String
+    val museumReadme: String
         get() = values[231]
-    val museumTabMuseum: String
+    val museumSearchHint: String
         get() = values[232]
-    val museumTabShuffled: String
+    val museumTabMuseum: String
         get() = values[233]
-    val museumTitle: String
+    val museumTabShuffled: String
         get() = values[234]
-    val museumUninstall: String
+    val museumTitle: String
         get() = values[235]
-    val prefsAboutCheckUpdates: String
+    val museumUninstall: String
         get() = values[236]
-    val prefsAboutChecking: String
+    val prefsAboutCheckUpdates: String
         get() = values[237]
-    val prefsAboutDownloadUpdate: String
+    val prefsAboutChecking: String
         get() = values[238]
-    val prefsAboutSettings: String
+    val prefsAboutDownloadUpdate: String
         get() = values[239]
-    val prefsAboutSettingsNotKept: String
+    val prefsAboutSettings: String
         get() = values[240]
-    val prefsAboutShowSettingsFolder: String
+    val prefsAboutSettingsNotKept: String
         get() = values[241]
-    val prefsAboutUpToDate: String
+    val prefsAboutShowSettingsFolder: String
         get() = values[242]
-    val prefsAboutUpdates: String
+    val prefsAboutUpToDate: String
         get() = values[243]
-    val prefsAboutVersionAvailable: String
+    val prefsAboutUpdates: String
         get() = values[244]
-    val prefsAlwaysOnTop: String
+    val prefsAboutVersionAvailable: String
         get() = values[245]
-    val prefsBrowseSkinMuseum: String
+    val prefsAlwaysOnTop: String
         get() = values[246]
-    val prefsDoubleSize: String
+    val prefsBrowseSkinMuseum: String
         get() = values[247]
-    val prefsEffectsLimiterStatus: String
+    val prefsDoubleSize: String
         get() = values[248]
-    val prefsEffectsNoFolder: String
+    val prefsEffectsLimiterStatus: String
         get() = values[249]
-    val prefsEffectsPeakLimiter: String
+    val prefsEffectsNoFolder: String
         get() = values[250]
-    val prefsEffectsShow: String
+    val prefsEffectsPeakLimiter: String
         get() = values[251]
-    val prefsEffectsShowPluginsFolder: String
+    val prefsEffectsShow: String
         get() = values[252]
-    val prefsEffectsYourPlugins: String
+    val prefsEffectsShowPluginsFolder: String
         get() = values[253]
-    val prefsMilkBrowsePresets: String
+    val prefsEffectsYourPlugins: String
         get() = values[254]
-    val prefsMilkChooseFolder: String
+    val prefsMilkBrowsePresets: String
         get() = values[255]
-    val prefsMilkCoarse: String
+    val prefsMilkChooseFolder: String
         get() = values[256]
-    val prefsMilkCustomFolder: String
+    val prefsMilkCoarse: String
         get() = values[257]
-    val prefsMilkFavCurrent: String
+    val prefsMilkCustomFolder: String
         get() = values[258]
-    val prefsMilkFavoritesCount: String
+    val prefsMilkFavCurrent: String
         get() = values[259]
-    val prefsMilkFine: String
+    val prefsMilkFavoritesCount: String
         get() = values[260]
-    val prefsMilkFps: String
+    val prefsMilkFine: String
         get() = values[261]
-    val prefsMilkImportPack: String
+    val prefsMilkFps: String
         get() = values[262]
-    val prefsMilkNoneChosen: String
+    val prefsMilkImportPack: String
         get() = values[263]
-    val prefsMilkPickRandom: String
+    val prefsMilkNoneChosen: String
         get() = values[264]
-    val prefsMilkPresetSource: String
+    val prefsMilkPickRandom: String
         get() = values[265]
-    val prefsMilkPresetsFolder: String
+    val prefsMilkPresetSource: String
         get() = values[266]
-    val prefsMilkRemovePack: String
+    val prefsMilkPresetsFolder: String
         get() = values[267]
-    val prefsMilkShowWindow: String
+    val prefsMilkRemovePack: String
         get() = values[268]
-    val prefsMilkStay: String
+    val prefsMilkShowWindow: String
         get() = values[269]
-    val prefsMilkUnfavCurrent: String
+    val prefsMilkStay: String
         get() = values[270]
-    val prefsMilkWarpDetail: String
+    val prefsMilkUnfavCurrent: String
         get() = values[271]
-    val prefsMobileAddPluginLua: String
+    val prefsMilkWarpDetail: String
         get() = values[272]
-    val prefsMobileAddSource: String
+    val prefsMobileAddPluginLua: String
         get() = values[273]
-    val prefsMobileAllSourcesAdded: String
+    val prefsMobileAddSource: String
         get() = values[274]
-    val prefsMobileBuiltinEffectsNote: String
+    val prefsMobileAllSourcesAdded: String
         get() = values[275]
-    val prefsMobileCrossfade: String
+    val prefsMobileBuiltinEffectsNote: String
         get() = values[276]
-    val prefsMobileListFont: String
+    val prefsMobileCrossfade: String
         get() = values[277]
-    val prefsMobileManagePlugins: String
+    val prefsMobileListFont: String
         get() = values[278]
-    val prefsMobileNoCustomPlugins: String
+    val prefsMobileManagePlugins: String
         get() = values[279]
-    val prefsMobileOrderNote: String
+    val prefsMobileNoCustomPlugins: String
         get() = values[280]
-    val prefsMobilePlayerAndSkins: String
+    val prefsMobileOrderNote: String
         get() = values[281]
-    val prefsMobilePlugins: String
+    val prefsMobilePlayerAndSkins: String
         get() = values[282]
-    val prefsMobileResetDefaults: String
+    val prefsMobilePlugins: String
         get() = values[283]
-    val prefsMobileRestoreSettings: String
+    val prefsMobileResetDefaults: String
         get() = values[284]
-    val prefsMobileRowHeight: String
+    val prefsMobileRestoreSettings: String
         get() = values[285]
-    val prefsMobileSaveSettings: String
+    val prefsMobileRowHeight: String
         get() = values[286]
-    val prefsMobileTapAssist: String
+    val prefsMobileSaveSettings: String
         get() = values[287]
-    val prefsMobileThisPhone: String
+    val prefsMobileTapAssist: String
         get() = values[288]
-    val prefsOpenSkinFile: String
+    val prefsMobileThisPhone: String
         get() = values[289]
-    val prefsPageAbout: String
+    val prefsOpenSkinFile: String
         get() = values[290]
-    val prefsPageEffects: String
+    val prefsPageAbout: String
         get() = values[291]
-    val prefsPageLibrary: String
+    val prefsPageEffects: String
         get() = values[292]
-    val prefsPageLook: String
+    val prefsPageLibrary: String
         get() = values[293]
-    val prefsPagePlayback: String
+    val prefsPageLook: String
         get() = values[294]
-    val prefsPageSources: String
+    val prefsPagePlayback: String
         get() = values[295]
-    val prefsPageVisualizer: String
+    val prefsPageSources: String
         get() = values[296]
-    val prefsSectionClassicSkin: String
+    val prefsPageVisualizer: String
         get() = values[297]
-    val prefsSectionEffectsRack: String
+    val prefsSectionClassicSkin: String
         get() = values[298]
-    val prefsSectionLookAndFeel: String
+    val prefsSectionEffectsRack: String
         get() = values[299]
-    val prefsSectionMilkdropWindow: String
+    val prefsSectionLookAndFeel: String
         get() = values[300]
-    val prefsSectionMusicSources: String
+    val prefsSectionMilkdropWindow: String
         get() = values[301]
-    val prefsSectionOutput: String
+    val prefsSectionMusicSources: String
         get() = values[302]
-    val prefsSectionPlaylist: String
+    val prefsSectionOutput: String
         get() = values[303]
-    val prefsSectionSkin: String
+    val prefsSectionPlaylist: String
         get() = values[304]
-    val prefsSectionSound: String
+    val prefsSectionSkin: String
         get() = values[305]
-    val prefsSectionTime: String
+    val prefsSectionSound: String
         get() = values[306]
-    val prefsSectionWindows: String
+    val prefsSectionTime: String
         get() = values[307]
-    val prefsShowSkinsFolder: String
+    val prefsSectionWindows: String
         get() = values[308]
-    val prefsTimeShowClassic: String
+    val prefsShowSkinsFolder: String
         get() = values[309]
-    val prefsTitle: String
+    val prefsTimeShowClassic: String
         get() = values[310]
-    val prefsVisAnalyzerBars: String
+    val prefsTitle: String
         get() = values[311]
-    val prefsVisAnalyzerColors: String
+    val prefsVisAnalyzerBars: String
         get() = values[312]
-    val prefsVisAnalyzerPeaks: String
+    val prefsVisAnalyzerColors: String
         get() = values[313]
-    val prefsVisDots: String
+    val prefsVisAnalyzerPeaks: String
         get() = values[314]
-    val prefsVisFire: String
+    val prefsVisDots: String
         get() = values[315]
-    val prefsVisLine: String
+    val prefsVisFire: String
         get() = values[316]
-    val prefsVisLines: String
+    val prefsVisLine: String
         get() = values[317]
-    val prefsVisNormal: String
+    val prefsVisLines: String
         get() = values[318]
-    val prefsVisNothing: String
+    val prefsVisNormal: String
         get() = values[319]
-    val prefsVisShows: String
+    val prefsVisNothing: String
         get() = values[320]
-    val prefsVisSolid: String
+    val prefsVisShows: String
         get() = values[321]
-    val prefsVisThick: String
+    val prefsVisSolid: String
         get() = values[322]
-    val prefsVisThin: String
+    val prefsVisThick: String
         get() = values[323]
-    val sourceAccount: String
+    val prefsVisThin: String
         get() = values[324]
-    val sourceRemove: String
+    val sourceAccount: String
         get() = values[325]
-    val sourceSettings: String
+    val sourceRemove: String
         get() = values[326]
-    val sourceSignIn: String
+    val sourceSettings: String
         get() = values[327]
-    val sourceSignOut: String
+    val sourceSignIn: String
         get() = values[328]
-    val sourceSignedIn: String
+    val sourceSignOut: String
         get() = values[329]
-    val sourceSigningIn: String
+    val sourceSignedIn: String
         get() = values[330]
+    val sourceSigningIn: String
+        get() = values[331]
 
     override fun equals(other: Any?): Boolean = other is AlpacaStrings && locale == other.locale
 
@@ -864,6 +866,7 @@ private fun tableEn(): Array<String> =
         "Auto-load preset…",
         "Flat",
         "Load",
+        "More effects…",
         "Preset…",
         "Presets",
         "Equalizer",
@@ -1201,6 +1204,7 @@ private fun tableDe(): Array<String> =
         "Auto-Laden-Voreinstellung…",
         "Linear",
         "Laden",
+        "Weitere Effekte…",
         "Voreinstellung…",
         "Voreinstellungen",
         "Equalizer",
@@ -1538,6 +1542,7 @@ private fun tableFr(): Array<String> =
         "Préréglage auto…",
         "Plat",
         "Charger",
+        "Plus d’effets…",
         "Préréglage…",
         "Préréglages",
         "Égaliseur",
@@ -1875,6 +1880,7 @@ private fun tableNl(): Array<String> =
         "Automatische preset…",
         "Vlak",
         "Laden",
+        "Meer effecten…",
         "Preset…",
         "Presets",
         "Equalizer",
@@ -2212,6 +2218,7 @@ private fun tableZhCn(): Array<String> =
         "自动加载预设…",
         "平坦",
         "加载",
+        "更多效果…",
         "预设…",
         "预设",
         "均衡器",

@@ -368,6 +368,11 @@ impl App {
         if self.panels.is_empty() {
             return flags;
         }
+        let eq_version = self.player.borrow().eq_version();
+        if eq_version != self.seen_eq_version {
+            self.seen_eq_version = eq_version;
+            self.panels_stale = true;
+        }
         // the rows are read again when the app says something changed, and now and then for
         // what changes without it saying so, as shuffle by the skin's own button
         let due = self.panels_read.elapsed() >= ROWS_READ_EVERY;

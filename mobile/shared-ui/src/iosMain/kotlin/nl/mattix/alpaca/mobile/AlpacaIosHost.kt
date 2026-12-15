@@ -1136,6 +1136,11 @@ private fun AlpacaIosRootScreen(
                                                         bridge.eqPresetAction("delete_autos", json)
                                                     }
                                             }
+
+                                            override fun openMoreEffects() {
+                                                prefsStartPage = PrefsStartPage.EFFECTS
+                                                prefsOpen = true
+                                            }
                                         },
                                     strings = activeStrings,
                                 )

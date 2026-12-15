@@ -5,6 +5,7 @@
     <string name="eq_menu_load">加载</string>
     <string name="eq_menu_save">保存</string>
     <string name="eq_menu_delete">删除</string>
+    <string name="eq_menu_more_effects">更多效果…</string>
     <string name="eq_menu_preset">预设...</string>
     <string name="eq_menu_default">默认</string>
     <string name="eq_auto_load_preset">自动加载预设</string>

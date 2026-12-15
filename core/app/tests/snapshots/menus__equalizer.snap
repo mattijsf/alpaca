@@ -1,5 +1,6 @@
 ---
 source: core/app/tests/menus.rs
+assertion_line: 616
 expression: app.menu(menu)
 ---
 C	300	0	0	Flat	
@@ -20,4 +21,6 @@ C	313	0	0	Soft Rock
 C	314	0	0	Full Treble	
 C	315	0	0	Full Bass & Treble	
 C	316	0	0	Live	
-C	317	0	0	Techno
+C	317	0	0	Techno	
+S
+C	22	0	0	More effects…

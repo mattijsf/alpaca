@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use rustfft::num_complex::Complex32;
 use rustfft::Fft;
 
+use crate::output::eq_db;
 use crate::{Player, Status};
 
 /// How many samples the spectrum is worked out from.
@@ -82,30 +83,38 @@ impl Player {
         self.shared.right.set(1.0 + p.min(0.0));
     }
 
-    /// Switches the equalizer on or off.
+    /// Switches the built-in 10-band equalizer DSP on or off.
     pub fn set_eq_enabled(&mut self, on: bool) {
-        self.eq_on = on;
-        self.shared.eq_on.store(on, Ordering::Relaxed);
+        if !on && self.rack.eq_index().is_none() {
+            return;
+        }
+        let idx = self.rack.ensure_builtin_eq();
+        self.rack.set_on(idx, on);
+        self.eq_version = self.eq_version.wrapping_add(1);
     }
 
-    /// Sets one of the equalizer's ten bands, 0..255 with 128 in the middle.
+    /// Sets one of the built-in equalizer's ten bands, 0..255 with 128 in the middle.
     pub fn set_eq_band(&mut self, band: usize, value: i32) {
-        if let Some(slot) = self.eq_bands.get_mut(band) {
-            *slot = value.clamp(0, 255);
-            self.shared.eq_bands[band].store(*slot, Ordering::Relaxed);
-            self.shared.eq_version.fetch_add(1, Ordering::Relaxed);
+        if band < 10 {
+            if value == 128 && self.rack.eq_index().is_none() {
+                return;
+            }
+            let idx = self.rack.ensure_builtin_eq();
+            // Parameter 0 is preamp; bands 0..10 are parameters 1..=10.
+            self.rack.set_value(idx, band + 1, eq_db(value));
+            self.eq_version = self.eq_version.wrapping_add(1);
         }
     }
 
     /// The switches and sliders a run leaves for the next, as one line of text: the equalizer
     /// with its bands and preamp, the balance, shuffle and repeat.
     pub fn state(&self) -> String {
-        let bands: Vec<String> = self.eq_bands.iter().map(i32::to_string).collect();
+        let bands: Vec<String> = self.eq_bands().iter().map(i32::to_string).collect();
         format!(
             "eq={};bands={};preamp={};pan={};shuffle={};repeat={}",
-            u8::from(self.eq_on),
+            u8::from(self.eq_enabled()),
             bands.join(","),
-            self.eq_preamp,
+            self.eq_preamp(),
             self.pan,
             u8::from(self.shuffle),
             u8::from(self.repeat)
@@ -135,30 +144,27 @@ impl Player {
         }
     }
 
-    /// Sets the equalizer to factory preset `index` and switches it on; `None` sets it flat.
+    /// Sets the built-in equalizer DSP to factory preset `index` and switches it on;
+    /// `None` applies its Flat preset.
     pub fn apply_eq_preset(&mut self, index: Option<usize>) {
-        // the slider's 0..63 on the player's 0..255
-        let wide = |v: i32| (v * 255 + 31) / 63;
-        let (preamp, bands) = match index.and_then(|i| EQ_PRESETS.get(i)) {
-            Some((_, preamp, bands)) => (wide(*preamp), bands.map(wide)),
-            None => (128, [128; 10]),
-        };
-        for (band, value) in bands.into_iter().enumerate() {
-            self.set_eq_band(band, value);
-        }
-        self.set_eq_preamp(preamp);
+        let idx = self.rack.ensure_builtin_eq();
+        // Preset 0 in eq_10.lua is "Flat"; presets 1..=17 match EQ_PRESETS[0..17].
+        let preset_idx = index.filter(|&i| i < EQ_PRESETS.len()).map_or(0, |i| i + 1);
+        self.rack.apply_preset(idx, preset_idx);
         if index.is_some() {
-            self.set_eq_enabled(true);
+            self.rack.set_on(idx, true);
         }
+        self.eq_version = self.eq_version.wrapping_add(1);
     }
 
-    /// Sets the equalizer's preamp, 0..255 with 128 in the middle.
+    /// Sets the built-in equalizer's preamp, 0..255 with 128 in the middle.
     pub fn set_eq_preamp(&mut self, value: i32) {
-        self.eq_preamp = value.clamp(0, 255);
-        self.shared
-            .eq_preamp
-            .store(self.eq_preamp, Ordering::Relaxed);
-        self.shared.eq_version.fetch_add(1, Ordering::Relaxed);
+        if value == 128 && self.rack.eq_index().is_none() {
+            return;
+        }
+        let idx = self.rack.ensure_builtin_eq();
+        self.rack.set_value(idx, 0, eq_db(value));
+        self.eq_version = self.eq_version.wrapping_add(1);
     }
 
     /// The spectrum of what is heard: 75 bands, 0..1; empty when nothing plays.

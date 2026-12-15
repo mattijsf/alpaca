@@ -13,6 +13,11 @@ const LIMITER_CEILING: f32 = 0.891_250_9;
 /// Line prefix storing the output peak limiter switch in [`Rack::state`].
 const LIMITER_LINE: &str = "#limiter";
 
+/// Plugin id of the built-in 10-band equalizer wired to the player's EQ window.
+pub const BUILTIN_EQ_ID: &str = "nl.mattix.andamp.eq_10";
+/// Source of the built-in 10-band equalizer DSP plugin.
+pub const BUILTIN_EQ_LUA: &str = include_str!("../../resources/plugins/eq_10.lua");
+
 /// Lock-free peak-limiter state and live telemetry shared between [`Rack`] and [`RackVoice`].
 struct LimiterShared {
     on: AtomicBool,
@@ -77,6 +82,31 @@ impl Rack {
     /// The effects, in the order the audio passes through them.
     pub fn effects(&self) -> &[Effect] {
         self.inner.effects()
+    }
+
+    /// The place in the rack of the effect with plugin id `id`, if loaded.
+    pub fn index_of(&self, id: &str) -> Option<usize> {
+        self.inner
+            .effects()
+            .iter()
+            .position(|e| e.plugin.info.id == id)
+    }
+
+    /// The place in the rack of the built-in 10-band equalizer, if loaded.
+    pub fn eq_index(&self) -> Option<usize> {
+        self.index_of(BUILTIN_EQ_ID)
+    }
+
+    /// Ensures the built-in 10-band equalizer is loaded in the rack and returns its index.
+    ///
+    /// # Panics
+    /// Panics if the bundled [`BUILTIN_EQ_LUA`] source fails to load into the rack.
+    pub fn ensure_builtin_eq(&mut self) -> usize {
+        if let Some(index) = self.eq_index() {
+            return index;
+        }
+        self.add(BUILTIN_EQ_LUA)
+            .expect("built-in 10-band EQ plugin must load")
     }
 
     /// Whether the output peak limiter (-1 dBFS ceiling) is enabled.

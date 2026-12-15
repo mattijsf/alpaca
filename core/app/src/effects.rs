@@ -26,6 +26,7 @@ impl App {
         }
         self.effects_loaded = true;
         let mut player = self.player.borrow_mut();
+        player.rack.ensure_builtin_eq();
         for (folder, mine) in [
             (Some(self.resources.join("plugins")), false),
             (self.plugins_folder(), true),
@@ -461,8 +462,16 @@ fn add_folder(rack: &mut Rack, dir: &Path) -> Vec<(String, Result<usize, String>
             .is_some_and(|e| e.eq_ignore_ascii_case("lua"))
     });
     files.sort();
+    let has_eq = rack.eq_index().is_some();
     files
         .iter()
+        .filter(|file| {
+            // The built-in 10-band EQ is preloaded in Player::silent(); keep its live state.
+            !(has_eq
+                && file
+                    .file_name()
+                    .is_some_and(|n| n.eq_ignore_ascii_case("eq_10.lua")))
+        })
         .map(|file| {
             let name = file
                 .file_name()

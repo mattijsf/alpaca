@@ -381,21 +381,32 @@ fn the_effects_are_pages_of_the_rack() {
     assert!(app.player.borrow().rack.effects()[0].on);
 
     // every slider goes from its least to its most over the same steps
-    let slider = pages[0]
-        .rows
+    let (slider_page, slider) = pages
         .iter()
-        .find(|r| matches!(r.kind, Kind::Slider { .. }))
-        .expect("the first effect has a slider");
+        .enumerate()
+        .find_map(|(i, p)| {
+            p.rows
+                .iter()
+                .find(|r| matches!(r.kind, Kind::Slider { .. }))
+                .map(|r| (i, r))
+        })
+        .expect("an effect has a slider");
     let param: usize = slider.id.strip_prefix("p.").unwrap().parse().unwrap();
     let (min, max) = {
         let player = app.player.borrow();
-        let spec = &player.rack.effects()[0].plugin.params[param];
+        let spec = &player.rack.effects()[slider_page].plugin.params[param];
         (spec.min, spec.max)
     };
-    app.set_effect_row(0, &slider.id, "200");
-    assert_eq!(app.player.borrow().rack.effects()[0].values[param], max);
-    app.set_effect_row(0, &slider.id, "0");
-    assert_eq!(app.player.borrow().rack.effects()[0].values[param], min);
+    app.set_effect_row(slider_page, &slider.id, "200");
+    assert_eq!(
+        app.player.borrow().rack.effects()[slider_page].values[param],
+        max
+    );
+    app.set_effect_row(slider_page, &slider.id, "0");
+    assert_eq!(
+        app.player.borrow().rack.effects()[slider_page].values[param],
+        min
+    );
 
     // the add button asks for a plug-in file; a picked one is added, shown, and can go again
     app.set_effect_row(0, "add", "");
@@ -828,4 +839,66 @@ fn eq_24_renders_fader_bank_columns_and_resets_bands() {
     assert!(dump_dir
         .join(format!("window-3-{EFFECTS_WINDOW}.png"))
         .is_file());
+}
+
+#[test]
+fn winamp_eq_is_wired_two_way_to_builtin_10_band_eq_dsp() {
+    let mut app = start("eq-10-wired");
+    app.command(command::EFFECTS);
+    app.step();
+
+    let pages = app.effect_pages();
+    let eq_idx = pages
+        .iter()
+        .position(|p| p.title == "10-Band EQ")
+        .expect("10-Band EQ ships built-in in the effects rack");
+
+    // Verify dedicated Preamp slider and 10-band vertical fader bank (60 Hz - 16 kHz).
+    assert!(
+        pages[eq_idx]
+            .rows
+            .iter()
+            .any(|r| r.id == "p.0" && matches!(r.kind, Kind::Slider { .. })),
+        "10-Band EQ exposes a dedicated Preamp slider"
+    );
+    let bank = pages[eq_idx]
+        .rows
+        .iter()
+        .find_map(|r| match &r.kind {
+            Kind::FaderBank { faders, .. } => Some(faders),
+            _ => None,
+        })
+        .expect("10-Band EQ exposes a fader bank");
+    assert_eq!(bank.len(), 10);
+    assert_eq!(bank[0].label, "60");
+    assert_eq!(bank[9].label, "16k");
+
+    // 1. Applying a Winamp EQ preset updates the 10-Band EQ DSP (on, bands, preset choice).
+    app.command(command::EQ_PRESET + 1); // Classical
+    assert!(app.player.borrow().eq_enabled());
+    assert!(app.player.borrow().rack.effects()[eq_idx].on);
+    let pages = app.effect_pages();
+    assert!(pages[eq_idx].lit);
+    let preset_val = pages[eq_idx]
+        .rows
+        .iter()
+        .find(|r| r.id == "preset")
+        .and_then(|r| match &r.kind {
+            Kind::Choice { value, .. } => Some(value.clone()),
+            _ => None,
+        });
+    assert_eq!(preset_val.as_deref(), Some("1"));
+
+    // 2. Editing the Preamp slider, a band fader, and toggling off updates Player's Winamp EQ.
+    app.set_effect_row(eq_idx, "p.0", "200"); // Preamp -> +12 dB
+    assert_eq!(app.player.borrow().eq_preamp(), 255);
+    app.set_effect_row(eq_idx, "f.5", "0"); // 1 kHz -> -12 dB
+    assert_eq!(app.player.borrow().eq_bands()[4], 0);
+    app.set_effect_row(eq_idx, "on", "0");
+    assert!(!app.player.borrow().eq_enabled());
+
+    // 3. Selecting a preset in the Effects window updates Player's Winamp EQ bands.
+    app.set_effect_row(eq_idx, "preset", "0"); // Flat
+    assert_eq!(app.player.borrow().eq_preamp(), 128);
+    assert_eq!(app.player.borrow().eq_bands(), [128; 10]);
 }

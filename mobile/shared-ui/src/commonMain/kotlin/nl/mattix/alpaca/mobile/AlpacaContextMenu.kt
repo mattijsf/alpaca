@@ -598,6 +598,8 @@ interface EqPresetsMenuActions {
     fun openDeletePresets()
 
     fun openDeleteAutoPresets()
+
+    fun openMoreEffects() = Unit
 }
 
 /**
@@ -648,6 +650,8 @@ fun buildEqPresetsMenu(
                             AlpacaMenuNode.Action(strings.menuEqAutoloadPresetDots, onClick = actions::openDeleteAutoPresets),
                         ),
                 ),
+                AlpacaMenuNode.Divider,
+                AlpacaMenuNode.Action(strings.menuEqMoreEffects, onClick = actions::openMoreEffects),
             ),
         anchorPx = anchorPx,
     )

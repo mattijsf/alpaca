@@ -12,6 +12,7 @@ memory_mb                     68      # 63    the most memory the measurement he
 # the share of a core each effect that comes with the app takes while a song plays
 effect_chorus_percent         0.72    # 0.47
 effect_crossfeed_percent      0.21    # 0.13
+effect_eq_10_percent          0.10    # 0.024 10-band Winamp graphic EQ
 effect_eq_24_percent          0.50    # 0.30  24-band Nyquist-matched EQ
 effect_flanger_percent        0.70    # 0.46
 effect_karaoke_percent        4.1     # 2.71  v3.0.0 2048-pt STFT + adaptive NLMS
