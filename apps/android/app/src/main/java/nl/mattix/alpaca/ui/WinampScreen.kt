@@ -371,9 +371,14 @@ internal fun PlayerSurface(
 
                 // menus pop from their opening widget, like Winamp's context menus. They and
                 // the dialogs are at the screen's size, outside the surface the skin is on.
-                AmpModals(s, skin = skin, anchorBounds = { anchor ->
-                    menuAnchorBounds(anchor, scale, screenW, screenH, s.windowRects, viewport.shrink)
-                })
+                AmpModals(
+                    s,
+                    skin = skin,
+                    anchorBounds = { anchor ->
+                        menuAnchorBounds(anchor, scale, screenW, screenH, s.windowRects, viewport.shrink)
+                    },
+                    onMediaAccessGranted = vm.playlistFiles::healRestoredEntries,
+                )
 
                 // the first-launch dialog, over the player
                 Welcome(vm, skin)
