@@ -2,7 +2,7 @@
 
 use alpaca_avs::{
     AlpacaPack, AvsAuthor, AvsBlendMode, AvsComponent, AvsComponentType, AvsEffectListConfig,
-    AvsParser, AvsWriter, BodyReader, BodyWriter,
+    AvsEngine, AvsParser, AvsWriter, BodyReader, BodyWriter,
 };
 
 const FADE_OUT: i32 = 3;
@@ -201,6 +201,10 @@ fn alpaca_pack_ships_12_presets_that_parse_and_round_trip() {
             .is_some_and(|ext| ext == "avs"));
         let preset = AvsParser::parse(bytes).unwrap();
         assert!(!preset.components.is_empty());
+        assert!(
+            AvsEngine::can_run(&preset),
+            "{name} should be fully supported by AvsEngine"
+        );
         assert_eq!(&AvsWriter::write(&preset), bytes);
         for component in preset.flatten() {
             if let AvsComponent::Ape { name: ape_name, .. } = component {

@@ -7,6 +7,8 @@ use std::sync::Arc;
 use crate::audio::AvsAudioFrame;
 use crate::blend::AvsBlendMode;
 use crate::buffers::AvsBuffers;
+use crate::builtins::delay::MultiDelayBank;
+use crate::builtins::render::TriangleDepth;
 use crate::frame::AvsFrame;
 use crate::images::{AvsImages, NoAvsImages};
 use crate::text::{AvsTextPainter, NoAvsTextPainter};
@@ -49,6 +51,8 @@ pub struct AvsRenderState {
     pub text: Arc<dyn AvsTextPainter>,
     /// Active beat flag as seen by subsequent components (`Custom BPM` may rewrite this).
     pub beat: bool,
+    pub(crate) multi_delay: MultiDelayBank,
+    pub(crate) triangle_depth: TriangleDepth,
     render_blend: AvsBlendMode,
     render_adjust: i32,
     line_size: i32,
@@ -63,6 +67,8 @@ impl AvsRenderState {
             images: Arc::new(NoAvsImages),
             text: Arc::new(NoAvsTextPainter),
             beat: false,
+            multi_delay: MultiDelayBank::default(),
+            triangle_depth: TriangleDepth::default(),
             render_blend: AvsBlendMode::Replace,
             render_adjust: FULL,
             line_size: 1,

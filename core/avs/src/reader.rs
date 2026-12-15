@@ -186,3 +186,48 @@ impl<'a> BodyReader<'a> {
         latin1_to_string(&slice[..end])
     }
 }
+
+/// Sequential reader for AVS's 3- or 4-section ns-eel code blocks (`sized` when version byte `1`,
+/// or fixed 256-byte legacy slots).
+pub(crate) struct CodeSectionReader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+    sized: bool,
+    ok: bool,
+}
+
+impl<'a> CodeSectionReader<'a> {
+    const LEGACY_CODE: usize = 256;
+
+    pub(crate) fn new(bytes: &'a [u8], start: usize, sized: bool) -> Self {
+        Self {
+            bytes,
+            at: start.min(bytes.len()),
+            sized,
+            ok: true,
+        }
+    }
+
+    pub(crate) fn ok(&self) -> bool {
+        self.ok
+    }
+
+    pub(crate) fn next_section(&mut self) -> String {
+        let mut reader = BodyReader::new(&self.bytes[self.at..]);
+        let text = if self.sized {
+            reader.sized_text()
+        } else {
+            reader.fixed_text(Self::LEGACY_CODE)
+        };
+        if !reader.ok() {
+            self.ok = false;
+            return String::new();
+        }
+        self.at = self.bytes.len() - reader.remaining().len();
+        text
+    }
+
+    pub(crate) fn rest(&self) -> BodyReader<'a> {
+        BodyReader::new(&self.bytes[self.at.min(self.bytes.len())..])
+    }
+}

@@ -14,20 +14,46 @@ use crate::builtins::beat_color::{
     ChannelShiftRenderer, ColorReductionRenderer, CustomBpmRenderer, OnBeatClearRenderer,
 };
 use crate::builtins::blitter_particle::{BlitterFeedbackRenderer, MovingParticleRenderer};
+use crate::builtins::color::{ColorMapRenderer, ColorModifierRenderer, GrainRenderer};
+use crate::builtins::delay::{MultiDelayRenderer, VideoDelayRenderer};
+use crate::builtins::media::{
+    GlobalVariablesRenderer, Picture2Renderer, PictureRenderer, Texer2Renderer, TexerRenderer,
+    TextRenderer,
+};
+use crate::builtins::pixel::{
+    BrightnessRenderer, ClearScreenRenderer, ColorClipRenderer, ColorfadeRenderer,
+    FastBrightnessRenderer, InterleaveRenderer, MirrorRenderer, MosaicRenderer, UniqueToneRenderer,
+};
+use crate::builtins::plugins::{
+    AddBordersRenderer, ConvolutionRenderer, FramerateLimiterRenderer, InterferencesRenderer,
+    MultiFilterRenderer, MultiplierRenderer, NormaliseRenderer,
+};
+use crate::builtins::render::{
+    BassSpinRenderer, DotFountainRenderer, DotGridRenderer, DotPlaneRenderer,
+    OscilloscopeStarRenderer, RingRenderer, RotatingStarsRenderer, StarfieldRenderer,
+    TimescopeRenderer, TriangleRenderer,
+};
 use crate::builtins::simple::SimpleRenderer;
 use crate::builtins::superscope::{SuperScopeReader, SuperScopeRenderer};
 use crate::builtins::trans::{
     BlurRenderer, BufferSaveRenderer, CommentRenderer, FadeOutRenderer, InvertRenderer,
     SetRenderModeRenderer,
 };
-use crate::eel::{Eel, EelScope};
+use crate::builtins::warp::{DynamicMovementRenderer, MovementRenderer};
+use crate::builtins::water::{ScatterRenderer, WaterBumpRenderer, WaterRenderer};
+use crate::builtins::zoom::{
+    BumpRenderer, DynamicDistanceModifierRenderer, DynamicShiftRenderer, RotoBlitterRenderer,
+};
+use crate::eel::{self, Eel, EelScope};
 use crate::frame::AvsFrame;
 use crate::images::{AvsImages, NoAvsImages};
 use crate::preset::{AvsComponent, AvsEffectListConfig, AvsPreset};
 use crate::renderer::{AvsComponentRenderer, AvsRenderState};
 use crate::text::{AvsTextPainter, NoAvsTextPainter};
+use crate::trans::AvsTrans;
 
 const FULL: i32 = 255;
+const AVS_TRANS_NAME: &str = "Misc: AVSTrans Automation";
 
 type ComponentFactory = fn(&[u8], &EelScope) -> Option<Box<dyn AvsComponentRenderer>>;
 
@@ -50,11 +76,82 @@ const SUPPORTED_COMPONENTS: &[(&str, ComponentFactory)] = &[
         Some(Box::new(SetRenderModeRenderer::read(body)))
     }),
     ("Comment", |_, _| Some(Box::new(CommentRenderer))),
-    ("OnBeat Clear", |body, _| {
-        Some(Box::new(OnBeatClearRenderer::read(body)))
+    ("Movement", MovementRenderer::read_boxed),
+    ("Moving Particle", |body, _| {
+        Some(Box::new(MovingParticleRenderer::read(body)))
     }),
     ("Custom BPM", |body, _| {
         Some(Box::new(CustomBpmRenderer::read(body)))
+    }),
+    ("Dynamic Movement", |body, scope| {
+        Some(Box::new(DynamicMovementRenderer::read(body, scope)?))
+    }),
+    ("Fast Brightness", |body, _| {
+        Some(Box::new(FastBrightnessRenderer::read(body)))
+    }),
+    ("Brightness", |body, _| {
+        Some(Box::new(BrightnessRenderer::read(body)))
+    }),
+    ("Colorfade", |body, _| {
+        Some(Box::new(ColorfadeRenderer::read(body)))
+    }),
+    ("Color Clip", |body, _| {
+        Some(Box::new(ColorClipRenderer::read(body)))
+    }),
+    ("Unique Tone", |body, _| {
+        Some(Box::new(UniqueToneRenderer::read(body)))
+    }),
+    ("Mirror", |body, _| {
+        Some(Box::new(MirrorRenderer::read(body)))
+    }),
+    ("Clear Screen", |body, _| {
+        Some(Box::new(ClearScreenRenderer::read(body)))
+    }),
+    ("OnBeat Clear", |body, _| {
+        Some(Box::new(OnBeatClearRenderer::read(body)))
+    }),
+    ("Mosaic", |body, _| {
+        Some(Box::new(MosaicRenderer::read(body)))
+    }),
+    ("Interleave", |body, _| {
+        Some(Box::new(InterleaveRenderer::read(body)))
+    }),
+    ("Blitter Feedback", |body, _| {
+        Some(Box::new(BlitterFeedbackRenderer::read(body)))
+    }),
+    ("Roto Blitter", |body, _| {
+        Some(Box::new(RotoBlitterRenderer::read(body)))
+    }),
+    ("Dynamic Shift", |body, scope| {
+        Some(Box::new(DynamicShiftRenderer::read(body, scope)?))
+    }),
+    ("Dynamic Distance Modifier", |body, scope| {
+        Some(Box::new(DynamicDistanceModifierRenderer::read(
+            body, scope,
+        )?))
+    }),
+    ("Color Modifier", |body, scope| {
+        Some(Box::new(ColorModifierRenderer::read(
+            body,
+            Eel::in_scope(scope),
+        )?))
+    }),
+    ("Grain", |body, _| Some(Box::new(GrainRenderer::read(body)))),
+    ("Simple", |body, _| {
+        Some(Box::new(SimpleRenderer::read(body)))
+    }),
+    ("Timescope", |body, _| {
+        Some(Box::new(TimescopeRenderer::read(body)))
+    }),
+    ("Dot Grid", |body, _| {
+        Some(Box::new(DotGridRenderer::read(body)))
+    }),
+    ("Ring", |body, _| Some(Box::new(RingRenderer::read(body)))),
+    ("Starfield", |body, _| {
+        Some(Box::new(StarfieldRenderer::read(body)))
+    }),
+    ("Bass Spin", |body, _| {
+        Some(Box::new(BassSpinRenderer::read(body)))
     }),
     ("Color Reduction", |body, _| {
         Some(Box::new(ColorReductionRenderer::read(body)?))
@@ -62,15 +159,76 @@ const SUPPORTED_COMPONENTS: &[(&str, ComponentFactory)] = &[
     ("Channel Shift", |body, _| {
         Some(Box::new(ChannelShiftRenderer::read(body)))
     }),
-    ("Simple", |body, _| {
-        Some(Box::new(SimpleRenderer::read(body)))
+    ("Interferences", |body, _| {
+        Some(Box::new(InterferencesRenderer::read(body)))
     }),
-    ("Blitter Feedback", |body, _| {
-        Some(Box::new(BlitterFeedbackRenderer::read(body)))
+    ("Water", |body, _| Some(Box::new(WaterRenderer::read(body)))),
+    ("Water Bump", |body, _| {
+        Some(Box::new(WaterBumpRenderer::read(body)))
     }),
-    ("Moving Particle", |body, _| {
-        Some(Box::new(MovingParticleRenderer::read(body)))
+    ("Scatter", |body, _| {
+        Some(Box::new(ScatterRenderer::read(body)))
     }),
+    ("Oscilliscope Star", |body, _| {
+        Some(Box::new(OscilloscopeStarRenderer::read(body)))
+    }),
+    ("Rotating Stars", |body, _| {
+        Some(Box::new(RotatingStarsRenderer::read(body)))
+    }),
+    ("Dot Fountain", |body, _| {
+        Some(Box::new(DotFountainRenderer::read(body)))
+    }),
+    ("Dot Plane", |body, _| {
+        Some(Box::new(DotPlaneRenderer::read(body)))
+    }),
+    ("Bump", |body, scope| {
+        Some(Box::new(BumpRenderer::read(body, scope)))
+    }),
+    ("Multiplier", |body, _| {
+        Some(Box::new(MultiplierRenderer::read(body)))
+    }),
+    ("Trans: Normalise", |body, _| {
+        Some(Box::new(NormaliseRenderer::read(body)))
+    }),
+    ("Virtual Effect: Addborders", |body, _| {
+        Some(Box::new(AddBordersRenderer::read(body)))
+    }),
+    ("Jheriko : MULTIFILTER", |body, _| {
+        Some(Box::new(MultiFilterRenderer::read(body)))
+    }),
+    ("VFX FRAMERATE LIMITER", |_, _| {
+        Some(Box::new(FramerateLimiterRenderer))
+    }),
+    ("Holden04: Video Delay", |body, _| {
+        Some(Box::new(VideoDelayRenderer::read(body)))
+    }),
+    ("Holden05: Multi Delay", |body, _| {
+        Some(Box::new(MultiDelayRenderer::read(body)))
+    }),
+    ("Color Map", |body, _| {
+        Some(Box::new(ColorMapRenderer::read(body)))
+    }),
+    ("Holden03: Convolution Filter", |body, _| {
+        Some(Box::new(ConvolutionRenderer::read(body)))
+    }),
+    ("Render: Triangle", |body, scope| {
+        Some(Box::new(TriangleRenderer::read(body, scope)))
+    }),
+    ("Picture", |body, _| {
+        Some(Box::new(PictureRenderer::read(body)))
+    }),
+    ("Text", |body, _| Some(Box::new(TextRenderer::read(body)))),
+    ("Picture II", |body, _| {
+        Some(Box::new(Picture2Renderer::read(body)))
+    }),
+    ("Texer", |body, _| Some(Box::new(TexerRenderer::read(body)))),
+    ("Acko.net: Texer II", |body, scope| {
+        Some(Box::new(Texer2Renderer::read(body, scope)))
+    }),
+    ("Jheriko: Global", |body, scope| {
+        Some(Box::new(GlobalVariablesRenderer::read(body, scope)))
+    }),
+    (AVS_TRANS_NAME, |_, _| Some(Box::new(CommentRenderer))),
 ];
 
 enum Node {
@@ -178,7 +336,16 @@ impl AvsEngine {
         self.loaded_clear_every_frame = Some(preset.clear_every_frame);
         let scope = EelScope::new();
         let mut missing = Vec::new();
-        self.nodes = self.build_nodes(&preset.components, &scope, &mut missing);
+        let trans_bodies: Vec<&[u8]> = preset
+            .flatten()
+            .into_iter()
+            .filter(|c| c.name() == AVS_TRANS_NAME)
+            .map(AvsComponent::body)
+            .collect();
+        let translator = AvsTrans::settings_of(&trans_bodies).map(AvsTrans::translator_for);
+        self.nodes = eel::with_translator(translator, || {
+            self.build_nodes(&preset.components, &scope, &mut missing)
+        });
         self.unimplemented = missing;
     }
 

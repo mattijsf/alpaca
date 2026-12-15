@@ -51,4 +51,11 @@ impl AvsRng {
         }
         self.next_usize(bound as usize) as i32
     }
+
+    /// Uniform `f64` in `[0.0, 1.0)`.
+    pub(crate) fn next_f64(&mut self) -> f64 {
+        let hi = u64::from(self.next_bits(26)) << 27;
+        let lo = u64::from(self.next_bits(27));
+        ((hi | lo) as f64) / ((1_u64 << 53) as f64)
+    }
 }

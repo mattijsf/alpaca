@@ -31,10 +31,6 @@ pub(crate) fn short_blend_or_default(code: i32) -> Option<AvsBlendMode> {
 }
 
 /// Decodes AVS's 8-byte `Map8` blend pair (two `i32`s; `None` represents the current render mode).
-#[expect(
-    dead_code,
-    reason = "used by ClearScreen, Mosaic, Interleave, Timescope, and Starfield in PR 2"
-)]
 pub(crate) fn pair_blend(reader: &mut BodyReader<'_>, when_missing: i32) -> Option<AvsBlendMode> {
     let low = reader.int32_or(when_missing);
     let high = reader.int32_or(0);
