@@ -62,8 +62,22 @@ impl App {
             JUMP_TO_TIME => self.ask(Asked::JumpToTime),
             SKIN_BROWSER => self.ask(Asked::Skin),
             SKIN_MUSEUM => self.ask(Asked::SkinMuseum),
-            MILKDROP_PRESETS => self.ask(Asked::MilkdropPresets),
-            IMPORT_PRESET_PACK => self.request(Request::Ask(Ask::PresetPack)),
+            MILKDROP_PRESETS => {
+                self.set_vis_engine(crate::VisEngine::Milkdrop);
+                self.ask(Asked::MilkdropPresets);
+            }
+            super::command::AVS_PRESETS => {
+                self.set_vis_engine(crate::VisEngine::Avs);
+                self.ask(Asked::MilkdropPresets);
+            }
+            IMPORT_PRESET_PACK => {
+                self.set_vis_engine(crate::VisEngine::Milkdrop);
+                self.request(Request::Ask(Ask::PresetPack));
+            }
+            super::command::AVS_IMPORT_PACK => {
+                self.set_vis_engine(crate::VisEngine::Avs);
+                self.request(Request::Ask(Ask::PresetPack));
+            }
             BOOKMARK_ADD => self.bookmark_current(),
             BOOKMARKS_EDIT => self.ask(Asked::Bookmarks),
             OPEN_SKIN => self.request(Request::Ask(Ask::Skin)),
@@ -101,10 +115,32 @@ impl App {
             }
             PREFERENCES => self.show_preferences(),
             VISUALIZER => self.toggle_visualizer(),
-            MILKDROP_WINDOW => self.toggle_milkdrop(),
-            super::command::VIS_PLUGIN_MILKDROP => self.set_vis_engine(crate::VisEngine::Milkdrop),
-            super::command::VIS_PLUGIN_AVS => self.set_vis_engine(crate::VisEngine::Avs),
-            RANDOM_PRESETS => self.set_vis_random(!self.vis_random()),
+            MILKDROP_WINDOW => self.toggle_plugin_window(crate::VisEngine::Milkdrop),
+            super::command::AVS_WINDOW => self.toggle_plugin_window(crate::VisEngine::Avs),
+            super::command::VIS_PLUGIN_MILKDROP => {
+                self.set_vis_engine(crate::VisEngine::Milkdrop);
+                if !self.vis_running() {
+                    self.toggle_visualizer();
+                }
+            }
+            super::command::VIS_PLUGIN_AVS => {
+                self.set_vis_engine(crate::VisEngine::Avs);
+                if !self.vis_running() {
+                    self.toggle_visualizer();
+                }
+            }
+            RANDOM_PRESETS => self.set_vis_random_for(
+                crate::VisEngine::Milkdrop,
+                !self.vis_random_for(crate::VisEngine::Milkdrop),
+            ),
+            super::command::AVS_RANDOM_PRESETS => self.set_vis_random_for(
+                crate::VisEngine::Avs,
+                !self.vis_random_for(crate::VisEngine::Avs),
+            ),
+            super::command::AVS_CHOOSE_PRESETS => {
+                self.set_vis_engine(crate::VisEngine::Avs);
+                self.request(Request::Ask(Ask::Presets));
+            }
             BACK_5 | FORWARD_5 => {
                 let mut player = self.player.borrow_mut();
                 let at = player.position_ms();

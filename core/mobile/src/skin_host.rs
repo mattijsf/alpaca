@@ -725,6 +725,7 @@ impl walkit::player::Player for MobileSkinPlayer {
 
 enum Cmd {
     SetViewport(i32, i32),
+    SetVisTitle(String),
     SelectSkin(String, Sender<Result<(), String>>),
     PointerDown(i32, i32),
     PointerMove(i32, i32),
@@ -805,6 +806,11 @@ impl SkinHost {
     /// Updates the skin viewport in layout pixels.
     pub fn set_viewport(&self, width: i32, height: i32) {
         let _ = self.tx.send(Cmd::SetViewport(width, height));
+    }
+
+    /// Sets the classic skin's visualizer window title bar text (`"AVS"` or `"Milkdrop"`).
+    pub fn set_vis_title(&self, title: &str) {
+        let _ = self.tx.send(Cmd::SetVisTitle(title.to_string()));
     }
 
     /// Switches between `"classic"`, `"modern"`, or `"installed:<md5>"`.
@@ -2302,6 +2308,13 @@ fn handle_mobile_handoff(
     Ok(())
 }
 
+fn apply_vis_title(skin: &mut Option<Skin>, title: &str) {
+    if let Some(s) = skin.as_mut() {
+        s.set_vis_title(title);
+        s.refresh();
+    }
+}
+
 fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
     let fonts = Rc::new(Fonts::stand_ins(fonts_dir));
     let player = init_player(data_dir);
@@ -2334,6 +2347,7 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
                     s.refresh();
                 }
             }
+            Cmd::SetVisTitle(title) => apply_vis_title(&mut skin, &title),
             Cmd::SelectSkin(name, reply) => {
                 let res = open_skin(&name, data_dir, &fonts, viewport, &prefs, &player, &pending)
                     .map(|next| {

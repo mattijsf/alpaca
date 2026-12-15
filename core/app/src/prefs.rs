@@ -164,15 +164,23 @@ impl App {
 
     // the Milkdrop window's settings
 
-    /// Seconds a Milkdrop preset stays before the next one blends in.
+    /// Seconds a preset stays before the next one blends in (stored per visualization plug-in).
     pub fn vis_stay(&self) -> i32 {
-        let kept = self.settings.get("milk.stay").and_then(|v| v.parse().ok());
+        let key = match self.vis_engine() {
+            crate::VisEngine::Milkdrop => "milk.stay",
+            crate::VisEngine::Avs => "avs.stay",
+        };
+        let kept = self.settings.get(key).and_then(|v| v.parse().ok());
         kept.unwrap_or(vis::STAY_SECONDS as i32).clamp(5, 600)
     }
 
-    /// Frames a second the Milkdrop window draws.
+    /// Frames a second the active visualization plug-in draws (stored per plug-in).
     pub fn vis_fps(&self) -> i32 {
-        match self.settings.get("milk.fps") {
+        let key = match self.vis_engine() {
+            crate::VisEngine::Milkdrop => "milk.fps",
+            crate::VisEngine::Avs => "avs.fps",
+        };
+        match self.settings.get(key) {
             Some("60") => 60,
             _ => 30,
         }
@@ -417,52 +425,27 @@ impl App {
             .is_some_and(|name| packs.iter().any(|p| p.name == name && !p.built_in));
         let is_avs = self.vis_engine() == crate::VisEngine::Avs;
         let mut rows = vec![
-            heading("Visualization Plug-in"),
+            heading("Plug-in"),
             choice(
                 "vis.engine",
-                "Active plug-in",
+                "Plug-in",
                 self.vis_engine().as_str(),
-                &[
-                    ("MilkDrop", "milkdrop"),
-                    ("Advanced Visualization Studio (AVS)", "avs"),
-                ],
+                &[("AVS", "avs"), ("Milkdrop", "milkdrop")],
             ),
-            heading(if is_avs {
-                "Advanced Visualization Studio (AVS)"
-            } else {
-                self.tr(Key::PrefsSectionMilkdropWindow)
-            }),
             toggle(
                 "milk.open",
-                if is_avs {
-                    "Show AVS window"
-                } else {
-                    self.tr(Key::PrefsMilkShowWindow)
-                },
+                self.tr(Key::PrefsMilkShowWindow),
                 self.milkdrop_shown(),
             ),
+            heading("Preset packs"),
             choice(
                 "milk.source",
                 self.tr(Key::PrefsMilkPresetSource),
                 &source,
                 &source_refs,
             ),
-            action(
-                "milk.browse",
-                if is_avs {
-                    "Browse AVS presets..."
-                } else {
-                    self.tr(Key::PrefsMilkBrowsePresets)
-                },
-            ),
-            action(
-                "milk.import",
-                if is_avs {
-                    "Import AVS pack or preset..."
-                } else {
-                    self.tr(Key::PrefsMilkImportPack)
-                },
-            ),
+            action("milk.browse", "Browse presets..."),
+            action("milk.import", self.tr(Key::PrefsMilkImportPack)),
             fav_row,
         ];
         if removable_pack {
@@ -664,12 +647,21 @@ impl App {
             "milk.stay" => {
                 if let Ok(seconds) = value.parse::<f64>() {
                     let seconds = (seconds.round() as i32).clamp(5, 600);
-                    self.settings.set(id, Some(&seconds.to_string()));
+                    let key = match self.vis_engine() {
+                        crate::VisEngine::Milkdrop => "milk.stay",
+                        crate::VisEngine::Avs => "avs.stay",
+                    };
+                    self.settings.set(key, Some(&seconds.to_string()));
                 }
             }
-            "milk.fps" => self
-                .settings
-                .set(id, Some(if value == "60" { "60" } else { "30" })),
+            "milk.fps" => {
+                let key = match self.vis_engine() {
+                    crate::VisEngine::Milkdrop => "milk.fps",
+                    crate::VisEngine::Avs => "avs.fps",
+                };
+                self.settings
+                    .set(key, Some(if value == "60" { "60" } else { "30" }));
+            }
             "library.write_ratings" => self.settings.set(id, Some(if on { "1" } else { "0" })),
             "milk.mesh" => self
                 .settings
