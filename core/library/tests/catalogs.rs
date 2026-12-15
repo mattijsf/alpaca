@@ -274,7 +274,7 @@ fn one_source_alone_has_all_of_it() {
     assert!(index.narrow(shop, "stalk", 100).unwrap());
     assert_eq!(
         names(&index.artists(shop, "", 0, 10).unwrap()),
-        [("Apple", 3)]
+        [("Apple", 1)]
     );
     assert_eq!(index.album_count(shop, None, "").unwrap(), 1);
     assert!(index.narrow(Some(FILES), "stalk", 100).unwrap());

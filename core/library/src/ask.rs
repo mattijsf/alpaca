@@ -514,8 +514,9 @@ impl Index {
             self.narrows.set(self.narrows.get() + 1);
         }
         self.run(
-            "DELETE FROM found_artist; DELETE FROM found_album; DELETE FROM found_place;
-             DELETE FROM found_genre; DELETE FROM found_folder; DELETE FROM found_of;",
+            "DELETE FROM found_artist; DELETE FROM found_album; DELETE FROM found_artist_album;
+             DELETE FROM found_place; DELETE FROM found_genre; DELETE FROM found_folder;
+             DELETE FROM found_of;",
         )?;
         let words = words(typed);
         if words.is_empty() {
@@ -542,13 +543,24 @@ impl Index {
                  SELECT t.artist_id, t.track_artist_id, t.album_id, t.genre_id,
                         CASE WHEN t.folder > 0 THEN t.folder END
                  FROM found_place f CROSS JOIN track t ON {place} = f.pos;
-             INSERT OR IGNORE INTO found_artist SELECT artist FROM found_of;
-             INSERT OR IGNORE INTO found_artist SELECT track_artist FROM found_of
-                 WHERE track_artist > 0;
-             INSERT OR IGNORE INTO found_album SELECT album FROM found_of;
-             INSERT OR IGNORE INTO found_genre SELECT genre FROM found_of;
-             INSERT OR IGNORE INTO found_folder SELECT folder FROM found_of
-                 WHERE folder NOT NULL;",
+             INSERT INTO found_artist_album (artist, album, tracks)
+                 SELECT artist, album, count(*)
+                 FROM (SELECT artist, album FROM found_of
+                       UNION ALL
+                       SELECT track_artist AS artist, album FROM found_of
+                       WHERE track_artist > 0)
+                 GROUP BY artist, album;
+             INSERT INTO found_artist (id, albums, tracks)
+                 SELECT artist, count(*), sum(tracks)
+                 FROM found_artist_album
+                 GROUP BY artist;
+             INSERT INTO found_album (id, tracks)
+                 SELECT album, count(*) FROM found_of GROUP BY album;
+             INSERT INTO found_genre (id, tracks)
+                 SELECT genre, count(*) FROM found_of GROUP BY genre;
+             INSERT INTO found_folder (id, tracks)
+                 SELECT folder, count(*) FROM found_of
+                 WHERE folder NOT NULL GROUP BY folder;",
         ))?;
         // an artist a catalog lists is found by its name, also with no track to find
         // it by: every word typed starts a word of the name, as it would of a track
@@ -561,8 +573,8 @@ impl Index {
             let starts = "(l.name LIKE ? ESCAPE '\\' OR l.name LIKE ? ESCAPE '\\')";
             let likes = vec![starts; named.len()].join(" AND ");
             let listed = format!(
-                "INSERT OR IGNORE INTO found_artist
-                     SELECT a.id FROM lent l JOIN artist a ON a.name = l.name
+                "INSERT OR IGNORE INTO found_artist (id, albums, tracks)
+                     SELECT a.id, 0, 0 FROM lent l JOIN artist a ON a.name = l.name
                      WHERE (?1 IS NULL OR l.source = ?1) AND {likes}"
             );
             // the name's first word, or one after a space

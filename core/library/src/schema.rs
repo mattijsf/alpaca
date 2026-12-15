@@ -301,11 +301,15 @@ impl Index {
         }
         // what a search found, for this index alone and gone with it
         db.execute_batch(
-            "CREATE TEMP TABLE found_artist (id INTEGER PRIMARY KEY);
-             CREATE TEMP TABLE found_album (id INTEGER PRIMARY KEY);
+            "CREATE TEMP TABLE found_artist (id INTEGER PRIMARY KEY, albums INTEGER NOT NULL,
+                                             tracks INTEGER NOT NULL);
+             CREATE TEMP TABLE found_album (id INTEGER PRIMARY KEY, tracks INTEGER NOT NULL);
+             CREATE TEMP TABLE found_artist_album (artist INTEGER NOT NULL, album INTEGER NOT NULL,
+                                                   tracks INTEGER NOT NULL,
+                                                   PRIMARY KEY (artist, album)) WITHOUT ROWID;
              CREATE TEMP TABLE found_place (pos INTEGER PRIMARY KEY);
-             CREATE TEMP TABLE found_genre (id INTEGER PRIMARY KEY);
-             CREATE TEMP TABLE found_folder (id INTEGER PRIMARY KEY);
+             CREATE TEMP TABLE found_genre (id INTEGER PRIMARY KEY, tracks INTEGER NOT NULL);
+             CREATE TEMP TABLE found_folder (id INTEGER PRIMARY KEY, tracks INTEGER NOT NULL);
              CREATE TEMP TABLE found_of (artist INTEGER, track_artist INTEGER, album INTEGER,
                                          genre INTEGER, folder INTEGER);
              CREATE TEMP TABLE ranked (kind INTEGER, row INTEGER, id INTEGER,

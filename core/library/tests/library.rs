@@ -167,10 +167,22 @@ fn a_search_narrows_the_artists_and_the_albums_to_those_it_finds() {
     );
     assert!(index.narrow(None, "apple", 100).unwrap());
     assert_eq!(names(&index).1, ["Core", "Both Sides"]);
-    // an artist's albums, narrowed too
+    // an artist's albums, narrowed too, with narrowed track/album/genre/folder counts
     let apple = index.artists(None, "", 0, 1).unwrap()[0].id;
     index.narrow(None, "seed", 100).unwrap();
     assert_eq!(index.album_count(None, Some(apple), "").unwrap(), 1);
+    let artists = index.artists(None, "", 0, 10).unwrap();
+    assert_eq!(artists.len(), 1);
+    assert_eq!((artists[0].albums, artists[0].tracks), (1, 1));
+    let albums = index.albums(None, Some(apple), "", 0, 10).unwrap();
+    assert_eq!(albums.len(), 1);
+    assert_eq!(albums[0].tracks, 1);
+    let genres = index.genres(0, 10).unwrap();
+    assert_eq!(genres.len(), 1);
+    assert_eq!(genres[0].tracks, 1);
+    let folders = index.folders("", 0, 10).unwrap();
+    assert_eq!(folders.len(), 1);
+    assert_eq!(folders[0].tracks, 1);
     // what finds nothing leaves nothing; nothing typed leaves all
     assert!(index.narrow(None, "nothing-like-it", 100).unwrap());
     assert_eq!(index.artist_count(None, "").unwrap(), 0);
@@ -435,14 +447,107 @@ fn an_album_by_several_artists_is_various_artists_unless_a_tag_says_whose_it_is(
     );
 
     // Searching for a compilation performer narrows artists to both the performer and Various Artists
+    // with narrowed album and track counts
     assert!(index.narrow(None, "Two", 100).unwrap());
-    let narrowed_artists: Vec<String> = index
+    let narrowed_artists: Vec<(String, i64, i64)> = index
         .artists(None, "", 0, 10)
         .unwrap()
         .into_iter()
-        .map(|a| a.name)
+        .map(|a| (a.name, a.albums, a.tracks))
         .collect();
-    assert_eq!(narrowed_artists, ["Two", VARIOUS]);
+    assert_eq!(
+        narrowed_artists,
+        [("Two".into(), 1, 1), (VARIOUS.into(), 1, 1)]
+    );
+    let two_albums: Vec<(String, i64)> = index
+        .albums(None, Some(two), "", 0, 10)
+        .unwrap()
+        .into_iter()
+        .map(|a| (a.name, a.tracks))
+        .collect();
+    assert_eq!(two_albums, [("Hits".into(), 1)]);
+}
+
+#[test]
+fn narrowed_lists_count_only_matching_tracks() {
+    let music = Music::new("narrowed-counts");
+    music.song(
+        "comp/01.mp3",
+        "Ozzy Osbourne",
+        "Classic Rock Hits",
+        1,
+        "No More Tears",
+    );
+    music.song(
+        "comp/02.mp3",
+        "Ozzy Osbourne",
+        "Classic Rock Hits",
+        2,
+        "Crazy Train",
+    );
+    music.song(
+        "comp/03.mp3",
+        "Boston",
+        "Classic Rock Hits",
+        3,
+        "More Than a Feeling",
+    );
+    music.song(
+        "solo/01.mp3",
+        "Ozzy Osbourne",
+        "Blizzard of Ozz",
+        1,
+        "Mr. Crowley",
+    );
+    let index = Index::in_memory().unwrap();
+    music.scan(&index);
+
+    assert!(index.narrow(None, "more", 100).unwrap());
+    let artists: Vec<(String, i64, i64)> = index
+        .artists(None, "", 0, 10)
+        .unwrap()
+        .into_iter()
+        .map(|a| (a.name, a.albums, a.tracks))
+        .collect();
+    assert_eq!(
+        artists,
+        [
+            ("Boston".into(), 1, 1),
+            ("Ozzy Osbourne".into(), 1, 1),
+            (VARIOUS.into(), 1, 2),
+        ]
+    );
+    let ozzy = index.artists(None, "ozzy", 0, 1).unwrap()[0].id;
+    let ozzy_albums: Vec<(String, i64)> = index
+        .albums(None, Some(ozzy), "", 0, 10)
+        .unwrap()
+        .into_iter()
+        .map(|a| (a.name, a.tracks))
+        .collect();
+    assert_eq!(ozzy_albums, [("Classic Rock Hits".into(), 1)]);
+    let all_albums: Vec<(String, i64)> = index
+        .albums(None, None, "", 0, 10)
+        .unwrap()
+        .into_iter()
+        .map(|a| (a.name, a.tracks))
+        .collect();
+    assert_eq!(all_albums, [("Classic Rock Hits".into(), 2)]);
+
+    assert!(!index.narrow(None, "", 100).unwrap());
+    let restored: Vec<(String, i64, i64)> = index
+        .artists(None, "", 0, 10)
+        .unwrap()
+        .into_iter()
+        .map(|a| (a.name, a.albums, a.tracks))
+        .collect();
+    assert_eq!(
+        restored,
+        [
+            ("Boston".into(), 1, 1),
+            ("Ozzy Osbourne".into(), 2, 3),
+            (VARIOUS.into(), 1, 3),
+        ]
+    );
 }
 
 #[test]
