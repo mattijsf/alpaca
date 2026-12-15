@@ -63,6 +63,7 @@ impl Place {
     /// index, or what the first list holds there, an artist, a folder or a genre.
     pub fn narrowed(self, album: Option<i64>, first: Option<i64>) -> Scope {
         match (album, first, self) {
+            (Some(album), Some(artist), _) if self.by_artist() => Scope::ArtistAlbum(artist, album),
             (Some(album), ..) => Scope::Album(album),
             (None, Some(folder), Place::Folders) => Scope::Folder(folder),
             (None, Some(genre), Place::Genres) => Scope::Genre(genre),

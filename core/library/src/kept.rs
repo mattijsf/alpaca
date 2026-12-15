@@ -32,9 +32,11 @@ pub(crate) fn by_place(view: &View) -> bool {
     plain
         && match view.scope {
             Scope::All => true,
-            Scope::Artist(_) | Scope::Album(_) | Scope::Genre(_) | Scope::Folder(_) => {
-                words(&view.search).is_empty()
-            }
+            Scope::Artist(_)
+            | Scope::Album(_)
+            | Scope::ArtistAlbum(_, _)
+            | Scope::Genre(_)
+            | Scope::Folder(_) => words(&view.search).is_empty(),
             Scope::Played | Scope::Unplayed => false,
         }
 }

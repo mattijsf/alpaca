@@ -360,9 +360,25 @@ fn an_album_by_several_artists_is_various_artists_unless_a_tag_says_whose_it_is(
     let index = Index::in_memory().unwrap();
     music.scan(&index);
     let artists = index.artists(None, "", 0, 10).unwrap();
-    let named: Vec<&str> = artists.iter().map(|a| a.name.as_str()).collect();
-    assert_eq!(named, ["One", "The Host", VARIOUS]);
-    let various = artists[2].id;
+    let named: Vec<(&str, i64, i64)> = artists
+        .iter()
+        .map(|a| (a.name.as_str(), a.albums, a.tracks))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("Guest A", 1, 1),
+            ("Guest B", 1, 1),
+            ("One", 2, 2),
+            ("The Host", 1, 2),
+            ("Two", 1, 1),
+            (VARIOUS, 1, 2),
+        ]
+    );
+    let one = artists[2].id;
+    let host = artists[3].id;
+    let two = artists[4].id;
+    let various = artists[5].id;
     assert_eq!(
         titles(&index, &View::of(Scope::Artist(various))),
         ["First", "Second"]
@@ -376,9 +392,57 @@ fn an_album_by_several_artists_is_various_artists_unless_a_tag_says_whose_it_is(
         "Two"
     );
     assert_eq!(
-        titles(&index, &View::of(Scope::Artist(artists[1].id))),
+        titles(&index, &View::of(Scope::Artist(host))),
         ["Duet 1", "Duet 2"]
     );
+    assert_eq!(
+        titles(&index, &View::of(Scope::Artist(one))),
+        ["Alone", "First"]
+    );
+    assert_eq!(titles(&index, &View::of(Scope::Artist(two))), ["Second"]);
+
+    // All-albums view still lists each album once under its album artist
+    let all_albums = index.albums(None, None, "", 0, 10).unwrap();
+    let album_summary: Vec<(&str, &str, i64)> = all_albums
+        .iter()
+        .map(|a| (a.by.as_str(), a.name.as_str(), a.tracks))
+        .collect();
+    assert_eq!(
+        album_summary,
+        [
+            ("One", "Hits", 1),
+            ("The Host", "Duets", 2),
+            (VARIOUS, "Hits", 2),
+        ]
+    );
+    let va_hits = all_albums[2].id;
+
+    // Selecting an artist lists their own albums plus compilations they appear on,
+    // with per-artist track counts and scoped playback
+    let one_albums = index.albums(None, Some(one), "", 0, 10).unwrap();
+    let one_summary: Vec<(&str, &str, i64)> = one_albums
+        .iter()
+        .map(|a| (a.by.as_str(), a.name.as_str(), a.tracks))
+        .collect();
+    assert_eq!(one_summary, [("One", "Hits", 1), (VARIOUS, "Hits", 1)]);
+    assert_eq!(
+        titles(&index, &View::of(Scope::ArtistAlbum(one, va_hits))),
+        ["First"]
+    );
+    assert_eq!(
+        titles(&index, &View::of(Scope::ArtistAlbum(various, va_hits))),
+        ["First", "Second"]
+    );
+
+    // Searching for a compilation performer narrows artists to both the performer and Various Artists
+    assert!(index.narrow(None, "Two", 100).unwrap());
+    let narrowed_artists: Vec<String> = index
+        .artists(None, "", 0, 10)
+        .unwrap()
+        .into_iter()
+        .map(|a| a.name)
+        .collect();
+    assert_eq!(narrowed_artists, ["Two", VARIOUS]);
 }
 
 #[test]

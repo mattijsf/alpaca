@@ -73,16 +73,24 @@ UPDATE track SET spot = o.place
 
 DELETE FROM source_artist;
 INSERT INTO source_artist (source, artist, albums, tracks)
-    SELECT source, artist_id, count(DISTINCT album_id), count(*)
-    FROM track GROUP BY source, artist_id;
+    SELECT source, artist, count(DISTINCT album_id), count(*)
+    FROM (SELECT source, artist_id AS artist, album_id FROM track
+          UNION ALL
+          SELECT source, track_artist_id AS artist, album_id FROM track
+          WHERE track_artist_id > 0)
+    GROUP BY source, artist;
 
 INSERT OR IGNORE INTO source_artist (source, artist, albums, tracks)
     SELECT l.source, a.id, 0, 0 FROM lent l JOIN artist a ON a.name = l.name;
 
 DELETE FROM source_album;
 INSERT INTO source_album (source, artist, album, tracks)
-    SELECT source, artist_id, album_id, count(*)
-    FROM track GROUP BY source, artist_id, album_id;
+    SELECT source, artist, album_id, count(*)
+    FROM (SELECT source, artist_id AS artist, album_id FROM track
+          UNION ALL
+          SELECT source, track_artist_id AS artist, album_id FROM track
+          WHERE track_artist_id > 0)
+    GROUP BY source, artist, album_id;
 "
     );
     let filed = "
@@ -109,12 +117,12 @@ UPDATE track SET album_by = whose.album_by
 {shown}
 DELETE FROM artist;
 INSERT INTO artist (id, name, albums, tracks)
-    SELECT row_number() OVER (ORDER BY name = '', name COLLATE NOCASE), name,
-           sum(albums), max(tracks)
-    FROM (SELECT album_by AS name, count(DISTINCT album) AS albums, count(*) AS tracks
-          FROM track WHERE shown GROUP BY album_by
+    SELECT row_number() OVER (ORDER BY name = '', name COLLATE NOCASE), name, 0, 0
+    FROM (SELECT album_by AS name FROM track WHERE shown
           UNION ALL
-          SELECT name, 0, 0 FROM lent)
+          SELECT artist AS name FROM track WHERE shown AND artist <> '' AND artist <> album_by
+          UNION ALL
+          SELECT name FROM lent)
     GROUP BY name COLLATE NOCASE;
 
 DELETE FROM album;
@@ -129,11 +137,36 @@ INSERT INTO genre (id, name, tracks)
     SELECT row_number() OVER (ORDER BY genre = '', genre), genre, sum(shown)
     FROM track GROUP BY genre;
 
-UPDATE track SET artist_id = a.id, album_id = b.id, genre_id = g.id
+UPDATE track SET artist_id = a.id,
+                 track_artist_id = CASE
+                     WHEN track.artist <> '' AND track.artist <> track.album_by
+                     THEN ifnull((SELECT id FROM artist WHERE name = track.artist), 0)
+                     ELSE 0 END,
+                 album_id = b.id,
+                 genre_id = g.id
     FROM artist a, album b, genre g
     WHERE a.name = track.album_by AND b.artist = a.id AND b.title = track.album
       AND g.name = track.genre
-      AND (track.artist_id <> a.id OR track.album_id <> b.id OR track.genre_id <> g.id);
+      AND (track.artist_id <> a.id
+           OR track.track_artist_id <> CASE
+               WHEN track.artist <> '' AND track.artist <> track.album_by
+               THEN ifnull((SELECT id FROM artist WHERE name = track.artist), 0)
+               ELSE 0 END
+           OR track.album_id <> b.id
+           OR track.genre_id <> g.id);
+
+DELETE FROM artist_album;
+INSERT INTO artist_album (artist, album, tracks)
+    SELECT artist, album_id, count(*)
+    FROM (SELECT artist_id AS artist, album_id FROM track WHERE shown
+          UNION ALL
+          SELECT track_artist_id AS artist, album_id FROM track
+          WHERE shown AND track_artist_id > 0)
+    GROUP BY artist, album_id;
+
+UPDATE artist SET
+    albums = ifnull((SELECT count(*) FROM artist_album WHERE artist = artist.id), 0),
+    tracks = ifnull((SELECT sum(tracks) FROM artist_album WHERE artist = artist.id), 0);
 
 UPDATE track SET pos = o.place
     FROM (SELECT id, CASE WHEN shown THEN row_number() OVER (

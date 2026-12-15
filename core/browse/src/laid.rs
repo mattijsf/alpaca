@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use alpaca_library::{Index, Scope, View, FILES};
+use alpaca_library::{Index, View, FILES};
 use alpaca_shelves::{side_rows, Asked};
 use alpaca_ui::browser::{Chip, Head, Pane};
 use alpaca_ui::icon::Icon;
@@ -447,7 +447,9 @@ impl Window {
             });
         }
         let (id, album) = (self.album?, self.album_of.as_ref()?);
-        let view = View::of(Scope::Album(id)).within(self.source());
+        let artist = self.artist.as_ref().map(|(id, _)| *id);
+        let scope = self.place().narrowed(Some(id), artist);
+        let view = View::of(scope).within(self.source());
         let long = index.length_ms(&view).unwrap_or(0);
         let tracks = match album.tracks {
             1 => "1 track".to_string(),
