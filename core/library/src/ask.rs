@@ -28,6 +28,8 @@ pub enum Scope {
     ArtistAlbum(i64, i64),
     /// The tracks of a genre, by its id.
     Genre(i64),
+    /// The tracks of an album that belong to a genre.
+    GenreAlbum(i64, i64),
     /// The tracks in a folder, by the folder's id.
     Folder(i64),
     /// The tracks that were played at least once.
@@ -290,6 +292,11 @@ pub(crate) fn conditions(view: &View, part: Part) -> (Vec<String>, Vec<Value>) {
         Scope::Genre(id) => {
             conditions.push("t.genre_id = ?".to_string());
             values.push(Value::Integer(id));
+        }
+        Scope::GenreAlbum(genre, album) => {
+            conditions.push("t.album_id = ? AND t.genre_id = ?".to_string());
+            values.push(Value::Integer(album));
+            values.push(Value::Integer(genre));
         }
         Scope::Folder(id) => {
             conditions.push("t.folder = ?".to_string());

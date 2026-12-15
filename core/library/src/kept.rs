@@ -36,6 +36,7 @@ pub(crate) fn by_place(view: &View) -> bool {
             | Scope::Album(_)
             | Scope::ArtistAlbum(_, _)
             | Scope::Genre(_)
+            | Scope::GenreAlbum(_, _)
             | Scope::Folder(_) => words(&view.search).is_empty(),
             Scope::Played | Scope::Unplayed | Scope::Rated => false,
         }

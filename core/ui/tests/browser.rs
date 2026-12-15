@@ -620,7 +620,7 @@ fn a_list_of_tiles_lays_them_side_by_side_and_the_arrows_go_all_four_ways() {
     let line = list.row_height();
     let at = Rect::new(0, 0, wide, HEAD_H + 2 * line + 4);
     let h = at.height;
-    assert_eq!((list.fit(h), list.shown(h)), (6, (0, 6)));
+    assert_eq!((list.fit(h), list.shown(h)), (6, (0, 12)));
     for (key, tile, first) in [
         ("down", 0, 0),
         ("right", 1, 0),
@@ -628,11 +628,11 @@ fn a_list_of_tiles_lays_them_side_by_side_and_the_arrows_go_all_four_ways() {
         ("left", 3, 0),
         // a line further down than shows: the list goes on a line
         ("down", 6, 3),
-        // the last line has two tiles of three
-        ("end", 19, 15),
+        // the last line has two tiles of three; smooth reach keeps the last line flush with the bottom
+        ("end", 19, 12),
         // nothing is under a tile of the last line
-        ("down", 19, 15),
-        ("up", 16, 15),
+        ("down", 19, 12),
+        ("up", 16, 12),
         ("up", 13, 12),
         ("home", 0, 0),
         ("up", 0, 0),
@@ -645,18 +645,21 @@ fn a_list_of_tiles_lays_them_side_by_side_and_the_arrows_go_all_four_ways() {
         );
     }
     list.key("end", h);
-    assert_eq!(list.shown(h), (15, 5));
+    assert_eq!(list.shown(h), (12, 8));
     list.key("home", h);
     // the mouse: the second tile of the first line, and the first of the second
     let tile = line - 40;
     assert_eq!(list.hit(at, tile + 10, HEAD_H + 10), Some(Hit::Row(1)));
     assert_eq!(list.hit(at, 10, HEAD_H + line + 10), Some(Hit::Row(3)));
-    // the wheel moves tiles as far as it moves rows: a line once it has turned by as
-    // many rows as a line is high
-    assert!(!list.wheel(1, h));
+    // the wheel scrolls tiles smoothly by pixel offset rather than snapping a full line at a time
+    assert!(list.wheel(1, h));
+    assert_eq!(list.offset(), ROW_H as f32);
+    assert_eq!(list.shown(h).0, 0);
     let rows = line / ROW_H;
     assert!(list.wheel(rows, h));
     assert_eq!(list.shown(h).0, 3);
+    assert!(list.wheel_pixels(12.5, h));
+    assert!(list.offset() > line as f32);
     // as rows again, left and right are not the list's keys
     list.set_tiles(false);
     assert_eq!(list.across(), 1);
@@ -1559,4 +1562,45 @@ fn inline_tile_actions_and_marked_tiles_keep_constant_shapes() {
     assert_eq!(draw_count(&mut browser).len(), tiles_base);
     browser.set_playing_active(false);
     assert!(!browser.moving());
+}
+
+#[test]
+fn split_layout_puts_full_height_artists_beside_album_tiles_and_tracks() {
+    let mut browser = browser();
+    browser.set_size(940, 620);
+    browser.set_panes(Narrow::Split);
+
+    let side = browser.rect(Pane::Side);
+    let artists = browser.rect(Pane::Artists);
+    let albums = browser.rect(Pane::Albums);
+    let tracks = browser.rect(Pane::Tracks);
+
+    assert!(browser.list(Pane::Albums).tiles());
+    assert!(!browser.list(Pane::Artists).tiles());
+    assert!(artists.left > side.right());
+    assert!(albums.left > artists.right());
+    assert_eq!(tracks.left, albums.left);
+    assert_eq!(tracks.width, albums.width);
+    assert_eq!(artists.top, albums.top);
+    assert_eq!(artists.bottom(), tracks.bottom());
+    assert!(tracks.top > albums.bottom());
+    assert!(artists.height > albums.height);
+
+    // Tab cycles through Tracks -> Side -> Artists -> Albums -> Tracks
+    assert_eq!(browser.focus(), Pane::Tracks);
+    for expected in [Pane::Side, Pane::Artists, Pane::Albums, Pane::Tracks] {
+        browser.key("tab");
+        assert_eq!(browser.focus(), expected);
+    }
+
+    // Narrow::Beside keeps the full-height left column with full-height tracks beside it
+    browser.set_panes(Narrow::Beside);
+    let beside_artists = browser.rect(Pane::Artists);
+    let beside_albums = browser.rect(Pane::Albums);
+    let beside_tracks = browser.rect(Pane::Tracks);
+    assert_eq!(beside_artists, artists);
+    assert_eq!(beside_albums.width, 0);
+    assert_eq!(beside_tracks.left, albums.left);
+    assert_eq!(beside_tracks.top, beside_artists.top);
+    assert_eq!(beside_tracks.height, beside_artists.height);
 }

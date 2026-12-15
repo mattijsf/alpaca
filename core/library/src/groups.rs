@@ -235,6 +235,35 @@ impl Index {
         Ok(list)
     }
 
+    /// The albums that have tracks in `genre`, whose title has `named` in it.
+    fn genre_albums_list(&self, genre: i64, named: &str) -> List {
+        let narrowed = self.narrowed.get();
+        let join = if narrowed {
+            "JOIN found_album fb ON fb.id = b.id"
+        } else {
+            ""
+        };
+        let from = format!(
+            "FROM (SELECT t.album_id AS album, count(*) AS tracks FROM track t \
+             WHERE t.genre_id = ? GROUP BY t.album_id) ga \
+             JOIN album b ON b.id = ga.album JOIN artist a ON a.id = b.artist {join} \
+             WHERE b.title LIKE ? ESCAPE '\\'"
+        );
+        List {
+            kind: Kind::Albums,
+            id: "b.id",
+            name: "b.title",
+            by: "a.name",
+            year: "b.year",
+            albums: "0",
+            tracks: if narrowed { "fb.tracks" } else { "ga.tracks" },
+            from,
+            values: vec![Value::Integer(genre), Value::Text(having(named))],
+            own: "b.id",
+            whole: named.is_empty(),
+        }
+    }
+
     /// The folders that hold tracks and whose path has `named` in it.
     fn folders_list(&self, named: &str) -> List {
         let (tracks, from) = if self.narrowed.get() {
@@ -517,6 +546,44 @@ impl Index {
         (title, by): (&str, &str),
     ) -> Result<Option<(usize, Group)>, String> {
         let list = self.albums_list((source, artist), "")?;
+        let with = vec![Value::Text(by.into()), Value::Text(title.into())];
+        self.find_in(list, "a.name = ? AND b.title = ?", with)
+    }
+
+    /// How many albums have tracks in `genre` and whose title has `named` in it.
+    ///
+    /// # Errors
+    /// Says why the file could not be read.
+    pub fn genre_album_count(&self, genre: i64, named: &str) -> Result<usize, String> {
+        self.count_of(self.genre_albums_list(genre, named))
+    }
+
+    /// The albums that have tracks in `genre`, from row `from`, whose title has `named`
+    /// in it.
+    ///
+    /// # Errors
+    /// Says why the file could not be read.
+    pub fn genre_albums(
+        &self,
+        genre: i64,
+        named: &str,
+        from: usize,
+        most: usize,
+    ) -> Result<Vec<Group>, String> {
+        self.page_of(self.genre_albums_list(genre, named), from, most)
+    }
+
+    /// The album titled `title` by `by` among those [`Index::genre_albums`] gives, and
+    /// its row there; `None` when it is not among them.
+    ///
+    /// # Errors
+    /// Says why the file could not be read.
+    pub fn genre_album_named(
+        &self,
+        genre: i64,
+        (title, by): (&str, &str),
+    ) -> Result<Option<(usize, Group)>, String> {
+        let list = self.genre_albums_list(genre, "");
         let with = vec![Value::Text(by.into()), Value::Text(title.into())];
         self.find_in(list, "a.name = ? AND b.title = ?", with)
     }
