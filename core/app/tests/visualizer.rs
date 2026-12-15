@@ -81,7 +81,7 @@ fn presets_go_round_by_name() {
     let requests = app.take_requests();
     let first = Request::Preset {
         file: dir.join("A.milk"),
-        title: "Visualizer: A".into(),
+        title: "MilkDrop: A".into(),
         blend: false,
     };
     assert_eq!(requests, [Request::Menu, first, Request::VisArea]);
@@ -90,7 +90,7 @@ fn presets_go_round_by_name() {
     assert_eq!(
         app.take_requests()[0].line(),
         format!(
-            "preset\t1\tVisualizer: b 9\t{}",
+            "preset\t1\tMilkDrop: b 9\t{}",
             dir.join("b 9.milk").display()
         )
     );
@@ -121,7 +121,7 @@ fn a_classic_skin_shows_the_visualizer_in_its_own_window() {
     assert!(
         requests.contains(&Request::Preset {
             file: presets.join("A.milk"),
-            title: "Visualizer: A".into(),
+            title: "MilkDrop: A".into(),
             blend: false,
         }),
         "the first preset shows: {requests:?}"

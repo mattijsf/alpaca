@@ -207,6 +207,25 @@ impl Surface {
         self.present(opacity, None);
     }
 
+    /// Creates a surface for CPU-rendered visualizers (AVS).
+    pub(crate) fn new_vis(window: &Rc<Window>) -> Surface {
+        Surface::new(window)
+    }
+
+    /// Presents `pixels` (`w` by `h`, `0xAARRGGBB`) into the window without moving or resizing it.
+    pub(crate) fn present_vis(&mut self, pixels: &[u32], w: i32, h: i32) {
+        if w <= 0 || h <= 0 || pixels.len() < (w * h) as usize {
+            return;
+        }
+        let size = (w, h);
+        if size != self.size {
+            self.size = size;
+            self.pixels = vec![0; (w * h) as usize];
+        }
+        self.pixels.copy_from_slice(&pixels[..(w * h) as usize]);
+        self.present_pixels(None);
+    }
+
     /// Sets `_NET_WM_WINDOW_OPACITY` to 0 before mapping a new X11 window so the compositor
     /// never shows an uninitialized black buffer before the first `Expose` paints pixels.
     pub(crate) fn hide_until_painted(&mut self) {

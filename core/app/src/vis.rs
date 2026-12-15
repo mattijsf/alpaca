@@ -49,6 +49,22 @@ impl VisEngine {
             Self::Avs => "avs",
         }
     }
+
+    /// Short title written into a classic skin's `gen.bmp` visualizer title bar (letters only).
+    pub const fn window_title(self) -> &'static str {
+        match self {
+            Self::Milkdrop => "Milkdrop",
+            Self::Avs => "AVS",
+        }
+    }
+
+    /// Display name used in menus, preferences, and standalone window titles.
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::Milkdrop => "MilkDrop",
+            Self::Avs => "AVS",
+        }
+    }
 }
 
 /// What a key did in the Visualizer window.
@@ -160,6 +176,15 @@ impl Presets {
         match self.current().and_then(Path::file_stem) {
             Some(name) => format!("Visualizer: {}", name.to_string_lossy()),
             None => "Visualizer".into(),
+        }
+    }
+
+    /// The window's title for `engine` (e.g. `"AVS: <preset>"` or `"MilkDrop: <preset>"`).
+    pub fn title_for(&self, engine: VisEngine) -> String {
+        let plugin = engine.display_name();
+        match self.current().and_then(Path::file_stem) {
+            Some(name) => format!("{plugin}: {}", name.to_string_lossy()),
+            None => plugin.into(),
         }
     }
 

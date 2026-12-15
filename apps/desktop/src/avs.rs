@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use alpaca_app::{Area, CorePackImages, CoreTextPainter};
+use alpaca_app::{CorePackImages, CoreTextPainter};
 use alpaca_avs::{AvsAudio, AvsAudioFrame, AvsBeat, AvsEngine, AvsIdlePreset, AvsParser};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowAttributes};
@@ -50,7 +50,7 @@ impl Avs {
                 .create_window(attributes)
                 .map_err(|e| e.to_string())?,
         );
-        let surface = present::Surface::new(&window);
+        let surface = present::Surface::new_vis(&window);
         let (w, h) = target_size(&window);
         let text = Arc::new(CoreTextPainter::system());
         let mut engine = AvsEngine::new(w, h);
@@ -85,7 +85,7 @@ impl Avs {
                 .create_window(attributes)
                 .map_err(|e| e.to_string())?,
         );
-        let surface = present::Surface::new(&window);
+        let surface = present::Surface::new_vis(&window);
         self.window = window;
         self.surface = surface;
         self.resized();
@@ -153,39 +153,24 @@ impl Avs {
     }
 
     fn present_current(&mut self) {
-        let inner = self.window.inner_size();
-        let area = Area::new(0, 0, inner.width as i32, inner.height as i32);
         let frame = self.engine.frame();
         let src_w = frame.width();
         let src_h = frame.height();
 
         #[cfg(target_os = "macos")]
         {
-            self.surface.show(
-                frame.pixels(),
-                src_w as i32,
-                src_h as i32,
-                1,
-                None,
-                area,
-                100,
-            );
+            self.surface
+                .present_vis(frame.pixels(), src_w as i32, src_h as i32);
         }
 
         #[cfg(not(target_os = "macos"))]
         {
+            let inner = self.window.inner_size();
             let dst_w = (inner.width as usize).max(1);
             let dst_h = (inner.height as usize).max(1);
             if dst_w == src_w && dst_h == src_h {
-                self.surface.show(
-                    frame.pixels(),
-                    src_w as i32,
-                    src_h as i32,
-                    1,
-                    None,
-                    area,
-                    100,
-                );
+                self.surface
+                    .present_vis(frame.pixels(), src_w as i32, src_h as i32);
             } else {
                 let len = dst_w * dst_h;
                 if self.scale_buf.len() != len {
@@ -201,15 +186,8 @@ impl Avs {
                         self.scale_buf[dst_row + x] = src[src_row + sx];
                     }
                 }
-                self.surface.show(
-                    &self.scale_buf,
-                    dst_w as i32,
-                    dst_h as i32,
-                    1,
-                    None,
-                    area,
-                    100,
-                );
+                self.surface
+                    .present_vis(&self.scale_buf, dst_w as i32, dst_h as i32);
             }
         }
     }

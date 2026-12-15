@@ -607,6 +607,12 @@ impl Skin {
         self.redraw.set(true);
         done
     }
+
+    /// Sets the classic skin's visualizer window title bar text (e.g. `"Milkdrop"` or `"AVS"`).
+    pub fn set_vis_title(&mut self, title: &str) {
+        self.runtime.set_window_title(VIS_CONTAINER, title);
+        self.redraw.set(true);
+    }
 }
 
 /// The container of a classic skin's visualizer window, as the engine names it.

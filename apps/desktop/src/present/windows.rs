@@ -11,9 +11,10 @@ use std::time::Duration;
 use alpaca_app::{Area, MenuItem, Picker};
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayMonitors,
-    GetMonitorInfoW, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-    BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, HMONITOR, MONITORINFO,
+    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayMonitors,
+    GetDC, GetMonitorInfoW, ReleaseDC, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, HMONITOR, MONITORINFO,
+    SRCCOPY,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::DataExchange::{
@@ -100,6 +101,43 @@ impl Surface {
             bitmap: std::ptr::null_mut(),
             bits: std::ptr::null_mut(),
             size: (0, 0),
+        }
+    }
+
+    /// Creates a non-layered GDI surface for CPU-rendered visualizers (AVS).
+    pub(crate) fn new_vis(window: &Window) -> Surface {
+        let hwnd = hwnd(handle(window));
+        Surface {
+            hwnd,
+            dc: unsafe { CreateCompatibleDC(std::ptr::null_mut()) },
+            bitmap: std::ptr::null_mut(),
+            bits: std::ptr::null_mut(),
+            size: (0, 0),
+        }
+    }
+
+    /// Blits `pixels` (`w` by `h`, `0xAARRGGBB`) into the window client area without moving or
+    /// resizing the window.
+    pub(crate) fn present_vis(&mut self, pixels: &[u32], w: i32, h: i32) {
+        if w <= 0 || h <= 0 || pixels.len() < (w * h) as usize {
+            return;
+        }
+        let size = (w, h);
+        if size != self.size || self.bits.is_null() {
+            self.resize(size);
+        }
+        if self.bits.is_null() {
+            return;
+        }
+        let dst =
+            unsafe { std::slice::from_raw_parts_mut(self.bits, (size.0 * size.1).max(0) as usize) };
+        dst.copy_from_slice(&pixels[..(size.0 * size.1) as usize]);
+        unsafe {
+            let screen = GetDC(self.hwnd);
+            if !screen.is_null() {
+                BitBlt(screen, 0, 0, w, h, self.dc, 0, 0, SRCCOPY);
+                ReleaseDC(self.hwnd, screen);
+            }
         }
     }
 

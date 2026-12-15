@@ -262,18 +262,27 @@ impl App {
 
     /// Active visualizer engine (`Milkdrop` or `Avs`).
     pub fn vis_engine(&self) -> VisEngine {
-        self.settings
-            .get("vis.engine")
-            .map(VisEngine::from_setting)
-            .unwrap_or_default()
+        if let Some(saved) = self.settings.get("vis.engine") {
+            return VisEngine::from_setting(saved);
+        }
+        if let Some(cli) = self.options.presets.as_deref() {
+            if folder_has_only_avs(cli) {
+                return VisEngine::Avs;
+            }
+        }
+        VisEngine::Milkdrop
     }
 
-    /// Switches the active visualizer engine, reloads its presets, and shows the first one if open.
+    /// Switches the active visualizer engine, updates the classic skin title bar, reloads its
+    /// presets, and shows the first one if open.
     pub fn set_vis_engine(&mut self, engine: VisEngine) {
         if self.vis_engine() == engine {
             return;
         }
         self.settings.set("vis.engine", Some(engine.as_str()));
+        if let Some(skin) = self.skin.as_mut() {
+            skin.set_vis_title(engine.window_title());
+        }
         self.load_active_presets();
         self.presets.go(0);
         if self.vis_running() {
@@ -281,6 +290,14 @@ impl App {
         }
         self.panels_stale = true;
         self.request(Request::Menu);
+    }
+
+    /// Settings key storing the user-chosen custom presets folder for the active plug-in.
+    pub(super) fn custom_presets_key(&self) -> &'static str {
+        match self.vis_engine() {
+            VisEngine::Milkdrop => "presets",
+            VisEngine::Avs => "avs.presets",
+        }
     }
 
     /// Folder where managed Milkdrop preset packs are stored (`<config>/Milkdrop`).
@@ -412,7 +429,7 @@ impl App {
             if saved == "favorites" && !self.milkdrop_favorites().is_empty() {
                 return "favorites".into();
             }
-            if saved == "custom" && self.settings.get("presets").is_some() {
+            if saved == "custom" && self.settings.get(self.custom_presets_key()).is_some() {
                 return "custom".into();
             }
             if let Some(pack) = saved.strip_prefix("pack:") {
@@ -447,7 +464,7 @@ impl App {
             } else if source == "custom" {
                 if let Some(folder) = self
                     .settings
-                    .get("presets")
+                    .get(self.custom_presets_key())
                     .map(PathBuf::from)
                     .filter(|f| f.exists())
                 {
@@ -593,7 +610,7 @@ impl App {
         if let Some(file) = self.presets.current() {
             let request = Request::Preset {
                 file: file.to_path_buf(),
-                title: self.presets.title(),
+                title: self.presets.title_for(self.vis_engine()),
                 blend,
             };
             self.request(request);
@@ -649,6 +666,8 @@ impl App {
     /// The listener picked a folder of presets: they show, the first one now.
     pub(super) fn presets_picked(&mut self, folder: &Path) {
         let engine = self.vis_engine();
+        let key = self.custom_presets_key();
+        self.settings.set(key, Some(&folder.to_string_lossy()));
         self.presets.read_for(folder, engine);
         if self.vis_running() {
             self.show_preset(false);
@@ -656,4 +675,23 @@ impl App {
             self.toggle_visualizer();
         }
     }
+}
+
+fn folder_has_only_avs(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let mut has_avs = false;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+            if ext.eq_ignore_ascii_case("milk") {
+                return false;
+            }
+            if ext.eq_ignore_ascii_case("avs") {
+                has_avs = true;
+            }
+        }
+    }
+    has_avs
 }

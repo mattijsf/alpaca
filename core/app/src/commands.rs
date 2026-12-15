@@ -101,6 +101,8 @@ impl App {
             PREFERENCES => self.show_preferences(),
             VISUALIZER => self.toggle_visualizer(),
             MILKDROP_WINDOW => self.toggle_milkdrop(),
+            super::command::VIS_PLUGIN_MILKDROP => self.set_vis_engine(crate::VisEngine::Milkdrop),
+            super::command::VIS_PLUGIN_AVS => self.set_vis_engine(crate::VisEngine::Avs),
             RANDOM_PRESETS => self.set_vis_random(!self.vis_random()),
             BACK_5 | FORWARD_5 => {
                 let mut player = self.player.borrow_mut();

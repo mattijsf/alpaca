@@ -970,14 +970,29 @@ impl App {
         find(&self.menu_items(menu), key)
     }
 
-    /// What a classic skin's visualizer shows, and the Milkdrop window.
+    /// What a classic skin's visualizer shows, and the active visualization plug-in.
     fn visualization(&self, m: &mut Lines) {
         let mode = self.vis_mode();
+        let engine = self.vis_engine();
+        let is_avs = engine == crate::VisEngine::Avs;
         m.winamp(
             command::VISUALIZER,
             self.tr(Key::MenuStartStopPlugin),
             "ctrl+shift+k",
             self.vis_running(),
+        );
+        m.separator();
+        m.item(
+            command::VIS_PLUGIN_MILKDROP,
+            "MilkDrop",
+            "",
+            engine == crate::VisEngine::Milkdrop,
+        );
+        m.item(
+            command::VIS_PLUGIN_AVS,
+            "Advanced Visualization Studio (AVS)",
+            "",
+            is_avs,
         );
         m.separator();
         m.item(
@@ -1001,7 +1016,11 @@ impl App {
         m.separator();
         m.item(
             command::MILKDROP_WINDOW,
-            self.tr(Key::MenuMilkdropWindow),
+            if is_avs {
+                "AVS Window"
+            } else {
+                self.tr(Key::MenuMilkdropWindow)
+            },
             "",
             self.milkdrop_shown(),
         );
@@ -1013,7 +1032,11 @@ impl App {
         );
         m.item(
             command::MILKDROP_PRESETS,
-            self.tr(Key::MenuBrowseMilkdropPresets),
+            if is_avs {
+                "Browse AVS Presets..."
+            } else {
+                self.tr(Key::MenuBrowseMilkdropPresets)
+            },
             "",
             false,
         );
@@ -1025,7 +1048,11 @@ impl App {
         );
         m.item(
             command::CHOOSE_PRESETS,
-            self.tr(Key::MenuChooseMilkdropPresets),
+            if is_avs {
+                "Choose AVS presets..."
+            } else {
+                self.tr(Key::MenuChooseMilkdropPresets)
+            },
             "",
             false,
         );
