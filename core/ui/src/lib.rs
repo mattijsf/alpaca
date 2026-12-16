@@ -58,9 +58,12 @@ pub mod paint;
 pub mod panel;
 mod parts;
 mod pen;
+pub mod settings;
 pub mod text;
 pub mod tint;
 pub mod tip;
+
+include!(concat!(env!("OUT_DIR"), "/tokens.rs"));
 
 /// A box of whole pixels or units, by its left and top edge, its width and its height.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

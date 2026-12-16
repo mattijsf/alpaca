@@ -64,7 +64,7 @@ pub use library::LIBRARY_WINDOW;
 pub use menu::{menu_items, MenuItem};
 pub use now_playing::{MediaKey, NowPlaying};
 pub use options::Options;
-pub use panels::{View, EFFECTS_WINDOW, PREFERENCES_WINDOW};
+pub use panels::{View, PREFERENCES_WINDOW};
 pub use pointer::{Cursor, CursorImage, SkinCursor};
 pub use popup::{DrawnMenu, MenuPainter, MenuPick};
 pub use request::{command, Ask, Menu, Picker, Request};
@@ -154,8 +154,18 @@ pub struct App {
     effects_loaded: bool,
     /// The ids of the plug-ins the listener added, which can be removed again.
     own: BTreeSet<String>,
-    /// User collapse/expand overrides for effect UI groups, keyed by `(plugin_id, group_key)`.
-    collapsed_groups: std::collections::BTreeMap<(String, String), bool>,
+    /// Last route displayed inside the unified Settings & Effects window.
+    last_prefs_route: alpaca_prefs::Route,
+    /// Disclosure toggle for Local Music advanced settings.
+    local_advanced_expanded: bool,
+    /// Disclosure toggle for Visualizer Classic skin & performance settings.
+    vis_advanced_expanded: bool,
+    /// Listener-saved parameter snapshots per plugin id for Effects Rack Save/Restore.
+    remembered_effects: std::collections::BTreeMap<String, Vec<f32>>,
+    /// Parameter values captured immediately before the last Reset to Defaults action.
+    last_effect_reset: Option<(usize, Vec<f32>)>,
+    /// Optional ephemeral confirmation toast with Undo action and creation timestamp.
+    prefs_toast: Option<(alpaca_prefs::ToastVm, std::time::Instant)>,
     started: bool,
     /// What the system asked to open before the app was up.
     waiting: Vec<String>,
@@ -182,12 +192,12 @@ pub struct App {
     menu_shown: Rc<Cell<bool>>,
     /// A stop that fades: when it began, and the volume to put back when it is done.
     fade: Option<(std::time::Instant, i32)>,
-    /// The windows the app shows itself, bottom to top: the Preferences, the Effects.
-    panels: Vec<panels::PanelWindow>,
-    /// Set when a panel came, went or moved: the next step says so.
+    /// The unified Preferences & Effects window while open.
+    settings_window: Option<panels::SettingsWindow>,
+    /// Set when the Settings window came, went or moved: the next step says so.
     panels_moved: bool,
-    /// The panel the mouse is down on: it has the mouse until it lets go.
-    panel_pressed: Option<panels::Which>,
+    /// Whether the pointer is held down on the Settings window.
+    panel_pressed: bool,
     /// The window that asks for something, while it is open, and whether it came, went or
     /// moved since the last step.
     dialog: Option<dialogs::DialogWindow>,
@@ -309,7 +319,12 @@ impl App {
             menu_handler: None,
             effects_loaded: false,
             own: BTreeSet::new(),
-            collapsed_groups: std::collections::BTreeMap::new(),
+            last_prefs_route: alpaca_prefs::Route::LocalMusic,
+            local_advanced_expanded: false,
+            vis_advanced_expanded: false,
+            remembered_effects: std::collections::BTreeMap::new(),
+            last_effect_reset: None,
+            prefs_toast: None,
             started: false,
             waiting: Vec::new(),
             playlist_due: 0,
@@ -322,9 +337,9 @@ impl App {
             sources_found: false,
             menu_shown: Rc::default(),
             fade: None,
-            panels: Vec::new(),
+            settings_window: None,
             panels_moved: false,
-            panel_pressed: None,
+            panel_pressed: false,
             dialog: None,
             dialog_moved: false,
             info: None,

@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use alpaca_app::{command, App, LIBRARY_WINDOW};
+use alpaca_prefs::{ItemKind, PageContent, Route};
 use alpaca_ui::browser::{Narrow, Pane};
-use alpaca_ui::panel::Row;
 
 use common::shop::*;
 use common::*;
@@ -19,17 +19,21 @@ use common::*;
 #[test]
 fn what_a_music_source_has_is_in_the_library_beside_the_files() {
     let mut app = with_shop("library-sources");
-    let says = |page: &str, label: &str| {
-        let pages = app.preference_pages();
-        let page = pages.into_iter().find(|p| p.title == page).unwrap();
-        page.rows.iter().find(|r| r.label == label).map(Row::value)
-    };
-    assert_eq!(
-        says("Sources", "In the library").as_deref(),
-        Some("3 tracks")
-    );
+    assert_eq!(app.source_detail_model("shop").unwrap().tracks_count, 3);
     // the album the files have shows once among all the music, from the files
-    assert_eq!(says("Library", "Holds").as_deref(), Some("2 tracks"));
+    let PageContent::Items { sections, .. } = app.settings_model_for(&Route::LocalMusic).page
+    else {
+        panic!("expected Items page");
+    };
+    let holds = sections
+        .iter()
+        .flat_map(|s| &s.items)
+        .find(|i| i.title == "Library")
+        .and_then(|i| match &i.kind {
+            ItemKind::Stat { value } => Some(value.clone()),
+            _ => None,
+        });
+    assert_eq!(holds.as_deref(), Some("2 tracks"));
 
     app.command(command::LIBRARY);
     app.step();
@@ -440,13 +444,7 @@ fn a_source_that_says_it_is_as_it_was_is_not_listed_again() {
     app.set_preference("library.scan", "");
     scanned(&mut app);
     assert_eq!(listed.load(Ordering::Relaxed), 1);
-    let page = app
-        .preference_pages()
-        .into_iter()
-        .find(|p| p.title == "Sources");
-    let rows = page.unwrap().rows;
-    let says = |label: &str| rows.iter().find(|r| r.label == label).map(Row::value);
-    assert_eq!(says("In the library").as_deref(), Some("3 tracks"));
+    assert_eq!(app.source_detail_model("shop").unwrap().tracks_count, 3);
 }
 
 #[test]

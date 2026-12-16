@@ -679,6 +679,7 @@ impl App {
         (window == DIALOG_WINDOW && self.dialog.is_some())
             || (window == super::LIBRARY_WINDOW && self.library_shown())
             || self.info_takes_text(window)
+            || self.settings_takes_text(window)
     }
 
     /// The listener typed `text` in window `window`, or pasted it. False when the window
@@ -692,6 +693,9 @@ impl App {
         }
         if window == super::LIBRARY_WINDOW {
             return self.library_typed(text);
+        }
+        if window == super::PREFERENCES_WINDOW {
+            return self.settings_type_text(text);
         }
         let outcome = self
             .dialog
@@ -714,6 +718,7 @@ impl App {
         dialogs
             .or_else(|| self.info_selected_text())
             .or_else(|| self.library_selected())
+            .or_else(|| self.settings_selected_text())
             .unwrap_or_default()
     }
 

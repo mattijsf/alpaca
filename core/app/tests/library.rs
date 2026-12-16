@@ -8,10 +8,28 @@ mod common;
 
 use alpaca_app::{command, App, Area, Ask, Menu, Options, Request, LIBRARY_WINDOW};
 use alpaca_player::Player;
+use alpaca_prefs::{ItemKind, PageContent, Route};
 use alpaca_ui::browser::{Narrow, Pane};
-use alpaca_ui::panel::Row;
 
 use common::*;
+
+fn local_item_stat(app: &App, id_or_title: &str) -> Option<String> {
+    let PageContent::Items { sections, .. } = app.settings_model_for(&Route::LocalMusic).page
+    else {
+        return None;
+    };
+    sections
+        .iter()
+        .flat_map(|s| &s.items)
+        .find(|i| i.id == id_or_title || i.title == id_or_title)
+        .and_then(|i| match &i.kind {
+            ItemKind::Stat { value }
+            | ItemKind::FolderRow {
+                path_hint: value, ..
+            } => Some(value.clone()),
+            _ => None,
+        })
+}
 
 #[test]
 fn the_library_scans_its_folders_and_plays_what_is_picked_in_its_window() {
@@ -47,14 +65,13 @@ fn the_library_scans_its_folders_and_plays_what_is_picked_in_its_window() {
     app.picked(Ask::LibraryFolders, &[music.to_string_lossy().into_owned()]);
     assert_eq!(app.library_folders(), std::slice::from_ref(&music));
     scanned(&mut app);
-    let page = app
-        .preference_pages()
-        .into_iter()
-        .find(|p| p.title == "Library")
-        .unwrap();
-    let says = |label: &str| page.rows.iter().find(|r| r.label == label).map(Row::value);
-    assert_eq!(says("Holds").as_deref(), Some("3 tracks"));
-    assert_eq!(says("Folder"), Some(music.to_string_lossy().into_owned()));
+    assert!(local_item_stat(&app, "library.folder.0")
+        .as_deref()
+        .is_some_and(|h| !h.is_empty()));
+    assert_eq!(
+        local_item_stat(&app, "Library").as_deref(),
+        Some("3 tracks")
+    );
 
     // the window: Alt+L as in Winamp, and it takes what is typed
     app.command(command::LIBRARY);
@@ -140,17 +157,10 @@ fn the_library_scans_its_folders_and_plays_what_is_picked_in_its_window() {
     app.set_preference("library.remove.0", "");
     scanned(&mut app);
     assert!(app.library_folders().is_empty());
-    let page = app
-        .preference_pages()
-        .into_iter()
-        .find(|p| p.title == "Library")
-        .unwrap();
-    let holds = page
-        .rows
-        .iter()
-        .find(|r| r.label == "Holds")
-        .map(Row::value);
-    assert_eq!(holds.as_deref(), Some("0 tracks"));
+    assert_eq!(
+        local_item_stat(&app, "Library").as_deref(),
+        Some("0 tracks")
+    );
 }
 
 #[test]

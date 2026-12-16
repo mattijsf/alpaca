@@ -11,7 +11,6 @@ use alpaca_skin as skin;
 use alpaca_ui::paint::draw;
 use alpaca_ui::Canvas;
 
-use super::panels::Which;
 use super::{App, Area};
 
 /// The id of the tooltip among the windows a shell shows.
@@ -27,10 +26,10 @@ const REST: Duration = Duration::from_millis(500);
 /// How long that shows.
 const SHOWS: Duration = Duration::from_secs(10);
 
-/// A row of a panel the mouse rests on, with what it says of itself.
+/// A row or control on an overlay window the mouse rests on, with its help text.
 pub(super) struct Rest {
-    /// The panel, its page and the row.
-    on: (Which, usize, usize),
+    /// The window id and a stable identity for the hovered control.
+    on: (u32, String),
     text: String,
     since: Instant,
     /// Set by a press: it is not said again until the mouse comes to another row.
@@ -47,14 +46,14 @@ pub(super) struct Tip {
 }
 
 impl App {
-    /// The mouse is on the row `on` of a panel, which says `text` of itself, or on none.
-    /// The row it was on already keeps the moment the mouse came to it.
-    pub(super) fn rest_on(&mut self, on: Option<((Which, usize, usize), &str)>) {
+    /// The mouse is on control `on` of a window, which says `text` of itself, or on none.
+    /// The control it was on already keeps the moment the mouse came to it.
+    pub(super) fn rest_on(&mut self, on: Option<((u32, &str), &str)>) {
         match (on, &self.rest) {
-            (Some((on, _)), Some(rest)) if rest.on == on => {}
-            (Some((on, text)), _) => {
+            (Some(((win, id), _)), Some(rest)) if rest.on.0 == win && rest.on.1 == id => {}
+            (Some(((win, id), text)), _) => {
                 self.rest = Some(Rest {
-                    on,
+                    on: (win, id.to_string()),
                     text: text.to_string(),
                     since: Instant::now(),
                     done: false,

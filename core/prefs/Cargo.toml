@@ -1,0 +1,18 @@
+[package]
+name = "alpaca-prefs"
+description = "Canonical cross-platform Settings, Effects Rack, and Music Sources schema and view models"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+alpaca-i18n = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

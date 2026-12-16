@@ -333,6 +333,20 @@ impl App {
         });
     }
 
+    /// Built-in sources available in this build that have not yet been added.
+    pub(super) fn addable_source_descriptors(&self) -> Vec<alpaca_prefs::SourceDescriptor> {
+        let active = self.player.borrow().sources().to_vec();
+        available_builtins()
+            .into_iter()
+            .filter(|b| !active.iter().any(|s| s.id() == b.id()))
+            .map(|b| alpaca_prefs::SourceDescriptor {
+                id: b.id().to_string(),
+                name: b.name().to_string(),
+                description: builtin_description(b.id()).to_string(),
+            })
+            .collect()
+    }
+
     /// The choices listed by "Add Source…": available built-in sources and installed plugins.
     pub(super) fn source_choices(&self) -> Vec<SourceChoice> {
         let active = self.player.borrow().sources().to_vec();
@@ -423,5 +437,15 @@ impl App {
                 (address.to_string(), entry)
             })
             .collect()
+    }
+}
+
+fn builtin_description(id: &str) -> &'static str {
+    match id {
+        "subsonic" | "navidrome" => "Stream from a Subsonic, Navidrome, or Airsonic server",
+        "jellyfin" => "Connect to your Jellyfin media server",
+        "plex" => "Stream music from your Plex Media Server",
+        "dev-synth" => "Built-in test synthesizer and tone generator",
+        _ => "Built-in music source",
     }
 }
