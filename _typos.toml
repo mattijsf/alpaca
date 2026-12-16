@@ -31,3 +31,5 @@ udid = "udid"
 lod = "lod"
 # AVS built-in id 2 literal display name ("Oscilliscope Star")
 oscilliscope = "oscilliscope"
+# the PNG filter named after Alan Paeth
+paeth = "paeth"
