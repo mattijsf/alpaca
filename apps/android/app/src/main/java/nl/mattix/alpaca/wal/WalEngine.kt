@@ -102,6 +102,8 @@ internal class WalEngine(
     private val classic: Boolean = false,
     /** How the listener asked a classic playlist to look; see [WalFitting]. */
     listStyle: () -> WalListStyle = { WalListStyle() },
+    /** Current `(playlistVersion, trackIndex)` to follow in the playlist, or null when empty. */
+    private val currentSong: () -> Pair<Long, Int>? = { null },
     private val onFrame: () -> Unit,
 ) {
     private val thread = HandlerThread("wal-$name").apply { start() }
@@ -480,6 +482,22 @@ internal class WalEngine(
         }
     }
 
+    /** Last `(playlistVersion, trackIndex)` scrolled into view by [followSong]. */
+    private var followedSong: Pair<Long, Int>? = null
+
+    /**
+     * Brings the current song into view when the playlist or active track changed, matching
+     * Desktop's `follow_the_song`: listener scrolling in between stays untouched.
+     */
+    private fun followSong(runtime: SkinRuntime): Boolean {
+        val current = currentSong()
+        if (current == followedSong) return false
+        followedSong = current
+        val row = current?.second ?: return false
+        runtime.followPlaylistSong(row)
+        return true
+    }
+
     /**
      * Ticks the skin, and publishes a frame when what it shows changed, when an animation started or
      * ended, when a frame waits for this tick, when whether the skin wants frames from the screen
@@ -497,16 +515,17 @@ internal class WalEngine(
                 ?: 0
         val t0 = host.menus.workClock
         val changed = runtime.tick(slideLead)
+        val followed = followSong(runtime)
         val tickNanos = host.menus.workClock - t0
         val steps = runtime.stats.scriptSteps
-        if (changed) rest.changedAt = now
+        if (changed || followed) rest.changedAt = now
         val idle = idle(runtime).also { lastIdle = it }
         val shown = published.get()
         // an animation that ends on a step that moves nothing still changes what the screen paces by,
         // and so does a skin that starts or stops wanting frames, or goes static, and a switch
         // between apart and filling the screen
         val due =
-            changed || pendingCause != null || runtime.animating != shown?.animating ||
+            changed || followed || pendingCause != null || runtime.animating != shown?.animating ||
                 rest.wantsFrames(idle, now) != shown?.wantsFrames ||
                 shown?.layout?.let { it.skinOptions.version != runtime.configVersion } == true ||
                 appliedFit?.let(fitting::switched) == true

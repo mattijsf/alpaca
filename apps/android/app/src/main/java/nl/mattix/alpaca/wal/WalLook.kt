@@ -488,7 +488,17 @@ internal class WalLook(
                     menus.unattended = awaited
                     if (classic) crispText = WalCrispText(::crispFontBytes)
                 }
-            val engine = WalEngine(id, host, classic = classic, listStyle = listStyle, onFrame = ::frameChanged)
+            val engine =
+                WalEngine(
+                    id,
+                    host,
+                    classic = classic,
+                    listStyle = listStyle,
+                    currentSong = {
+                        if (player.tracks.isEmpty()) null else (player.playlistVersion ?: 0L) to player.trackIndex
+                    },
+                    onFrame = ::frameChanged,
+                )
             engine.onBroken = { toMain(Runnable { failed(stoppedWorking = true) }) }
             engine.onTask = ::keepLater
             engine.placer = ::placeWindows
