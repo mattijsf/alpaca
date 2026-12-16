@@ -301,6 +301,25 @@ class PackClientTest {
             assertEquals(2, pack.greetings)
         }
 
+    @Test
+    fun `rest drops the binding while keeping reach and rebinds on next call`() =
+        runTest {
+            val pack = FakePack()
+            app.install(pack)
+            val client = clientFor()
+            advanceUntilIdle()
+
+            client.rest()
+            advanceUntilIdle()
+
+            assertTrue("reach stays ready while resting", client.reach.value is PackReach.Ready)
+
+            client.account()
+
+            assertTrue(client.reach.value is PackReach.Ready)
+            assertEquals("rebound cleanly after rest", 2, pack.greetings)
+        }
+
     /** The pack is found by its action, so a client asking for another action finds nothing. */
     @Test
     fun `a pack answering some other action is not this client's pack`() =

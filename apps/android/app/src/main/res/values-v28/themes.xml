@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Translucent so the launcher (or whatever the app was opened over) shows
-         through the gutters around the skin windows: Winamp floating on a
-         desktop. The skin canvases themselves are fully opaque sprites.
-         API 28+ only; on O a translucent activity cannot ask to turn with the phone. -->
+    <!-- API 28/29: translucent so the launcher (or whatever app was open behind)
+         shows through the gutters around the skin windows. On API 31+ (values-v31),
+         the static theme stays opaque for an instant starting window and MainActivity
+         calls setTranslucent(true) at runtime. -->
     <style name="Theme.Alpaca" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

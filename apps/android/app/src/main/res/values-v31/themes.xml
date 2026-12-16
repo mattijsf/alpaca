@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- API 31+: keep the static theme opaque so Android shows the instant dark
+         splash screen on icon tap; MainActivity calls setTranslucent(true) at
+         runtime so the underlying app / home screen shows through the gutters. -->
+    <style name="Theme.Alpaca" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#121212</item>
+        <item name="android:windowSplashScreenBackground">#121212</item>
+    </style>
+</resources>
