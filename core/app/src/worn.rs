@@ -633,6 +633,7 @@ impl App {
         [
             self.release_due_ms(),
             self.rest_due_ms(),
+            self.settings_due_ms(),
             self.library_due_ms(),
             self.scan_due_ms(),
             self.accounts_due_ms(),

@@ -28,17 +28,17 @@ const SCALE_SIZE: f32 = 9.0;
 
 /// Computed geometry for a [`super::Kind::FaderBank`] row at a given width.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct BankLayout {
-    pub(super) strip_x: i32,
-    pub(super) strip_w: i32,
-    pub(super) col_w: i32,
-    pub(super) total_w: i32,
-    pub(super) max_scroll: i32,
-    pub(super) height: i32,
+pub(crate) struct BankLayout {
+    pub(crate) strip_x: i32,
+    pub(crate) strip_w: i32,
+    pub(crate) col_w: i32,
+    pub(crate) total_w: i32,
+    pub(crate) max_scroll: i32,
+    pub(crate) height: i32,
 }
 
 impl BankLayout {
-    pub(super) fn compute(row_w: i32, count: usize, has_scale: bool) -> BankLayout {
+    pub(crate) fn compute(row_w: i32, count: usize, has_scale: bool) -> BankLayout {
         let count_i = count.max(1) as i32;
         let gutter_w = if has_scale { SCALE_W + SCALE_GAP } else { 0 };
         let strip_x = BANK_PAD_X + gutter_w;
@@ -65,14 +65,14 @@ impl BankLayout {
 
     /// The vertical `(top, bottom)` endpoints of a fader's active track travel, relative to the
     /// bank's top.
-    pub(super) fn track_y(bank_top: i32) -> (i32, i32) {
+    pub(crate) fn track_y(bank_top: i32) -> (i32, i32) {
         let top = bank_top + BANK_PAD_Y + TOP_H + TRACK_INSET;
         let bottom = bank_top + BANK_PAD_Y + TOP_H + TRACK_H - TRACK_INSET;
         (top, bottom)
     }
 
     /// Bounding rectangle of the horizontal scrollbar track, when `max_scroll > 0`.
-    pub(super) fn scroll_track(&self, bank: Rect) -> Option<Rect> {
+    pub(crate) fn scroll_track(&self, bank: Rect) -> Option<Rect> {
         if self.max_scroll <= 0 {
             return None;
         }
@@ -86,7 +86,7 @@ impl BankLayout {
     }
 
     /// Bounding rectangle of fader `index` in panel coordinates (before clipping).
-    pub(super) fn fader_rect(&self, bank: Rect, scroll_x: i32, index: usize) -> Rect {
+    pub(crate) fn fader_rect(&self, bank: Rect, scroll_x: i32, index: usize) -> Rect {
         let x = bank.left + self.strip_x + index as i32 * (self.col_w + COL_GAP) - scroll_x;
         Rect::new(
             x,
@@ -97,7 +97,7 @@ impl BankLayout {
     }
 
     /// Clipped visible strip rectangle in panel coordinates.
-    pub(super) fn clip_rect(&self, bank: Rect) -> Rect {
+    pub(crate) fn clip_rect(&self, bank: Rect) -> Rect {
         Rect::new(
             bank.left + self.strip_x,
             bank.top + BANK_PAD_Y,
@@ -108,7 +108,7 @@ impl BankLayout {
 }
 
 /// Desired row height for a fader bank of `count` faders at `row_w`.
-pub(super) fn bank_height(row_w: i32, count: usize, has_scale: bool) -> i32 {
+pub(crate) fn bank_height(row_w: i32, count: usize, has_scale: bool) -> i32 {
     BankLayout::compute(row_w, count, has_scale).height
 }
 
@@ -122,20 +122,19 @@ pub(super) fn desired_content_width(count: usize, has_scale: bool, pad: i32) -> 
     (2 * pad + 2 * BANK_PAD_X + gutter + cols).clamp(480, 810)
 }
 
-/// Hit-test inside a fader bank row.
-pub(super) fn hit_test(
+/// Hit-test inside a fader bank row: returns `Some(Ok(fader_idx))` or `Some(Err(()))` for scrollbar.
+pub(crate) fn hit_test_local(
     bank: Rect,
-    faders: &[Fader],
+    count: usize,
     has_scale: bool,
     scroll_x: i32,
-    row_index: usize,
     x: i32,
     y: i32,
-) -> Option<Spot> {
-    let layout = BankLayout::compute(bank.width, faders.len(), has_scale);
+) -> Option<Result<usize, ()>> {
+    let layout = BankLayout::compute(bank.width, count, has_scale);
     if let Some(sb) = layout.scroll_track(bank) {
         if x >= sb.left && x < sb.right() && y >= sb.top && y < sb.bottom() {
-            return Some(Spot::FaderScroll(row_index));
+            return Some(Err(()));
         }
     }
     let clip = layout.clip_rect(bank);
@@ -149,15 +148,31 @@ pub(super) fn hit_test(
     let pitch = layout.col_w + COL_GAP;
     let idx = (rel_x / pitch) as usize;
     let within = rel_x % pitch;
-    if idx < faders.len() && within < layout.col_w {
-        return Some(Spot::Fader(row_index, idx));
+    if idx < count && within < layout.col_w {
+        return Some(Ok(idx));
     }
     None
 }
 
+/// Hit-test inside a fader bank row.
+pub(super) fn hit_test(
+    bank: Rect,
+    faders: &[Fader],
+    has_scale: bool,
+    scroll_x: i32,
+    row_index: usize,
+    x: i32,
+    y: i32,
+) -> Option<Spot> {
+    match hit_test_local(bank, faders.len(), has_scale, scroll_x, x, y)? {
+        Ok(idx) => Some(Spot::Fader(row_index, idx)),
+        Err(()) => Some(Spot::FaderScroll(row_index)),
+    }
+}
+
 /// Maps a vertical pointer position `y` to a fader integer value, with center-zero detent when
 /// `snap_zero` is true.
-pub(super) fn value_at_y(fader: &Fader, bank_top: i32, y: i32, snap_zero: bool) -> i32 {
+pub(crate) fn value_at_y(fader: &Fader, bank_top: i32, y: i32, snap_zero: bool) -> i32 {
     let (track_top, track_bottom) = BankLayout::track_y(bank_top);
     let span_px = (track_bottom - track_top).max(1) as f32;
     let norm = ((track_bottom - y) as f32 / span_px).clamp(0.0, 1.0);
@@ -175,7 +190,7 @@ pub(super) fn value_at_y(fader: &Fader, bank_top: i32, y: i32, snap_zero: bool) 
 }
 
 /// Maps a relative vertical pixel delta `dy` (downward positive) to a fine-adjusted fader value.
-pub(super) fn value_by_fine_delta(fader: &Fader, current: i32, dy: i32) -> i32 {
+pub(crate) fn value_by_fine_delta(fader: &Fader, current: i32, dy: i32) -> i32 {
     let span_px = (TRACK_H - 2 * TRACK_INSET).max(1) as f32;
     let span = (fader.max - fader.min).max(1) as f32;
     let delta_val = (-dy as f32 / span_px) * 0.2 * span;
@@ -188,7 +203,7 @@ pub(super) fn value_by_fine_delta(fader: &Fader, current: i32, dy: i32) -> i32 {
 }
 
 /// Computes a new horizontal scroll offset from a pointer x position on the bank scrollbar.
-pub(super) fn scroll_from_bar(bank: Rect, count: usize, has_scale: bool, x: i32) -> i32 {
+pub(crate) fn scroll_from_bar(bank: Rect, count: usize, has_scale: bool, x: i32) -> i32 {
     let layout = BankLayout::compute(bank.width, count, has_scale);
     let Some(sb) = layout.scroll_track(bank) else {
         return 0;
@@ -212,7 +227,39 @@ pub(super) fn draw_bank(
     scroll_x: i32,
     off: bool,
 ) {
-    let p = panel.palette;
+    draw_bank_with(
+        panel.palette,
+        out,
+        faders,
+        scale,
+        bank,
+        scroll_x,
+        off,
+        panel.over(Spot::FaderScroll(row_index)),
+        &|idx, fallback| panel.fader_value(row_index, idx, fallback),
+        &|idx| {
+            let spot = Spot::Fader(row_index, idx);
+            panel.over(spot)
+                || panel.is_fader_dragged(row_index, idx)
+                || panel.focus() == Some(spot)
+        },
+    );
+}
+
+/// Draws a complete studio console fader bank into `out` using caller-supplied value/active lookups.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_bank_with(
+    p: Palette,
+    out: &mut Pen<'_>,
+    faders: &[Fader],
+    scale: &[(i32, String)],
+    bank: Rect,
+    scroll_x: i32,
+    off: bool,
+    sb_active: bool,
+    fader_value: &dyn Fn(usize, i32) -> i32,
+    fader_active: &dyn Fn(usize) -> bool,
+) {
     let light = (p.window.0 & 0xff) > 0x80;
     let layout = BankLayout::compute(bank.width, faders.len(), !scale.is_empty());
     let (track_top, track_bottom) = BankLayout::track_y(bank.top);
@@ -285,12 +332,8 @@ pub(super) fn draw_bank(
 
     for (idx, fader) in faders.iter().enumerate() {
         let col = layout.fader_rect(bank, scroll_x, idx);
-        let value = panel.fader_value(row_index, idx, fader.value);
-        let spot = Spot::Fader(row_index, idx);
-        let active = !off
-            && (panel.over(spot)
-                || panel.is_fader_dragged(row_index, idx)
-                || panel.focus() == Some(spot));
+        let value = fader_value(idx, fader.value);
+        let active = !off && fader_active(idx);
         draw_fader_column(
             out,
             &p,
@@ -322,7 +365,6 @@ pub(super) fn draw_bank(
             0.0
         };
         let thumb_x = sb.left as f32 + (sb.width as f32 - thumb_w) * frac.clamp(0.0, 1.0);
-        let sb_active = panel.over(Spot::FaderScroll(row_index));
         let thumb_color = if sb_active {
             p.accent
         } else {

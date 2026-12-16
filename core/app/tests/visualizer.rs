@@ -181,9 +181,11 @@ fn a_classic_skin_shows_the_visualizer_in_its_own_window() {
         "C\t{}\t1\t0\tStart/Stop plug-in\tctrl+shift+k",
         command::VISUALIZER
     )));
-    assert!(preferences(&app).contains(
-        "\"id\":\"milk.open\",\"kind\":\"toggle\",\"label\":\"Show the Visualizer window\",\"value\":\"1\""
-    ));
+    let vis_json = preferences(&app);
+    assert!(
+        vis_json.contains("\"id\":\"milk.open\"") && vis_json.contains("\"on\":true"),
+        "{vis_json}"
+    );
 
     // the Milkdrop window, as a shell opens it, takes it while it is open, and gives it back
     app.vis_shown(true);

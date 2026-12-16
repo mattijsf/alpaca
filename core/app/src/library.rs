@@ -25,7 +25,6 @@ use alpaca_library::scan::{listed, scan, Artists, Done, Job, Page};
 use alpaca_library::{Catalog, Index, Read, Track};
 use alpaca_player::{Entry, AUDIO_TYPES};
 use alpaca_sources::{Account, MusicSource, Question};
-use alpaca_ui::panel::{Kind, Row};
 
 use super::accounts::News;
 use super::{App, Ask, Request};
@@ -575,7 +574,7 @@ impl App {
         if self.library_asking() {
             return Some(50);
         }
-        let shown = self.library.window.is_some() || !self.panels.is_empty();
+        let shown = self.library.window.is_some() || self.preferences_shown();
         if self.library.scan.is_some() && shown {
             return Some(250);
         }
@@ -585,49 +584,35 @@ impl App {
         again.then_some(1000)
     }
 
-    /// The Preferences' page for the library: its folders, each with a way to take it off
-    /// the list, a way to add one, how much the index holds and a scan on request.
-    pub(super) fn library_rows(&self) -> Vec<Row> {
-        let row = |id: &str, label: &str, kind: Kind| Row {
-            id: id.to_string(),
-            label: label.to_string(),
-            kind,
-            off: false,
-            help: String::new(),
-        };
-        let mut rows = vec![row("", "Folders", Kind::Heading)];
-        let folders = self.library_folders();
-        if folders.is_empty() {
-            rows.push(row("", "None yet", Kind::Text(String::new())));
-        }
-        for (place, folder) in folders.iter().enumerate() {
-            let said = folder.to_string_lossy();
-            rows.push(row("", "Folder", Kind::Text(said.into_owned())));
-            let id = format!("library.remove.{place}");
-            rows.push(row(&id, "Take This Folder Off the List", Kind::Action));
-        }
-        rows.push(row("library.add", "Add Folder…", Kind::Action));
-        rows.push(row("", "Index", Kind::Heading));
-        // the index is opened by the first scan, or by the window
+    /// Count of local and source tracks currently in the library index.
+    pub(super) fn local_tracks_count(&self) -> usize {
         let all = alpaca_library::View::of(alpaca_library::Scope::All);
-        let tracks = self
-            .library
+        self.library
             .index
             .as_ref()
-            .and_then(|index| index.count(&all).ok());
-        let holds = tracks.map_or("Nothing yet".to_string(), |tracks| {
-            format!("{tracks} tracks")
-        });
-        rows.push(row("", "Holds", Kind::Text(holds)));
-        rows.push(row("", "Scan", Kind::Text(self.scan_says())));
-        rows.push(row("library.scan", "Scan Now", Kind::Action));
-        rows.push(row("library.show", "Show the Library", Kind::Action));
-        rows.push(row(
-            "library.write_ratings",
-            "Write Ratings to Audio Files",
-            Kind::Toggle(self.write_ratings_to_files()),
-        ));
-        rows
+            .and_then(|index| index.count(&all).ok())
+            .unwrap_or(0)
+    }
+
+    /// Human-readable status summary of the local music library scan.
+    pub(super) fn local_scan_status(&self) -> String {
+        self.scan_says()
+    }
+
+    /// Configured local music folders formatted for the Settings UI.
+    pub(super) fn local_folders_snapshot(&self) -> Vec<alpaca_prefs::LocalFolderSnapshot> {
+        self.library_folders()
+            .into_iter()
+            .map(|folder| {
+                let name = folder
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| folder.to_string_lossy().into_owned());
+                let path_hint = shorten_home_path(&folder);
+                alpaca_prefs::LocalFolderSnapshot { name, path_hint }
+            })
+            .collect()
     }
 
     /// Whether rating a local track also writes the rating tag (`POPM` / `RATING` / `rate`)
@@ -700,4 +685,19 @@ impl App {
         }
         true
     }
+}
+
+fn shorten_home_path(path: &Path) -> String {
+    if let Some(home) = std::env::var_os("HOME") {
+        let home_path = Path::new(&home);
+        if let Ok(rel) = path.strip_prefix(home_path) {
+            let rel_str = rel.to_string_lossy();
+            return if rel_str.is_empty() {
+                "~".to_string()
+            } else {
+                format!("~/{rel_str}")
+            };
+        }
+    }
+    path.to_string_lossy().into_owned()
 }

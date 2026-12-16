@@ -19,7 +19,7 @@
 //! the usual sharpness, and [`Panel::draw`] takes how many pixels one is.
 
 mod draw;
-mod fader;
+pub(crate) mod fader;
 mod palette;
 mod rows;
 

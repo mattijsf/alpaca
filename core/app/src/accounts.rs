@@ -19,7 +19,6 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use alpaca_sources::{is_web, Account, MusicSource, Setting, Step, Value};
-use alpaca_ui::panel::{Kind, Row};
 
 use super::{App, Request};
 
@@ -192,6 +191,11 @@ impl Accounts {
         self.install_note = note;
     }
 
+    /// Current status or error text from installing a source plugin.
+    pub(super) fn install_note(&self) -> Option<&str> {
+        self.install_note.as_deref()
+    }
+
     /// Records a status line under source `id` in Preferences.
     pub(super) fn set_said(&mut self, id: &str, text: String) {
         self.said.insert(id.to_string(), text);
@@ -231,33 +235,6 @@ impl Accounts {
 /// What the id of a row that sets a source's setting starts with: the source's id, a
 /// stroke and the setting's id follow.
 const SETS: &str = "source.set.";
-
-/// The row for the setting `setting` of the source `id`.
-fn setting_row(id: &str, setting: &Setting) -> Row {
-    let sets = format!("{SETS}{id}/{}", setting.id);
-    match &setting.value {
-        Value::Toggle(on) => row(&sets, &setting.label, Kind::Toggle(*on)),
-        Value::Choice { value, options } => {
-            // a row has an option's name before its value
-            let options = options
-                .iter()
-                .map(|(value, name)| (name.clone(), value.clone()));
-            let (value, options) = (value.clone(), options.collect());
-            row(&sets, &setting.label, Kind::Choice { value, options })
-        }
-        Value::Text(text) => row("", &setting.label, Kind::Text(text.clone())),
-    }
-}
-
-fn row(id: &str, label: &str, kind: Kind) -> Row {
-    Row {
-        id: id.to_string(),
-        label: label.to_string(),
-        kind,
-        off: false,
-        help: String::new(),
-    }
-}
 
 impl App {
     fn source(&self, id: &str) -> Option<Arc<dyn MusicSource>> {
@@ -451,7 +428,7 @@ impl App {
     /// Takes what the sources said of their accounts since the last look: opens the page
     /// a sign-in names, and scans the library after a sign-in or a sign-out.
     pub(super) fn follow_accounts(&mut self) {
-        let shown = !self.panels.is_empty() || self.library_shown();
+        let shown = self.preferences_shown() || self.library_shown();
         if shown && !self.accounts.shown {
             self.ask_accounts();
         }
@@ -611,90 +588,131 @@ impl App {
         out.map(|source| source.name().to_string()).collect()
     }
 
-    /// The Preferences' page for the music sources: under each one's name how much the
-    /// library holds of it, who is signed in, a way to sign in or out, what it said
-    /// last of a sign-in or of a setting, and what it has to set. Then where the sources
-    /// are kept.
-    pub(super) fn sources_rows(&self) -> Vec<Row> {
-        let text = |label: &str, value: &str| row("", label, Kind::Text(value.to_string()));
+    /// Triggers an initial account/settings query for all active sources if none ran since opening.
+    pub(super) fn ensure_accounts_asked(&mut self) {
+        if !self.accounts.shown {
+            self.ask_accounts();
+            self.accounts.shown = true;
+        }
+    }
+
+    /// Summaries of all active music sources, optionally expanding `detail_for` into a full model.
+    pub(super) fn added_source_summaries(
+        &self,
+        detail_for: Option<&str>,
+    ) -> Vec<alpaca_prefs::AddedSourceSummary> {
         let holds = self.library_holds();
         let sources = self.player.borrow().sources().to_vec();
-        let mut rows = Vec::new();
-        for source in &sources {
-            let id = source.id();
-            rows.push(row("", source.name(), Kind::Heading));
-            let tracks = holds.get(id).copied().unwrap_or(0);
-            rows.push(text("In the library", &format!("{tracks} tracks")));
-            let signing = self.signing_in() == Some(id);
-            let account = self.accounts.known.get(id);
-            let stands = match account {
-                Some(Account::Out) => Some("Not signed in".to_string()),
-                Some(Account::In(who)) if who.is_empty() => Some("Signed in".to_string()),
-                Some(Account::In(who)) => Some(format!("Signed in as {who}")),
-                Some(Account::None) | None => None,
-            };
-            rows.extend(stands.map(|stands| text("Account", &stands)));
-            // a sentence has the row to itself
-            if let Some(said) = self.accounts.said.get(id) {
-                rows.push(text(said, ""));
+        sources
+            .into_iter()
+            .map(|source| {
+                let id = source.id().to_string();
+                let tracks_count = holds
+                    .get(&id)
+                    .copied()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .unwrap_or(0);
+                let account = self.account_state_for(&id);
+                let detail = (detail_for == Some(id.as_str()))
+                    .then(|| self.source_detail_from(&source, tracks_count));
+                alpaca_prefs::AddedSourceSummary {
+                    id,
+                    name: source.name().to_string(),
+                    tracks_count,
+                    account,
+                    detail,
+                }
+            })
+            .collect()
+    }
+
+    /// Full detail view model for one music source, or `None` if no such source is loaded.
+    pub fn source_detail_model(&self, id: &str) -> Option<alpaca_prefs::SourceDetailModel> {
+        let source = self.source(id)?;
+        let tracks_count = self
+            .library_holds()
+            .get(id)
+            .copied()
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(0);
+        Some(self.source_detail_from(&source, tracks_count))
+    }
+
+    fn account_state_for(&self, id: &str) -> alpaca_prefs::SourceAccountState {
+        match self.accounts.known.get(id) {
+            Some(Account::Out) => alpaca_prefs::SourceAccountState::SignedOut,
+            Some(Account::In(name)) => {
+                alpaca_prefs::SourceAccountState::SignedIn { name: name.clone() }
             }
-            if signing {
-                let id = format!("source.cancel.{id}");
-                rows.push(row(&id, "Cancel Sign-In", Kind::Action));
-            } else if account == Some(&Account::Out) {
-                let mut sign_in = row(&format!("source.in.{id}"), "Sign In…", Kind::Action);
-                // one sign-in at a time
-                sign_in.off = self.accounts.signing.is_some();
-                rows.push(sign_in);
-            } else if matches!(account, Some(Account::In(_))) {
-                let id = format!("source.out.{id}");
-                rows.push(row(&id, "Sign Out", Kind::Action));
-            }
-            let settings = self.accounts.settings.get(id).into_iter().flatten();
-            rows.extend(settings.map(|setting| setting_row(id, setting)));
-            // why the last thing set did not stay
-            if let Some(why) = self.accounts.refused.get(id) {
-                rows.push(text(why, ""));
-            }
-            let installed_plugin = !App::is_builtin_source(id)
-                && self
-                    .sources_folder()
-                    .is_some_and(|dir| dir.join(id).exists());
-            if installed_plugin && self.plugin_origin(id).is_some() {
-                rows.push(row(
-                    &format!("source.update.{id}"),
-                    "Check for Update",
-                    Kind::Action,
-                ));
-            }
-            if App::is_builtin_source(id) || installed_plugin {
-                rows.push(row(&format!("source.remove.{id}"), "Remove", Kind::Action));
-            }
+            Some(Account::None) | None => alpaca_prefs::SourceAccountState::NoAccount,
         }
-        if sources.is_empty() {
-            rows.push(text("None yet", ""));
+    }
+
+    fn source_detail_from(
+        &self,
+        source: &Arc<dyn MusicSource>,
+        tracks_count: usize,
+    ) -> alpaca_prefs::SourceDetailModel {
+        let id = source.id();
+        let account = self.account_state_for(id);
+        let signing_in = self.signing_in() == Some(id);
+        let sign_in_fields = if matches!(account, alpaca_prefs::SourceAccountState::SignedOut) {
+            source
+                .sign_in_fields()
+                .into_iter()
+                .map(|f| alpaca_prefs::SignInFieldVm {
+                    id: f.id,
+                    label: f.label,
+                    placeholder: f.placeholder,
+                    secret: f.secret,
+                    value: f.value,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let (status_note, error) = match self.accounts.said.get(id) {
+            Some(said)
+                if signing_in
+                    || said.starts_with("Up to date")
+                    || said.starts_with("Update available:")
+                    || matches!(account, alpaca_prefs::SourceAccountState::SignedIn { .. }) =>
+            {
+                (Some(said.clone()), None)
+            }
+            Some(said) => (None, Some(said.clone())),
+            None => (None, None),
+        };
+        let settings = self
+            .accounts
+            .settings
+            .get(id)
+            .into_iter()
+            .flatten()
+            .map(source_setting_vm)
+            .collect();
+        let refused_note = self.accounts.refused.get(id).cloned();
+        let installed_plugin = !App::is_builtin_source(id)
+            && self
+                .sources_folder()
+                .is_some_and(|dir| dir.join(id).exists());
+        let can_check_update = installed_plugin && self.plugin_origin(id).is_some();
+        let can_remove = App::is_builtin_source(id) || installed_plugin;
+        alpaca_prefs::SourceDetailModel {
+            id: id.to_string(),
+            name: source.name().to_string(),
+            tracks_count,
+            account,
+            sign_in_fields,
+            signing_in,
+            status_note,
+            error,
+            settings,
+            refused_note,
+            can_check_update,
+            can_remove,
+            labels: alpaca_prefs::localized_source_labels(self.locale()),
         }
-        rows.push(row("", "Folder", Kind::Heading));
-        rows.push(row("sources.add", "Add Source…", Kind::Action));
-        rows.push(row(
-            "sources.install.url",
-            "Install from GitHub…",
-            Kind::Action,
-        ));
-        rows.push(row(
-            "sources.install.file",
-            "Install from File…",
-            Kind::Action,
-        ));
-        if let Some(note) = &self.accounts.install_note {
-            rows.push(text(note, ""));
-        }
-        let folder = self.sources_folder();
-        let folder = folder.map(|folder| folder.to_string_lossy().into_owned());
-        let none = || "No folder on this system".to_string();
-        rows.push(text("Sources are kept in", &folder.unwrap_or_else(none)));
-        rows.push(row("sources.reveal", "Show Sources Folder", Kind::Action));
-        rows
     }
 
     /// Does what a row of the Preferences' page for the sources asks, a source's setting
@@ -731,5 +749,21 @@ impl App {
             return false;
         }
         true
+    }
+}
+
+fn source_setting_vm(setting: &Setting) -> alpaca_prefs::SourceSettingVm {
+    let value = match &setting.value {
+        Value::Toggle(on) => alpaca_prefs::SourceSettingValue::Toggle { on: *on },
+        Value::Choice { value, options } => alpaca_prefs::SourceSettingValue::Choice {
+            picked: value.clone(),
+            options: options.clone(),
+        },
+        Value::Text(text) => alpaca_prefs::SourceSettingValue::Text { text: text.clone() },
+    };
+    alpaca_prefs::SourceSettingVm {
+        id: setting.id.clone(),
+        label: setting.label.clone(),
+        value,
     }
 }

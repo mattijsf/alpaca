@@ -49,6 +49,7 @@ dependencies = [
  "alpaca-i18n",
  "alpaca-library",
  "alpaca-player",
+ "alpaca-prefs",
  "alpaca-scratch",
  "alpaca-shelves",
  "alpaca-skin",
@@ -214,6 +215,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "alpaca-prefs"
+version = "0.1.0"
+dependencies = [
+ "alpaca-i18n",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "alpaca-scratch"
 version = "0.1.0"
 
@@ -295,6 +305,7 @@ dependencies = [
 name = "alpaca-ui"
 version = "0.1.0"
 dependencies = [
+ "alpaca-prefs",
  "image",
  "proptest",
  "walkit",

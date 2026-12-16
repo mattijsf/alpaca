@@ -12,6 +12,7 @@ walkit = { workspace = true }
 alpaca-avs = { workspace = true }
 alpaca-dev-synth = { workspace = true, optional = true }
 alpaca-i18n = { workspace = true }
+alpaca-prefs = { workspace = true }
 rackkit = { workspace = true }
 alpaca-sources = { workspace = true }
 alpaca-sources-builtin = { workspace = true }

@@ -81,18 +81,18 @@ impl App {
     /// the system's for what a press there sizes, else the arrow. While a divider or a
     /// window's edge is dragged it stays that drag's, wherever the mouse is.
     pub fn cursor_at(&mut self, x: i32, y: i32) -> Cursor {
-        if self.panel_pressed.is_none() && self.library_link_at(x, y) {
+        if !self.panel_pressed && self.library_link_at(x, y) {
             // not under a dialog or a panel that lies over the library
             let over = self.dialog_at(x, y) || self.panel_at(x, y);
             return if over { Cursor::Arrow } else { Cursor::Hand };
         }
         // the library's edges size it, as a system's windows do
         let over = self.dialog_at(x, y) || self.panel_at(x, y);
-        let free = self.panel_pressed.is_none() && !over;
+        let free = !self.panel_pressed && !over;
         if let Some(edge) = self.library_edge_cursor(x, y).filter(|_| free) {
             return edge;
         }
-        if self.panel_pressed.is_some() || self.own_at(x, y) {
+        if self.panel_pressed || self.own_at(x, y) {
             return Cursor::Arrow;
         }
         let Some(skin) = self.skin.as_mut() else {
@@ -263,7 +263,7 @@ impl App {
         if self.panel_double_click(x, y) {
             return;
         }
-        if self.panel_pressed.is_some() || self.own_at(x, y) {
+        if self.panel_pressed || self.own_at(x, y) {
             return;
         }
         // finish the drag/capture started by the preceding pointer_down BEFORE double_tap

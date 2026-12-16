@@ -20,10 +20,11 @@ alpaca-milkdrop-shader:
 alpaca-shelves: alpaca-library
 alpaca-browse: alpaca-library alpaca-shelves alpaca-ui
 alpaca-player: alpaca-tags
+alpaca-prefs: alpaca-i18n
 alpaca-audio: alpaca-player
-alpaca-ui:
+alpaca-ui: alpaca-prefs
 alpaca-skin:
-alpaca-app: alpaca-avs alpaca-connect alpaca-dev-synth alpaca-i18n alpaca-library alpaca-shelves alpaca-browse alpaca-tags alpaca-player alpaca-audio alpaca-ui alpaca-skin
+alpaca-app: alpaca-avs alpaca-connect alpaca-dev-synth alpaca-i18n alpaca-library alpaca-shelves alpaca-browse alpaca-tags alpaca-player alpaca-prefs alpaca-audio alpaca-ui alpaca-skin
 alpaca-desktop: alpaca-app alpaca-avs alpaca-player alpaca-milkdrop-shader
 alpaca-android: alpaca-browse alpaca-dev-synth alpaca-library alpaca-shelves alpaca-ui
 alpaca-mobile: alpaca-avs alpaca-connect alpaca-dev-synth alpaca-i18n alpaca-library alpaca-player alpaca-shelves alpaca-skin alpaca-tags
@@ -52,6 +53,7 @@ jni: alpaca-android
 
 [portable]
 alpaca-i18n
+alpaca-prefs
 alpaca-ui
 # builds for both; it still asks the clock for its timings and looks for the system's
 # Arial and Tahoma by path (PLAN.md)

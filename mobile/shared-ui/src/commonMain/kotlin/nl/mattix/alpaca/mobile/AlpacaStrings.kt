@@ -543,190 +543,276 @@ class AlpacaStrings internal constructor(
         get() = values[238]
     val prefsAboutDownloadUpdate: String
         get() = values[239]
-    val prefsAboutSettings: String
+    val prefsAboutOpenSettingsFolder: String
         get() = values[240]
-    val prefsAboutSettingsNotKept: String
+    val prefsAboutSettings: String
         get() = values[241]
-    val prefsAboutShowSettingsFolder: String
+    val prefsAboutSettingsNotKept: String
         get() = values[242]
-    val prefsAboutUpToDate: String
+    val prefsAboutShowSettingsFolder: String
         get() = values[243]
-    val prefsAboutUpdates: String
+    val prefsAboutSummary: String
         get() = values[244]
-    val prefsAboutVersionAvailable: String
+    val prefsAboutUpToDate: String
         get() = values[245]
-    val prefsAlwaysOnTop: String
+    val prefsAboutUpdates: String
         get() = values[246]
-    val prefsBrowseSkinMuseum: String
+    val prefsAboutVersion: String
         get() = values[247]
-    val prefsDoubleSize: String
+    val prefsAboutVersionAvailable: String
         get() = values[248]
-    val prefsEffectsLimiterStatus: String
+    val prefsAlwaysOnTop: String
         get() = values[249]
-    val prefsEffectsNoFolder: String
+    val prefsBrowseSkinMuseum: String
         get() = values[250]
-    val prefsEffectsPeakLimiter: String
+    val prefsDoubleSize: String
         get() = values[251]
-    val prefsEffectsShow: String
+    val prefsEffectsInputLabel: String
         get() = values[252]
-    val prefsEffectsShowPluginsFolder: String
+    val prefsEffectsLimiterStatus: String
         get() = values[253]
-    val prefsEffectsYourPlugins: String
+    val prefsEffectsManagePluginsSummary: String
         get() = values[254]
-    val prefsMilkBrowsePresets: String
+    val prefsEffectsNoFolder: String
         get() = values[255]
-    val prefsMilkChooseFolder: String
+    val prefsEffectsOpenPluginsFolder: String
         get() = values[256]
-    val prefsMilkCoarse: String
+    val prefsEffectsOutputLabel: String
         get() = values[257]
-    val prefsMilkCustomFolder: String
+    val prefsEffectsPeakLimiter: String
         get() = values[258]
-    val prefsMilkFavCurrent: String
+    val prefsEffectsResetToast: String
         get() = values[259]
-    val prefsMilkFavoritesCount: String
+    val prefsEffectsShow: String
         get() = values[260]
-    val prefsMilkFine: String
+    val prefsEffectsShowPluginsFolder: String
         get() = values[261]
-    val prefsMilkFps: String
+    val prefsEffectsSummaryActive: String
         get() = values[262]
-    val prefsMilkImportPack: String
+    val prefsEffectsSummaryNone: String
         get() = values[263]
-    val prefsMilkNoneChosen: String
+    val prefsEffectsUndo: String
         get() = values[264]
-    val prefsMilkPickRandom: String
+    val prefsEffectsYourPlugins: String
         get() = values[265]
-    val prefsMilkPresetSource: String
+    val prefsLocalAddFolder: String
         get() = values[266]
-    val prefsMilkPresetsFolder: String
+    val prefsLocalAdvancedSection: String
         get() = values[267]
-    val prefsMilkRemovePack: String
+    val prefsLocalFoldersCount: String
         get() = values[268]
-    val prefsMilkShowWindow: String
+    val prefsLocalFoldersSection: String
         get() = values[269]
-    val prefsMilkStay: String
+    val prefsLocalLibrarySection: String
         get() = values[270]
-    val prefsMilkUnfavCurrent: String
+    val prefsLocalOpenLibrary: String
         get() = values[271]
-    val prefsMilkWarpDetail: String
+    val prefsLocalScanNow: String
         get() = values[272]
-    val prefsMobileAddPluginLua: String
+    val prefsLocalTracksCount: String
         get() = values[273]
-    val prefsMobileAddSource: String
+    val prefsLocalWriteRatings: String
         get() = values[274]
-    val prefsMobileAllSourcesAdded: String
+    val prefsLocalWriteRatingsSummary: String
         get() = values[275]
-    val prefsMobileBuiltinEffectsNote: String
+    val prefsMilkBrowsePresets: String
         get() = values[276]
-    val prefsMobileCrossfade: String
+    val prefsMilkChooseFolder: String
         get() = values[277]
-    val prefsMobileListFont: String
+    val prefsMilkCoarse: String
         get() = values[278]
-    val prefsMobileManagePlugins: String
+    val prefsMilkCustomFolder: String
         get() = values[279]
-    val prefsMobileNoCustomPlugins: String
+    val prefsMilkFavCurrent: String
         get() = values[280]
-    val prefsMobileOrderNote: String
+    val prefsMilkFavoritesCount: String
         get() = values[281]
-    val prefsMobilePlayerAndSkins: String
+    val prefsMilkFine: String
         get() = values[282]
-    val prefsMobilePlugins: String
+    val prefsMilkFps: String
         get() = values[283]
-    val prefsMobileResetDefaults: String
+    val prefsMilkImportPack: String
         get() = values[284]
-    val prefsMobileRestoreSettings: String
+    val prefsMilkNoneChosen: String
         get() = values[285]
-    val prefsMobileRowHeight: String
+    val prefsMilkPickRandom: String
         get() = values[286]
-    val prefsMobileSaveSettings: String
+    val prefsMilkPresetSource: String
         get() = values[287]
-    val prefsMobileTapAssist: String
+    val prefsMilkPresetsFolder: String
         get() = values[288]
-    val prefsMobileThisPhone: String
+    val prefsMilkRemovePack: String
         get() = values[289]
-    val prefsOpenSkinFile: String
+    val prefsMilkShowWindow: String
         get() = values[290]
-    val prefsPageAbout: String
+    val prefsMilkStay: String
         get() = values[291]
-    val prefsPageEffects: String
+    val prefsMilkUnfavCurrent: String
         get() = values[292]
-    val prefsPageLibrary: String
+    val prefsMilkWarpDetail: String
         get() = values[293]
-    val prefsPageLook: String
+    val prefsMobileAddPluginLua: String
         get() = values[294]
-    val prefsPagePlayback: String
+    val prefsMobileAddSource: String
         get() = values[295]
-    val prefsPageSources: String
+    val prefsMobileAllSourcesAdded: String
         get() = values[296]
-    val prefsPageVisualizer: String
+    val prefsMobileBuiltinEffectsNote: String
         get() = values[297]
-    val prefsSectionClassicSkin: String
+    val prefsMobileCrossfade: String
         get() = values[298]
-    val prefsSectionEffectsRack: String
+    val prefsMobileListFont: String
         get() = values[299]
-    val prefsSectionLookAndFeel: String
+    val prefsMobileManagePlugins: String
         get() = values[300]
-    val prefsSectionMilkdropWindow: String
+    val prefsMobileNoCustomPlugins: String
         get() = values[301]
-    val prefsSectionMusicSources: String
+    val prefsMobileOrderNote: String
         get() = values[302]
-    val prefsSectionOutput: String
+    val prefsMobilePlayerAndSkins: String
         get() = values[303]
-    val prefsSectionPlaylist: String
+    val prefsMobilePlugins: String
         get() = values[304]
-    val prefsSectionSkin: String
+    val prefsMobileResetDefaults: String
         get() = values[305]
-    val prefsSectionSound: String
+    val prefsMobileRestoreSettings: String
         get() = values[306]
-    val prefsSectionTime: String
+    val prefsMobileRowHeight: String
         get() = values[307]
-    val prefsSectionWindows: String
+    val prefsMobileSaveSettings: String
         get() = values[308]
-    val prefsShowSkinsFolder: String
+    val prefsMobileTapAssist: String
         get() = values[309]
-    val prefsTimeShowClassic: String
+    val prefsMobileThisPhone: String
         get() = values[310]
-    val prefsTitle: String
+    val prefsOpenSkinFile: String
         get() = values[311]
-    val prefsVisAnalyzerBars: String
+    val prefsPageAbout: String
         get() = values[312]
-    val prefsVisAnalyzerColors: String
+    val prefsPageEffects: String
         get() = values[313]
-    val prefsVisAnalyzerPeaks: String
+    val prefsPageLibrary: String
         get() = values[314]
-    val prefsVisDots: String
+    val prefsPageLook: String
         get() = values[315]
-    val prefsVisFire: String
+    val prefsPagePlayback: String
         get() = values[316]
-    val prefsVisLine: String
+    val prefsPageSources: String
         get() = values[317]
-    val prefsVisLines: String
+    val prefsPageVisualizer: String
         get() = values[318]
-    val prefsVisNormal: String
+    val prefsPlaybackCrossfadeSummary: String
         get() = values[319]
-    val prefsVisNothing: String
+    val prefsPlaybackRepeatSummary: String
         get() = values[320]
-    val prefsVisShows: String
+    val prefsPlaybackShuffleSummary: String
         get() = values[321]
-    val prefsVisSolid: String
+    val prefsPlaybackSummaryStandard: String
         get() = values[322]
-    val prefsVisThick: String
+    val prefsSectionApp: String
         get() = values[323]
-    val prefsVisThin: String
+    val prefsSectionClassicSkin: String
         get() = values[324]
-    val sourceAccount: String
+    val prefsSectionEffectsRack: String
         get() = values[325]
-    val sourceRemove: String
+    val prefsSectionLookAndFeel: String
         get() = values[326]
-    val sourceSettings: String
+    val prefsSectionMilkdropWindow: String
         get() = values[327]
-    val sourceSignIn: String
+    val prefsSectionMusicSources: String
         get() = values[328]
-    val sourceSignOut: String
+    val prefsSectionOutput: String
         get() = values[329]
-    val sourceSignedIn: String
+    val prefsSectionPlaylist: String
         get() = values[330]
-    val sourceSigningIn: String
+    val prefsSectionSkin: String
         get() = values[331]
+    val prefsSectionSound: String
+        get() = values[332]
+    val prefsSectionTime: String
+        get() = values[333]
+    val prefsSectionWindows: String
+        get() = values[334]
+    val prefsShowSkinsFolder: String
+        get() = values[335]
+    val prefsSkinsColorTheme: String
+        get() = values[336]
+    val prefsSkinsDoubleSummary: String
+        get() = values[337]
+    val prefsSkinsOntopSummary: String
+        get() = values[338]
+    val prefsSkinsOpenFolder: String
+        get() = values[339]
+    val prefsSourcesCheckUpdate: String
+        get() = values[340]
+    val prefsSourcesExternalSection: String
+        get() = values[341]
+    val prefsSourcesInstallFile: String
+        get() = values[342]
+    val prefsSourcesInstallGithub: String
+        get() = values[343]
+    val prefsSourcesOpenFolder: String
+        get() = values[344]
+    val prefsSourcesSignInRequired: String
+        get() = values[345]
+    val prefsThisComputer: String
+        get() = values[346]
+    val prefsTimeShowClassic: String
+        get() = values[347]
+    val prefsTitle: String
+        get() = values[348]
+    val prefsVisAnalyzerBars: String
+        get() = values[349]
+    val prefsVisAnalyzerColors: String
+        get() = values[350]
+    val prefsVisAnalyzerPeaks: String
+        get() = values[351]
+    val prefsVisAvsBlurb: String
+        get() = values[352]
+    val prefsVisClassicAndPerf: String
+        get() = values[353]
+    val prefsVisDots: String
+        get() = values[354]
+    val prefsVisEngine: String
+        get() = values[355]
+    val prefsVisFire: String
+        get() = values[356]
+    val prefsVisLine: String
+        get() = values[357]
+    val prefsVisLines: String
+        get() = values[358]
+    val prefsVisMilkdropBlurb: String
+        get() = values[359]
+    val prefsVisNormal: String
+        get() = values[360]
+    val prefsVisNothing: String
+        get() = values[361]
+    val prefsVisOpenPresetsFolder: String
+        get() = values[362]
+    val prefsVisPresetsSection: String
+        get() = values[363]
+    val prefsVisShows: String
+        get() = values[364]
+    val prefsVisSolid: String
+        get() = values[365]
+    val prefsVisThick: String
+        get() = values[366]
+    val prefsVisThin: String
+        get() = values[367]
+    val sourceAccount: String
+        get() = values[368]
+    val sourceRemove: String
+        get() = values[369]
+    val sourceSettings: String
+        get() = values[370]
+    val sourceSignIn: String
+        get() = values[371]
+    val sourceSignOut: String
+        get() = values[372]
+    val sourceSignedIn: String
+        get() = values[373]
+    val sourceSigningIn: String
+        get() = values[374]
 
     override fun equals(other: Any?): Boolean = other is AlpacaStrings && locale == other.locale
 
@@ -990,24 +1076,45 @@ private fun tableEn(): Array<String> =
         "Check for Updates",
         "Checking…",
         "Download Update…",
+        "Open settings & data folder",
         "Settings",
         "Not kept on this system",
         "Show Settings Folder",
+        "Version, updates & app data",
         "Up to date",
         "Updates",
+        "Version {0}",
         "Version {0} is available",
         "Always on top",
         "Browse Skin Museum…",
         "Double size",
+        "Input · before all effects",
         "Limiter status",
+        "Custom Lua DSP plug-ins",
         "No folder on this system",
+        "Open plug-ins folder",
+        "Output · after all effects",
         "Peak limiter (−1 dBFS)",
+        "Reset {0} to defaults",
         "Show Effects…",
         "Show Plug-ins Folder",
+        "{0} active",
+        "Effect chain & peak limiter",
+        "Undo",
         "Your plug-ins",
+        "Add Folder…",
+        "Advanced",
+        "{0} folders",
+        "Music folders",
+        "Library",
+        "Open Media Library",
+        "Scan Now",
+        "{0} tracks",
+        "Write ratings to audio files",
+        "Save track ratings into file tags in addition to the library",
         "Browse Presets…",
         "Choose Presets Folder…",
-        "Coarse, costs less",
+        "Coarse",
         "Custom folder",
         "Favorite Current Preset",
         "Favorites ({0})",
@@ -1048,6 +1155,11 @@ private fun tableEn(): Array<String> =
         "Playback",
         "Sources",
         "Visualizer",
+        "Smoothly blend between consecutive tracks",
+        "Repeat playlist when finished",
+        "Play tracks in random order",
+        "Standard order",
+        "App",
         "In a classic skin",
         "Effects rack",
         "Look & feel",
@@ -1060,17 +1172,34 @@ private fun tableEn(): Array<String> =
         "Time",
         "Windows",
         "Show Skins Folder",
+        "Color theme",
+        "Scale classic and modern skin windows 2×",
+        "Keep player windows above other apps",
+        "Open skins folder",
+        "Check for update",
+        "External plug-ins",
+        "Install from file…",
+        "Install from GitHub…",
+        "Open sources folder",
+        "Sign in required",
+        "This Computer",
         "Show (classic skins)",
         "Preferences",
         "Analyzer bars",
         "Analyzer colors",
         "Analyzer peaks",
+        "Classic Winamp Advanced Visualization Studio",
+        "Classic skin & performance",
         "Dots",
+        "Engine",
         "Fire",
         "Line",
         "Lines",
+        "Hardware-accelerated shader & preset visualizer",
         "Normal",
         "Nothing",
+        "Choose custom presets folder…",
+        "Presets",
         "Shows",
         "Solid",
         "Thick",
@@ -1328,24 +1457,45 @@ private fun tableDe(): Array<String> =
         "Nach Updates suchen",
         "Wird geprüft…",
         "Update herunterladen…",
+        "Einstellungs- & Datenordner öffnen",
         "Einstellungen",
         "Auf diesem System nicht gespeichert",
         "Einstellungsordner anzeigen",
+        "Version, Updates & App-Daten",
         "Auf dem neuesten Stand",
         "Updates",
+        "Version {0}",
         "Version {0} ist verfügbar",
         "Immer im Vordergrund",
         "Skin-Museum durchsuchen…",
         "Doppelte Größe",
+        "Eingang · vor allen Effekten",
         "Limiter-Status",
+        "Eigene Lua-DSP-Plug-ins",
         "Kein Ordner auf diesem System",
+        "Plug-in-Ordner öffnen",
+        "Ausgang · nach allen Effekten",
         "Peak-Limiter (−1 dBFS)",
+        "{0} auf Standard zurückgesetzt",
         "Effekte anzeigen…",
         "Plug-in-Ordner anzeigen",
+        "{0} aktiv",
+        "Effektkette & Peak-Limiter",
+        "Rückgängig",
         "Deine Plug-ins",
+        "Ordner hinzufügen…",
+        "Erweitert",
+        "{0} Ordner",
+        "Musikordner",
+        "Bibliothek",
+        "Medienbibliothek öffnen",
+        "Jetzt scannen",
+        "{0} Titel",
+        "Bewertungen in Audiodateien schreiben",
+        "Titelbewertungen zusätzlich zur Bibliothek in Datei-Tags speichern",
         "Voreinstellungen ansehen…",
         "Voreinstellungsordner wählen…",
-        "Grob, spart Leistung",
+        "Grob",
         "Eigener Ordner",
         "Aktuelle Voreinstellung favorisieren",
         "Favoriten ({0})",
@@ -1386,6 +1536,11 @@ private fun tableDe(): Array<String> =
         "Wiedergabe",
         "Quellen",
         "Visualisierung",
+        "Übergänge zwischen Titeln sanft überblenden",
+        "Playlist am Ende wiederholen",
+        "Titel in zufälliger Reihenfolge abspielen",
+        "Normale Reihenfolge",
+        "App",
         "In einem klassischen Skin",
         "Effektrack",
         "Aussehen & Bedienung",
@@ -1398,17 +1553,34 @@ private fun tableDe(): Array<String> =
         "Zeit",
         "Fenster",
         "Skin-Ordner anzeigen",
+        "Farbthema",
+        "Klassische und moderne Skin-Fenster 2× vergrößern",
+        "Player-Fenster über anderen Apps halten",
+        "Skin-Ordner öffnen",
+        "Nach Update suchen",
+        "Externe Plug-ins",
+        "Aus Datei installieren…",
+        "Von GitHub installieren…",
+        "Quellen-Ordner öffnen",
+        "Anmeldung erforderlich",
+        "Dieser Computer",
         "Anzeige (klassische Skins)",
         "Einstellungen",
         "Analysator-Balken",
         "Analysator-Farben",
         "Analysator-Spitzen",
+        "Klassisches Winamp Advanced Visualization Studio",
+        "Klassischer Skin & Leistung",
         "Punkte",
+        "Engine",
         "Feuer",
         "Linie",
         "Linien",
+        "Hardwarebeschleunigter Shader- & Preset-Visualizer",
         "Normal",
         "Nichts",
+        "Eigenen Preset-Ordner wählen…",
+        "Presets",
         "Anzeige",
         "Gefüllt",
         "Dick",
@@ -1666,24 +1838,45 @@ private fun tableFr(): Array<String> =
         "Rechercher des mises à jour",
         "Vérification…",
         "Télécharger la mise à jour…",
+        "Ouvrir le dossier des paramètres",
         "Paramètres",
         "Non conservés sur ce système",
         "Afficher le dossier des paramètres",
+        "Version, mises à jour et données",
         "À jour",
         "Mises à jour",
+        "Version {0}",
         "La version {0} est disponible",
         "Toujours visible",
         "Parcourir le musée des skins…",
         "Taille double",
+        "Entrée · avant tous les effets",
         "État du limiteur",
+        "Plug-ins DSP Lua personnalisés",
         "Aucun dossier sur ce système",
+        "Ouvrir le dossier des plug-ins",
+        "Sortie · après tous les effets",
         "Limiteur de crêtes (−1 dBFS)",
+        "{0} réinitialisé",
         "Afficher les effets…",
         "Afficher le dossier des plug-ins",
+        "{0} actif(s)",
+        "Chaîne d’effets et limiteur",
+        "Annuler",
         "Vos plug-ins",
+        "Ajouter un dossier…",
+        "Avancé",
+        "{0} dossiers",
+        "Dossiers de musique",
+        "Bibliothèque",
+        "Ouvrir la médiathèque",
+        "Analyser maintenant",
+        "{0} pistes",
+        "Écrire les notes dans les fichiers audio",
+        "Enregistrer aussi les notes dans les balises des fichiers",
         "Parcourir les préréglages…",
         "Choisir le dossier de préréglages…",
-        "Grossier, plus léger",
+        "Grossier",
         "Dossier personnalisé",
         "Ajouter aux favoris",
         "Favoris ({0})",
@@ -1724,6 +1917,11 @@ private fun tableFr(): Array<String> =
         "Lecture",
         "Sources",
         "Visualisation",
+        "Enchaîner les pistes en fondu enchaîné",
+        "Répéter la liste de lecture à la fin",
+        "Lire les pistes dans un ordre aléatoire",
+        "Ordre normal",
+        "Application",
         "Dans un skin classique",
         "Rack d’effets",
         "Apparence et comportement",
@@ -1736,17 +1934,34 @@ private fun tableFr(): Array<String> =
         "Temps",
         "Fenêtres",
         "Afficher le dossier des skins",
+        "Thème de couleur",
+        "Doubler la taille des fenêtres du skin",
+        "Garder le lecteur au-dessus des autres fenêtres",
+        "Ouvrir le dossier des skins",
+        "Rechercher une mise à jour",
+        "Plug-ins externes",
+        "Installer depuis un fichier…",
+        "Installer depuis GitHub…",
+        "Ouvrir le dossier des sources",
+        "Connexion requise",
+        "Cet ordinateur",
         "Afficher (skins classiques)",
         "Préférences",
         "Barres de l’analyseur",
         "Couleurs de l’analyseur",
         "Crêtes de l’analyseur",
+        "Studio de visualisation avancé classique de Winamp",
+        "Skin classique et performances",
         "Points",
+        "Moteur",
         "Feu",
         "Ligne",
         "Lignes",
+        "Visualiseur matériel à shaders et préréglages",
         "Normal",
         "Rien",
+        "Choisir un dossier de préréglages…",
+        "Préréglages",
         "Affichage",
         "Plein",
         "Épaisses",
@@ -2004,24 +2219,45 @@ private fun tableNl(): Array<String> =
         "Controleren op updates",
         "Controleren…",
         "Update downloaden…",
+        "Map met instellingen en gegevens openen",
         "Instellingen",
         "Niet opgeslagen op dit systeem",
         "Instellingenmap tonen",
+        "Versie, updates en appgegevens",
         "Up-to-date",
         "Updates",
+        "Versie {0}",
         "Versie {0} is beschikbaar",
         "Altijd bovenop",
         "Skinmuseum bekijken…",
         "Dubbele grootte",
+        "Ingang · vóór alle effecten",
         "Limiterstatus",
+        "Eigen Lua-DSP-plug-ins",
         "Geen map op dit systeem",
+        "Plug-inmap openen",
+        "Uitgang · na alle effecten",
         "Pieklimiter (−1 dBFS)",
+        "{0} teruggezet naar standaard",
         "Effecten tonen…",
         "Plug-inmap tonen",
+        "{0} actief",
+        "Effectketen en pieklimiter",
+        "Ongedaan maken",
         "Jouw plug-ins",
+        "Map toevoegen…",
+        "Geavanceerd",
+        "{0} mappen",
+        "Muziekmappen",
+        "Bibliotheek",
+        "Mediabibliotheek openen",
+        "Nu scannen",
+        "{0} nummers",
+        "Beoordelingen in audiobestanden schrijven",
+        "Sla beoordelingen naast de bibliotheek ook in bestandstags op",
         "Presets bekijken…",
         "Presetsmap kiezen…",
-        "Grof, lichter",
+        "Grof",
         "Eigen map",
         "Huidige preset favoriet maken",
         "Favorieten ({0})",
@@ -2062,6 +2298,11 @@ private fun tableNl(): Array<String> =
         "Afspelen",
         "Bronnen",
         "Visualisatie",
+        "Nummers vloeiend in elkaar laten overlopen",
+        "Afspeellijst herhalen aan het einde",
+        "Nummers in willekeurige volgorde afspelen",
+        "Standaardvolgorde",
+        "App",
         "In een klassieke skin",
         "Effectenrek",
         "Uiterlijk en bediening",
@@ -2074,17 +2315,34 @@ private fun tableNl(): Array<String> =
         "Tijd",
         "Vensters",
         "Skinmap tonen",
+        "Kleurthema",
+        "Klassieke en moderne skinvensters 2× vergroten",
+        "Spelervensters boven andere apps houden",
+        "Skinmap openen",
+        "Controleren op updates",
+        "Externe plug-ins",
+        "Installeren vanuit bestand…",
+        "Installeren vanaf GitHub…",
+        "Bronnenmap openen",
+        "Aanmelden vereist",
+        "Deze computer",
         "Tonen (klassieke skins)",
         "Voorkeuren",
         "Balken van de analyse",
         "Kleuren van de analyse",
         "Pieken van de analyse",
+        "Klassieke Winamp Advanced Visualization Studio",
+        "Klassieke skin en prestaties",
         "Punten",
+        "Engine",
         "Vuur",
         "Lijn",
         "Lijnen",
+        "Hardwareversnelde shader- en presetvisualizer",
         "Normaal",
         "Niets",
+        "Aangepaste presetmap kiezen…",
+        "Presets",
         "Toont",
         "Gevuld",
         "Dik",
@@ -2342,24 +2600,45 @@ private fun tableZhCn(): Array<String> =
         "检查更新",
         "正在检查…",
         "下载更新…",
+        "打开设置与数据文件夹",
         "设置",
         "未在此系统上保存",
         "显示设置文件夹",
+        "版本、更新与应用数据",
         "已是最新版本",
         "更新",
+        "版本 {0}",
         "有新版本 {0} 可用",
         "总在最上",
         "浏览面板博物馆…",
         "双倍大小",
+        "输入 · 在所有效果之前",
         "限制器状态",
+        "自定义 Lua DSP 插件",
         "此系统上没有文件夹",
+        "打开插件文件夹",
+        "输出 · 在所有效果之后",
         "峰值限制器 (−1 dBFS)",
+        "已将 {0} 重置为默认设置",
         "显示效果…",
         "显示插件文件夹",
+        "{0} 个已启用",
+        "效果链与峰值限制器",
+        "撤销",
         "你的插件",
+        "添加文件夹…",
+        "高级",
+        "{0} 个文件夹",
+        "音乐文件夹",
+        "媒体库",
+        "打开媒体库",
+        "立即扫描",
+        "{0} 首曲目",
+        "将评分写入音频文件",
+        "除了媒体库外，还将曲目评分保存到文件标签中",
         "浏览预设…",
         "选择预设文件夹…",
-        "粗略（更省性能）",
+        "粗略",
         "自定义文件夹",
         "收藏当前预设",
         "收藏 ({0})",
@@ -2400,6 +2679,11 @@ private fun tableZhCn(): Array<String> =
         "播放",
         "音乐源",
         "可视化效果",
+        "在相邻曲目之间平滑淡入淡出",
+        "播放结束后重复播放列表",
+        "随机顺序播放曲目",
+        "顺序播放",
+        "应用",
         "在经典面板中",
         "效果机架",
         "外观与操作",
@@ -2412,17 +2696,34 @@ private fun tableZhCn(): Array<String> =
         "时间",
         "窗口",
         "显示面板文件夹",
+        "配色主题",
+        "将经典和现代面板窗口放大 2 倍",
+        "使播放器窗口始终置于其他应用之上",
+        "打开面板文件夹",
+        "检查更新",
+        "外部插件",
+        "从文件安装…",
+        "从 GitHub 安装…",
+        "打开音乐源文件夹",
+        "需要登录",
+        "此电脑",
         "显示方式（经典面板）",
         "首选项",
         "分析器柱状图",
         "分析器颜色",
         "分析器峰值",
+        "经典 Winamp 高级可视化工作室",
+        "经典面板与性能",
         "点状",
+        "引擎",
         "火焰",
         "线条",
         "线条",
+        "硬件加速着色器与预设可视化器",
         "普通",
         "无",
+        "选择自定义预设文件夹…",
+        "预设",
         "显示",
         "实心",
         "粗",

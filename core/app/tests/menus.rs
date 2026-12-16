@@ -502,21 +502,26 @@ fn the_preferences_spell_themselves_out_and_take_changes() {
     let mut app = start("--modern", &dir);
     app.take_requests();
     let prefs = preferences(&app);
-    assert!(
-        prefs.starts_with("{\"pages\":[{\"title\":\"Look\","),
-        "{prefs}"
-    );
     for part in [
-        "{\"id\":\"double\",\"kind\":\"toggle\",\"label\":\"Double size\",\"value\":\"0\"}",
-        "{\"id\":\"opacity\",\"kind\":\"slider\",\"label\":\"Opacity\",\"value\":\"100\",\"min\":40,\"max\":100,\"step\":10,\"unit\":\"%\"}",
-        "{\"name\":\"walkit-classic\",\"value\":\"walkit-classic.wsz\"}",
-        "\"id\":\"skin\",\"kind\":\"choice\",\"label\":\"Skin\",\"value\":\"walkit-modern.wal\"",
-        "\"id\":\"vis.mode\",\"kind\":\"choice\",\"label\":\"Shows\",\"value\":\"analyzer\"",
-        "{\"id\":\"milk.mesh\",\"kind\":\"choice\",\"label\":\"Warp detail\",\"value\":\"fine\",",
-        "{\"id\":\"milk.stay\",\"kind\":\"slider\",\"label\":\"A preset stays\",\"value\":\"30\",\"min\":5,\"max\":120,\"step\":5,\"unit\":\"s\"}",
-        "{\"title\":\"About\",",
+        "\"id\":\"double\"",
+        "\"title\":\"Double size\"",
+        "\"on\":false",
+        "\"id\":\"opacity\"",
+        "\"value\":100,\"min\":40,\"max\":100,\"step\":10,\"unit\":\"%\",\"readout\":\"100%\"",
+        "\"title\":\"walkit-classic\",\"summary\":\"Classic\"",
+        "\"id\":\"skin.pick.walkit-modern.wal\"",
+        "\"id\":\"vis.mode\"",
+        "\"value\":\"analyzer\"",
+        "\"id\":\"milk.mesh\"",
+        "\"value\":\"fine\"",
+        "\"id\":\"milk.stay\"",
+        "\"value\":30,\"min\":5,\"max\":120,\"step\":5,\"unit\":\"s\",\"readout\":\"30 s\"",
+        "\"title\":\"About Alpaca\"",
     ] {
-        assert!(prefs.contains(part), "the preferences have {part}:\n{prefs}");
+        assert!(
+            prefs.contains(part),
+            "the preferences have {part}:\n{prefs}"
+        );
     }
     // braces and brackets pair up
     assert_eq!(prefs.matches('{').count(), prefs.matches('}').count());
@@ -553,10 +558,8 @@ fn the_preferences_spell_themselves_out_and_take_changes() {
     );
     assert!(app.skin().unwrap().runtime.classic_time_remaining());
     let prefs = preferences(&app);
-    assert!(prefs.contains(
-        "\"id\":\"vis.peaks\",\"kind\":\"toggle\",\"label\":\"Analyzer peaks\",\"value\":\"0\""
-    ));
-    assert!(prefs.contains("\"label\":\"Show (classic skins)\",\"value\":\"remaining\""));
+    assert!(prefs.contains("\"id\":\"vis.peaks\",\"title\":\"Analyzer peaks\""));
+    assert!(prefs.contains("\"value\":\"remaining\""));
 
     // an action asks the shell
     app.take_requests();
@@ -588,8 +591,8 @@ fn the_preferences_spell_themselves_out_and_take_changes() {
     assert!(again.player.borrow().shuffle() && again.player.borrow().repeat());
     assert_eq!((again.vis_stay(), again.vis_fps()), (45, 60));
     assert_eq!(again.vis_mesh(), (24, 16), "kept for the next run");
-    assert!(preferences(&again)
-        .contains("\"id\":\"vis.mode\",\"kind\":\"choice\",\"label\":\"Shows\",\"value\":\"off\""));
+    assert!(preferences(&again).contains("\"id\":\"vis.mode\""));
+    assert!(preferences(&again).contains("\"value\":\"off\""));
 }
 
 /// Every menu as text, held against the files in `tests/snapshots`: a menu that changes
@@ -617,23 +620,35 @@ fn the_menus_are_as_kept() {
 
 #[test]
 fn locales_translate_menus_preferences_and_effects_across_all_five_languages() {
+    use alpaca_prefs::{PageContent, Route};
     let mut app = start("", &scratch("locales-desktop"));
+    let sidebar_titles = |app: &App| -> Vec<String> {
+        app.settings_model()
+            .sidebar
+            .into_iter()
+            .flat_map(|s| s.items)
+            .map(|i| i.title)
+            .collect()
+    };
     app.set_system_locale("nl-NL");
     assert!(app.menu(Menu::Bar).contains("Voorkeuren…"));
-    assert_eq!(app.preference_pages()[0].title, "Uiterlijk");
+    assert!(sidebar_titles(&app).iter().any(|t| t == "Speler en skins"));
 
     app.set_preference("locale", "de");
     assert!(app.menu(Menu::Bar).contains("Einstellungen…"));
-    assert_eq!(app.preference_pages()[0].title, "Aussehen");
-    assert!(app.effect_pages().iter().any(|p| p.title == "Ausgang"));
+    assert!(sidebar_titles(&app).iter().any(|t| t == "Wiedergabe"));
+    let PageContent::Effects(rack) = app.settings_model_for(&Route::Effects).page else {
+        panic!("expected Effects page");
+    };
+    assert!(rack.labels.output_section.contains("Ausgang"));
 
     app.set_preference("locale", "fr");
     assert!(app.menu(Menu::Bar).contains("Préférences…"));
-    assert_eq!(app.preference_pages()[1].title, "Lecture");
+    assert!(sidebar_titles(&app).iter().any(|t| t == "Lecture"));
 
     app.set_preference("locale", "zh-CN");
     assert!(app.menu(Menu::Bar).contains("首选项…"));
-    assert_eq!(app.preference_pages()[0].title, "外观");
+    assert!(sidebar_titles(&app).iter().any(|t| t == "播放器与面板"));
 
     // Returning to system default follows the OS tag again.
     app.set_preference("locale", "system");

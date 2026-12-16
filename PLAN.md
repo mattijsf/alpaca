@@ -981,6 +981,16 @@ where the system has no Arial or Tahoma (`core/app/src/fonts.rs`).
 
 ### Log
 
+- 2026-12-16, unified Desktop Settings, Effects Rack, and Music Sources around the listener-friendly
+  mobile-style hierarchy (`Music sources`, `Sound`, `Look & feel`, `App`): created the portable
+  `core/prefs` (`alpaca-prefs`) schema and localized builder with capability flags (`Capabilities::DESKTOP`),
+  synced `core/ui` palettes and design tokens to `design/tokens.json` via `core/ui/build.rs`, built the
+  modern responsive `SettingsView` widget in `core/ui/src/settings/` (2-pane desktop sidebar + compact
+  1-pane fallback, card groups, collapsible disclosures, pill/segmented controls, inline source sign-in,
+  accordion Effects Rack with pinned Preamp input, reorderable chain, fader banks, Save/Restore snapshots,
+  Reset with 5s Undo toast, Peak Limiter, and Plug-ins management), and wired `core/app` to open both
+  Preferences and Effects (`command::EFFECTS` -> `Route::Effects`) inside the single `PREFERENCES_WINDOW`.
+
 - 2026-12-10, shipped a cross-platform File Info Viewer & Editor across desktop (macOS, Windows,
   Linux) and mobile (Android, iOS) plus `alpaca-sources` v1.3 rich track detail/artwork/editing:
   extended `alpaca-sources` (`contract`, `wire`, `plugin`, `program`, and built-in Subsonic,

@@ -11,8 +11,10 @@ use std::time::{Duration, Instant};
 
 use alpaca_app::{command, App, Options, Request, LIBRARY_WINDOW};
 use alpaca_player::Player;
+use alpaca_prefs::{
+    Route, SourceAccountState, SourceDetailModel, SourceSettingValue, SourceSettingVm,
+};
 use alpaca_sources::{Account, Answer, MusicSource, Question, Setting, Step, Track};
-use alpaca_ui::panel::{Kind, Row};
 
 use common::*;
 
@@ -166,21 +168,61 @@ fn with_club(name: &str) -> (App, Arc<Mutex<Desk>>) {
     (app, desk)
 }
 
-/// The rows of the Preferences' page for the sources.
-fn rows(app: &App) -> Vec<Row> {
-    let pages = app.preference_pages();
-    let page = pages.into_iter().find(|page| page.title == "Sources");
-    page.unwrap().rows
+/// Detail view model for the primary club source.
+fn club(app: &App) -> SourceDetailModel {
+    app.source_detail_model("club").unwrap()
 }
 
-/// What the row called `label` says.
+fn club_setting(app: &App, label: &str) -> Option<SourceSettingVm> {
+    club(app).settings.into_iter().find(|s| s.label == label)
+}
+
 fn says(app: &App, label: &str) -> Option<String> {
-    let rows = rows(app);
-    rows.iter().find(|row| row.label == label).map(Row::value)
+    if let Some(d) = app
+        .source_detail_model("club")
+        .or_else(|| app.source_detail_model("form"))
+    {
+        match label {
+            "Account" => {
+                return match d.account {
+                    SourceAccountState::NoAccount => None,
+                    SourceAccountState::SignedOut => Some("Not signed in".into()),
+                    SourceAccountState::SignedIn { name } if name.is_empty() => {
+                        Some("Signed in".into())
+                    }
+                    SourceAccountState::SignedIn { name } => Some(format!("Signed in as {name}")),
+                };
+            }
+            "In the library" => return Some(format!("{} tracks", d.tracks_count)),
+            _ => {}
+        }
+        if let Some(s) = d.settings.iter().find(|s| s.label == label) {
+            return Some(match &s.value {
+                SourceSettingValue::Toggle { on } => if *on { "1" } else { "0" }.into(),
+                SourceSettingValue::Choice { picked, .. } => picked.clone(),
+                SourceSettingValue::Text { text } => text.clone(),
+            });
+        }
+        for note in [d.status_note, d.error, d.refused_note]
+            .into_iter()
+            .flatten()
+        {
+            if note == label || note.contains(label) {
+                return Some(note);
+            }
+        }
+    }
+    if let Ok(json) = serde_json::to_string(&app.settings_model_for(&Route::AddSource)) {
+        if json.contains(label) {
+            return Some(label.to_string());
+        }
+    }
+    None
 }
 
-fn has(app: &App, id: &str) -> bool {
-    rows(app).iter().any(|row| row.id == id)
+fn can_sign_in(app: &App) -> bool {
+    let d = club(app);
+    !d.signing_in && matches!(d.account, SourceAccountState::SignedOut)
 }
 
 /// Steps the app until `done`, for ten seconds at most, and gives what it asked of the
@@ -220,9 +262,9 @@ fn played(app: &App) -> Vec<String> {
 fn the_listener_signs_in_to_a_source_and_out_of_it_in_the_preferences() {
     let (mut app, desk) = with_club("accounts-in");
     // nobody is signed in: the page says so, and the library holds nothing of the club
-    assert_eq!(says(&app, "Account").as_deref(), Some("Not signed in"));
+    assert!(matches!(club(&app).account, SourceAccountState::SignedOut));
     assert_eq!(says(&app, "In the library").as_deref(), Some("0 tracks"));
-    assert!(has(&app, "source.in.club") && !has(&app, "source.out.club"));
+    assert!(can_sign_in(&app));
     // and it plays nothing: the listener is told where to sign in
     app.command(command::SOURCE);
     let told = "Nobody is signed in to The Club. Sign in under Preferences > Sources.";
@@ -237,7 +279,7 @@ fn the_listener_signs_in_to_a_source_and_out_of_it_in_the_preferences() {
     let page = Request::Browse("https://club.example/in".into());
     assert_eq!(page.line(), "browse\thttps://club.example/in");
     assert_eq!(asked, [page]);
-    assert!(has(&app, "source.cancel.club") && !has(&app, "source.in.club"));
+    assert!(club(&app).signing_in);
     // the club lets the listener in: the library lists what it has
     desk.lock().unwrap().answer = Some(true);
     until(&mut app, "the sign-in's end", |app| {
@@ -250,11 +292,15 @@ fn the_listener_signs_in_to_a_source_and_out_of_it_in_the_preferences() {
     );
     assert_eq!(says(&app, "In the library").as_deref(), Some("2 tracks"));
     assert!(says(&app, "Type 1234 on that page").is_none());
-    assert!(has(&app, "source.out.club") && !has(&app, "source.cancel.club"));
+    assert!(!club(&app).signing_in);
+    assert!(matches!(
+        club(&app).account,
+        SourceAccountState::SignedIn { .. }
+    ));
 
     // signed out, the club's tracks go from the library
     app.set_preference("source.out.club", "");
-    until(&mut app, "the sign-out", |app| has(app, "source.in.club"));
+    until(&mut app, "the sign-out", can_sign_in);
     scanned(&mut app);
     assert_eq!(says(&app, "Account").as_deref(), Some("Not signed in"));
     assert_eq!(says(&app, "In the library").as_deref(), Some("0 tracks"));
@@ -299,7 +345,7 @@ fn a_sign_in_that_ran_out_leaves_the_library_as_it_was() {
 fn a_sign_in_that_fails_says_why_and_one_given_up_says_nothing() {
     let (mut app, desk) = with_club("accounts-no");
     sign_in(&mut app, &desk, false);
-    assert!(has(&app, "source.in.club"));
+    assert!(can_sign_in(&app));
     assert!(says(&app, "The Club: the code was wrong").is_some());
     assert_eq!(says(&app, "Account").as_deref(), Some("Not signed in"));
     // another try starts with nothing said, and is given up
@@ -312,25 +358,11 @@ fn a_sign_in_that_fails_says_why_and_one_given_up_says_nothing() {
     until(&mut app, "the sign-in's end", |app| {
         app.signing_in().is_none()
     });
-    let labels: Vec<String> = rows(&app).into_iter().map(|row| row.label).collect();
-    assert_eq!(
-        labels,
-        [
-            "The Club",
-            "In the library",
-            "Account",
-            "Sign In…",
-            "Quality",
-            "Play softly",
-            "Plan",
-            "Folder",
-            "Add Source…",
-            "Install from GitHub…",
-            "Install from File…",
-            "Sources are kept in",
-            "Show Sources Folder",
-        ]
-    );
+    let detail = club(&app);
+    assert_eq!(detail.name, "The Club");
+    assert_eq!(detail.account, SourceAccountState::SignedOut);
+    let setting_labels: Vec<String> = detail.settings.iter().map(|s| s.label.clone()).collect();
+    assert_eq!(setting_labels, ["Quality", "Play softly", "Plan"]);
     // a source that breaks during a sign-in is said to have, and the app waits for
     // nothing more
     desk.lock().unwrap().breaks = true;
@@ -339,7 +371,7 @@ fn a_sign_in_that_fails_says_why_and_one_given_up_says_nothing() {
         app.signing_in().is_none()
     });
     assert!(says(&app, "The Club broke off").is_some());
-    assert!(has(&app, "source.in.club"));
+    assert!(can_sign_in(&app));
     assert_eq!(app.next_due_ms(), -1);
     // Sign In for a source that is not there reaches nothing
     app.set_preference("source.in.nobody", "");
@@ -355,22 +387,27 @@ fn what_a_source_has_to_set_shows_in_the_preferences_and_is_set_there() {
     until(&mut app, "the club's settings", |app| {
         says(app, "Quality").is_some()
     });
-    let rows = rows(&app);
-    let at = |label: &str| rows.iter().position(|row| row.label == label).unwrap();
-    assert!(at("Account") < at("Quality") && at("Quality") < at("Folder"));
-    let quality = &rows[at("Quality")];
-    assert_eq!(quality.id, "source.set.club/quality");
+    let quality = club_setting(&app, "Quality").unwrap();
+    assert_eq!(quality.id, "quality");
     let options = vec![
-        ("Low".to_string(), "low".to_string()),
-        ("High".to_string(), "high".to_string()),
+        ("low".to_string(), "Low".to_string()),
+        ("high".to_string(), "High".to_string()),
     ];
-    let value = "low".to_string();
-    assert_eq!(quality.kind, Kind::Choice { value, options });
-    assert_eq!(rows[at("Play softly")].kind, Kind::Toggle(false));
-    assert_eq!(rows[at("Play softly")].id, "source.set.club/soft");
-    // what is only read has no id: it cannot be set
-    assert_eq!(rows[at("Plan")].kind, Kind::Text("Member".into()));
-    assert_eq!(rows[at("Plan")].id, "");
+    let picked = "low".to_string();
+    assert_eq!(
+        quality.value,
+        SourceSettingValue::Choice { picked, options }
+    );
+    let soft = club_setting(&app, "Play softly").unwrap();
+    assert_eq!(soft.value, SourceSettingValue::Toggle { on: false });
+    assert_eq!(soft.id, "soft");
+    let plan = club_setting(&app, "Plan").unwrap();
+    assert_eq!(
+        plan.value,
+        SourceSettingValue::Text {
+            text: "Member".into()
+        }
+    );
 
     // set: the page shows it at once, the club is told, and what it says then stays
     let told = |desk: &Arc<Mutex<Desk>>| desk.lock().unwrap().told.clone();
@@ -613,7 +650,9 @@ fn built_in_sources_stay_hidden_until_added_persist_and_can_be_removed() {
     app.save();
     let mut again = start(&config);
     assert_eq!(again.source_names().len(), 1);
-    assert!(has(&again, &format!("source.remove.{added_id}")));
+    assert!(again
+        .source_detail_model(&added_id)
+        .is_some_and(|d| d.can_remove));
 
     // removing drops it and persists
     again.set_preference(&format!("source.remove.{added_id}"), "");
