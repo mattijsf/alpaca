@@ -3,18 +3,25 @@
 package nl.mattix.alpaca.mobile
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +42,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,12 +61,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -117,6 +130,7 @@ fun AlpacaLibraryScreen(
     onEffect: (MobileEffect) -> Unit,
     modifier: Modifier = Modifier,
     backTrigger: Int = 0,
+    syncing: Boolean = false,
 ) {
     val palette = remember(darkTheme) { AlpacaTokens.palette(darkTheme) }
     val coverCache = remember(coverLoader) { CoverCache(coverLoader) }
@@ -203,6 +217,7 @@ fun AlpacaLibraryScreen(
         LibraryTopBar(
             vm = vm,
             palette = palette,
+            busy = vm.asking || syncing,
             onBack = { send(MobileAction.Back, dir = -1) },
             onToRoot = { send(MobileAction.ToRoot, dir = -1) },
             onSelectSource = { key -> send(MobileAction.SelectSource(key), dir = 1) },
@@ -462,6 +477,7 @@ fun AlpacaLibraryScreen(
 private fun LibraryTopBar(
     vm: LibraryVm,
     palette: AlpacaPalette,
+    busy: Boolean,
     onBack: () -> Unit,
     onToRoot: () -> Unit,
     onSelectSource: (String) -> Unit,
@@ -529,11 +545,24 @@ private fun LibraryTopBar(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "▾",
-                            color = palette.dim,
-                            fontSize = AlpacaTokens.Type.rowSubtitle,
-                        )
+                        Box(
+                            modifier = Modifier.size(14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (busy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    strokeWidth = 1.5.dp,
+                                    color = palette.dim,
+                                )
+                            } else {
+                                Text(
+                                    text = "▾",
+                                    color = palette.dim,
+                                    fontSize = AlpacaTokens.Type.rowSubtitle,
+                                )
+                            }
+                        }
                     }
                     AlpacaMenu(
                         expanded = expanded,
@@ -986,7 +1015,6 @@ private fun AlbumsListContent(
         }
         items(count = itemCount) { index ->
             val album = itemAt(index) ?: return@items
-            var menuOpen by remember { mutableStateOf(false) }
             val rowBg = if (album.isPlaying) palette.playingTint else palette.window
             Row(
                 modifier =
@@ -994,10 +1022,7 @@ private fun AlbumsListContent(
                         .fillMaxWidth()
                         .height(AlpacaTokens.Spacing.trackRowHeight)
                         .background(rowBg)
-                        .combinedClickable(
-                            onClick = { onOpenAlbum(album) },
-                            onLongClick = { menuOpen = true },
-                        )
+                        .clickable { onOpenAlbum(album) }
                         .padding(horizontal = AlpacaTokens.Spacing.rowHorizontal),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1048,8 +1073,6 @@ private fun AlbumsListContent(
                 Spacer(Modifier.width(8.dp))
                 RowPlaybackActions(
                     palette = palette,
-                    menuOpen = menuOpen,
-                    onMenuOpenChange = { menuOpen = it },
                     onPlay = { onPlayAlbum(album) },
                     onEnqueue = { onEnqueueAlbum(album) },
                 )
@@ -1080,38 +1103,18 @@ private fun ArtistActionHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(
-                modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
-                        .background(palette.accent)
-                        .clickable(onClick = onPlayAll)
-                        .testTag("library.artist.play")
-                        .padding(horizontal = 16.dp, vertical = 7.dp),
-            ) {
-                Text(
-                    text = s.libraryPlayButton,
-                    color = palette.onAccent,
-                    fontSize = AlpacaTokens.Type.chip,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Box(
-                modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
-                        .background(palette.control)
-                        .clickable(onClick = onEnqueueAll)
-                        .testTag("library.artist.enqueue")
-                        .padding(horizontal = 16.dp, vertical = 7.dp),
-            ) {
-                Text(
-                    text = s.libraryQueueButton,
-                    color = palette.text,
-                    fontSize = AlpacaTokens.Type.chip,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
+            AlpacaPrimaryButton(
+                text = s.libraryPlayButton,
+                onClick = onPlayAll,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp),
+                modifier = Modifier.testTag("library.artist.play"),
+            )
+            AlpacaSecondaryButton(
+                text = s.libraryQueueButton,
+                onClick = onEnqueueAll,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp),
+                modifier = Modifier.testTag("library.artist.enqueue"),
+            )
             if (header.subtitle.isNotEmpty()) {
                 Spacer(Modifier.weight(1f))
                 Text(
@@ -1155,17 +1158,13 @@ private fun ArtistsListContent(
     ) {
         items(count = itemCount) { index ->
             val artist = itemAt(index) ?: return@items
-            var menuOpen by remember { mutableStateOf(false) }
             val rowBg = if (artist.isPlaying) palette.playingTint else palette.window
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .background(rowBg)
-                        .combinedClickable(
-                            onClick = { onOpenArtist(artist) },
-                            onLongClick = { menuOpen = true },
-                        )
+                        .clickable { onOpenArtist(artist) }
                         .padding(
                             horizontal = AlpacaTokens.Spacing.rowHorizontal,
                             vertical = 11.dp,
@@ -1200,8 +1199,6 @@ private fun ArtistsListContent(
                 Spacer(Modifier.width(8.dp))
                 RowPlaybackActions(
                     palette = palette,
-                    menuOpen = menuOpen,
-                    onMenuOpenChange = { menuOpen = it },
                     onPlay = { onPlayArtist(artist) },
                     onEnqueue = { onEnqueueArtist(artist) },
                 )
@@ -1214,72 +1211,138 @@ private fun ArtistsListContent(
     }
 }
 
+private fun confirmPopScale(t: Float): Float =
+    when {
+        t < 0.18f -> 1f + 0.16f * (t / 0.18f)
+        t < 0.45f -> 1.16f - 0.16f * ((t - 0.18f) / 0.27f)
+        else -> 1f
+    }
+
+private fun confirmSettle(
+    t: Float,
+    holdUntil: Float,
+): Float = if (t <= holdUntil) 0f else ((t - holdUntil) / (1f - holdUntil)).coerceIn(0f, 1f)
+
+/**
+ * Matches Desktop's inline circular `▶` / `+` button (`core/ui/src/list/draw.rs`):
+ * overshoot pop, accent fill settling back, optional `+` -> `✓` morph, and expanding ripple ring.
+ */
 @Composable
-private fun RowPlaybackActions(
-    palette: AlpacaPalette,
-    menuOpen: Boolean,
-    onMenuOpenChange: (Boolean) -> Unit,
-    onPlay: () -> Unit,
-    onEnqueue: () -> Unit,
+private fun DesktopRowActionButton(
+    glyph: String,
+    confirmedGlyph: String = glyph,
+    restBackground: Color,
+    restForeground: Color,
+    accent: Color,
+    onAccent: Color,
+    durationMs: Int,
+    holdUntil: Float,
+    fontSize: TextUnit,
+    fontWeight: FontWeight = FontWeight.SemiBold,
+    testTag: String,
+    onClick: () -> Unit,
 ) {
-    val s = LocalAlpacaStrings.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    val scope = rememberCoroutineScope()
+    val progress = remember { Animatable(1f) }
+    var active by remember { mutableStateOf(false) }
+    val t = progress.value
+    val scale = if (active) confirmPopScale(t) else 1f
+    val settle = if (active) confirmSettle(t, holdUntil) else 1f
+    val bg = if (active) lerp(accent, restBackground, settle) else restBackground
+    val fg = if (active) lerp(onAccent, restForeground, settle) else restForeground
+    val shownGlyph = if (active && t < 0.85f) confirmedGlyph else glyph
+
+    Box(
+        modifier = Modifier.size(34.dp),
+        contentAlignment = Alignment.Center,
     ) {
+        if (active && t < 0.75f) {
+            val rippleT = (t / 0.75f).coerceIn(0f, 1f)
+            val rippleAlpha = (1f - rippleT) * 0.65f
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val baseRadius = size.minDimension / 2f
+                val radius = baseRadius * (1f + 0.55f * rippleT)
+                drawCircle(
+                    color = accent.copy(alpha = rippleAlpha),
+                    radius = radius,
+                    style = Stroke(width = 2.dp.toPx() * (1f - 0.5f * rippleT)),
+                )
+            }
+        }
         Box(
             modifier =
                 Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
-                    .background(palette.control)
-                    .clickable(onClick = onPlay)
-                    .testTag("library.row.play"),
+                    .size(32.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }.clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
+                    .background(bg)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            onClick()
+                            scope.launch {
+                                active = true
+                                progress.snapTo(0f)
+                                progress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(durationMillis = durationMs, easing = LinearEasing),
+                                )
+                                active = false
+                            }
+                        },
+                    ).testTag(testTag),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "▶",
-                color = palette.text,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
+                text = shownGlyph,
+                color = fg,
+                fontSize = fontSize,
+                fontWeight = fontWeight,
             )
         }
-        Box {
-            Box(
-                modifier =
-                    Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
-                        .clickable { onMenuOpenChange(true) }
-                        .testTag("library.row.more"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "⋯",
-                    color = palette.dim,
-                    fontSize = AlpacaTokens.Type.subTitle,
-                )
-            }
-            AlpacaMenu(
-                expanded = menuOpen,
-                onDismissRequest = { onMenuOpenChange(false) },
-            ) {
-                AlpacaMenuItem(
-                    text = s.commonPlay,
-                    onClick = {
-                        onMenuOpenChange(false)
-                        onPlay()
-                    },
-                )
-                AlpacaMenuItem(
-                    text = s.commonEnqueue,
-                    onClick = {
-                        onMenuOpenChange(false)
-                        onEnqueue()
-                    },
-                )
-            }
-        }
+    }
+}
+
+@Composable
+private fun RowPlaybackActions(
+    palette: AlpacaPalette,
+    onPlay: () -> Unit,
+    onEnqueue: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        DesktopRowActionButton(
+            glyph = "▶",
+            restBackground = palette.control,
+            restForeground = palette.text,
+            accent = palette.accent,
+            onAccent = palette.onAccent,
+            durationMs = 650,
+            holdUntil = 0.45f,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            testTag = "library.row.play",
+            onClick = onPlay,
+        )
+        DesktopRowActionButton(
+            glyph = "+",
+            confirmedGlyph = "✓",
+            restBackground = palette.control,
+            restForeground = palette.dim,
+            accent = palette.accent,
+            onAccent = palette.onAccent,
+            durationMs = 900,
+            holdUntil = 0.70f,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            testTag = "library.row.enqueue",
+            onClick = onEnqueue,
+        )
     }
 }
 
@@ -1459,38 +1522,17 @@ private fun EditorialAlbumHeader(
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
-                                .background(palette.accent)
-                                .clickable(onClick = onPlayAll)
-                                .padding(horizontal = 16.dp, vertical = 7.dp),
-                    ) {
-                        val s = LocalAlpacaStrings.current
-                        Text(
-                            text = s.libraryPlayButton,
-                            color = palette.onAccent,
-                            fontSize = AlpacaTokens.Type.chip,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    Box(
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
-                                .background(palette.control)
-                                .clickable(onClick = onEnqueueAll)
-                                .padding(horizontal = 16.dp, vertical = 7.dp),
-                    ) {
-                        val s = LocalAlpacaStrings.current
-                        Text(
-                            text = s.libraryQueueButton,
-                            color = palette.text,
-                            fontSize = AlpacaTokens.Type.chip,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
+                    val s = LocalAlpacaStrings.current
+                    AlpacaPrimaryButton(
+                        text = s.libraryPlayButton,
+                        onClick = onPlayAll,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp),
+                    )
+                    AlpacaSecondaryButton(
+                        text = s.libraryQueueButton,
+                        onClick = onEnqueueAll,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp),
+                    )
                 }
             }
         }

@@ -2,6 +2,7 @@
 
 package nl.mattix.alpaca.ui.window
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.WindowInsets
@@ -14,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -29,8 +31,10 @@ import nl.mattix.alpaca.mobile.MobileEffect
 import nl.mattix.alpaca.mobile.alpacaStringsFor
 import nl.mattix.alpaca.mobile.systemLocaleTag
 import nl.mattix.alpaca.state.BuiltinSourceRegistry
+import nl.mattix.alpaca.state.IndexedPhoneLibrary
 import nl.mattix.alpaca.state.Libraries
 import nl.mattix.alpaca.state.LibraryAccess
+import nl.mattix.alpaca.state.PackSources
 import nl.mattix.alpaca.state.WinampViewModel
 import nl.mattix.alpaca.ui.LibraryAccessHandle
 
@@ -47,13 +51,18 @@ fun CoreLibrary(
     val app = LocalContext.current.applicationContext
     val phone = remember { Libraries.phone(app) }
 
+    var syncing by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) { if (access.status != LibraryAccess.GRANTED) access.ask {} }
     LaunchedEffect(access.status) {
         if (access.status == LibraryAccess.GRANTED) {
+            syncing = true
             try {
                 phone.refresh()
             } catch (_: SecurityException) {
                 // taken away while it was read: the library shows what the index had
+            } finally {
+                syncing = false
             }
         }
     }
@@ -73,31 +82,13 @@ fun CoreLibrary(
         phone.revision.collect { revision++ }
     }
 
-    val addedSources = BuiltinSourceRegistry.added
-    val sourceKey = addedSources.map { Triple(it.descriptor.id, it.account, it.looksSignedIn(app)) }
-    LaunchedEffect(sourceKey) {
-        val wantedIds = addedSources.map { it.descriptor.id }.toSet()
-        runCatching {
-            val currentIds =
-                bridge
-                    .sourcesVm()
-                    .added
-                    .map { it.id }
-                    .toSet()
-            for (id in wantedIds - currentIds) {
-                bridge.dispatch(MobileAction.AddSource(id))
-            }
-            for (id in currentIds - wantedIds) {
-                bridge.dispatch(MobileAction.RemoveSource(id))
-            }
-            bridge.dispatch(MobileAction.PollShelves)
-        }
-        if (addedSources.isNotEmpty()) {
-            phone.markDirty()
-            runCatching { phone.refresh() }
-            revision++
-        }
-    }
+    SyncLibrarySourcesEffect(
+        app = app,
+        bridge = bridge,
+        phone = phone,
+        onSyncingChange = { syncing = it },
+        onBumpRevision = { revision++ },
+    )
 
     var backTrigger by remember { mutableIntStateOf(0) }
     BackHandler(enabled = !vm.state.skinManagerOpen) { backTrigger++ }
@@ -120,6 +111,7 @@ fun CoreLibrary(
             topPadding = topPadding,
             bottomPadding = bottomPadding,
             backTrigger = backTrigger,
+            syncing = syncing,
             onEffect = { effect ->
                 when (effect) {
                     is MobileEffect.PlayTracks -> {
@@ -159,5 +151,61 @@ fun CoreLibrary(
             },
             modifier = modifier,
         )
+    }
+}
+
+@Composable
+private fun SyncLibrarySourcesEffect(
+    app: Context,
+    bridge: AndroidMobileBridge,
+    phone: IndexedPhoneLibrary,
+    onSyncingChange: (Boolean) -> Unit,
+    onBumpRevision: () -> Unit,
+) {
+    val addedSources = BuiltinSourceRegistry.added
+    val packs = PackSources.found
+    val packKey = packs.map { Triple(it.packageName, it.source.id, it.looksSignedIn(app)) }
+    val sourceKey = addedSources.map { Triple(it.descriptor.id, it.account, it.looksSignedIn(app)) }
+    val registeredPacks = remember(bridge) { mutableSetOf<String>() }
+    LaunchedEffect(sourceKey, packKey) {
+        val wantedIds = addedSources.map { it.descriptor.id }.toSet()
+        val activePacks = packs.filter { it.looksSignedIn(app) }
+        val activePackIds = activePacks.map { it.source.id.lowercase() }.toSet()
+        runCatching {
+            val currentIds =
+                bridge
+                    .sourcesVm()
+                    .added
+                    .map { it.id }
+                    .toSet()
+            for (id in wantedIds - currentIds) {
+                bridge.dispatch(MobileAction.AddSource(id))
+            }
+            for (id in currentIds - wantedIds - activePackIds - registeredPacks) {
+                bridge.dispatch(MobileAction.RemoveSource(id))
+            }
+            for (gone in registeredPacks - activePackIds) {
+                bridge.unregisterExternalSource(gone)
+                registeredPacks.remove(gone)
+            }
+            for (pack in activePacks) {
+                bridge.registerExternalSource(PackExternalSource(app, pack))
+                registeredPacks.add(pack.source.id.lowercase())
+            }
+            bridge.dispatch(MobileAction.PollShelves)
+        }
+        val allActiveKeys = wantedIds + activePackIds
+        if (allActiveKeys.isNotEmpty() && Libraries.shouldResyncSources(allActiveKeys)) {
+            onSyncingChange(true)
+            try {
+                phone.markDirty()
+                runCatching { phone.refresh() }
+                onBumpRevision()
+            } finally {
+                onSyncingChange(false)
+            }
+        } else if (allActiveKeys.isNotEmpty()) {
+            onBumpRevision()
+        }
     }
 }

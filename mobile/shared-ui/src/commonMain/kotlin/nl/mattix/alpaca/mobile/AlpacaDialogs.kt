@@ -22,8 +22,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,16 +60,16 @@ fun AlpacaDialogCard(
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalAlpacaPalette.current
-    val shape = RoundedCornerShape(AlpacaTokens.Radius.card)
+    val shape = RoundedCornerShape(18.dp)
     Column(
         modifier =
             modifier
                 .widthIn(min = 280.dp, max = 380.dp)
-                .shadow(elevation = 14.dp, shape = shape)
+                .shadow(elevation = 16.dp, shape = shape)
                 .clip(shape)
                 .background(palette.card)
-                .border(1.dp, palette.edge, shape)
-                .padding(20.dp),
+                .border(1.dp, palette.edge.copy(alpha = 0.85f), shape)
+                .padding(22.dp),
     ) {
         Text(
             text = title,
@@ -75,9 +78,19 @@ fun AlpacaDialogCard(
             lineHeight = 24.sp,
             fontWeight = FontWeight.Bold,
         )
-        Spacer(Modifier.height(14.dp))
-        body()
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(10.dp))
+        CompositionLocalProvider(
+            LocalContentColor provides palette.dim,
+            LocalTextStyle provides
+                TextStyle(
+                    color = palette.dim,
+                    fontSize = AlpacaTokens.Type.rowTitle,
+                    lineHeight = 21.sp,
+                ),
+        ) {
+            body()
+        }
+        Spacer(Modifier.height(20.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,

@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use alpaca_mobile::audio_out;
 use alpaca_mobile::connect::MobileConnectHub;
@@ -67,6 +67,68 @@ pub struct DispatchResult {
     pub settings_json: String,
     /// OS side effects (`Vec<Effect>`) serialized as JSON.
     pub effects_json: String,
+}
+
+/// Host-implemented music source callback (e.g. Android companion APK pack) bridged into
+/// `AlpacaMobileSession` via `UniFFI`.
+#[uniffi::export(with_foreign)]
+pub trait ExternalMusicSourceCallback: Send + Sync {
+    /// Short source id / URI scheme (e.g. `"subsonic"`).
+    fn id(&self) -> String;
+    /// Display name shown in the library source switcher.
+    fn name(&self) -> String;
+    /// Signed-in account label, or `None` when signed out.
+    fn account_name(&self) -> Option<String>;
+    /// Answers a contract question (`kind`, `id`, `page`) in tab-separated contract lines.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::Source`] when the source cannot answer.
+    fn ask(&self, kind: String, id: String, page: u32) -> Result<String, FfiError>;
+    /// Fetches cover image bytes for a track or album id, or `None` when unavailable.
+    fn picture(&self, id: String) -> Option<Vec<u8>>;
+}
+
+struct ExternalSourceAdapter {
+    id: String,
+    name: String,
+    callback: Arc<dyn ExternalMusicSourceCallback>,
+}
+
+impl alpaca_sources::MusicSource for ExternalSourceAdapter {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn account(&self) -> alpaca_sources::Account {
+        match self.callback.account_name() {
+            Some(who) if !who.is_empty() => alpaca_sources::Account::In(who),
+            _ => alpaca_sources::Account::Out,
+        }
+    }
+
+    fn ask(
+        &self,
+        question: &alpaca_sources::Question,
+        page: u32,
+    ) -> Result<alpaca_sources::Answer, String> {
+        let (kind, about) = question.words();
+        let text = self
+            .callback
+            .ask(kind.to_string(), about.to_string(), page)
+            .map_err(|e| e.to_string())?;
+        Ok(alpaca_sources::Answer::read(&text))
+    }
+
+    fn picture(&self, track: &str) -> Result<Vec<u8>, String> {
+        self.callback
+            .picture(track.to_string())
+            .filter(|b| !b.is_empty())
+            .ok_or_else(|| format!("{} has no picture of {track}", self.name))
+    }
 }
 
 /// Thread-safe mobile core session held by Android (Kotlin) and iOS (Swift) shells.
@@ -157,6 +219,33 @@ impl AlpacaMobileSession {
         let mut guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
         guard.set_playing(location, active);
         Ok(())
+    }
+
+    /// Registers or updates an externally hosted music source (such as an Android companion APK
+    /// pack) in this session's library and shelf manager.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::LockPoisoned`] if the session mutex is poisoned.
+    pub fn register_external_source(
+        &self,
+        callback: Arc<dyn ExternalMusicSourceCallback>,
+    ) -> Result<bool, FfiError> {
+        let adapter: Arc<dyn alpaca_sources::MusicSource> = Arc::new(ExternalSourceAdapter {
+            id: callback.id(),
+            name: callback.name(),
+            callback,
+        });
+        let mut guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        Ok(guard.register_external_source(adapter))
+    }
+
+    /// Unregisters an externally hosted music source by `id`.
+    ///
+    /// # Errors
+    /// Returns [`FfiError::LockPoisoned`] if the session mutex is poisoned.
+    pub fn unregister_external_source(&self, id: &str) -> Result<bool, FfiError> {
+        let mut guard = self.inner.lock().map_err(|_| FfiError::LockPoisoned)?;
+        Ok(guard.unregister_external_source(id))
     }
 
     /// Returns the current `LibraryVm` serialized as JSON.

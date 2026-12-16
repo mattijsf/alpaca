@@ -12,7 +12,6 @@ import nl.mattix.alpaca.core.playback.BrowseSource
 import nl.mattix.alpaca.core.playback.BrowseSourceContractTest
 import nl.mattix.alpaca.core.shared.MusicIndex
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -161,7 +160,7 @@ class IndexedPhoneLibraryTest : BrowseSourceContractTest() {
             val names = source.artists().map { it.name }
 
             assertTrue(names.contains("Portishead & Friends"))
-            assertFalse("the track artist has no album of their own left", names.contains("Portishead"))
+            assertTrue("the track artist is listed alongside the album artist", names.contains("Portishead"))
             assertEquals("Portishead & Friends", source.albums(null).first { it.title == "Dummy" }.artist)
         }
 
@@ -176,7 +175,7 @@ class IndexedPhoneLibraryTest : BrowseSourceContractTest() {
             val various = source.artists().single { it.name == "Various Artists" }
             val names = source.artists().map { it.name }
 
-            assertFalse("a compilation does not make an artist of each of its artists", names.contains("Massive Attack"))
+            assertTrue("compilation performers are listed alongside Various Artists", names.contains("Massive Attack"))
             assertEquals(listOf("Late Night Tales"), source.albums(various.id).map { it.title })
             assertEquals("Various Artists", source.albums(null).first { it.title == "Late Night Tales" }.artist)
             assertEquals("Various Artists sorts after the named artists", "Various Artists", names.last())

@@ -194,6 +194,7 @@ dependencies = [
  "alpaca-milkdrop-shader",
  "alpaca-mobile",
  "alpaca-scratch",
+ "alpaca-sources",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

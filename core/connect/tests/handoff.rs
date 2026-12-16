@@ -299,4 +299,9 @@ fn source_track_uses_native_when_available_and_proxies_when_missing() {
     assert_eq!(status, 206);
     assert!(head.contains("Content-Range: bytes 5-15/"));
     assert_eq!(slice, &audio_bytes[5..=15]);
+
+    assert_eq!(
+        alpaca_connect::source_scheme("source:moose/track-99"),
+        Some("moose")
+    );
 }

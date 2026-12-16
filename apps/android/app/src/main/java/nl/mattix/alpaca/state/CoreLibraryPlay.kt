@@ -21,8 +21,10 @@ class CoreLibraryPlay internal constructor(
 
     private fun trackOf(track: ScreenTrack): Track {
         val loc = normalizeSourceLocation(track.location)
-        val extra = BuiltinSourceRegistry.added.firstOrNull { loc.startsWith("${it.scheme}:") }
-        if (extra != null) {
+        val isExtra =
+            BuiltinSourceRegistry.added.any { loc.startsWith("${it.scheme}:", ignoreCase = true) } ||
+                PackSources.found.any { loc.startsWith("${it.source.id}:", ignoreCase = true) }
+        if (isExtra) {
             return Track(
                 id = loc,
                 artist = track.artist,

@@ -35,7 +35,10 @@ import nl.mattix.alpaca.mobile.decodeConnectEvents
 import nl.mattix.alpaca.mobile.encodeConnectHandoff
 import nl.mattix.alpaca.mobile.encodeConnectLocalState
 import nl.mattix.alpaca.state.Libraries
+import nl.mattix.alpaca.state.PackSource
+import nl.mattix.alpaca.state.PackSources
 import nl.mattix.alpaca.state.WinampViewModel
+import nl.mattix.alpaca.state.normalizeSourceLocation
 import nl.mattix.alpaca.ui.window.AndroidMobileBridge
 import java.io.File
 
@@ -99,7 +102,7 @@ fun AndroidConnectHost(vm: WinampViewModel) {
                 }
             for (ev in decodeConnectEvents(eventsJson)) {
                 when (ev.type) {
-                    "incoming_handoff" -> ev.payload?.let { applyIncomingHandoff(vm, b, it) }
+                    "incoming_handoff" -> ev.payload?.let { applyIncomingHandoff(context, vm, b, it) }
                     "remote_command" -> ev.command?.let { applyRemoteCommand(vm, it) }
                 }
             }
@@ -179,11 +182,26 @@ private fun buildHandoffPayloadJson(
                 val who = (src.account as? SourceAccountVm.SignedIn)?.name?.takeIf { it.isNotBlank() }
                 src.id.lowercase() to who
             }
+    val packs = PackSources.found
     val tracks =
         s.playlist.map { t ->
             val rawLoc = t.uri.orEmpty()
-            val loc = resolveAndroidContentUri(context, rawLoc)
-            val scheme = loc.substringBefore(':', missingDelimiterValue = "").lowercase()
+            val resolved = resolveAndroidContentUri(context, rawLoc)
+            val scheme = resolved.substringBefore(':', missingDelimiterValue = "").lowercase()
+            val pack = packs.firstOrNull { it.source.id.equals(scheme, ignoreCase = true) }
+            val loc =
+                if (pack != null) {
+                    val afterScheme = resolved.substring(scheme.length + 1)
+                    val itemId =
+                        if (afterScheme.startsWith("track:", ignoreCase = true)) {
+                            afterScheme.substring("track:".length)
+                        } else {
+                            afterScheme
+                        }
+                    "source:${pack.source.label.lowercase()}/$itemId"
+                } else {
+                    resolved
+                }
             ConnectHandoffTrackJson(
                 location = loc,
                 title = t.title,
@@ -205,31 +223,45 @@ private fun buildHandoffPayloadJson(
 }
 
 private fun applyIncomingHandoff(
+    context: Context,
     vm: WinampViewModel,
     bridge: AndroidMobileBridge,
     payload: ConnectHandoffPayloadJson,
 ) {
     if (payload.tracks.isEmpty()) return
     val addedSources = runCatching { bridge.sourcesVm().added }.getOrDefault(emptyList())
+    val signedInPacks = PackSources.found.filter { it.looksSignedIn(context) }
     val tracks =
         payload.tracks.map { t ->
+            val nativePackLoc = resolvePackTrackLocation(t.location, signedInPacks)
             val loc =
-                t.resolveLocation { scheme, expectedAccount ->
-                    val src = addedSources.firstOrNull { it.id.equals(scheme, ignoreCase = true) }
-                    when (val acc = src?.account) {
-                        null, SourceAccountVm.SignedOut -> {
-                            false
-                        }
+                nativePackLoc
+                    ?: normalizeSourceLocation(
+                        t.resolveLocation { scheme, expectedAccount ->
+                            if (
+                                signedInPacks.any {
+                                    it.source.id.equals(scheme, ignoreCase = true) ||
+                                        it.source.label.equals(scheme, ignoreCase = true)
+                                }
+                            ) {
+                                return@resolveLocation true
+                            }
+                            val src = addedSources.firstOrNull { it.id.equals(scheme, ignoreCase = true) }
+                            when (val acc = src?.account) {
+                                null, SourceAccountVm.SignedOut -> {
+                                    false
+                                }
 
-                        SourceAccountVm.NoAccount -> {
-                            expectedAccount == null
-                        }
+                                SourceAccountVm.NoAccount -> {
+                                    expectedAccount == null
+                                }
 
-                        is SourceAccountVm.SignedIn -> {
-                            expectedAccount == null || acc.name.equals(expectedAccount, ignoreCase = true)
-                        }
-                    }
-                }
+                                is SourceAccountVm.SignedIn -> {
+                                    expectedAccount == null || acc.name.equals(expectedAccount, ignoreCase = true)
+                                }
+                            }
+                        },
+                    )
             Track(
                 id = loc,
                 artist = t.artist,
@@ -240,7 +272,9 @@ private fun applyIncomingHandoff(
         }
     if (vm.state.repeat != payload.repeat) vm.toggleRepeat()
     if (vm.state.shuffle != payload.shuffle) vm.toggleShuffle()
-    vm.facade.playQueue(tracks, payload.currentIndex.coerceIn(0, tracks.lastIndex))
+    val targetIndex = payload.currentIndex.coerceIn(0, tracks.lastIndex)
+    vm.facade.playQueue(tracks, targetIndex)
+    vm.state.playlistScroll = (targetIndex - 2).coerceIn(0, tracks.lastIndex)
     if (!payload.playing) vm.facade.pause()
     if (payload.positionMs > 0) vm.facade.seekToMs(payload.positionMs.toLong())
 }
@@ -301,6 +335,28 @@ private const val CONNECT_POLL_MS = 1000L
 private const val MILLIS_PER_SEC = 1000
 private const val WINAMP_MAX = 255
 private const val PERCENT_MAX = 100
+
+private fun resolvePackTrackLocation(
+    location: String,
+    signedInPacks: List<PackSource>,
+): String? {
+    val rest = location.takeIf { it.startsWith("source:", ignoreCase = true) }?.substring("source:".length)
+    val slash = rest?.indexOf('/') ?: -1
+    if (rest == null || slash <= 0 || slash >= rest.lastIndex) return null
+    val plugin = rest.substring(0, slash)
+    val rawId = rest.substring(slash + 1).takeIf { it.isNotBlank() }
+    val pack =
+        rawId?.let {
+            signedInPacks.firstOrNull { p ->
+                p.source.id.equals(plugin, ignoreCase = true) ||
+                    p.source.label.equals(plugin, ignoreCase = true)
+            }
+        }
+    return pack?.let { p ->
+        val scheme = p.source.id.lowercase()
+        if (rawId.startsWith("track:", ignoreCase = true)) "$scheme:$rawId" else "$scheme:track:$rawId"
+    }
+}
 
 /**
  * Resolves an Android `content://` URI to a readable local file path so `core/connect` can

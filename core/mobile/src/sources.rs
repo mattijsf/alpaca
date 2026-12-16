@@ -141,6 +141,39 @@ impl SourceManager {
         Ok(())
     }
 
+    /// Registers or replaces an externally hosted music source (such as an Android companion APK
+    /// pack) in memory without persisting it to the built-in sources table.
+    ///
+    /// Returns `true` when the source is ready (signed in or accountless).
+    pub(crate) fn register_external(&mut self, source: Arc<dyn MusicSource>) -> bool {
+        let id = source.id().to_string();
+        let name = source.name().to_string();
+        let account = account_state(source.as_ref());
+        let ready = account.is_ready();
+        let opened = OpenSource {
+            id: id.clone(),
+            name,
+            source,
+            account,
+        };
+        if let Some(existing) = self.added.iter_mut().find(|s| s.id == id) {
+            *existing = opened;
+        } else {
+            self.added.push(opened);
+        }
+        ready
+    }
+
+    /// Unregisters an externally hosted music source by `id` without touching built-in persistence.
+    pub(crate) fn unregister_external(&mut self, id: &str) -> bool {
+        if let Some(pos) = self.added.iter().position(|s| s.id == id) {
+            self.added.remove(pos);
+            true
+        } else {
+            false
+        }
+    }
+
     /// Signs into source `id` with form field values.
     pub(crate) fn sign_in_form(
         &mut self,

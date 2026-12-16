@@ -489,10 +489,21 @@ impl LibraryState {
             > 0;
         let has_phone_catalog = catalogs.iter().any(|c| c.by.eq_ignore_ascii_case("phone"));
         let local_files_extra = usize::from(has_files && !has_phone_catalog);
-        if catalogs.len() + local_files_extra <= 1 {
+        let extra_shelves: Vec<&Shelf> = self
+            .live
+            .shelves
+            .iter()
+            .filter(|s| {
+                !s.key.is_empty()
+                    && !s.key.eq_ignore_ascii_case("phone")
+                    && !catalogs.iter().any(|c| c.by.eq_ignore_ascii_case(&s.key))
+            })
+            .collect();
+        if catalogs.len() + local_files_extra + extra_shelves.len() <= 1 {
             return None;
         }
-        let mut options = Vec::with_capacity(catalogs.len() + local_files_extra + 1);
+        let mut options =
+            Vec::with_capacity(catalogs.len() + local_files_extra + extra_shelves.len() + 1);
         options.push(SourceOptionVm {
             key: String::new(),
             label: "All Sources".to_string(),
@@ -514,6 +525,12 @@ impl LibraryState {
             options.push(SourceOptionVm {
                 key: catalog.by.clone(),
                 label,
+            });
+        }
+        for shelf in extra_shelves {
+            options.push(SourceOptionVm {
+                key: shelf.key.clone(),
+                label: shelf.name.clone(),
             });
         }
         let active_label = options
