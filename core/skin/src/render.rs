@@ -184,20 +184,24 @@ fn draw_command(
             h,
             argb,
             alpha,
-            ..
+            stable,
         } => {
             if argb.len() >= (*w.max(&0) * *h.max(&0)) as usize {
-                stretch(
-                    canvas,
-                    pen,
-                    *rect,
-                    Rect::new(0, 0, *w, *h),
-                    *alpha,
-                    *w,
-                    *h,
-                    argb,
-                    false,
-                );
+                if *stable && (*w > rect.width || *h > rect.height) {
+                    stretch_area(canvas, pen, *rect, *alpha, *w, *h, argb);
+                } else {
+                    stretch(
+                        canvas,
+                        pen,
+                        *rect,
+                        Rect::new(0, 0, *w, *h),
+                        *alpha,
+                        *w,
+                        *h,
+                        argb,
+                        false,
+                    );
+                }
             }
         }
         DrawCmd::Text(text) => draw_text(canvas, assets, pen, text),
@@ -401,6 +405,81 @@ fn stretch(
             let a = (argb >> 24) * alpha / 255;
             if a != 0 {
                 over(p, argb, a);
+            }
+        }
+    }
+}
+
+/// Box-averages `data` (`pic_w` x `pic_h` ARGB) into `dst` when downscaling stable pixel art such
+/// as album covers, avoiding nearest-neighbor aliasing.
+fn stretch_area(
+    canvas: &mut Canvas,
+    pen: &Pen,
+    dst: Rect,
+    alpha: i32,
+    pic_w: i32,
+    pic_h: i32,
+    data: &[u32],
+) {
+    let alpha = alpha.clamp(0, 255) as u32;
+    if dst.width <= 0 || dst.height <= 0 || pic_w <= 0 || pic_h <= 0 || alpha == 0 {
+        return;
+    }
+    let visible = dst.cut_to(&pen.clip());
+    if visible.width <= 0 || visible.height <= 0 {
+        return;
+    }
+    let w = canvas.w as usize;
+    for y in visible.top..visible.bottom() {
+        let sy0 = ((y - dst.top) as i64 * pic_h as i64 / dst.height as i64)
+            .clamp(0, pic_h as i64 - 1) as i32;
+        let sy1 = (((y - dst.top + 1) as i64 * pic_h as i64 + dst.height as i64 - 1)
+            / dst.height as i64)
+            .clamp((sy0 + 1) as i64, pic_h as i64) as i32;
+        let start = y as usize * w + visible.left as usize;
+        let row = &mut canvas.pixels[start..start + visible.width as usize];
+        let shown = pen
+            .mask
+            .as_ref()
+            .map(|m| &m.bits[start..start + visible.width as usize]);
+        for (i, p) in row.iter_mut().enumerate() {
+            if shown.is_some_and(|s| !s[i]) {
+                continue;
+            }
+            let x = visible.left + i as i32;
+            let sx0 = ((x - dst.left) as i64 * pic_w as i64 / dst.width as i64)
+                .clamp(0, pic_w as i64 - 1) as i32;
+            let sx1 = (((x - dst.left + 1) as i64 * pic_w as i64 + dst.width as i64 - 1)
+                / dst.width as i64)
+                .clamp((sx0 + 1) as i64, pic_w as i64) as i32;
+            let mut r_sum = 0u64;
+            let mut g_sum = 0u64;
+            let mut b_sum = 0u64;
+            let mut a_sum = 0u64;
+            let mut cnt = 0u64;
+            for sy in sy0..sy1 {
+                let row_off = (sy * pic_w) as usize;
+                for sx in sx0..sx1 {
+                    let argb = data[row_off + sx as usize];
+                    let sa = ((argb >> 24) & 0xff) as u64;
+                    r_sum += ((argb >> 16) & 0xff) as u64 * sa;
+                    g_sum += ((argb >> 8) & 0xff) as u64 * sa;
+                    b_sum += (argb & 0xff) as u64 * sa;
+                    a_sum += sa;
+                    cnt += 1;
+                }
+            }
+            if a_sum == 0 || cnt == 0 {
+                continue;
+            }
+            let avg_a = (a_sum / cnt) as u32;
+            let avg_r = (r_sum / a_sum) as u32;
+            let avg_g = (g_sum / a_sum) as u32;
+            let avg_b = (b_sum / a_sum) as u32;
+            let argb = (avg_a << 24) | (avg_r << 16) | (avg_g << 8) | avg_b;
+            let final_a = avg_a * alpha / 255;
+            if final_a != 0 {
+                over(p, argb, final_a);
             }
         }
     }
