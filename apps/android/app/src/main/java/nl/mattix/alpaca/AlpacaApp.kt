@@ -32,10 +32,12 @@ import kotlin.concurrent.thread
 class AlpacaApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        PackSources.attach(this)
-        BuiltinSourceRegistry.attach(this)
         ClassicBase.attach(this)
         Media3PlaybackHost.wake = { PlaybackRoot.backend(it) }
+        thread(name = "alpaca-sources") {
+            PackSources.attach(this)
+            BuiltinSourceRegistry.attach(this)
+        }
         thread(name = "wal-gate") {
             WalGate.read(this)
             WalSharp.read(this)

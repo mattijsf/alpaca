@@ -4,12 +4,15 @@ package nl.mattix.alpaca
 
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
+import nl.mattix.alpaca.core.model.Transport
 import nl.mattix.alpaca.state.AppViewModels
+import nl.mattix.alpaca.state.PackSources
 import nl.mattix.alpaca.state.WinampViewModel
 import nl.mattix.alpaca.state.overlay.OverlayCoordinator
 import nl.mattix.alpaca.ui.WinampScreen
@@ -38,6 +41,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            setTranslucent(true)
+            window.setBackgroundDrawableResource(android.R.color.transparent)
+        }
         player.state.sideways = resources.configuration.isSideways()
         enableEdgeToEdge()
         // museum thumbnails: memory for this session, disk for the next one
@@ -140,6 +147,9 @@ class MainActivity : ComponentActivity() {
         player.persistence.flush()
         player.overlayOps.leftApp()
         overlay.settle(player.overlayOps.gate)
+        if (player.state.transport != Transport.Playing && !PlayerOverlay.showing) {
+            PackSources.rest()
+        }
     }
 
     /**

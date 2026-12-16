@@ -131,6 +131,12 @@ object PackSources {
         return client
     }
 
+    /** Drops live pack bindings while the player is idle in the background. */
+    @Synchronized
+    fun rest() {
+        clients.values.forEach(PackClient::rest)
+    }
+
     /**
      * Undoes everything [attach] set up, so each test starts from nothing. The app does
      * not call it directly; [attach] does when it is handed a second application.

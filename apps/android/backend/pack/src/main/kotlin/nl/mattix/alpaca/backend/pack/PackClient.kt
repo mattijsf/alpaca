@@ -248,6 +248,23 @@ class PackClient(
         lost()
     }
 
+    /**
+     * Drops the live service binding while the player is idle in the background, keeping [reach]
+     * and the package receiver intact so Android's cached-app freezer can freeze both processes
+     * cleanly. The next foreground query or playback verb rebinds and re-registers listeners.
+     */
+    fun rest() {
+        scope.launch(io) {
+            gate.withLock {
+                val bound = pack
+                if (bound != null) {
+                    listening.forEach { listener -> runCatching { bound.stopListening(listener) } }
+                }
+                letGo()
+            }
+        }
+    }
+
     /** What the pack said about itself when it was last reached; null until then. */
     internal val known: PackDescriptor? get() = descriptor
 

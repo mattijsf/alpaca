@@ -219,7 +219,7 @@ class WinampViewModel
             )
 
         /** The museum browser: its catalog, and what has been installed from it. */
-        val onlineSkins =
+        val onlineSkins by lazy {
             nl.mattix.alpaca.state.online.OnlineSkins
                 .of(
                     skinOps,
@@ -230,6 +230,7 @@ class WinampViewModel
                     words,
                     java.io.File(app.cacheDir, "previews"),
                 )
+        }
 
         init {
             // a skin removed in the Skin Manager also loses its museum record and, for a modern
@@ -244,7 +245,7 @@ class WinampViewModel
         }
 
         /** Winamp's bookmarks: the list, with Open and Enqueue. */
-        val bookmarkOps =
+        val bookmarkOps by lazy {
             BookmarkOps(
                 bookmarkStore,
                 state,
@@ -260,6 +261,7 @@ class WinampViewModel
                 },
                 words = words,
             )
+        }
 
         /** Preferences > Plug-ins: installing and removing .lua files. */
         val pluginOps = PluginOps(app, facade, dspOps, viewModelScope)
@@ -381,10 +383,10 @@ class WinampViewModel
         }
 
         /** Preferences > Music sources > This Phone: how much music, and a scan; see [PhoneLibrary]. */
-        val phoneLibrary = PhoneLibrary(app, viewModelScope)
+        val phoneLibrary by lazy { PhoneLibrary(app, viewModelScope) }
 
         /** Preferences > Support Alpaca: tips, bought through the store; see [TipJar]. */
-        val tipJar = TipJar(Store.till(app) ?: NoTill, TipLedger(app), viewModelScope)
+        val tipJar by lazy { TipJar(Store.till(app) ?: NoTill, TipLedger(app), viewModelScope) }
 
         // the home screen widget's mirror of the player is started by PlaybackRoot, since
         // the player outlives every window
@@ -408,13 +410,14 @@ class WinampViewModel
             )
 
         /** Winamp's Alt+3. Not a constructor parameter: tests exercise [TrackInfoOps] directly. */
-        val trackInfoOps =
+        val trackInfoOps by lazy {
             TrackInfoOps(
                 state,
                 FileInfoSource(app, liveSampleRateKhz = state::liveSampleRateKhz, readable = readable::of),
                 viewModelScope,
                 words,
             )
+        }
 
         /** LIST > SAVE/LOAD LIST, which need a document picker and the file system. */
         val playlistFiles =
