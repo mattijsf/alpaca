@@ -6,14 +6,21 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import nl.mattix.alpaca.backend.pack.PackBrowse
+import nl.mattix.alpaca.core.model.LibraryAlbum
 import nl.mattix.alpaca.core.playback.BrowseGroups
 import nl.mattix.alpaca.core.playback.BrowseSource
 import nl.mattix.alpaca.core.shared.IndexCatalog
 import nl.mattix.alpaca.core.shared.ListedPage
+import nl.mattix.alpaca.core.shared.ListedTrack
 import nl.mattix.alpaca.core.shared.MusicIndex
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * One library per source, for the library window, which chooses the source it shows.
@@ -66,19 +73,20 @@ object Libraries {
                 }
         }
 
-    private fun builtinCatalogs(context: Context): List<Pair<IndexCatalog, (Int) -> ListedPage>> =
-        BuiltinSourceRegistry.added
-            .filter { it.looksSignedIn(context) }
-            .map { extra ->
-                val catalog =
-                    IndexCatalog(
-                        key = extra.scheme,
-                        name = extra.descriptor.name,
-                        place = "${extra.scheme}:",
-                        stamp = extra.catalogStamp(),
-                    )
-                catalog to { page -> extra.catalogPage(page) }
+    /** Last set of active source keys synced into `music.db` during this process. */
+    @Volatile
+    private var lastSyncedSources: Set<String>? = null
+
+    /** Returns true if the active source set changed since the last sync, and records it. */
+    fun shouldResyncSources(activeKeys: Set<String>): Boolean =
+        synchronized(this) {
+            if (lastSyncedSources == activeKeys) {
+                false
+            } else {
+                lastSyncedSources = activeKeys
+                true
             }
+        }
 
     /** The file of the index the phone's music is in; the library the core draws reads it too. */
     fun musicFile(context: Context): File = File(context.applicationContext.noBackupFilesDir, MUSIC_FILE)
@@ -89,6 +97,7 @@ object Libraries {
      */
     fun forget(source: MusicSource) {
         synchronized(this) {
+            lastSyncedSources = null
             phone?.markDirty()
             if (source != MusicSource.LOCAL) held.remove(source)
         }
@@ -135,4 +144,171 @@ object Libraries {
 
     /** The file of the phone's music as the shared index keeps it; nothing in it cannot be read again. */
     private const val MUSIC_FILE = "music-index.db"
+}
+
+private fun builtinCatalogs(context: Context): List<Pair<IndexCatalog, (Int) -> ListedPage>> {
+    val builtins =
+        BuiltinSourceRegistry.added
+            .filter { it.looksSignedIn(context) }
+            .map { extra ->
+                val catalog =
+                    IndexCatalog(
+                        key = extra.scheme,
+                        name = extra.descriptor.name,
+                        place = "${extra.scheme}:",
+                        stamp = extra.catalogStamp(),
+                    )
+                catalog to { page: Int -> extra.catalogPage(page) }
+            }
+    val packs =
+        PackSources.found
+            .filter { it.looksSignedIn(context) }
+            .mapNotNull { pack -> packCatalog(context, pack) }
+    return builtins + packs
+}
+
+internal object PackArtCache {
+    private val urls = ConcurrentHashMap<String, String>()
+
+    @Volatile
+    private var loaded = false
+
+    fun lookup(
+        context: Context,
+        key: String,
+    ): String? {
+        ensureLoaded(context)
+        return urls[key.lowercase()] ?: urls[key]
+    }
+
+    fun put(
+        key: String,
+        url: String,
+    ) {
+        urls[key.lowercase()] = url
+    }
+
+    fun ensureLoaded(context: Context) {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            val file = file(context)
+            if (file.isFile) {
+                runCatching {
+                    file.forEachLine { line ->
+                        val tab = line.indexOf('\t')
+                        if (tab > 0 && tab < line.lastIndex) {
+                            urls.putIfAbsent(line.substring(0, tab).lowercase(), line.substring(tab + 1))
+                        }
+                    }
+                }
+            }
+            loaded = true
+        }
+    }
+
+    fun save(context: Context) {
+        if (urls.isEmpty()) return
+        runCatching {
+            val file = file(context)
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.bufferedWriter().use { out ->
+                for ((k, v) in urls) {
+                    out.write(k)
+                    out.write('\t'.code)
+                    out.write(v)
+                    out.newLine()
+                }
+            }
+            tmp.renameTo(file)
+        }
+    }
+
+    private fun file(context: Context): File = File(context.applicationContext.noBackupFilesDir, "pack-art-urls.tsv")
+}
+
+private const val PACK_ALBUMS_PER_PAGE = 10
+private const val MAX_PACK_INDEX_ALBUMS = 100
+
+private fun packCatalog(
+    context: Context,
+    pack: PackSource,
+): Pair<IndexCatalog, (Int) -> ListedPage>? {
+    PackArtCache.ensureLoaded(context)
+    val browse = pack.browse(context) ?: return null
+    val scheme = pack.source.id.lowercase()
+    val albums: List<LibraryAlbum> =
+        runBlocking(Dispatchers.IO) {
+            runCatching { browse.albums(null) }.getOrDefault(emptyList())
+        }
+    val capped = albums.take(MAX_PACK_INDEX_ALBUMS)
+    val stamp = "$scheme:v3:${capped.size}:${capped.firstOrNull()?.id.orEmpty()}"
+    val catalog =
+        IndexCatalog(
+            key = scheme,
+            name = pack.source.label,
+            place = "$scheme:",
+            stamp = stamp,
+        )
+    return catalog to { page ->
+        val start = page * PACK_ALBUMS_PER_PAGE
+        if (start >= capped.size) {
+            PackArtCache.save(context)
+            ListedPage(emptyList(), more = false)
+        } else {
+            val slice = capped.subList(start, (start + PACK_ALBUMS_PER_PAGE).coerceAtMost(capped.size))
+            val tracks =
+                runBlocking(Dispatchers.IO) {
+                    coroutineScope {
+                        slice
+                            .map { album ->
+                                async {
+                                    album to runCatching { browse.tracks(album.id) }.getOrDefault(emptyList())
+                                }
+                            }.awaitAll()
+                    }.flatMap { (album, found) ->
+                        val albumArt = found.firstNotNullOfOrNull { it.artworkUri?.takeIf(String::isNotBlank) }
+                        if (albumArt != null) {
+                            PackArtCache.put("$scheme:album:${album.id}", albumArt)
+                        }
+                        buildList {
+                            found.forEachIndexed { idx, t ->
+                                val raw = t.uri?.takeIf { it.isNotBlank() } ?: t.id
+                                val id =
+                                    if (raw.startsWith("$scheme:", ignoreCase = true)) {
+                                        raw.substring(scheme.length + 1)
+                                    } else {
+                                        raw
+                                    }
+                                if (id.isNotBlank()) {
+                                    t.artworkUri?.takeIf { it.isNotBlank() }?.let {
+                                        PackArtCache.put("$scheme:$id", it)
+                                    }
+                                    val albumArtist =
+                                        if (album.artist.equals(t.artist, ignoreCase = true)) "" else album.artist
+                                    add(
+                                        ListedTrack(
+                                            id = id,
+                                            title = t.title,
+                                            artist = t.artist,
+                                            album = album.title,
+                                            albumArtist = albumArtist,
+                                            genre = "",
+                                            year = album.year ?: 0,
+                                            number = idx + 1,
+                                            disc = 1,
+                                            lengthMs = t.durationMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                                            added = 0L,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            val more = start + slice.size < capped.size
+            if (!more) PackArtCache.save(context)
+            ListedPage(tracks, more = more)
+        }
+    }
 }

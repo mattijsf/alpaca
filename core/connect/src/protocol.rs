@@ -210,6 +210,10 @@ pub fn source_scheme(location: &str) -> Option<&str> {
     if lower.starts_with("http://") || lower.starts_with("https://") {
         return None;
     }
+    if let Some(rest) = location.strip_prefix("source:") {
+        let (source, item) = rest.split_once('/')?;
+        return (!source.is_empty() && !item.is_empty()).then_some(source);
+    }
     let (prefix, rest) = location.split_once(':')?;
     if prefix.len() > 1
         && prefix

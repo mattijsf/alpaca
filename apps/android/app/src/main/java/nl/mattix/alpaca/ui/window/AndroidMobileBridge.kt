@@ -30,9 +30,14 @@ import nl.mattix.alpaca.mobile.SourcesVm
 import nl.mattix.alpaca.mobile.TrackRowVm
 import nl.mattix.alpaca.mobile.decodeConnectPeers
 import nl.mattix.alpaca.state.BuiltinSourceRegistry
+import nl.mattix.alpaca.state.PackArtCache
+import nl.mattix.alpaca.state.PackSources
 import uniffi.alpaca_mobile_ffi.AlpacaMobileSession
+import uniffi.alpaca_mobile_ffi.ExternalMusicSourceCallback
 import java.io.Closeable
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * Thin Android adapter bridging UniFFI [AlpacaMobileSession] to the shared KMP [MobileCoreBridge].
@@ -148,6 +153,13 @@ class AndroidMobileBridge(
         session.close()
     }
 
+    fun registerExternalSource(callback: ExternalMusicSourceCallback): Boolean =
+        runCatching { session.registerExternalSource(callback) }.getOrDefault(false)
+
+    fun unregisterExternalSource(id: String): Boolean = runCatching { session.unregisterExternalSource(id) }.getOrDefault(false)
+
+    fun syncSources(): Boolean = runCatching { session.syncSources() }.getOrDefault(false)
+
     companion object {
         fun open(
             dataDir: File,
@@ -179,6 +191,17 @@ fun androidCoverLoader(
             val bytes = extra.cover(id) ?: bridge.coverBytes(norm)
             return@CoverLoader bytes?.let { decodeSampledBitmap(it, sizePx) }
         }
+        val pack = PackSources.found.firstOrNull { norm.startsWith("${it.source.id}:", ignoreCase = true) }
+        if (pack != null) {
+            val url =
+                PackArtCache.lookup(app, norm)
+                    ?: PackArtCache.lookup(app, location)
+            val bytes =
+                url?.let { fetchCoverUrlBytes(it) }
+                    ?: bridge.coverBytes(location)
+                    ?: bridge.coverBytes(norm)
+            return@CoverLoader bytes?.let { decodeSampledBitmap(it, sizePx) }
+        }
         val uri = Uri.parse(location)
         val bitmap =
             runCatching {
@@ -197,6 +220,22 @@ fun androidCoverLoader(
         bitmap?.asImageBitmap()
     }
 }
+
+private fun fetchCoverUrlBytes(url: String): ByteArray? =
+    runCatching {
+        val conn =
+            (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 10_000
+                instanceFollowRedirects = true
+            }
+        try {
+            if (conn.responseCode !in 200..299) return@runCatching null
+            conn.inputStream.use { it.readBytes() }.takeIf { it.isNotEmpty() }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
 
 private fun decodeSampledBitmap(
     bytes: ByteArray,

@@ -384,6 +384,16 @@ fn apply_handoff(player: &mut Player, payload: &HandoffPayload) {
                 &track.artist,
                 track.length_ms,
             ));
+        } else if let Some((scheme, item_id)) =
+            alpaca_connect::source_scheme(loc).and_then(|s| Some((s, loc.split_once(':')?.1)))
+        {
+            let addr = alpaca_sources::address(scheme, item_id);
+            player.add_entry(Entry::of_source(
+                &addr,
+                &track.title,
+                &track.artist,
+                track.length_ms,
+            ));
         } else {
             let mut entry = Entry::unread(path, &track.title, track.length_ms);
             entry.info.tags.clone_from(&track.tags);
@@ -454,8 +464,34 @@ fn source_matches(
     }
 }
 
+/// Builds a 44-byte streaming WAV header for 16-bit signed little-endian stereo PCM at
+/// [`alpaca_sources::SAMPLE_RATE`] (44,100 Hz) with unknown length (`0xFFFF_FFFF`).
+fn pcm_wav_header() -> [u8; 44] {
+    let sample_rate = alpaca_sources::SAMPLE_RATE;
+    let channels: u16 = 2;
+    let bits_per_sample: u16 = 16;
+    let block_align = channels * (bits_per_sample / 8);
+    let byte_rate = sample_rate * u32::from(block_align);
+    let mut h = [0u8; 44];
+    h[0..4].copy_from_slice(b"RIFF");
+    h[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    h[8..12].copy_from_slice(b"WAVE");
+    h[12..16].copy_from_slice(b"fmt ");
+    h[16..20].copy_from_slice(&16u32.to_le_bytes());
+    h[20..22].copy_from_slice(&1u16.to_le_bytes()); // PCM
+    h[22..24].copy_from_slice(&channels.to_le_bytes());
+    h[24..28].copy_from_slice(&sample_rate.to_le_bytes());
+    h[28..32].copy_from_slice(&byte_rate.to_le_bytes());
+    h[32..34].copy_from_slice(&block_align.to_le_bytes());
+    h[34..36].copy_from_slice(&bits_per_sample.to_le_bytes());
+    h[36..40].copy_from_slice(b"data");
+    h[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
+    h
+}
+
 /// Lazily opens a sender-owned music-source track and pipes its upstream HTTP response
-/// (forwarding `Range` and keeping auth headers local to the sender).
+/// (forwarding `Range` and keeping auth headers local to the sender), or wraps raw PCM
+/// plugin audio in a streaming WAV container.
 pub(crate) fn proxy_source_stream(
     sources: &[Arc<dyn MusicSource>],
     location: &str,
@@ -465,46 +501,58 @@ pub(crate) fn proxy_source_stream(
     let source = sources
         .iter()
         .find(|s| s.id().eq_ignore_ascii_case(&scheme))?;
-    let Sound::Stream(addr) = source.sound(&item_id, 0).ok()? else {
-        return None;
-    };
-    let mut req = ureq::get(&addr.url).header("User-Agent", "Alpaca");
-    for (k, v) in &addr.headers {
-        req = req.header(k.as_str(), v.as_str());
+    match source.sound(&item_id, 0).ok()? {
+        Sound::Pcm(reader) => {
+            let header = std::io::Cursor::new(pcm_wav_header());
+            Some(ProxyStream {
+                status: 200,
+                content_type: "audio/wav".to_string(),
+                content_length: None,
+                content_range: None,
+                accept_ranges: false,
+                reader: Box::new(std::io::Read::chain(header, reader)),
+            })
+        }
+        Sound::Stream(addr) => {
+            let mut req = ureq::get(&addr.url).header("User-Agent", "Alpaca");
+            for (k, v) in &addr.headers {
+                req = req.header(k.as_str(), v.as_str());
+            }
+            if let Some(r) = range {
+                req = req.header("Range", r);
+            }
+            let resp = req.call().ok()?;
+            let status = resp.status().as_u16();
+            let content_type = resp
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("application/octet-stream")
+                .to_string();
+            let content_length = resp
+                .headers()
+                .get("content-length")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.parse::<u64>().ok());
+            let content_range = resp
+                .headers()
+                .get("content-range")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string);
+            let accept_ranges = resp
+                .headers()
+                .get("accept-ranges")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.eq_ignore_ascii_case("bytes"))
+                || status == 206;
+            Some(ProxyStream {
+                status,
+                content_type,
+                content_length,
+                content_range,
+                accept_ranges,
+                reader: Box::new(resp.into_body().into_reader()),
+            })
+        }
     }
-    if let Some(r) = range {
-        req = req.header("Range", r);
-    }
-    let resp = req.call().ok()?;
-    let status = resp.status().as_u16();
-    let content_type = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("application/octet-stream")
-        .to_string();
-    let content_length = resp
-        .headers()
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse::<u64>().ok());
-    let content_range = resp
-        .headers()
-        .get("content-range")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
-    let accept_ranges = resp
-        .headers()
-        .get("accept-ranges")
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.eq_ignore_ascii_case("bytes"))
-        || status == 206;
-    Some(ProxyStream {
-        status,
-        content_type,
-        content_length,
-        content_range,
-        accept_ranges,
-        reader: Box::new(resp.into_body().into_reader()),
-    })
 }

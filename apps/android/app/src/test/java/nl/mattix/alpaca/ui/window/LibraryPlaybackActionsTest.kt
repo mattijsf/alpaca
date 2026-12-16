@@ -5,7 +5,6 @@ package nl.mattix.alpaca.ui.window
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -137,16 +136,12 @@ class LibraryPlaybackActionsTest {
             bridge.dispatched,
         )
 
-        // Direct 1-tap album playback and overflow Enqueue on the album row
+        // Direct 1-tap album playback and enqueue on the album row
         compose.onNodeWithTag("library.row.play").performClick()
         compose.waitUntil(5_000) { bridge.dispatched.size >= 3 }
         assertEquals(MobileAction.PlayAlbum(id = 7L), bridge.dispatched.last())
 
-        compose.onNodeWithTag("library.row.more").performClick()
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("Enqueue").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText("Enqueue").performClick()
+        compose.onNodeWithTag("library.row.enqueue").performClick()
         compose.waitUntil(5_000) { bridge.dispatched.size >= 4 }
         assertEquals(MobileAction.EnqueueAlbum(id = 7L), bridge.dispatched.last())
     }
@@ -193,11 +188,7 @@ class LibraryPlaybackActionsTest {
         compose.waitUntil(5_000) { bridge.dispatched.size >= 1 }
         assertEquals(MobileAction.PlayArtist(id = 11L), bridge.dispatched.last())
 
-        compose.onNodeWithTag("library.row.more").performClick()
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("Enqueue").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText("Enqueue").performClick()
+        compose.onNodeWithTag("library.row.enqueue").performClick()
         compose.waitUntil(5_000) { bridge.dispatched.size >= 2 }
         assertEquals(MobileAction.EnqueueArtist(id = 11L), bridge.dispatched.last())
     }

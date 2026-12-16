@@ -718,6 +718,26 @@ impl AlpacaMobile {
         self.sources.handles()
     }
 
+    /// Registers or updates an externally hosted music source (e.g. Android companion APK pack)
+    /// so it appears in the shared library, search, shelves, and cover loader.
+    pub fn register_external_source(
+        &mut self,
+        source: std::sync::Arc<dyn alpaca_sources::MusicSource>,
+    ) -> bool {
+        self.asks.forget();
+        let ready = self.sources.register_external(source);
+        self.refresh_shelves();
+        ready
+    }
+
+    /// Unregisters an externally hosted music source by `id`.
+    pub fn unregister_external_source(&mut self, id: &str) -> bool {
+        self.asks.forget();
+        let removed = self.sources.unregister_external(id);
+        self.refresh_shelves();
+        removed
+    }
+
     /// Inspects rich metadata, artwork slots, lyrics, technical specs, and edit capabilities
     /// for `location` (local audio file, remote music source track, or radio stream).
     ///
