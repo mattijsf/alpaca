@@ -24,7 +24,9 @@ class SmoothTapReader(
     private val tap: AudioTap,
     private val frameMs: Long,
 ) {
-    private var readPos = -1L
+    /** End of the last successful window, for synchronizing additional channels and histories. */
+    internal var readPos = -1L
+        private set
     private var lastWritten = -1L
     private var stalledMs = 0L
 

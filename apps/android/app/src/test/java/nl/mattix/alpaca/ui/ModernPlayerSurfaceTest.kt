@@ -4,19 +4,23 @@ package nl.mattix.alpaca.ui
 
 import android.app.Application
 import android.os.Looper
+import android.view.ContextThemeWrapper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntRect
+import androidx.core.view.WindowCompat
 import androidx.test.core.app.ApplicationProvider
 import nl.mattix.alpaca.R
+import nl.mattix.alpaca.mobile.AlpacaTokens
 import nl.mattix.alpaca.skin.BundledSkins
 import nl.mattix.alpaca.skin.Skin
 import nl.mattix.alpaca.skin.SkinLoader
@@ -35,6 +39,7 @@ import nl.mattix.alpaca.ui.window.MAIN_H
 import nl.mattix.alpaca.ui.window.PlaylistMenuActions
 import nl.mattix.alpaca.ui.window.testViewModel
 import nl.mattix.alpaca.wal.FakeWalSurface
+import nl.mattix.alpaca.wal.WalFit
 import nl.mattix.alpaca.wal.WalGate
 import nl.mattix.alpaca.wal.WalPlacement
 import nl.mattix.alpaca.wal.WalSurface
@@ -165,7 +170,12 @@ class ModernPlayerSurfaceTest {
                 PlayerSurface(
                     vm,
                     skin,
-                    PlaylistMenuActions(addFile = { picked += "file" }, addFileThenPlay = { picked += "file to play" }),
+                    PlaylistMenuActions(
+                        addFile = { picked += "add" },
+                        playFile = { picked += "open file" },
+                        playDir = { picked += "open directory" },
+                        addFileThenPlay = { picked += "file to play" },
+                    ),
                     LibraryAccessHandle(LibraryAccess.GRANTED, request = {}),
                     onPickSkin = {},
                     onPreferences = {},
@@ -308,9 +318,17 @@ class ModernPlayerSurfaceTest {
         assertEquals(vm.words.get(R.string.menu_winamp), menu.title)
         assertPopsAt("it pops at the press", Offset(450f, 100f), menu.anchor)
 
-        sink.openFile(andPlay = false)
+        for (index in 0..1) {
+            vm.state.activeMenu = null
+            sink.openFile(andPlay = false)
+            val open = checkNotNull(vm.state.activeMenu)
+            assertEquals(vm.words.get(R.string.menu_open), open.title)
+            (open.items[index] as AmpMenuItem.Action).onClick()
+        }
+        vm.state.activeMenu = null
         sink.openFile(andPlay = true)
-        assertEquals(listOf("file", "file to play"), picked)
+        assertNull(vm.state.activeMenu)
+        assertEquals(listOf("open file", "open directory", "file to play"), picked)
     }
 
     @Test
@@ -351,6 +369,28 @@ class ModernPlayerSurfaceTest {
         show()
 
         assertTrue(surface.fits.isNotEmpty() && surface.fits.none { it.compact })
+    }
+
+    @Test
+    fun `status icons follow the live player palette even with a themed view context`() {
+        val window = compose.activity.window
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        compose.mainClock.autoAdvance = false
+        val phone = stackOf(450, 799, 2f)(WalFit(900, 1599, 1f, sideways = false)).copy(portrait = true)
+        surface.layout = phone.copy(listPalette = AlpacaTokens.Light)
+        compose.runOnUiThread {
+            val root = ComposeView(ContextThemeWrapper(compose.activity, android.R.style.Theme_Material))
+            root.setContent { WinampScreen(vm, wal = surface) }
+            compose.activity.setContentView(root)
+        }
+        frames()
+        assertTrue(controller.isAppearanceLightStatusBars)
+        surface.layout = phone.copy(listPalette = AlpacaTokens.Dark)
+        frames()
+        assertFalse(controller.isAppearanceLightStatusBars)
+        surface.layout = phone.copy(listPalette = AlpacaTokens.Light)
+        frames()
+        assertTrue(controller.isAppearanceLightStatusBars)
     }
 
     @Test

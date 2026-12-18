@@ -22,6 +22,7 @@ class TrackInfoOps(
     private val source: TrackInfoSource,
     private val scope: CoroutineScope,
     private val words: Words,
+    private val tapRate: () -> Int? = { null },
 ) {
     /** The track a playlist menu entry acts on: the first selected row, else [row]. */
     fun trackFor(row: Int): Track? {
@@ -37,7 +38,19 @@ class TrackInfoOps(
         if (track == null) return
         // the queue's own row is shown at once, because reading a file takes a moment; the
         // fuller answer replaces it in place
-        val opened = fallback(track)
+        val current = track == state.currentTrack
+        val khz = if (current) state.sampleRateKhz else track.sampleRateKhz
+        val rate =
+            if (current && !state.connecting && state.transport != nl.mattix.alpaca.core.model.Transport.Stopped) {
+                tapRate()?.takeIf { it / HZ_PER_KHZ == khz }
+            } else {
+                null
+            }
+        val row = if (current) track.copy(bitrateKbps = state.bitrateKbps) else track
+        val channels = state.streamChannels.takeIf { current }
+
+        fun TrackInfo.snapshot() = copy(track = row, sampleRateHz = rate ?: khz?.times(HZ_PER_KHZ), channels = channels)
+        val opened = fallback(track)?.snapshot()
         state.trackInfo = opened
         scope.launch {
             val full =
@@ -49,7 +62,7 @@ class TrackInfoOps(
                 }
             // only into the box this call opened: the listener may have closed it or opened
             // another one meanwhile
-            if (state.trackInfo === opened) state.trackInfo = full
+            if (state.trackInfo === opened) state.trackInfo = full?.snapshot()
         }
     }
 
@@ -107,7 +120,7 @@ class TrackInfoOps(
         )
 
     private companion object {
-        const val MS_PER_SECOND = 1000
+        const val HZ_PER_KHZ = 1000
         const val SECONDS_PER_MINUTE = 60
     }
 }

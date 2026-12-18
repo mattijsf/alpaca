@@ -98,4 +98,11 @@
 
     <string name="skin_picked_name">gekozen skin</string>
     <string name="media_unknown_title">Onbekend</string>
+    <string name="queue_title">Wachtrij</string>
+    <string name="queue_file">Bestand toevoegen</string>
+    <string name="queue_folder">Map toevoegen</string>
+    <string name="queue_next">Hierna afspelen</string>
+    <string name="queue_search">Zoek in wachtrij</string>
+    <string name="queue_empty_search">Geen nummers gevonden</string>
+    <string name="queue_options">Wachtrijopties</string>
 </resources>

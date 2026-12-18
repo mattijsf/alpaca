@@ -5,18 +5,21 @@ package nl.mattix.alpaca.state
 import android.app.Application
 import android.net.Uri
 import android.os.Looper
+import android.provider.DocumentsContract
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import nl.mattix.alpaca.backend.mock.MockBackend
 import nl.mattix.alpaca.core.model.Track
+import nl.mattix.alpaca.core.model.Transport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -396,12 +399,57 @@ class PlaylistPersistenceTest {
 
         await { vm.state.playlist.size == was + 1 }
         await { vm.state.currentIndex == was }
-        assertEquals(nl.mattix.alpaca.core.model.Transport.Playing, vm.state.transport)
+        assertEquals(Transport.Playing, vm.state.transport)
 
         vm.playlistFiles.addAudio(Uri.parse("content://media/external/audio/media/8"))
 
         await { vm.state.playlist.size == was + 2 }
         assertEquals("an add leaves the cursor in place", was, vm.state.currentIndex)
+    }
+
+    @Test
+    fun `adding a folder preserves the stopped row and appends every track in order`() {
+        val vm = vm()
+        await { vm.state.playlist.size > 2 }
+        vm.playTrack(2)
+        await { vm.state.currentIndex == 2 }
+        vm.stop()
+        await { vm.state.transport == Transport.Stopped }
+        val before = vm.state.playlist
+        val folder = albumFolder()
+
+        vm.playlistFiles.addFolder(folder)
+
+        await { vm.state.playlist.size == before.size + 2 }
+        assertEquals(before, vm.state.playlist.take(before.size))
+        assertEquals(
+            listOf("01.flac", "02.flac"),
+            vm.state.playlist
+                .takeLast(2)
+                .map { it.defaultName },
+        )
+        assertEquals(2, vm.state.currentIndex)
+        assertEquals(Transport.Stopped, vm.state.transport)
+    }
+
+    private fun albumFolder(): Uri {
+        val provider = Robolectric.buildContentProvider(FakeDocumentsProvider::class.java).create("com.fake.documents").get()
+        provider.files = listOf("02.flac", "01.flac")
+        return DocumentsContract.buildTreeDocumentUri("com.fake.documents", "album")
+    }
+
+    @Test
+    fun `Play directory replaces the queue and starts the first track in name order`() {
+        val vm = vm()
+        await { vm.state.playlist.size > 2 }
+        vm.playTrack(2)
+        await { vm.state.currentIndex == 2 }
+
+        vm.playlistFiles.playFolder(albumFolder())
+
+        await { vm.state.playlist.size == 2 && vm.state.transport == Transport.Playing }
+        assertEquals(listOf("01.flac", "02.flac"), vm.state.playlist.map { it.defaultName })
+        assertEquals(0, vm.state.currentIndex)
     }
 
     @Test
@@ -420,7 +468,7 @@ class PlaylistPersistenceTest {
 
         await { vm.state.playlist.size == 1 }
         assertEquals("the cursor is on the picked file", 0, vm.state.currentIndex)
-        assertEquals(nl.mattix.alpaca.core.model.Transport.Playing, vm.state.transport)
+        assertEquals(Transport.Playing, vm.state.transport)
     }
 
     @Test

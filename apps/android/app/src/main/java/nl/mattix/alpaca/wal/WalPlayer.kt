@@ -20,6 +20,7 @@ import nl.mattix.alpaca.state.AlpacaSkinPlayer
 import nl.mattix.alpaca.state.WinampState
 import nl.mattix.alpaca.ui.window.SliderMath
 import nl.mattix.alpaca.ui.window.WindowControls
+import nl.mattix.walkit.AlbumArt
 import nl.mattix.walkit.Player
 import nl.mattix.walkit.Track as SkinTrack
 
@@ -57,6 +58,10 @@ internal class WalPlayer(
 
     // ---- reads -----------------------------------------------------------------------------
 
+    /** Published by the UI after the cover loader finishes, read on the engine thread. */
+    @Volatile
+    override var albumArt: AlbumArt? = null
+
     override val status: Player.Status
         get() =
             when (state.transport) {
@@ -77,13 +82,23 @@ internal class WalPlayer(
     /** Stereo when the backend does not say, as the classic window's lamps. */
     override val channels: Int get() = state.stream.channels ?: 2
 
-    override val tags: Map<String, String> get() = state.current?.tags.orEmpty()
+    override val tags: Map<String, String>
+        get() {
+            val current = state
+            val tags = current.current?.tags ?: return emptyMap()
+            val rate = (player as? AlpacaSkinPlayer)?.matchingRateHz(current.stream.sampleRateKhz ?: 0) ?: return tags
+            return tags + ("alpaca.sample_rate_hz" to rate.toString())
+        }
 
     override val decoderName: String get() = state.stream.decoder
 
     override val positionMs: Int get() = toInt(player.positionMs())
 
     // ---- the volume, the equalizer and the switches -----------------------------------------
+
+    override val rating: Int get() = ((state.rating + STAR_STEP / 2) / STAR_STEP).coerceIn(0, STARS)
+
+    override fun setRating(rating: Int) = player.setRating(rating.coerceIn(0, STARS) * STAR_STEP)
 
     private val volumeHeld = HeldWrite(VOLUME_SLACK, clock = clock)
     private val bandsHeld = Array(PlayerState.EQ_BANDS) { HeldWrite(clock = clock) }
@@ -118,26 +133,21 @@ internal class WalPlayer(
     ) {
         if (band !in 0 until PlayerState.EQ_BANDS) return
         val v = value.coerceIn(0, WinampFiveUnits.TOP)
-        bandsHeld[band].write(v, toEq(v), state.eqBands.getOrElse(band) { PlayerState.EQ_CENTER })
-        player.setEqBand(band, toEq(v))
+        val step = toEq(v)
+        // Keep the exact thumb position. Several adjacent positions drive the same DSP step.
+        bandsHeld[band].write(v, step, state.eqBands.getOrElse(band) { PlayerState.EQ_CENTER })
+        player.setEqBand(band, step)
     }
 
     /** The preamp on the skin's scale; near 0 dB it snaps to 0 dB, as the classic window's does. */
     override var eqPreamp: Int
         get() = preampHeld.read(state.preamp, ::fromEq)
         set(value) {
-            val v =
-                value.coerceIn(0, WinampFiveUnits.TOP).let {
-                    if (SliderMath.stickyPreamp(toEq(it)) ==
-                        PlayerState.EQ_CENTER
-                    ) {
-                        WinampFiveUnits.FLAT
-                    } else {
-                        it
-                    }
-                }
-            preampHeld.write(v, toEq(v), state.preamp)
-            player.setPreamp(toEq(v))
+            val v = value.coerceIn(0, WinampFiveUnits.TOP)
+            val step = SliderMath.stickyPreamp(toEq(v))
+            val thumb = if (step == PlayerState.EQ_CENTER) WinampFiveUnits.FLAT else v
+            preampHeld.write(thumb, step, state.preamp)
+            player.setPreamp(step)
         }
 
     /**
@@ -253,6 +263,9 @@ internal class WalPlayer(
     fun watched(): Any = (player as? AlpacaSkinPlayer)?.watched() ?: state
 
     internal companion object {
+        private const val STARS = 5
+        private const val STAR_STEP = 20
+
         /**
          * How far in percent from what it asked for a volume write may land: half of a phone's
          * volume step at 15 steps, and the rounding on both sides.

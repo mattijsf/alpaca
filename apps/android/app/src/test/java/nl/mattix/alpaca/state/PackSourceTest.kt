@@ -17,6 +17,7 @@ import nl.mattix.alpaca.backend.pack.PackCard
 import nl.mattix.alpaca.backend.pack.PackClient
 import nl.mattix.alpaca.core.model.Track
 import nl.mattix.alpaca.core.packapi.PackApi
+import nl.mattix.alpaca.ui.window.PackExternalSource
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -81,6 +82,19 @@ class PackSourceTest {
 
     @After
     fun stopWaitingForThePack() = scope.cancel()
+
+    @Test
+    fun `a browsed cover is available outside the library session without a catalog scan`() {
+        val browser = PackExternalSource(app, subject)
+        val url = "https://example.test/cover.jpg"
+        val track = Track("t", "A", "T", 1_000, uri = "moose:track:AbC", artworkUri = url)
+        browser.appendTrack(StringBuilder(), track)
+
+        val location = normalizeSourceLocation("source:moose/track:AbC")
+        assertEquals(url, PackArtCache.lookup(app, location))
+        assertNull(PackArtCache.lookup(app, "moose:track:abc"))
+        assertNull(PackArtCache.lookup(app, "other:track:AbC"))
+    }
 
     /**
      * A row's source is read from the scheme of its uri. The pack source's id
@@ -158,14 +172,18 @@ class PackSourceTest {
      * and the unbind would throw on a thread no test owns.
      */
     @Test
+    @Config(application = Application::class)
     fun `the wait for an unanswered bind ends on the test's own clock`() {
         val bindings = shadowOf(app)
-        val letGoBefore = bindings.unboundServiceConnections.size
+        // AlpacaApp starts its own pack discovery on another thread. Only this test's
+        // client should bind the fake service and run on the scheduler advanced below.
+        val pending = bindings.boundServiceConnections.single()
+        assertFalse("the pack is still waiting", pending in bindings.unboundServiceConnections)
 
         clock.advanceTimeBy(PAST_THE_WAIT_MS)
 
-        assertEquals("nothing is let go of while the wait runs", 0, letGoBefore)
-        assertEquals("the binding is let go of when the wait ends", 1, bindings.unboundServiceConnections.size)
+        assertFalse("the wait has ended", pending in bindings.boundServiceConnections)
+        assertEquals("the pack is unbound once", 1, bindings.unboundServiceConnections.count { it === pending })
     }
 
     private companion object {

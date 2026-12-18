@@ -59,10 +59,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -131,8 +135,10 @@ fun AlpacaLibraryScreen(
     modifier: Modifier = Modifier,
     backTrigger: Int = 0,
     syncing: Boolean = false,
+    embedded: Boolean = false,
+    skinPalette: AlpacaPalette? = null,
 ) {
-    val palette = remember(darkTheme) { AlpacaTokens.palette(darkTheme) }
+    val palette = skinPalette ?: if (embedded) AlpacaTokens.Inline else AlpacaTokens.palette(darkTheme)
     val coverCache = remember(coverLoader) { CoverCache(coverLoader) }
     val scope = rememberCoroutineScope()
 
@@ -222,7 +228,7 @@ fun AlpacaLibraryScreen(
             onToRoot = { send(MobileAction.ToRoot, dir = -1) },
             onSelectSource = { key -> send(MobileAction.SelectSource(key), dir = 1) },
             onToggleSearch = { send(MobileAction.SetSearchOpen(!vm.searchOpen), dir = 0) },
-            onClose = { onEffect(MobileEffect.CloseLibrary) },
+            onClose = if (embedded) null else ({ onEffect(MobileEffect.CloseLibrary) }),
         )
 
         if (vm.atRoot || vm.searchOpen) {
@@ -482,7 +488,7 @@ private fun LibraryTopBar(
     onToRoot: () -> Unit,
     onSelectSource: (String) -> Unit,
     onToggleSearch: () -> Unit,
-    onClose: () -> Unit,
+    onClose: (() -> Unit)?,
 ) {
     Row(
         modifier =
@@ -597,19 +603,39 @@ private fun LibraryTopBar(
         }
 
         Spacer(Modifier.width(8.dp))
-        TopBarIconButton(
-            label = if (vm.searchOpen) "✕" else "⌕",
-            active = vm.searchOpen,
-            palette = palette,
-            onClick = onToggleSearch,
-        )
-        Spacer(Modifier.width(8.dp))
-        TopBarIconButton(
-            label = "✕",
-            active = false,
-            palette = palette,
-            onClick = onClose,
-        )
+        if (onClose == null && !vm.searchOpen) {
+            val search = LocalAlpacaStrings.current.commonSearch
+            Canvas(
+                Modifier.size(44.dp)
+                    .clip(RoundedCornerShape(AlpacaTokens.Radius.pill))
+                    .background(palette.control)
+                    .semantics { contentDescription = search }
+                    .clickable(onClick = onToggleSearch),
+            ) {
+                val stroke = 2.dp.toPx()
+                val lens = center - Offset(2.dp.toPx(), 2.dp.toPx())
+                drawCircle(palette.text, 7.dp.toPx(), lens, style = Stroke(stroke))
+                drawLine(palette.text, lens + Offset(5.dp.toPx(), 5.dp.toPx()),
+                    lens + Offset(11.dp.toPx(), 11.dp.toPx()), stroke, StrokeCap.Round)
+            }
+        } else {
+            TopBarIconButton(
+                label = if (vm.searchOpen) "✕" else "⌕",
+                active = vm.searchOpen,
+                palette = palette,
+                onClick = onToggleSearch,
+            )
+        }
+        // The skin's tab bar and now-playing strip take the place of dismiss.
+        if (onClose != null) {
+            Spacer(Modifier.width(8.dp))
+            TopBarIconButton(
+                label = "✕",
+                active = false,
+                palette = palette,
+                onClick = onClose,
+            )
+        }
     }
 }
 

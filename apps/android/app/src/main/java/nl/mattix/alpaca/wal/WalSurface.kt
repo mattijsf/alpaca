@@ -5,6 +5,7 @@ package nl.mattix.alpaca.wal
 import androidx.compose.runtime.IntState
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import kotlinx.coroutines.sync.Mutex
+import nl.mattix.walkit.AlbumArt
 import nl.mattix.walkit.ClassicSwitches
 import nl.mattix.walkit.RowMarks
 import nl.mattix.walkit.SkinMenu
@@ -103,6 +104,12 @@ internal interface WalSurface : WalTouch.Target {
 
     /** [draw] threw [error]; called on main. It counts toward the three failures in a row that drop the skin. */
     fun drawFailed(error: Throwable)
+
+    /** Deliver artwork on a track change without decoding pictures in the frame loop. */
+    fun setCover(art: AlbumArt?) {}
+
+    /** Re-read script-owned text after the source supplies tags for the current song. */
+    fun metadataChanged() {}
 
     /** The box the stack goes in. The first call starts the engine; a fit equal to the last does nothing. */
     fun fit(fit: WalFit)

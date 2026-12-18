@@ -216,6 +216,13 @@ data class PackQuestion(
         /** The tracks of the album named by [id], in the order the source keeps them. */
         const val TRACKS = "tracks"
 
+        /**
+         * Optional read-only metadata for one full track URI in [id]. One matching track
+         * and [PackAnswer.playlists] as tag pairs (id = canonical field, name = value).
+         * Older packs return failed. No new fields are added to the API 2 parcels.
+         */
+        const val TRACK_INFO = "trackInfo"
+
         /** The source's own named lists. */
         const val PLAYLISTS = "playlists"
 

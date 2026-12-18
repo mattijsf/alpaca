@@ -9,6 +9,7 @@ import nl.mattix.alpaca.state.MenuAnchor
 import nl.mattix.alpaca.state.VisualCommands
 import nl.mattix.alpaca.state.WindowStore
 import nl.mattix.alpaca.ui.menu.MenuBarSection
+import nl.mattix.alpaca.ui.window.PlaylistMenuActions
 import nl.mattix.alpaca.ui.window.playlistMenus
 import nl.mattix.alpaca.ui.window.testViewModel
 import org.junit.Assert.assertEquals
@@ -137,7 +138,37 @@ class WalHostActionsTest {
     }
 
     @Test
-    fun `the eject button and Play on an empty playlist each open the file picker`() {
+    fun modernOpenUsesPlayFileAndPlayDirectoryWhileEmptyPlaySkipsTheMenu() {
+        val vm = testViewModel()
+        val picked = mutableListOf<String>()
+        val buttons =
+            WalHostActions.of(
+                vm,
+                openMenu = { _, _ -> },
+                onMinimize = {},
+                openFile = { picked += if (it) "empty play" else "add" },
+                playlist = {
+                    PlaylistMenuActions(playFile = { picked += "file" }, playDir = { picked += "dir" })
+                },
+            )
+        val anchor = MenuAnchor(WindowStore.MAIN, 212, 244, 76, 48)
+        buttons.pressAt = { anchor }
+        for (index in 0..1) {
+            buttons.openFile(false)
+            val menu = checkNotNull(vm.state.activeMenu)
+            assertEquals(anchor, menu.anchor)
+            assertEquals("Open", menu.title)
+            assertEquals(listOf("Play file...", "Play directory..."), menu.items.map { (it as AmpMenuItem.Action).label })
+            (menu.items[index] as AmpMenuItem.Action).onClick()
+            vm.state.activeMenu = null
+        }
+        buttons.openFile(true)
+        assertNull(vm.state.activeMenu)
+        assertEquals(listOf("file", "dir", "empty play"), picked)
+    }
+
+    @Test
+    fun `a host without the Open menu can still open the file picker directly`() {
         actions.openFile(andPlay = false)
         actions.openFile(andPlay = true)
 

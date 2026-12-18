@@ -22,7 +22,7 @@ import kotlin.math.floor
 /**
  * The visualizer where the skin shows it, [vis] in skin px from the stack's top-left corner, as
  * [placed] puts the stack: over the skin, taking the taps there as the visualizer window takes
- * them, while a drag on it moves the stack with [drag], as one on the skin around it does. The
+ * them, while a drag moves a floating stack with [drag], as one on the skin around it does. The
  * visualizer window shows it instead while that is open, and nobody sees it while the player is
  * covered.
  */
@@ -32,7 +32,7 @@ internal fun WalVisualizer(
     state: WinampState,
     placed: WalPlacement,
     vis: IntRect,
-    drag: WalDrag,
+    drag: WalDrag?,
 ) {
     if (state.milkdropOn || parts.covered()) return
     val density = LocalDensity.current
@@ -48,6 +48,7 @@ internal fun WalVisualizer(
         Modifier
             .offset { IntOffset(left, top) }
             .pointerInput(drag) {
+                if (drag == null) return@pointerInput
                 detectDragGestures(
                     onDragStart = { at -> drag.start((at + inStackNow).toTouch(), (at + inStackNow).toTouch()) },
                     onDrag = { change, _ -> drag.move((change.position + inStackNow).toTouch()) },

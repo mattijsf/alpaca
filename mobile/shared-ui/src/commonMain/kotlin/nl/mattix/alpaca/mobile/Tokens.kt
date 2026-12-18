@@ -48,6 +48,22 @@ object AlpacaTokens {
             playingTint = Color(0xFF1E293B),
         )
 
+    /** Fallback colors when an embedded panel has no palette of its own. */
+    internal val Inline =
+        AlpacaPalette(
+            window = Color(0xFF101012),
+            card = Color(0xFF19191D),
+            control = Color(0xFF26262B),
+            controlLit = Color(0xFF333338),
+            edge = Color(0xFF303034),
+            text = Color(0xFFF7F7F9),
+            dim = Color(0xFFA6A6AF),
+            accent = Color(0xFFFF8048),
+            accentSoft = Color(0xFF503023),
+            onAccent = Color(0xFF19191D),
+            playingTint = Color(0xFF302421),
+        )
+
     val Light =
         AlpacaPalette(
             window = Color(0xFFF7F8FA),

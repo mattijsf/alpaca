@@ -181,9 +181,11 @@ is answered on the binder thread and may block there.
 
 ### The queue
 
-The source owns the queue. Alpaca sends rows with `setQueue` and `enqueue` and then sends
-transport calls. What plays next, what shuffle and repeat do, and where the cursor is are
-decided by the source and reported in `PackState`. Alpaca draws what `PackState` says.
+Alpaca sends rows with `setQueue` and `enqueue`. The source handles automatic advance,
+shuffle and repeat within those rows and reports the cursor in `PackState`. During
+shuffled playback, Alpaca sends `playAt` for manual skips so Next can pick another
+row and Previous can follow listening history, including with older packs that
+step through the queue in order. A skip while stopped only moves the cursor.
 
 ### Audio
 
@@ -214,6 +216,24 @@ playlists, playlist tracks, search, find artists, and the four of
 Return `PackAnswer(failed = true)` when you cannot answer, for example because the
 connection is down. An answer with empty lists means there is nothing there, and Alpaca
 shows it as an empty library.
+
+### File Info
+
+On demand the player can ask `PackQuestion.TRACK_INFO` (wire string
+`trackInfo`) with the full track URI in `id`. This optional API 2 question
+uses existing parcels. Return one matching `PackTrack` in `tracks`, including
+an HTTPS `artworkUri` when available. Put additional text tags in
+`playlists`, one `PackPlaylist(id = key, name = value)` per field. For this
+question those entries are key-value pairs. No playlist operation runs.
+Canonical fields include `artist`, `album`, `albumartist`, `year`, `date`,
+`track`, `tracktotal`, `disc`, `disctotal`, `release_type`, `label`, `isrc`,
+`barcode` and `copyright`. Use `album` for the release being played.
+An optional `also_on` field lists other confirmed albums of that recording,
+one title per line. Omit missing fields and keep the reply small.
+The host treats this answer as read-only and ignores mismatched URIs.
+A failed or unsupported question leaves the player showing its indexed
+album, cover and queue data. The descriptor's PCM output format is
+independent of the original encoded stream.
 
 ### Folders and genres
 

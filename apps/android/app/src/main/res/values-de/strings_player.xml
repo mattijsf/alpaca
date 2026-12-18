@@ -102,4 +102,11 @@
 
     <!-- MediaFiles.kt -->
     <string name="media_unknown_title">Unbekannt</string>
+    <string name="queue_title">Warteschlange</string>
+    <string name="queue_file">Datei hinzufügen</string>
+    <string name="queue_folder">Ordner hinzufügen</string>
+    <string name="queue_next">Als Nächstes spielen</string>
+    <string name="queue_search">Warteschlange durchsuchen</string>
+    <string name="queue_empty_search">Keine passenden Titel</string>
+    <string name="queue_options">Optionen der Warteschlange</string>
 </resources>

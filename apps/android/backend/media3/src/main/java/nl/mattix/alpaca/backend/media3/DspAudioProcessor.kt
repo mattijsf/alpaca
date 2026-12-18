@@ -97,6 +97,7 @@ class DspAudioProcessor(
 
     /** The Lua sources of the plug-ins the listener installed. */
     @Volatile private var installed: List<String> = emptyList()
+    private var receivedPlugins = false
     private var frame = FloatArray(0)
     private var dry = FloatArray(0)
 
@@ -153,7 +154,9 @@ class DspAudioProcessor(
         }
 
     private fun install(sources: List<String>) {
-        if (sources == installed) return
+        // An empty first list still needs the bundled plug-ins before playback.
+        if (sources == installed && (receivedPlugins || sampleRate != 0)) return
+        receivedPlugins = true
         installed = sources
         if (sampleRate == 0) {
             // nothing is playing, so there is no format to build for. Load for
@@ -173,7 +176,13 @@ class DspAudioProcessor(
         val sources = installed
         loader.execute {
             BuiltInStages.preload(rate, count, sources)
-            if (sources == installed) onCatalogue(BuiltInStages.catalogue(rate, count, sources))
+            val loaded = BuiltInStages.catalogue(rate, count, sources)
+            synchronized(arranging) {
+                if (sources == installed && sampleRate == 0) {
+                    catalogue = loaded
+                    onCatalogue(loaded)
+                }
+            }
         }
     }
 
@@ -271,7 +280,9 @@ class DspAudioProcessor(
         smoothing.settle()
         // plug-ins not loaded for this format arrive later; the stream does not
         // wait for their Lua
-        if (!BuiltInStages.ready(sampleRate, channels, installed)) {
+        if (BuiltInStages.ready(sampleRate, channels, installed)) {
+            onCatalogue(catalogue)
+        } else {
             val rate = sampleRate
             val count = channels
             val sources = installed

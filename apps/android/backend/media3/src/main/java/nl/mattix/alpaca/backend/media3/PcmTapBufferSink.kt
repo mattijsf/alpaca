@@ -10,7 +10,7 @@ import java.nio.ByteOrder
 
 /**
  * Receives the audio sink's PCM stream (via [TeeAudioProcessor]), downmixes
- * to mono floats and feeds the [PcmRingBuffer] visualizers read from.
+ * to mono floats and retains the side signal for stereo analysis.
  * Runs on the playback thread. The scratch array is reused and grows only
  * when a larger buffer arrives.
  */
@@ -20,6 +20,7 @@ internal class PcmTapBufferSink(
     private var channelCount = 2
     private var encoding = C.ENCODING_PCM_16BIT
     private var scratch = FloatArray(4096)
+    private var side = FloatArray(4096)
 
     override fun flush(
         sampleRateHz: Int,
@@ -38,18 +39,24 @@ internal class PcmTapBufferSink(
         val frames = data.remaining() / (bytesPerSample * channelCount)
         if (frames <= 0) return
         if (scratch.size < frames) scratch = FloatArray(frames)
-        for (f in 0 until frames) {
-            var acc = 0f
-            repeat(channelCount) {
-                acc +=
-                    if (encoding == C.ENCODING_PCM_FLOAT) {
-                        data.float
-                    } else {
-                        data.short / 32768f
-                    }
+        if (channelCount == 2) {
+            if (side.size < frames) side = FloatArray(frames)
+            for (f in 0 until frames) {
+                val left = sample(data)
+                val right = sample(data)
+                scratch[f] = (left + right) * 0.5f
+                side[f] = (right - left) * 0.5f
             }
-            scratch[f] = acc / channelCount
+            ring.write(scratch, frames, side)
+        } else {
+            for (f in 0 until frames) {
+                var acc = 0f
+                repeat(channelCount) { acc += sample(data) }
+                scratch[f] = acc / channelCount
+            }
+            ring.write(scratch, frames)
         }
-        ring.write(scratch, frames)
     }
+
+    private fun sample(data: ByteBuffer): Float = if (encoding == C.ENCODING_PCM_FLOAT) data.float else data.short / 32768f
 }

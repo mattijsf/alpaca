@@ -23,6 +23,21 @@ import java.util.concurrent.Executor
 class PluginArrivalTest {
     private val frames = 512
 
+    @Test
+    fun `the bundled rack is available before playback even with no user scripts`() {
+        val held = Held()
+        val processor = DspAudioProcessor(held)
+        var offered = emptyList<String>()
+        processor.publishCatalogue { catalogue -> offered = catalogue.map { it.id } }
+        processor.setPlugins(emptyList())
+        assertTrue(held.pending)
+        held.run()
+        assertTrue("nl.mattix.rackkit.eq_24" in offered)
+        assertTrue("nl.mattix.andamp.eq_10" in offered)
+        processor.setPlugins(emptyList())
+        assertFalse(held.pending)
+    }
+
     /** A loader that runs nothing until it is told to. */
     private class Held : Executor {
         private val waiting = mutableListOf<Runnable>()

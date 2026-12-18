@@ -141,6 +141,15 @@ class LibraryIndexTest {
     }
 
     @Test
+    fun `a release list keeps multiple appearances only for an exact recording URI`() {
+        store()
+        val song = track("t3", "Massive Attack", "Teardrop")
+        index.storeTracks(SOURCE, "l3", "Anthology", listOf(song), at)
+        index.storeTracks(SOURCE, "l4", "Different version", listOf(song.copy(uri = "x:T3")), at)
+        assertEquals(listOf(TrackRelease("Anthology"), TrackRelease("Mezzanine")), index.releases("x:t3"))
+    }
+
+    @Test
     fun `a list finds what is kept of a track by its address`() {
         store()
 

@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -371,6 +372,9 @@ class IosSkinStepPayload(
     val nextDueMs: Long,
     val actions: List<IosSkinActionPayload>,
     val visArea: IosSkinVisAreaPayload? = null,
+    val libraryArea: IosSkinVisAreaPayload? = null,
+    val rackArea: IosSkinVisAreaPayload? = null,
+    val rackAccent: Int = -1,
 )
 
 /** Observable playback state updated by the thin Swift host from Rust `alpaca-player`. */
@@ -533,6 +537,9 @@ private class IosMobileBridge(
             nextDueMs = raw.nextDueMs,
             actions = raw.actions.map { a -> SkinActionVm(a.name, a.param) },
             visArea = raw.visArea?.let { v -> SkinVisAreaVm(v.x, v.y, v.width, v.height) },
+            libraryArea = raw.libraryArea?.let { v -> SkinVisAreaVm(v.x, v.y, v.width, v.height) },
+            rackArea = raw.rackArea?.let { v -> SkinVisAreaVm(v.x, v.y, v.width, v.height) },
+            rackAccent = raw.rackAccent,
         )
     }
 
@@ -1031,6 +1038,29 @@ private fun AlpacaIosRootScreen(
                 paused = overlayOpen,
                 hidden = skinCovered,
                 onVisBoundsDp = { bounds -> skinVisBounds = bounds },
+                rack = { bounds ->
+                    AlpacaRackScreen(
+                        rackBridge = bridge,
+                        bottomPadding = 0.dp,
+                        modifier = bounds,
+                        monitorPeaks = playback.active,
+                    )
+                },
+                library = { bounds ->
+                    AlpacaLibraryScreen(
+                        bridge = bridge,
+                        coverLoader = coverLoader,
+                        darkTheme = true,
+                        revision = playback.revision,
+                        playingLocation = playback.location,
+                        playingActive = playback.active,
+                        topPadding = 0.dp,
+                        bottomPadding = 0.dp,
+                        onEffect = onEffect,
+                        modifier = bounds,
+                        embedded = true,
+                    )
+                },
                 onAction = { action, anchorPx ->
                     val name = action.name.uppercase()
                     when (name) {

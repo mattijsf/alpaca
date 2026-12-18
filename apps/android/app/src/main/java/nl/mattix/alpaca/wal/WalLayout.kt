@@ -2,6 +2,8 @@
 
 package nl.mattix.alpaca.wal
 
+import nl.mattix.alpaca.mobile.AlpacaPalette
+import nl.mattix.alpaca.mobile.RackSkin
 import nl.mattix.walkit.ClassicSwitches
 import nl.mattix.walkit.Rect
 import nl.mattix.walkit.SkinOptions
@@ -95,6 +97,19 @@ internal data class WalLayout(
      * it shows none. The player draws its visualizer there.
      */
     val visRect: Rect? = null,
+    /** A single-window phone player that can show artwork for the current song. */
+    val portrait: Boolean = false,
+    /** Live Media Library tab, in skin pixels. Null on the other pages. */
+    val libraryRect: Rect? = null,
+    /** Touch playlist and library share the skin's list colors, including in the full library. */
+    val queueRect: Rect? = null,
+    val scopeRect: Rect? = null,
+    val fileInfoRect: Rect? = null,
+    val fileInfoSkin: nl.mattix.alpaca.mobile.FileInfoSkin? = null,
+    val listPalette: AlpacaPalette? = null,
+    /** Host-rendered DSP controls, only while the skin exposes the rack. */
+    val rackRect: Rect? = null,
+    val rackSkin: RackSkin? = null,
     /**
      * A classic skin's windows on screen, by container id (`main`, `equalizer`, `pledit`), each
      * with the layout it shows (`normal` or `shade`); empty for a modern skin. The main menu ticks
@@ -110,3 +125,6 @@ internal data class WalPressedSwitches(
     val serial: Int,
     val switches: ClassicSwitches,
 )
+
+/** Full-screen players never restore or create a floating stack offset. */
+internal fun WalLayout?.fixedStack(): Boolean = this?.let { it.portrait || it.filled } == true

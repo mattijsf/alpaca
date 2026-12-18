@@ -233,6 +233,7 @@ class WinampViewModel
         }
 
         init {
+            viewModelScope.launch { state.ratings.load(app) }
             // a skin removed in the Skin Manager also loses its museum record and, for a modern
             // skin, what it remembered; a source or Android Auto, if it asked for it, goes back
             // to Default
@@ -416,6 +417,7 @@ class WinampViewModel
                 FileInfoSource(app, liveSampleRateKhz = state::liveSampleRateKhz, readable = readable::of),
                 viewModelScope,
                 words,
+                tapRate = { audioTap?.sampleRateHz },
             )
         }
 

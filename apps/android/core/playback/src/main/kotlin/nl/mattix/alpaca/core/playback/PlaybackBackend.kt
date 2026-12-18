@@ -75,6 +75,9 @@ interface PlaybackBackend {
 
     fun stop()
 
+    /** The row Next would select, if known. Does not move the cursor or start playback. */
+    fun peekNext(): Track? = null
+
     fun next()
 
     fun previous()

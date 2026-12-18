@@ -34,6 +34,7 @@ class FileInfoSource(
 ) : TrackInfoSource {
     override suspend fun describe(track: Track): TrackInfo? {
         // a stream has no file to open, and a row with no uri has nothing at all
+        if (SourceForRows.of(track) != MusicSource.LOCAL) return null
         val from = track.uri?.takeIf { it.isNotBlank() && !isRemote(it) } ?: return null
         return withContext(io) { read(Uri.parse(from), track) }
     }

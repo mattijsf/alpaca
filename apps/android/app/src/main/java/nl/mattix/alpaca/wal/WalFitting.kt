@@ -40,7 +40,12 @@ internal class WalFitting(
     private val placer: (SkinRuntime) -> Unit = {},
     /** How the listener asked a classic playlist to look ([WalListStyle]); read at each frame. */
     private val listStyle: () -> WalListStyle = { WalListStyle() },
+    private val host: WalHost? = null,
 ) {
+    private val rackSkin = WalRackSkin(host)
+    private val infoSkin = WalFileInfoSkin(host)
+    private val listsSkin = WalListSkin()
+
     /** The windows on screen at the last [apply] or [refit]. */
     private var windows: List<WindowId> = emptyList()
 
@@ -50,6 +55,9 @@ internal class WalFitting(
 
     /** Where the stack filling the screen ([fills]) was last placed; null when it does not fill it. */
     private var filledPlace: WalScale.Place? = null
+
+    /** A single touch layout may request fractional scaling to fill a phone's safe area. */
+    private var portrait = false
 
     /** What each main window showed across the first time it was fitted; see [restingWidth]. */
     private val firstWidths = HashMap<WindowId, Int>()
@@ -73,6 +81,10 @@ internal class WalFitting(
         val main = runtime.mainWindow ?: return
         val layout = runtime.windowInfo(main)
         windows = runtime.windowIds
+        portrait =
+            !classic && !fit.compact && windows.size == 1 && fillsBox(layout) &&
+            runtime.objectInfo("alpaca.portrait")?.visible == true &&
+            (!fit.sideways || runtime.objectInfo("alpaca.landscape")?.visible == true)
         val box = (fit.widthPx to fit.heightPx)
         if (apart(fit)) {
             setApart(runtime, fit, baseW)
@@ -91,14 +103,21 @@ internal class WalFitting(
         if (fillsBox(layout)) {
             // its scale from its minimum size, its size from what the box holds at that scale; in a
             // compact box no taller than its minimum
-            val s = WalScale.of(box, layout.minW, layout.minH)
+            val s =
+                if (portrait) {
+                    minOf(box.first.toFloat() / layout.minW, box.second.toFloat() / layout.minH)
+                } else {
+                    WalScale.of(box, layout.minW, layout.minH)
+                }
             val w = maxOf(layout.minW, (box.first / s).toInt())
             val h = if (fit.compact) layout.minH else maxOf(layout.minH, (box.second / s).toInt())
             if (layout.size != w to h) runtime.resizeWindow(main, w, h)
         }
         // sideways the whole stack sets the scale, and the windows docked under the main one are
         // sized only once the skin has a view
-        if (fit.sideways) {
+        if (portrait) {
+            runtime.present { it.copy(columns = 1, viewSize = runtime.windowSize(main), stretchLast = false) }
+        } else if (fit.sideways) {
             decideColumns(runtime, fit)
         } else {
             runtime.present { it.copy(columns = 1) }
@@ -117,7 +136,7 @@ internal class WalFitting(
         baseW: Int,
     ) {
         val now = runtime.windowIds
-        if (switched(fit)) {
+        if (switched(fit) || (portrait && now != windows)) {
             apply(runtime, fit, baseW)
             return
         }
@@ -142,7 +161,7 @@ internal class WalFitting(
      * Whether [fit] shows the windows apart: a [classic] skin's unless it fills the screen, else as
      * the switch says; never in the floating player's box.
      */
-    private fun apart(fit: WalFit): Boolean = (if (classic) !WalFilled.filled else WalApart.apart) && !fit.compact
+    private fun apart(fit: WalFit): Boolean = !portrait && (if (classic) !WalFilled.filled else WalApart.apart) && !fit.compact
 
     /**
      * Whether [fit] shows a [classic] skin's stack filling the screen ([WalFilled]): upright in the
@@ -283,9 +302,22 @@ internal class WalFitting(
         val view = runtime.presentation.viewSize?.takeIf { apartApplied || filled != null }
         val place =
             when {
-                view == null -> place(runtime, fit, baseW, size, drawn)
-                filled != null -> filled
-                else -> WalScale.Place(apartScale, 0f, 0f)
+                portrait -> {
+                    val scale = minOf(fit.widthPx.toFloat() / drawn.first, fit.heightPx.toFloat() / drawn.second)
+                    WalScale.Place(scale, WalScale.left(fit.widthPx.toFloat(), drawn.first, scale), 0f)
+                }
+
+                view == null -> {
+                    place(runtime, fit, baseW, size, drawn)
+                }
+
+                filled != null -> {
+                    filled
+                }
+
+                else -> {
+                    WalScale.Place(apartScale, 0f, 0f)
+                }
             }
         val slop = kotlin.math.ceil(TOUCH_SLOP_DP * fit.density / place.scale).toInt()
         // a finger drives the skin: a tap on a classic playlist button leaves its menu open
@@ -294,6 +326,10 @@ internal class WalFitting(
             it.copy(touchSlop = slop, touch = true, skinListFont = lists.skinFont, listRowExtra = lists.rowExtra)
         }
         val themes = themesOf(runtime)
+        val current = runtime.colorTheme
+        val vis = runtime.visRect
+        host?.fitImages(place.scale)
+        val panels = panels(runtime, drawn, vis, fit)
         return WalLayout(
             fit = fit,
             scale = place.scale,
@@ -305,16 +341,93 @@ internal class WalFitting(
             animating = runtime.animating,
             sliding = runtime.sliding,
             menuTarget = runtime.menuTarget,
-            moveTarget = runtime.moveTarget.takeIf { filled == null },
+            moveTarget = runtime.moveTarget.takeIf { filled == null && !portrait },
             filled = filled != null,
             wantsFrames = wantsFrames,
             dock = if (view != null) null else dockOf(runtime, drawn),
             edgePlacements = runtime.edgePlacements,
             themes = themes,
-            theme = runtime.colorTheme?.let { worn -> themes.firstOrNull { it.equals(worn, ignoreCase = true) } },
+            theme = current?.let { worn -> themes.firstOrNull { it.equals(worn, ignoreCase = true) } },
             skinOptions = optionsOf(runtime),
-            visRect = runtime.visRect,
+            visRect = vis,
+            portrait = portrait,
+            libraryRect = panels.library,
+            queueRect = panels.queue,
+            scopeRect = panels.scope,
+            fileInfoRect = panels.info,
+            fileInfoSkin = panels.info?.let { infoSkin.resolve(runtime, current) },
+            listPalette = panels.palette,
+            rackRect = panels.rack,
+            rackSkin = panels.rack?.let { rackSkin.resolve(runtime, current) },
         )
+    }
+
+    private data class Panels(
+        val palette: nl.mattix.alpaca.mobile.AlpacaPalette? = null,
+        val info: Rect? = null,
+        val library: Rect? = null,
+        val queue: Rect? = null,
+        val scope: Rect? = null,
+        val rack: Rect? = null,
+    )
+
+    private var declaresInfo: Boolean? = null
+
+    private fun panels(
+        rt: SkinRuntime,
+        drawn: Pair<Int, Int>,
+        vis: Rect?,
+        fit: WalFit,
+    ): Panels {
+        if (classic || fit.compact) return Panels()
+        val info = infoSlot(rt, drawn)
+        val colors = if (portrait || info != null) listsSkin.resolve(rt, rt.colorTheme) else null
+        val library = if (portrait && vis == null) inlineSlot(rt, drawn, "alpaca.library.inline") else null
+        if (!portrait || vis != null || library != null) return Panels(colors, info, library)
+        // Walkit clips holders through their ancestors. A hidden tab cannot claim input.
+        val slots = rt.mainWindow?.let { rt.windowContents(it) }.orEmpty()
+        val scope = slots.firstOrNull { it.guid == "alpaca.scope" }?.rect
+        if (scope != null) return Panels(colors, info, scope = scope)
+        val rack = slots.firstOrNull { it.guid == "alpaca.rack" && it.rect.width >= 300 && it.rect.height >= 160 }?.rect
+        val queue = slots.firstOrNull { it.guid == "alpaca.queue" && it.rect.width >= 240 && it.rect.height >= 160 }?.rect
+        return Panels(colors, info, queue = if (rack == null) queue ?: legacyQueue(rt, drawn) else null, rack = rack)
+    }
+
+    private fun infoSlot(
+        rt: SkinRuntime,
+        drawn: Pair<Int, Int>,
+    ): Rect? {
+        val marker = "alpaca.fileinfo.inline"
+        val declared = declaresInfo ?: (rt.objectInfo(marker) != null).also { declaresInfo = it }
+        if (!declared) return null
+        return inlineSlot(rt, drawn, marker)?.takeIf { it.width >= 300 && it.height >= 300 }
+    }
+
+    private fun legacyQueue(
+        runtime: SkinRuntime,
+        drawn: Pair<Int, Int>,
+    ): Rect? {
+        // Earlier portrait imports have a named queue group containing a desktop playlist.
+        val queue = inlineSlot(runtime, drawn, "queue") ?: return null
+        val list = runtime.objectInfo("playlist") ?: return null
+        val box = list.stackRect
+        return queue.takeIf {
+            runtime.objectInfo("alpaca.library.inline") != null && list.window == runtime.mainWindow &&
+                box.left >= it.left && box.top >= it.top && box.right <= it.right && box.bottom <= it.bottom
+        }
+    }
+
+    private fun inlineSlot(
+        runtime: SkinRuntime,
+        drawn: Pair<Int, Int>,
+        name: String,
+    ): Rect? {
+        val slot = runtime.objectInfo(name) ?: return null
+        if (!slot.visible || slot.window != runtime.mainWindow) return null
+        return slot.stackRect.takeIf {
+            it.left >= 0 && it.top >= 0 && it.width >= 240 && it.height >= 160 &&
+                it.left <= drawn.first - it.width && it.top <= drawn.second - it.height
+        }
     }
 
     /** [runtime]'s options for Winamp's Options menu, read again only when its Config items changed. */

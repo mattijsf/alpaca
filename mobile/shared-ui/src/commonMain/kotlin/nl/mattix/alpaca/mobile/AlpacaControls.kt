@@ -175,6 +175,7 @@ fun AlpacaSlider(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAlpacaPalette.current
+    val rack = LocalRackSkin.current
     var dragging by remember { mutableStateOf(false) }
     val thumbRadius by animateDpAsState(
         targetValue = if (dragging) 10.5.dp else 9.dp,
@@ -266,6 +267,10 @@ fun AlpacaSlider(
                 )
             }
             val cx = pad + activeW
+            rack?.thumb?.let {
+                rackThumb(it, Offset(cx, cy), 21.dp.toPx())
+                return@Canvas
+            }
             val r = thumbRadius.toPx()
             drawCircle(color = thumbRing, radius = r + 3.dp.toPx(), center = Offset(cx, cy))
             drawCircle(color = thumbFill, radius = r, center = Offset(cx, cy))

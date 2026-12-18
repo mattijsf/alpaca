@@ -301,7 +301,7 @@ private fun DragHandle(
  */
 @Suppress("LongParameterList", "LongMethod") // a menu is its items, and each carries its plumbing
 @Composable
-private fun CardMenu(
+internal fun CardMenu(
     spec: EffectSpec,
     slot: RackSlot,
     dsp: DspOps,

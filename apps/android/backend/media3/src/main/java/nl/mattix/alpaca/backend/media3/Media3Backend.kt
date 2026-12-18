@@ -668,6 +668,12 @@ class Media3Backend(
         (player as? ExoPlayer)?.pauseAtEndOfMediaItems = on
     }
 
+    override fun peekNext(): Track? {
+        val queue = _state.value.queue
+        if (queue.size < 2) return null
+        return queue.getOrNull(neighbour(forward = true) % queue.size)
+    }
+
     override fun next() = step(neighbour(forward = true))
 
     override fun previous() = step(neighbour(forward = false))

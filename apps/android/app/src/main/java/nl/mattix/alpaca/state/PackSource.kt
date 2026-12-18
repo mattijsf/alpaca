@@ -18,8 +18,10 @@ import nl.mattix.alpaca.R
 import nl.mattix.alpaca.backend.media3.PcmAudioOut
 import nl.mattix.alpaca.backend.pack.PackCard
 import nl.mattix.alpaca.backend.pack.PackClient
+import nl.mattix.alpaca.backend.pack.PackDetails
 import nl.mattix.alpaca.backend.pack.PackReach
 import nl.mattix.alpaca.backend.pack.descriptor
+import nl.mattix.alpaca.backend.pack.trackDetails
 import nl.mattix.alpaca.core.packapi.PackApi
 import nl.mattix.alpaca.core.packapi.PackDescriptor
 import nl.mattix.alpaca.core.playback.BrowseSource
@@ -59,6 +61,9 @@ class PackSource(
     private val descriptor: PackDescriptor? get() = reach.descriptor
 
     override val version: String? get() = descriptor?.version
+
+    /** Decoded PCM delivered to Alpaca, independent of the encoded source format. */
+    internal val pcmOutput: PackDescriptor? get() = descriptor?.takeIf { it.handsOverAudio }
 
     override val updates: String? get() = descriptor?.updates?.takeIf { it.isNotBlank() }
 
@@ -108,6 +113,13 @@ class PackSource(
         if (reach !is PackReach.Ready) return null
         return client.backend(emptyList(), 0, scope, PcmAudioOut(context.applicationContext))
     }
+
+    internal val releases = PackReleases { client.trackDetails(it) }
+
+    internal suspend fun trackDetails(
+        uri: String,
+        refresh: Boolean = false,
+    ): PackDetails? = if (uri.startsWith("${source.id}:", ignoreCase = true)) releases.lookup(uri, refresh) else null
 
     /** The listener's library inside the pack, or null while the pack is not ready. */
     override fun browse(context: Context): BrowseSource? = if (reach is PackReach.Ready) client.browse() else null

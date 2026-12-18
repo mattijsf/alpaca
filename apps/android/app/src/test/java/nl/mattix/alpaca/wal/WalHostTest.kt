@@ -9,15 +9,18 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import nl.mattix.walkit.BitmapDef
 import nl.mattix.walkit.DrawCmd
+import nl.mattix.walkit.FakePlayer
 import nl.mattix.walkit.Gamma
 import nl.mattix.walkit.Rect
 import nl.mattix.walkit.Region
 import nl.mattix.walkit.SkinFiles
+import nl.mattix.walkit.SkinRuntime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
@@ -58,6 +61,77 @@ class WalHostTest {
 
             override fun names(): List<String> = m.keys.toList()
         }
+
+    @Test
+    fun scaleSelectsOneExactTextureAndLeavesCropsOnTheOriginalSheet() {
+        val files =
+            files(
+                "img/open.png" to png(50, 20),
+                "img/open@2x.png" to png(100, 40),
+                "img/open@3x.png" to png(150, 60),
+                "img/close.png" to png(50, 20),
+                "img/close@2x.png" to png(100, 40),
+                "img/close@3x.png" to png(150, 59),
+            )
+        val host = WalHost(files, app.cacheDir)
+        val whole = BitmapDef("open", "img/open.png", 0, 0, 50, 20)
+        host.fitImages(2.22f)
+        assertEquals(150, host.companion(whole)?.width)
+        assertSame(host.companion(whole), host.panelImage("open"))
+        assertEquals(1, host.decoded)
+        assertEquals(null, host.companion(BitmapDef("crop", "img/open.png", 0, 0, 40, 20)))
+        assertEquals(100, host.panelImage("close")?.width)
+        host.fitImages(2f)
+        assertEquals(100, host.companion(whole)?.width)
+        host.fitImages(3f)
+        assertEquals(150, host.companion(whole)?.width)
+        assertEquals(3, host.decoded)
+    }
+
+    @Test
+    fun rackReadsIndependentSkinArtAndRejectsMismatchedRetinaSizes() {
+        val xml = """
+            <WinampAbstractionLayer version="0.8">
+              <elements>
+                <color id="alpaca.rack.accent" value="100,203,255"/>
+                <color id="alpaca.list.accent" value="190,148,255"/>
+                <color id="alpaca.rack.background" value="16,27,38"/>
+                <bitmap id="plate" file="img/rack.face.png"/>
+              </elements>
+              <container id="main" default_visible="1">
+                <layout id="normal" w="320" h="500">
+                  <layer id="alpaca.rack.mono" image="plate" visible="0"/>
+                </layout>
+              </container>
+            </WinampAbstractionLayer>
+        """
+        val files =
+            files(
+                "skin.xml" to xml.toByteArray(),
+                "img/rack.face.png" to png(32, 40),
+                "img/rack.face@2x.png" to png(64, 80),
+                "img/rack.cap.png" to png(16, 10),
+                "img/rack.cap@2x.png" to png(32, 19),
+            )
+        val host = WalHost(files, app.cacheDir)
+        val runtime = SkinRuntime(files, host, FakePlayer()).apply { load() }
+        try {
+            val skin = WalRackSkin(host).resolve(runtime, null)
+            assertEquals(0x64cbff, skin.palette.accent.toArgb() and 0xffffff)
+            val lists = WalListSkin()
+            val palette = lists.resolve(runtime, null)
+            assertSame(palette, lists.resolve(runtime, null))
+            assertEquals(0xbe94ff, palette.accent.toArgb() and 0xffffff)
+            assertEquals(skin.palette.window, palette.window)
+            assertTrue(skin.mono)
+            assertEquals(40, skin.rowHeight)
+            assertEquals(64, skin.face?.width)
+            assertEquals(16, skin.cap?.width)
+            assertEquals(null, skin.power)
+        } finally {
+            runtime.close()
+        }
+    }
 
     private fun host(budget: Long = WalDrawing.BUDGET) =
         WalHost(files("sheet.png" to png(SHEET, SHEET)), app.cacheDir, drawingBudget = budget)

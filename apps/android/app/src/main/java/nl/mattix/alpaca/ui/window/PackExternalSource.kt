@@ -3,6 +3,7 @@
 package nl.mattix.alpaca.ui.window
 
 import android.content.Context
+import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import nl.mattix.alpaca.core.model.LibraryAlbum
@@ -11,11 +12,11 @@ import nl.mattix.alpaca.core.playback.BrowseGroups
 import nl.mattix.alpaca.core.playback.BrowseSource
 import nl.mattix.alpaca.state.PackArtCache
 import nl.mattix.alpaca.state.PackSource
+import nl.mattix.alpaca.state.TrackRelease
 import uniffi.alpaca_mobile_ffi.ExternalMusicSourceCallback
 import uniffi.alpaca_mobile_ffi.FfiException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Bridges an installed Android [PackSource] into the shared Rust `AlpacaMobileSession`
@@ -26,10 +27,9 @@ internal class PackExternalSource(
     private val pack: PackSource,
 ) : ExternalMusicSourceCallback {
     private val scheme: String = pack.source.id.lowercase()
-    private val artById = ConcurrentHashMap<String, String>()
 
-    @Volatile
-    private var cachedAlbums: List<LibraryAlbum>? = null
+    // Keep album titles across artist and library page changes, without another binder call.
+    private val cachedAlbums = LruCache<String, LibraryAlbum>(2048)
 
     override fun id(): String = scheme
 
@@ -56,9 +56,7 @@ internal class PackExternalSource(
     override fun picture(id: String): ByteArray? {
         val cleanId = id.removePrefix("$scheme:")
         val url =
-            artById[cleanId]
-                ?: artById[id]
-                ?: PackArtCache.lookup(app, "$scheme:$cleanId")
+            PackArtCache.lookup(app, "$scheme:$cleanId")
                 ?: PackArtCache.lookup(app, id)
                 ?: return null
         return fetchUrlBytes(url)
@@ -94,7 +92,7 @@ internal class PackExternalSource(
         when {
             id.startsWith("album:") -> {
                 val albumId = id.removePrefix("album:")
-                val album = cachedAlbums?.firstOrNull { it.id == albumId }
+                val album = cachedAlbums.get(albumId)
                 val tracks = browse.tracks(albumId)
                 appendAlbumTracks(sb, album, tracks, fallbackAlbumId = albumId)
             }
@@ -138,9 +136,9 @@ internal class PackExternalSource(
         if (page > 0) return ""
         val artistId = id.removePrefix("artist:").takeIf { it.isNotEmpty() }
         val albums = browse.albums(artistId)
-        if (artistId == null) cachedAlbums = albums
         val sb = StringBuilder()
         for (album in albums) {
+            cachedAlbums.put(album.id, album)
             sb.appendLine(
                 tabLine(
                     "group",
@@ -238,7 +236,8 @@ internal class PackExternalSource(
     }
 
     private suspend fun answerStamp(browse: BrowseSource): String {
-        val albums = browse.albums(null).also { cachedAlbums = it }
+        val albums = browse.albums(null)
+        albums.forEach { cachedAlbums.put(it.id, it) }
         return "stamp\t${pack.source.id}:${albums.size}:${albums.firstOrNull()?.id.orEmpty()}\n"
     }
 
@@ -251,7 +250,7 @@ internal class PackExternalSource(
         val albumId = album?.id ?: fallbackAlbumId
         val firstArt = tracks.firstNotNullOfOrNull { it.artworkUri?.takeIf(String::isNotBlank) }
         if (albumId != null && firstArt != null) {
-            artById["album:$albumId"] = firstArt
+            PackArtCache.remember("$scheme:album:$albumId", firstArt)
         }
         tracks.forEachIndexed { idx, track ->
             appendTrack(
@@ -265,7 +264,7 @@ internal class PackExternalSource(
         }
     }
 
-    private fun appendTrack(
+    internal fun appendTrack(
         sb: StringBuilder,
         track: Track,
         albumName: String = "",
@@ -281,7 +280,8 @@ internal class PackExternalSource(
                 rawUri
             }
         if (trackId.isBlank()) return
-        track.artworkUri?.takeIf { it.isNotBlank() }?.let { artById[trackId] = it }
+        if (albumName.isNotBlank()) pack.releases.remember("$scheme:$trackId", TrackRelease(albumName, year))
+        track.artworkUri?.takeIf { it.isNotBlank() }?.let { PackArtCache.remember("$scheme:$trackId", it) }
         val durationMs = track.durationMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
         val albumArtistCol = if (albumArtist.equals(track.artist, ignoreCase = true)) "" else albumArtist
         sb.appendLine(

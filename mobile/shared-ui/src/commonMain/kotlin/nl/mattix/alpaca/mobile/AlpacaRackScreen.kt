@@ -71,79 +71,6 @@ import kotlinx.serialization.Serializable
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** One named choice inside a [RackParamVm]. */
-@Serializable
-data class RackChoiceVm(
-    val label: String,
-    val value: Float,
-)
-
-/** One parameter control inside a [RackEffectVm]. */
-@Serializable
-data class RackParamVm(
-    val index: Int,
-    val id: String,
-    val name: String,
-    val kind: String,
-    val min: Float,
-    val max: Float,
-    val default: Float = 0f,
-    val value: Float,
-    val readout: String,
-    val unit: String = "",
-    val taper: String = "linear",
-    val help: String = "",
-    val choices: List<RackChoiceVm> = emptyList(),
-    val snap: List<Float> = emptyList(),
-)
-
-/** One parameter target inside a [RackPresetVm]. */
-@Serializable
-data class RackPresetValueVm(
-    @SerialName("param_index")
-    val paramIndex: Int,
-    val value: Float,
-)
-
-/** One named preset declared by a Lua DSP plugin. */
-@Serializable
-data class RackPresetVm(
-    val index: Int,
-    val name: String,
-    val values: List<RackPresetValueVm> = emptyList(),
-)
-
-/** Declarative UI layout tree node from a Lua DSP plugin's `ui { }` block. */
-@Serializable
-data class RackUiNodeVm(
-    val type: String,
-    val param: Int = -1,
-    val label: String? = null,
-    val help: String? = null,
-    val text: String = "",
-    val name: String? = null,
-    val items: List<RackUiNodeVm> = emptyList(),
-    @SerialName("enabled_by")
-    val enabledBy: Int? = null,
-    val collapsed: Boolean = false,
-)
-
-/** One Lua DSP effect exposed by `core/mobile` (`alpaca-dsp`). */
-@Serializable
-data class RackEffectVm(
-    val index: Int,
-    val id: String,
-    val name: String,
-    val about: String,
-    val on: Boolean,
-    val pinned: Boolean = false,
-    @SerialName("has_remembered")
-    val hasRemembered: Boolean = false,
-    val params: List<RackParamVm> = emptyList(),
-    val presets: List<RackPresetVm> = emptyList(),
-    val ui: List<RackUiNodeVm> = emptyList(),
-)
-
 /** Live output peak-limiter state & gain-reduction reading. */
 @Serializable
 data class PeakReadingVm(
@@ -258,6 +185,7 @@ fun AlpacaRackScreen(
     bottomPadding: Dp,
     modifier: Modifier = Modifier,
     onManagePlugins: (() -> Unit)? = null,
+    monitorPeaks: Boolean = true,
 ) {
     val palette = LocalAlpacaPalette.current
     var effects by remember(rackBridge) { mutableStateOf<List<RackEffectVm>>(emptyList()) }
@@ -274,13 +202,12 @@ fun AlpacaRackScreen(
     }
 
     LaunchedEffect(rackBridge) {
-        val (initialEffects, initialReading) =
-            withContext(Dispatchers.Default) {
-                rackBridge.rackEffects() to rackBridge.peakReading()
-            }
-        effects = initialEffects
-        reading = initialReading
-        while (true) {
+        effects = withContext(Dispatchers.Default) { rackBridge.rackEffects() }
+    }
+
+    LaunchedEffect(rackBridge, monitorPeaks) {
+        reading = withContext(Dispatchers.Default) { rackBridge.peakReading() }
+        while (monitorPeaks) {
             delay(PEAK_POLL_MS)
             val next = withContext(Dispatchers.Default) { rackBridge.peakReading() }
             if (next != reading) reading = next

@@ -9,6 +9,7 @@ import nl.mattix.alpaca.state.MenuAnchor
 import nl.mattix.alpaca.state.VisMode
 import nl.mattix.alpaca.state.VisPlugin
 import nl.mattix.alpaca.state.WinampViewModel
+import nl.mattix.alpaca.wal.setPluginOpen
 
 /**
  * Winamp's visualization context menu, what right-clicking the visualizer opened in 2.x:
@@ -39,9 +40,7 @@ fun visualizationMenu(
             ),
             AmpMenuItem.Divider,
             AmpMenuItem.Action(vm.words.get(R.string.menu_start_stop_plug_in)) {
-                s.setWindowOpen(nl.mattix.alpaca.state.WindowStore.MILKDROP, !s.milkdropOn) {
-                    vm.presetOps.setWindowOpen(it)
-                }
+                vm.setPluginOpen(!s.milkdropOn && !s.visInSkin)
             },
             // the plug-in's configuration is the same list its own long press offers
             AmpMenuItem.Submenu(vm.words.get(R.string.menu_configure_plug_in), visualMenuItems(vm)),
@@ -50,7 +49,7 @@ fun visualizationMenu(
                 VisPlugin.entries.map { plugin ->
                     AmpMenuItem.Action(plugin.menuLabel, checked = s.visPlugin == plugin) {
                         vm.presetOps.selectPlugin(plugin)
-                        vm.presetOps.setWindowOpen(true)
+                        vm.setPluginOpen(true)
                     }
                 },
             ),

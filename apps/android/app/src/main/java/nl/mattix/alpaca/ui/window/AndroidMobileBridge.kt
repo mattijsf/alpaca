@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.util.LruCache
 import android.util.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -177,7 +178,9 @@ class AndroidMobileBridge(
  */
 fun androidCoverLoader(
     context: Context,
-    bridge: MobileCoreBridge,
+    bridge: MobileCoreBridge? = null,
+    artworkUri: String? = null,
+    recoverPlayerArt: Boolean = false,
 ): CoverLoader {
     val app = context.applicationContext
     val resolver = app.contentResolver
@@ -188,18 +191,28 @@ fun androidCoverLoader(
         val extra = BuiltinSourceRegistry.added.firstOrNull { norm.startsWith("${it.scheme}:") }
         if (extra != null) {
             val id = norm.removePrefix("${extra.scheme}:")
-            val bytes = extra.cover(id) ?: bridge.coverBytes(norm)
+            val bytes = extra.cover(id) ?: bridge?.coverBytes(norm)
             return@CoverLoader bytes?.let { decodeSampledBitmap(it, sizePx) }
         }
         val pack = PackSources.found.firstOrNull { norm.startsWith("${it.source.id}:", ignoreCase = true) }
         if (pack != null) {
-            val url =
-                PackArtCache.lookup(app, norm)
-                    ?: PackArtCache.lookup(app, location)
+            val known = PackArtCache.lookup(app, norm) ?: PackArtCache.lookup(app, location)
+            val image =
+                loadPackArtwork(
+                    artworkUri,
+                    known,
+                    refresh = {
+                        // Only the playing row can ask for metadata. A grid of missing
+                        // thumbnails must never trigger a request per song.
+                        if (recoverPlayerArt) pack.trackDetails(norm, refresh = true)?.track?.artworkUri else null
+                    },
+                ) { url ->
+                    loadCoverUrl(url, sizePx)?.also { PackArtCache.remember(norm, url) }
+                }
+            if (image != null || known != null || artworkUri != null) return@CoverLoader image
             val bytes =
-                url?.let { fetchCoverUrlBytes(it) }
-                    ?: bridge.coverBytes(location)
-                    ?: bridge.coverBytes(norm)
+                bridge?.coverBytes(location)
+                    ?: bridge?.coverBytes(norm)
             return@CoverLoader bytes?.let { decodeSampledBitmap(it, sizePx) }
         }
         val uri = Uri.parse(location)
@@ -219,6 +232,35 @@ fun androidCoverLoader(
             }.getOrNull()
         bitmap?.asImageBitmap()
     }
+}
+
+// Reuse the player's current and upcoming bitmaps for File Info. Grid thumbnails never displace them.
+internal const val PLAYER_COVER_SIZE = 960
+
+private val playerImages by lazy { LruCache<String, ImageBitmap>(2) }
+
+/** A restored queue can have a stale URL or no URL at all. Try each HTTPS address once. */
+internal suspend fun <T : Any> loadPackArtwork(
+    queued: String?,
+    cached: String?,
+    refresh: suspend () -> String?,
+    load: (String) -> T?,
+): T? {
+    val tried = mutableSetOf<String>()
+
+    fun attempt(url: String?): T? = if (url != null && url.startsWith("https://") && tried.add(url)) load(url) else null
+    return attempt(queued) ?: attempt(cached) ?: attempt(refresh())
+}
+
+private fun loadCoverUrl(
+    url: String,
+    sizePx: Int,
+): ImageBitmap? {
+    val cache = if (sizePx == PLAYER_COVER_SIZE) playerImages else null
+    cache?.get(url)?.let { return it }
+    val image = fetchCoverUrlBytes(url)?.let { decodeSampledBitmap(it, sizePx) } ?: return null
+    cache?.put(url, image)
+    return image
 }
 
 private fun fetchCoverUrlBytes(url: String): ByteArray? =

@@ -6,9 +6,26 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 class FftTest {
+    @Test
+    fun allBinsMatchDirectTransformForRealSignals() {
+        for (n in listOf(2, 4, 16, 128, 512)) {
+            val samples = FloatArray(n) { (sin(it * 0.19) + cos(it * it * 0.011) + 0.125).toFloat() }
+            val out = FloatArray(n / 2)
+            Fft(n).magnitudes(samples, out)
+            for (k in out.indices) {
+                val angle = -2.0 * PI * k / n
+                val x = samples.indices.sumOf { samples[it] * cos(angle * it) }
+                val y = samples.indices.sumOf { samples[it] * sin(angle * it) }
+                assertEquals("n=$n, bin=$k", hypot(x, y) * 2 / n, out[k].toDouble(), 0.000002)
+            }
+        }
+    }
+
     @Test
     fun `a pure sine concentrates its energy in the matching bin`() {
         val n = 1024

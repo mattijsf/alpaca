@@ -65,6 +65,29 @@ class TrackInfoTest {
         assertNull(TrackInfo.of("Nothing", listOf("Genre" to null, "Year" to "")))
     }
 
+    @Test
+    fun `file info keeps exact playback measurements only for the selected playing row`() {
+        val playing = track(kbps = null, khz = null, uri = "example:one")
+        val queued = track(kbps = null, khz = null, uri = "example:two")
+        val state =
+            WinampState().apply {
+                playlist = listOf(playing, queued)
+                transport = nl.mattix.alpaca.core.model.Transport.Playing
+                streamBitrateKbps = 160
+                streamSampleRateKhz = 44
+                streamChannels = 2
+            }
+        val ops = TrackInfoOps(state, TrackInfoSource.None, scope, EnglishWords) { 44100 }
+        ops.show(playing)
+        assertEquals(44100, state.trackInfo?.sampleRateHz)
+        assertEquals(160, state.trackInfo?.track?.bitrateKbps)
+        assertEquals(2, state.trackInfo?.channels)
+        ops.show(queued)
+        assertNull(state.trackInfo?.sampleRateHz)
+        assertNull(state.trackInfo?.track?.bitrateKbps)
+        assertNull(state.trackInfo?.channels)
+    }
+
     /** A row with only a title, an artist and a length gets a box of those three lines. */
     @Test
     fun `a source that knows nothing still leaves the queue's own answer`() {

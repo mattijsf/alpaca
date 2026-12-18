@@ -71,6 +71,8 @@ enum class VisPlugin(
  */
 @Stable
 class WinampState {
+    internal val ratings = TrackRatings()
+
     var transport by mutableStateOf(Transport.Stopped)
     var currentTimeSec by mutableIntStateOf(0)
     var currentIndex by mutableIntStateOf(0)
@@ -179,6 +181,9 @@ class WinampState {
      * names more than a track carries; empty otherwise. Kept by [WinampViewModel].
      */
     var rowInfo: Map<String, TrackInfo> by mutableStateOf(emptyMap())
+
+    /** A late answer may only enrich the entry it was requested for. */
+    internal var playingRelease by mutableStateOf<Pair<String, TrackRelease>?>(null)
 
     /** Where the playlist's rows show their source's mark; see [ListStyleStore.marks]. Mirrored like [listFont]. */
     var listMarks: MarkPlace by mutableStateOf(MarkPlace.OFF)

@@ -10,6 +10,45 @@ import org.junit.Test
 
 class PcmRingBufferTest {
     @Test
+    fun outputClockIgnoresDecoderBurstsAndDistinguishesDrainedFromUnknown() {
+        val timed = Timed()
+        timed.write(44_100)
+        assertEquals(-1L, timed.ring.playbackSample)
+        timed.ring.reportAhead(11_025)
+        timed.pass(100)
+        assertEquals(37_485L, timed.ring.playbackSample)
+        timed.write(4_410)
+        assertEquals(37_485L, timed.ring.playbackSample)
+        timed.pass(300)
+        assertEquals(48_510L, timed.ring.playbackSample)
+        timed.ring.holdAhead()
+        assertEquals(-1L, timed.ring.playbackSample)
+        timed.ring.reportAhead(4_410)
+        timed.pass(5000)
+        assertEquals(-1L, timed.ring.playbackSample)
+    }
+
+    @Test
+    fun sideAndMixWrapTogetherAndRejectWindowsAcrossAFormatChange() {
+        val ring = PcmRingBuffer(capacity = 5)
+        val mix = FloatArray(8) { it.toFloat() }
+        val side = FloatArray(8) { -it.toFloat() }
+        ring.write(mix, 8, side)
+        val out = FloatArray(4)
+        assertTrue(ring.readSideAt(7, out))
+        assertArrayEquals(side.copyOfRange(3, 7), out, 0f)
+        assertFalse(ring.readSideAt(6, out))
+        ring.write(mix, 1)
+        ring.write(mix, 3, side)
+        assertFalse(ring.readSideAt(12, out))
+        ring.write(mix, 1, side)
+        assertTrue(ring.readSideAt(13, out))
+        assertArrayEquals(floatArrayOf(0f, -1f, -2f, 0f), out, 0f)
+        ring.onFormatChanged(48000)
+        assertFalse(ring.readSideAt(13, out))
+    }
+
+    @Test
     fun `readLatest returns false until enough audio has flowed`() {
         val ring = PcmRingBuffer(capacity = 8)
         val out = FloatArray(4)

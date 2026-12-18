@@ -108,4 +108,11 @@
 
     <!-- MediaFiles.kt: the title of a file that has no name -->
     <string name="media_unknown_title">Unknown</string>
+    <string name="queue_title">Play queue</string>
+    <string name="queue_file">Add file</string>
+    <string name="queue_folder">Add folder</string>
+    <string name="queue_next">Play next</string>
+    <string name="queue_search">Search queue</string>
+    <string name="queue_empty_search">No matching tracks</string>
+    <string name="queue_options">Queue options</string>
 </resources>

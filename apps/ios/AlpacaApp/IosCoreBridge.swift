@@ -388,7 +388,14 @@ final class IosCoreBridge: NSObject, IosMobileCoreCallbacks, @unchecked Sendable
             windows: windows,
             nextDueMs: step.nextDueMs,
             actions: actions,
-            visArea: visArea
+            visArea: visArea,
+            libraryArea: step.libraryArea.map { v in
+                IosSkinVisAreaPayload(x: v.x, y: v.y, width: v.width, height: v.height)
+            },
+            rackArea: step.rackArea.map { v in
+                IosSkinVisAreaPayload(x: v.x, y: v.y, width: v.width, height: v.height)
+            },
+            rackAccent: step.rackAccent
         )
     }
 
