@@ -34,7 +34,7 @@ alpaca-uniffi-bindgen:
 alpaca-scratch:
 
 [only]
-rackkit: alpaca-app alpaca-player alpaca-mobile
+rackkit: alpaca-app alpaca-player
 walkit: alpaca-app alpaca-skin alpaca-ui alpaca-mobile
 symphonia: alpaca-player alpaca-tags
 lofty: alpaca-tags

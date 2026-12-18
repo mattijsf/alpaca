@@ -176,7 +176,6 @@ dependencies = [
  "alpaca-sources",
  "alpaca-sources-builtin",
  "alpaca-tags",
- "rackkit",
  "rusqlite",
  "serde",
  "serde_json",
@@ -211,6 +210,7 @@ dependencies = [
  "rackkit",
  "rtrb",
  "rustfft",
+ "serde",
  "symphonia",
  "ureq",
 ]

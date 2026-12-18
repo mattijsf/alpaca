@@ -59,7 +59,7 @@ pub struct Window {
     pub id: u32,
     /// Where it is in the viewport, in layout pixels.
     pub rect: Rect,
-    /// Its pixels, `rect.width` x `rect.height`.
+    /// Its pixels, at one or two samples per layout pixel along each axis.
     pub canvas: Canvas,
     /// Counts up every time the pixels are drawn again.
     pub generation: u64,
@@ -94,6 +94,7 @@ pub struct Skin {
     /// The windows, bottom to top.
     windows: Vec<Window>,
     stats: Stats,
+    has_companions: bool,
     desk: Rc<Desk>,
     /// The rows selected in the playlist window, as the skin last said.
     selected: Vec<usize>,
@@ -138,6 +139,7 @@ impl Skin {
     ) -> Result<Skin, String> {
         let archive = unzip(bytes)?;
         let classic = walkit::classic::is_classic(&archive);
+        let has_companions = !classic && archive.names().iter().any(|name| name.contains("@2x."));
         // a classic skin lies over the classic base skin, a modern one over the wasabi base
         let under = if classic { base } else { wasabi };
         let siblings = Rc::new(Siblings {
@@ -226,12 +228,28 @@ impl Skin {
             redraw,
             windows: Vec::new(),
             stats: Stats::default(),
+            has_companions,
             desk,
             selected: Vec::new(),
             before_step: None,
             broken: false,
             classic,
         })
+    }
+
+    /// Uses the modern skin's double-resolution artwork and text where the screen has
+    /// room for it. Layout coordinates, pointer positions and classic sprites stay unchanged.
+    pub fn set_high_density(&mut self, high: bool) {
+        let density = if high && self.has_companions { 2 } else { 1 };
+        if density != self.assets.borrow().density {
+            self.assets.borrow_mut().density = density;
+            self.refresh();
+        }
+    }
+
+    /// Number of backing pixels along each axis of a layout pixel.
+    pub fn pixel_density(&self) -> i32 {
+        self.assets.borrow().density
     }
 
     /// Sets the screen the windows move on, in layout pixels.
@@ -302,6 +320,7 @@ impl Skin {
         let mut flags = 0;
         let mut old = std::mem::take(&mut self.windows);
         let before: Vec<u32> = old.iter().map(|w| w.id).collect();
+        let density = self.assets.borrow().density;
         for id in ids {
             let next = drawn
                 .iter()
@@ -340,18 +359,19 @@ impl Skin {
                 flags |= MOVED;
                 window.rect = d.rect;
             }
-            let resized = window.canvas.w != d.rect.width || window.canvas.h != d.rect.height;
+            let (w, h) = (d.rect.width * density, d.rect.height * density);
+            let resized = window.canvas.w != w || window.canvas.h != h;
             if resized {
-                window.canvas = Canvas::new(d.rect.width, d.rect.height);
+                window.canvas = Canvas::new(w, h);
             }
             // the engine hands out the same list for a window that did not change
             if resized || window.generation == 0 || !Rc::ptr_eq(&window.cmds, &d.cmds) {
-                let whole = Rect::new(0, 0, d.rect.width, d.rect.height);
+                let whole = Rect::new(0, 0, w, h);
                 // a list that differs from the last one in a few commands draws only their part
                 let part = if resized || window.generation == 0 {
                     None
                 } else {
-                    damage(&window.cmds, &d.cmds)
+                    damage(&window.cmds, &d.cmds).map(|r| r.scaled(density as f32))
                 };
                 let nothing = part.is_some_and(|p| p.width <= 0 || p.height <= 0);
                 if !nothing {

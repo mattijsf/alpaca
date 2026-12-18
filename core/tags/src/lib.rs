@@ -21,6 +21,7 @@
 mod image_meta;
 mod info;
 mod lofty_backend;
+mod port;
 mod registry;
 mod sidecar;
 
@@ -32,6 +33,7 @@ pub use info::{
     TechnicalInfo, TrackStats, CORE_AND_EXTENDED_KEYS,
 };
 pub use lofty_backend::LoftyBackend;
+pub use port::FileInfoPort;
 pub use registry::{SymphoniaBackend, TagBackend, TagRegistry};
 
 use std::collections::BTreeMap;

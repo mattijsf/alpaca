@@ -290,3 +290,17 @@ fn set_if_non_empty(map: &mut BTreeMap<String, String>, key: &str, val: &str) {
             .or_insert_with(|| trimmed.to_string());
     }
 }
+
+impl alpaca_tags::FileInfoPort for crate::AlpacaMobile {
+    fn inspect_file(&self, location: &str) -> Result<FileInfo, String> {
+        inspect_location(location, &self.sources.handles())
+    }
+
+    fn artwork(&self, location: &str, id: &str) -> Result<Vec<u8>, String> {
+        artwork_bytes(location, id, &self.sources.handles())
+    }
+
+    fn save(&self, location: &str, edit: &TagEdit) -> Result<FileInfo, String> {
+        save_edit(location, edit, &self.sources.handles())
+    }
+}

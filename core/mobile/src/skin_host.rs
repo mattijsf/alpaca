@@ -16,11 +16,15 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+pub use alpaca_player::rack_api::{
+    RackChoiceVm, RackEffectVm, RackParamVm, RackPresetValueVm, RackPresetVm, RackUiNodeVm,
+};
+use alpaca_player::rack_api::{RackPort, PINNED_INPUT_ID};
 use alpaca_player::{Entry, Player, Status as PlayerStatus, EQ_PRESETS, REQUEST_OPEN_FILES};
 use alpaca_skin::fonts::Fonts;
+use alpaca_skin::host::Picture;
 use alpaca_skin::Skin;
 use alpaca_sources::MusicSource;
-use rackkit::lua::{Kind as ParamKind, Taper as ParamTaper, Widget as UiWidget};
 use serde::{Deserialize, Serialize};
 use walkit::classic::vis::VisMode;
 use walkit::files::MemoryFiles;
@@ -99,13 +103,13 @@ const BUNDLED_EFFECTS: &[&str] = &[
 pub struct SkinWindowFrame {
     /// Engine window identifier.
     pub id: u32,
-    /// Left coordinate in layout pixels.
+    /// Left coordinate in frame pixels.
     pub x: i32,
-    /// Top coordinate in layout pixels.
+    /// Top coordinate in frame pixels.
     pub y: i32,
-    /// Width in layout pixels.
+    /// Width in frame pixels.
     pub width: u32,
-    /// Height in layout pixels.
+    /// Height in frame pixels.
     pub height: u32,
     /// Monotonic generation counter; increments only when pixels change.
     pub generation: u64,
@@ -143,16 +147,16 @@ pub struct SkinNowPlaying {
     pub audio_sample_rate: u32,
 }
 
-/// Visualizer slot rectangle in skin layout coordinates when the skin's Milkdrop window is open.
+/// Native surface slot within the rendered skin, in frame pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SkinVisArea {
-    /// Left coordinate in layout pixels (matching [`SkinWindowFrame::x`]).
+    /// Left coordinate in frame pixels (matching [`SkinWindowFrame::x`]).
     pub x: i32,
-    /// Top coordinate in layout pixels (matching [`SkinWindowFrame::y`]).
+    /// Top coordinate in frame pixels (matching [`SkinWindowFrame::y`]).
     pub y: i32,
-    /// Width in layout pixels.
+    /// Width in frame pixels.
     pub width: i32,
-    /// Height in layout pixels.
+    /// Height in frame pixels.
     pub height: i32,
 }
 
@@ -169,6 +173,12 @@ pub struct SkinStepResult {
     pub now_playing: SkinNowPlaying,
     /// Embedded visualizer surface rectangle when the skin's visualizer window is open.
     pub vis_area: Option<SkinVisArea>,
+    /// Visible inline Media Library slot in frame pixels.
+    pub library_area: Option<SkinVisArea>,
+    /// Visible effects rack in frame pixels.
+    pub rack_area: Option<SkinVisArea>,
+    /// Skin's rack highlight in 0xRRGGBB, or -1 for the host default.
+    pub rack_accent: i32,
 }
 
 /// One track queued into `alpaca-player` from Media Library.
@@ -184,143 +194,6 @@ pub struct SkinQueueTrack {
     /// Duration in milliseconds.
     #[serde(default)]
     pub length_ms: i32,
-}
-
-/// One choice option inside a [`RackParamVm`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RackChoiceVm {
-    /// Display label.
-    pub label: String,
-    /// Numeric value.
-    pub value: f32,
-}
-
-/// One parameter control inside an effect in the DSP rack.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RackParamVm {
-    /// Parameter index within the effect.
-    pub index: usize,
-    /// Parameter identifier.
-    pub id: String,
-    /// Display name.
-    pub name: String,
-    /// Control kind (`"number"`, `"toggle"`, `"choice"`).
-    pub kind: String,
-    /// Minimum value.
-    pub min: f32,
-    /// Maximum value.
-    pub max: f32,
-    /// Default value.
-    pub default: f32,
-    /// Current value.
-    pub value: f32,
-    /// Formatted value readout (e.g. `"+3.0 dB"`, `"45%"`).
-    pub readout: String,
-    /// LV2 unit symbol (e.g. `"db"`, `"hz"`, `"pc"`, or `""`).
-    #[serde(default)]
-    pub unit: String,
-    /// Slider travel taper (`"linear"` or `"log"`).
-    #[serde(default)]
-    pub taper: String,
-    /// Optional tooltip / help text.
-    pub help: String,
-    /// Named options when `kind == "choice"`.
-    pub choices: Vec<RackChoiceVm>,
-}
-
-/// One parameter override inside a [`RackPresetVm`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RackPresetValueVm {
-    /// Parameter index within the effect.
-    pub param_index: usize,
-    /// Target value.
-    pub value: f32,
-}
-
-/// One built-in preset declared by a Lua DSP plugin.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RackPresetVm {
-    /// Preset index within the plugin.
-    pub index: usize,
-    /// Preset display name.
-    pub name: String,
-    /// Parameter values set by this preset.
-    pub values: Vec<RackPresetValueVm>,
-}
-
-/// Declarative UI layout tree node from a Lua DSP plugin's `ui { }` block.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum RackUiNodeVm {
-    /// One control widget bound to `param`.
-    Control {
-        /// Parameter index.
-        param: usize,
-        /// Optional label override.
-        label: Option<String>,
-        /// Optional help override.
-        help: Option<String>,
-    },
-    /// One vertical fader widget bound to numeric `param` (e.g. graphic EQ band).
-    Fader {
-        /// Parameter index.
-        param: usize,
-        /// Optional label override.
-        label: Option<String>,
-        /// Optional help override.
-        help: Option<String>,
-    },
-    /// Informational text line.
-    Label {
-        /// Text content.
-        text: String,
-    },
-    /// Horizontal row of controls, faders, or groups.
-    Row {
-        /// Child widgets laid out left-to-right.
-        items: Vec<RackUiNodeVm>,
-        /// Optional help text for the row.
-        help: Option<String>,
-    },
-    /// Grouped sub-card with optional gating toggle parameter and initial collapse state.
-    Group {
-        /// Optional group title.
-        name: Option<String>,
-        /// Child widgets inside the group.
-        items: Vec<RackUiNodeVm>,
-        /// Optional toggle parameter index that enables/dims the group.
-        enabled_by: Option<usize>,
-        /// Optional help text for the group.
-        help: Option<String>,
-        /// Whether the group starts collapsed.
-        #[serde(default)]
-        collapsed: bool,
-    },
-}
-
-/// One Lua DSP effect in the shared Effects Rack.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RackEffectVm {
-    /// Effect index in `player.rack`.
-    pub index: usize,
-    /// Unique plugin identifier.
-    pub id: String,
-    /// Display name.
-    pub name: String,
-    /// Short description.
-    pub about: String,
-    /// Whether the effect is enabled.
-    pub on: bool,
-    /// Whether the effect is pinned to the fixed Input stage before the chain.
-    pub pinned: bool,
-    /// Whether saved ("remembered") settings exist for this effect.
-    pub has_remembered: bool,
-    /// Parameter controls.
-    pub params: Vec<RackParamVm>,
-    /// Named presets declared by the plugin.
-    pub presets: Vec<RackPresetVm>,
-    /// Declarative UI layout tree (empty means flat `params` order).
-    pub ui: Vec<RackUiNodeVm>,
 }
 
 /// Live output peak-limiter state and gain-reduction readout.
@@ -456,7 +329,50 @@ pub struct TrackInfoVm {
 struct MobileSkinPlayer {
     player: Rc<RefCell<Player>>,
     pending: Rc<RefCell<Vec<SkinHostAction>>>,
-    art_cache: RefCell<(Option<PathBuf>, Option<AlbumArt>)>,
+    art_cache: Rc<RefCell<Sleeve>>,
+}
+
+/// Keep at most one source request in flight. A slow server must never block
+/// skin input or replace the current artwork after the listener skips a track.
+#[derive(Default)]
+struct Sleeve {
+    sources: bool,
+    path: Option<PathBuf>,
+    art: Option<AlbumArt>,
+    loading: Option<thread::JoinHandle<Option<Picture>>>,
+}
+
+impl Sleeve {
+    fn current(&mut self, player: &Player) -> Option<AlbumArt> {
+        let path = player.entry().map(|e| &e.path);
+        if let Some(task) = self.loading.take() {
+            if !task.is_finished() {
+                self.loading = Some(task);
+                return None;
+            }
+            self.art = task.join().ok().flatten().map(sleeve_image);
+        }
+        if path != self.path.as_ref() {
+            self.path = path.cloned();
+            self.art = None;
+            let path = path?;
+            if let Some((id, track)) = alpaca_sources::parts(path) {
+                if self.sources {
+                    let source = player.sources().iter().find(|s| s.id() == id)?.clone();
+                    self.loading = thread::Builder::new()
+                        .name("skin-cover".into())
+                        .spawn(move || {
+                            let bytes = source.picture(&track).ok()?;
+                            alpaca_skin::host::read_picture(&bytes)
+                        })
+                        .ok();
+                }
+            } else {
+                self.art = decode_mobile_album_art(path);
+            }
+        }
+        self.art.clone()
+    }
 }
 
 /// Decodes embedded or sidecar front cover art for a local audio file.
@@ -493,11 +409,15 @@ fn decode_mobile_album_art(path: &Path) -> Option<AlbumArt> {
     if pic.w <= 0 || pic.h <= 0 {
         return None;
     }
-    Some(AlbumArt {
+    Some(sleeve_image(pic))
+}
+
+fn sleeve_image(pic: Picture) -> AlbumArt {
+    AlbumArt {
         w: pic.w,
         h: pic.h,
         argb: Rc::from(pic.argb),
-    })
+    }
 }
 
 impl walkit::player::Player for MobileSkinPlayer {
@@ -550,11 +470,20 @@ impl walkit::player::Player for MobileSkinPlayer {
     }
 
     fn tags(&self) -> BTreeMap<String, String> {
-        self.player
-            .borrow()
-            .entry()
-            .map(|e| e.info.tags.clone())
-            .unwrap_or_default()
+        let player = self.player.borrow();
+        let Some(entry) = player.entry() else {
+            return BTreeMap::new();
+        };
+        let mut tags = entry.info.tags.clone();
+        // Winamp's srate field passes through a whole-kHz readout. Preserve
+        // fractional rates for skins that request the decoder's actual Hz.
+        if entry.info.sample_rate > 0 {
+            tags.insert(
+                "alpaca.sample_rate_hz".into(),
+                entry.info.sample_rate.to_string(),
+            );
+        }
+        tags
     }
 
     fn decoder_name(&self) -> String {
@@ -566,13 +495,7 @@ impl walkit::player::Player for MobileSkinPlayer {
     }
 
     fn album_art(&self) -> Option<AlbumArt> {
-        let path = self.player.borrow().entry().map(|e| e.path.clone());
-        let mut slot = self.art_cache.borrow_mut();
-        if slot.0 != path {
-            slot.1 = path.as_deref().and_then(decode_mobile_album_art);
-            slot.0 = path;
-        }
-        slot.1.clone()
+        self.art_cache.borrow_mut().current(&self.player.borrow())
     }
 
     fn rating(&self) -> i32 {
@@ -825,17 +748,17 @@ impl SkinHost {
             .unwrap_or_else(|_| Err("skin worker stopped".to_string()))
     }
 
-    /// Sends a primary pointer press at layout coordinates `(x, y)`.
+    /// Sends a primary pointer press at frame coordinates `(x, y)`.
     pub fn pointer_down(&self, x: i32, y: i32) {
         let _ = self.tx.send(Cmd::PointerDown(x, y));
     }
 
-    /// Sends a pointer move at layout coordinates `(x, y)`.
+    /// Sends a pointer move at frame coordinates `(x, y)`.
     pub fn pointer_move(&self, x: i32, y: i32) {
         let _ = self.tx.send(Cmd::PointerMove(x, y));
     }
 
-    /// Sends a pointer release at layout coordinates `(x, y)`.
+    /// Sends a pointer release at frame coordinates `(x, y)`.
     pub fn pointer_up(&self, x: i32, y: i32) {
         let _ = self.tx.send(Cmd::PointerUp(x, y));
     }
@@ -1177,6 +1100,9 @@ impl SkinHost {
             actions: Vec::new(),
             now_playing: SkinNowPlaying::default(),
             vis_area: None,
+            library_area: None,
+            rack_area: None,
+            rack_accent: -1,
         })
     }
 
@@ -1243,10 +1169,21 @@ fn wasabi_files() -> MemoryFiles {
     mem
 }
 
+fn source_entry(path: &Path, track: &SkinQueueTrack) -> Entry {
+    let mut entry = Entry::of_source(path, &track.title, &track.artist, track.length_ms);
+    // Keep the combined playlist label as well as the two fields a skin lays out separately.
+    entry.info.tags.insert("title".into(), track.title.clone());
+    entry
+        .info
+        .tags
+        .insert("artist".into(), track.artist.clone());
+    entry
+}
+
 fn make_entry(track: &SkinQueueTrack) -> Entry {
     let path = Path::new(&track.location);
     if alpaca_sources::parts(path).is_some() {
-        return Entry::of_source(path, &track.title, &track.artist, track.length_ms);
+        return source_entry(path, track);
     }
     if let Some((scheme, item_id)) = track.location.split_once(':') {
         let is_music_source = !scheme.is_empty()
@@ -1261,7 +1198,7 @@ fn make_entry(track: &SkinQueueTrack) -> Entry {
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
         if is_music_source {
             let addr = alpaca_sources::address(scheme, item_id);
-            return Entry::of_source(&addr, &track.title, &track.artist, track.length_ms);
+            return source_entry(&addr, track);
         }
     }
     let shown = match (track.artist.is_empty(), track.title.is_empty()) {
@@ -1271,8 +1208,6 @@ fn make_entry(track: &SkinQueueTrack) -> Entry {
     };
     Entry::unread(path, &shown, track.length_ms)
 }
-
-const PINNED_INPUT_ID: &str = "nl.mattix.andamp.preamp";
 
 type RememberedMap = HashMap<String, Vec<(String, f32)>>;
 
@@ -1289,121 +1224,13 @@ fn save_remembered(data_dir: &Path, map: &RememberedMap) {
     }
 }
 
-fn convert_ui_node(w: &UiWidget) -> RackUiNodeVm {
-    match w {
-        UiWidget::Control { param, label, help } => RackUiNodeVm::Control {
-            param: *param,
-            label: label.clone(),
-            help: help.clone(),
-        },
-        UiWidget::Fader { param, label, help } => RackUiNodeVm::Fader {
-            param: *param,
-            label: label.clone(),
-            help: help.clone(),
-        },
-        UiWidget::Label(text) => RackUiNodeVm::Label { text: text.clone() },
-        UiWidget::Row { items, help } => RackUiNodeVm::Row {
-            items: items.iter().map(convert_ui_node).collect(),
-            help: help.clone(),
-        },
-        UiWidget::Group {
-            name,
-            items,
-            enabled_by,
-            help,
-            collapsed,
-        } => RackUiNodeVm::Group {
-            name: name.clone(),
-            items: items.iter().map(convert_ui_node).collect(),
-            enabled_by: *enabled_by,
-            help: help.clone(),
-            collapsed: *collapsed,
-        },
-    }
-}
-
-fn convert_ui_list(widgets: &[UiWidget]) -> Vec<RackUiNodeVm> {
-    widgets.iter().map(convert_ui_node).collect()
-}
-
 fn build_rack_vm(data_dir: &Path, player: &Player) -> Vec<RackEffectVm> {
     let remembered = load_remembered(data_dir);
-    player
-        .rack
-        .effects()
-        .iter()
-        .enumerate()
-        .map(|(index, eff)| {
-            let params = eff
-                .plugin
-                .params
-                .iter()
-                .enumerate()
-                .map(|(p_idx, p)| {
-                    let val = eff.values.get(p_idx).copied().unwrap_or(p.default);
-                    let (kind, choices) = match &p.kind {
-                        ParamKind::Number => ("number".to_string(), Vec::new()),
-                        ParamKind::Toggle => ("toggle".to_string(), Vec::new()),
-                        ParamKind::Choice(opts) => (
-                            "choice".to_string(),
-                            opts.iter()
-                                .map(|(label, value)| RackChoiceVm {
-                                    label: label.clone(),
-                                    value: *value,
-                                })
-                                .collect(),
-                        ),
-                    };
-                    RackParamVm {
-                        index: p_idx,
-                        id: p.id.clone(),
-                        name: p.name.clone(),
-                        kind,
-                        min: p.min,
-                        max: p.max,
-                        default: p.default,
-                        value: val,
-                        readout: p.readout(val),
-                        unit: p.unit.clone(),
-                        taper: match p.taper {
-                            ParamTaper::Linear => "linear".to_string(),
-                            ParamTaper::Log => "log".to_string(),
-                        },
-                        help: p.help.clone(),
-                        choices,
-                    }
-                })
-                .collect();
-            let presets = eff
-                .plugin
-                .presets
-                .iter()
-                .enumerate()
-                .map(|(preset_idx, preset)| RackPresetVm {
-                    index: preset_idx,
-                    name: preset.name.clone(),
-                    values: preset
-                        .values
-                        .iter()
-                        .map(|&(param_index, value)| RackPresetValueVm { param_index, value })
-                        .collect(),
-                })
-                .collect();
-            let ui = convert_ui_list(&eff.plugin.ui);
-            RackEffectVm {
-                index,
-                id: eff.plugin.info.id.clone(),
-                name: eff.plugin.info.name.clone(),
-                about: eff.plugin.info.about.clone(),
-                on: eff.on,
-                pinned: eff.plugin.info.id == PINNED_INPUT_ID,
-                has_remembered: remembered.contains_key(&eff.plugin.info.id),
-                params,
-                presets,
-                ui,
-            }
-        })
-        .collect()
+    let mut effects = player.rack.rack_effects();
+    for effect in &mut effects {
+        effect.has_remembered = remembered.contains_key(&effect.id);
+    }
+    effects
 }
 
 fn load_player_prefs(data_dir: &Path) -> PlayerPrefsVm {
@@ -1419,7 +1246,49 @@ fn save_player_prefs(data_dir: &Path, prefs: &PlayerPrefsVm) {
     }
 }
 
+/// A single resizable player can opt into filling the safe area of a phone.
+/// Fit its minimum size first, then give spare space back to the layout.
+fn fit_portrait(skin: &mut Skin, viewport: (i32, i32)) -> (i32, i32) {
+    let Some(main) = skin.runtime.main_window().filter(|_| !skin.classic) else {
+        return viewport;
+    };
+    if !skin
+        .runtime
+        .object_info("alpaca.portrait")
+        .is_some_and(|o| o.window == main && o.visible)
+    {
+        return viewport;
+    }
+    let layout = skin.runtime.window_info(main);
+    let (mw, mh) = (layout.min_w, layout.min_h);
+    if !layout.resizable_both_ways || !(1..=640).contains(&mw) || !(1..=1200).contains(&mh) {
+        return viewport;
+    }
+    let (w, h) = viewport;
+    // The tablet canvas places windows directly, while phones fit the returned frame.
+    let phone = w < 550 && h >= w;
+    skin.set_high_density(phone);
+    let size = if phone {
+        let fit = (w as f32 / mw as f32).min(h as f32 / mh as f32);
+        (
+            ((w as f32 / fit).round() as i32).clamp(mw, 640),
+            ((h as f32 / fit).round() as i32).clamp(mh, 1200),
+        )
+    } else {
+        (w.clamp(mw, 640), h.clamp(mh, 1200))
+    };
+    if layout.size != size {
+        skin.runtime.resize_window(main, size.0, size.1);
+    }
+    if phone {
+        size
+    } else {
+        viewport
+    }
+}
+
 fn apply_mobile_presentation(skin: &mut Skin, viewport: (i32, i32), prefs: &PlayerPrefsVm) {
+    let viewport = fit_portrait(skin, viewport);
     let mut presentation = skin.runtime.presentation();
     let tablet_free = viewport.0 >= 550 && viewport.1 >= 360;
     let landscape_two_col = !tablet_free && viewport.0 > viewport.1 && viewport.0 >= 500;
@@ -1485,8 +1354,17 @@ fn open_skin(
     };
     let base = alpaca_skin::unzip(CLASSIC_SKIN_BYTES.to_vec()).ok();
     let wasabi = Some(wasabi_files());
+    let sleeve = Rc::new(RefCell::new(Sleeve::default()));
+    let art_cache = Rc::clone(&sleeve);
     let player_clone = Rc::clone(player);
     let pending_clone = Rc::clone(pending);
+    // MAKI can offer ratings on hosts that forward them to the player. The Android
+    // Walkit bridge lacks that API, so the same skin offers balance there.
+    let mut capabilities = alpaca_skin::Kept::default();
+    capabilities
+        .settings
+        .ints
+        .insert("alpaca/ratings".into(), 1);
     let mut skin = Skin::open(
         bytes,
         &file_name,
@@ -1495,17 +1373,18 @@ fn open_skin(
         fonts,
         None,
         viewport,
-        None,
+        Some(&capabilities),
         move |_clock| {
             Box::new(MobileSkinPlayer {
                 player: player_clone,
                 pending: pending_clone,
-                art_cache: RefCell::new((None, None)),
+                art_cache,
             })
         },
     )?;
     // Mobile phone mode: full-height docked stack with touch menus & expanded Playlist.
     apply_mobile_presentation(&mut skin, viewport, prefs);
+    sleeve.borrow_mut().sources = skin.runtime.object_info("alpaca.portrait").is_some();
     skin.set_switch("doublesize", true);
     skin.step();
     Ok(skin)
@@ -1574,6 +1453,9 @@ fn step_skin(
             actions: Vec::new(),
             now_playing,
             vis_area: None,
+            library_area: None,
+            rack_area: None,
+            rack_accent: -1,
         };
     };
     s.step();
@@ -1586,6 +1468,7 @@ fn step_skin(
         })
         .collect();
     actions.append(&mut pending.borrow_mut());
+    let density = s.pixel_density();
     let windows: Vec<SkinWindowFrame> = s
         .windows()
         .iter()
@@ -1602,8 +1485,8 @@ fn step_skin(
             };
             SkinWindowFrame {
                 id: w.id,
-                x: w.rect.left,
-                y: w.rect.top,
+                x: w.rect.left * density,
+                y: w.rect.top * density,
                 width: w.canvas.w.max(0) as u32,
                 height: w.canvas.h.max(0) as u32,
                 generation: w.generation,
@@ -1611,23 +1494,60 @@ fn step_skin(
             }
         })
         .collect();
-    let vis_area = s.vis_area().and_then(|(win_id, rect)| {
+    let area = |(win_id, rect): (u32, walkit::draw::Rect)| {
         windows
             .iter()
             .find(|w| w.id == win_id)
             .map(|w| SkinVisArea {
-                x: w.x + rect.left,
-                y: w.y + rect.top,
-                width: rect.width.max(0),
-                height: rect.height.max(0),
+                x: w.x + rect.left * density,
+                y: w.y + rect.top * density,
+                width: rect.width.max(0) * density,
+                height: rect.height.max(0) * density,
             })
-    });
+    };
+    let vis_area = s.vis_area().and_then(area);
+    let library_area = if density == 2 {
+        s.runtime
+            .object_info("alpaca.library.inline")
+            .filter(|o| o.visible && Some(o.window) == s.runtime.main_window())
+            .filter(|o| {
+                let r = o.rect;
+                let (w, h) = s.runtime.window_size(o.window);
+                r.left >= 0
+                    && r.top >= 0
+                    && r.width >= 240
+                    && r.height >= 160
+                    && r.left.saturating_add(r.width) <= w
+                    && r.top.saturating_add(r.height) <= h
+            })
+            .and_then(|o| area((o.window.0, o.rect)))
+    } else {
+        None
+    };
+    // A portrait skin owns one main window. Walkit clips holders through all
+    // ancestors and omits hidden groups. Skip the lookup on visualizer frames.
+    let rack_area = if density == 2 && vis_area.is_none() && library_area.is_none() {
+        s.runtime.main_window().and_then(|main| {
+            let slot = s.runtime.window_contents(main).into_iter().find(|slot| {
+                slot.guid == "alpaca.rack" && slot.rect.width >= 300 && slot.rect.height >= 160
+            })?;
+            area((main.0, slot.rect))
+        })
+    } else {
+        None
+    };
+    let rack_accent = rack_area
+        .and_then(|_| s.runtime.skin_color("alpaca.rack.accent"))
+        .map_or(-1, |rgb| (rgb.0 & 0x00ff_ffff) as i32);
     SkinStepResult {
         windows,
         next_due_ms: s.next_due_ms(),
         actions,
         now_playing,
         vis_area,
+        library_area,
+        rack_area,
+        rack_accent,
     }
 }
 
@@ -2383,8 +2303,10 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
                 }
             }
             Cmd::PointerDown(x, y) => {
-                let (touch, is_double) = taps.press(x, y);
                 if let Some(s) = skin.as_mut() {
+                    let d = s.pixel_density();
+                    let (x, y) = (x.div_euclid(d), y.div_euclid(d));
+                    let (touch, is_double) = taps.press(x, y);
                     skin_pointer_down(s, x, y, touch);
                     if is_double {
                         s.runtime.double_tap(x, y, touch);
@@ -2394,13 +2316,15 @@ fn worker_loop(data_dir: &Path, fonts_dir: &Path, rx: &mpsc::Receiver<Cmd>) {
             }
             Cmd::PointerMove(x, y) => {
                 if let Some(s) = skin.as_mut() {
-                    s.runtime.pointer_move(x, y);
+                    let d = s.pixel_density();
+                    s.runtime.pointer_move(x.div_euclid(d), y.div_euclid(d));
                     s.refresh();
                 }
             }
             Cmd::PointerUp(x, y) => {
                 if let Some(s) = skin.as_mut() {
-                    s.runtime.pointer_up(x, y);
+                    let d = s.pixel_density();
+                    s.runtime.pointer_up(x.div_euclid(d), y.div_euclid(d));
                     s.refresh();
                 }
                 save_audio_state(data_dir, &player.borrow());
@@ -2663,6 +2587,84 @@ mod tests {
         ));
         let _ = std::fs::create_dir_all(&dir);
         dir
+    }
+
+    #[cfg(feature = "dev-music")]
+    #[test]
+    fn portrait_reads_source_art_and_metadata_without_blocking_a_frame() {
+        let mut player = Player::silent();
+        player.set_sources(vec![alpaca_dev_synth::DevSynthSource::open()]);
+        let entry = make_entry(&SkinQueueTrack {
+            location: "synth:sw-midnight-freeway".into(),
+            title: "Midnight Freeway".into(),
+            artist: "Night Drive".into(),
+            length_ms: 74000,
+        });
+        assert_eq!(entry.info.tags["title"], "Midnight Freeway");
+        assert_eq!(entry.info.tags["artist"], "Night Drive");
+        player.add_entry(entry);
+        let mut cover = Sleeve {
+            sources: true,
+            ..Sleeve::default()
+        };
+        assert!(cover.current(&player).is_none());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while let Some(task) = &cover.loading {
+            assert!(Instant::now() < deadline);
+            if task.is_finished() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        let art = cover.current(&player).expect("decoded source cover");
+        assert!(art.w > 0 && art.w == art.h);
+        player.clear();
+        assert!(cover.current(&player).is_none());
+    }
+
+    #[test]
+    fn signal_switches_between_the_native_visualizer_and_the_library() {
+        let dir = unique_test_dir("signal");
+        let archive =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mobile/skins/Alpaca Signal.wal");
+        let installed = crate::skin_museum::import_skin_file(&dir, &archive).unwrap();
+        let host = SkinHost::start(&dir);
+        host.select_skin(&installed.id).unwrap();
+        let tap = |x, y| {
+            host.pointer_down(x, y);
+            host.pointer_up(x, y);
+            host.step(HashMap::new())
+        };
+        for (w, h) in [(390, 844), (275, 348)] {
+            host.set_viewport(w, h);
+            let player = host.step(HashMap::new());
+            let frame = &player.windows[0];
+            let right = frame.width as i32;
+            // Header buttons are anchored to the right in a double-density frame.
+            let (art, vis, meters) = (right - 586, right - 496, right - 388);
+            assert!(player.library_area.is_none());
+            assert!(tap(art, 48).vis_area.is_none());
+            let stage = tap(vis, 48)
+                .vis_area
+                .expect("native visualizer inside the player");
+            assert_eq!((stage.x, stage.y, stage.width), (16, 108, right - 32));
+            assert_eq!(stage.height, frame.height as i32 - 848);
+            assert!(tap(meters, 48).vis_area.is_none());
+            assert!(tap(art, 48).vis_area.is_none());
+            assert!(tap(vis, 48).vis_area.is_some());
+            let library = tap(right / 2 - 90, frame.height as i32 - 56);
+            assert!(library.vis_area.is_none());
+            assert!(library.library_area.is_some());
+            let rack = tap(right / 2 + 270, frame.height as i32 - 56);
+            assert!(rack.vis_area.is_none() && rack.library_area.is_none());
+            let area = rack.rack_area.expect("inline rack");
+            assert_eq!((area.x, area.y, area.width), (0, 92, right));
+            assert_eq!(area.height, frame.height as i32 - 372);
+            assert_eq!(rack.rack_accent, 0xff893c);
+            assert!(tap(right / 2 - 270, frame.height as i32 - 56)
+                .vis_area
+                .is_some());
+        }
     }
 
     #[test]
