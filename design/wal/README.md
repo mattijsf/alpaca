@@ -5,10 +5,11 @@ dependencies. Keep a checkout of [Walkit Studio](https://github.com/mattijsf/wal
 beside the Alpaca repository or set `WALKIT_STUDIO` to its location.
 Use Studio 0.2.1 or later with Walkit 1.3.1 or later.
 
-Run the generator from the repository root.
+Run either generator from the repository root.
 
 ```sh
 uv run design/signal/build_signal.py
+uv run design/folio/build_folio.py
 ```
 
 The compiler checks native method flags and return values before compiling the

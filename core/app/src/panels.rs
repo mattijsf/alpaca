@@ -35,8 +35,7 @@ pub struct View<'a> {
     pub id: u32,
     /// Where it is on the desktop, in points.
     pub frame: Area,
-    /// Its width in pixels. A skin's window has a pixel for every [`App::zoom`] points of
-    /// its frame; one of the app's own has the screen's pixels.
+    /// Its backing width in pixels, including any double-resolution artwork.
     pub w: i32,
     /// Its height in pixels.
     pub h: i32,
@@ -168,10 +167,18 @@ impl App {
         }
         if look != self.panel_look {
             self.panel_look = look;
+            self.update_skin_density();
             self.panels_moved = true;
             self.panels_stale = true;
             self.dialog_moved = true;
             self.info_moved = true;
+        }
+    }
+
+    /// Render at two samples per layout pixel on Retina or at an even integer zoom.
+    pub(super) fn update_skin_density(&mut self) {
+        if let Some(skin) = self.skin.as_mut() {
+            skin.set_high_density(self.panel_look.density >= 1.5 || self.zoom % 2 == 0);
         }
     }
 

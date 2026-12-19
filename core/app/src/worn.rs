@@ -407,6 +407,7 @@ impl App {
         self.tell_switches();
         self.apply_switches();
 
+        self.update_skin_density();
         self.put_back_places(&name);
         self.request(Request::Skin);
         self.request(Request::Menu);
@@ -672,6 +673,7 @@ impl App {
             ("DOUBLESIZE", _) => self.command(command::DOUBLE_SIZE),
             ("ALWAYS_ON_TOP", _) => self.command(command::ON_TOP),
             // the clutter bar's O, I and V
+            ("MENU", Some("alpaca:effects")) => self.command(command::EFFECTS),
             ("MENU", Some("wa5:options")) => self.request(popup(Menu::Options)),
             ("TRACKINFO", _) => {
                 let player = self.player.borrow();
