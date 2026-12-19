@@ -62,6 +62,7 @@ public final class nl/mattix/alpaca/skinplayer/FakeSkinPlayer : nl/mattix/alpaca
 	public fun setEqBand (II)V
 	public fun setEqEnabled (Z)V
 	public fun setPreamp (I)V
+	public fun setRating (I)V
 	public fun setRepeat (Z)V
 	public fun setShuffle (Z)V
 	public fun setVolume (I)V
@@ -86,6 +87,10 @@ public final class nl/mattix/alpaca/skinplayer/HeldWrite$Companion {
 public abstract interface class nl/mattix/alpaca/skinplayer/PlayerCommands : nl/mattix/alpaca/skinplayer/SoundCommands, nl/mattix/alpaca/skinplayer/TransportCommands {
 }
 
+public final class nl/mattix/alpaca/skinplayer/PlayerCommands$DefaultImpls {
+	public static fun setRating (Lnl/mattix/alpaca/skinplayer/PlayerCommands;I)V
+}
+
 public abstract interface class nl/mattix/alpaca/skinplayer/PlayerSignals {
 	public fun spectrum ()[F
 	public fun vu ()Lkotlin/Pair;
@@ -106,14 +111,15 @@ public final class nl/mattix/alpaca/skinplayer/PlayerState {
 	public static final field EQ_MAX I
 	public static final field VOLUME_MAX I
 	public fun <init> ()V
-	public fun <init> (JLnl/mattix/alpaca/skinplayer/Transport;Ljava/util/List;ILnl/mattix/alpaca/skinplayer/StreamInfo;IIZZZZZILjava/util/List;)V
-	public synthetic fun <init> (JLnl/mattix/alpaca/skinplayer/Transport;Ljava/util/List;ILnl/mattix/alpaca/skinplayer/StreamInfo;IIZZZZZILjava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (JLnl/mattix/alpaca/skinplayer/Transport;Ljava/util/List;ILnl/mattix/alpaca/skinplayer/StreamInfo;IIZZZZZILjava/util/List;I)V
+	public synthetic fun <init> (JLnl/mattix/alpaca/skinplayer/Transport;Ljava/util/List;ILnl/mattix/alpaca/skinplayer/StreamInfo;IIZZZZZILjava/util/List;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()J
 	public final fun component10 ()Z
 	public final fun component11 ()Z
 	public final fun component12 ()Z
 	public final fun component13 ()I
 	public final fun component14 ()Ljava/util/List;
+	public final fun component15 ()I
 	public final fun component2 ()Lnl/mattix/alpaca/skinplayer/Transport;
 	public final fun component3 ()Ljava/util/List;
 	public final fun component4 ()I
@@ -122,8 +128,8 @@ public final class nl/mattix/alpaca/skinplayer/PlayerState {
 	public final fun component7 ()I
 	public final fun component8 ()Z
 	public final fun component9 ()Z
-	public final fun copy (JLnl/mattix/alpaca/skinplayer/Transport;Ljava/util/List;ILnl/mattix/alpaca/skinplayer/StreamInfo;IIZZZZZILjava/util/List;)Lnl/mattix/alpaca/skinplayer/PlayerState;
-	public static synthetic fun copy$default (Lnl/mattix/alpaca/skinplayer/PlayerState;JLnl/mattix/alpaca/skinplayer/Transport;Ljava/util/List;ILnl/mattix/alpaca/skinplayer/StreamInfo;IIZZZZZILjava/util/List;ILjava/lang/Object;)Lnl/mattix/alpaca/skinplayer/PlayerState;
+	public final fun copy (JLnl/mattix/alpaca/skinplayer/Transport;Ljava/util/List;ILnl/mattix/alpaca/skinplayer/StreamInfo;IIZZZZZILjava/util/List;I)Lnl/mattix/alpaca/skinplayer/PlayerState;
+	public static synthetic fun copy$default (Lnl/mattix/alpaca/skinplayer/PlayerState;JLnl/mattix/alpaca/skinplayer/Transport;Ljava/util/List;ILnl/mattix/alpaca/skinplayer/StreamInfo;IIZZZZZILjava/util/List;IILjava/lang/Object;)Lnl/mattix/alpaca/skinplayer/PlayerState;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBalance ()I
 	public final fun getCrossfade ()Z
@@ -134,6 +140,7 @@ public final class nl/mattix/alpaca/skinplayer/PlayerState {
 	public final fun getEqOn ()Z
 	public final fun getPlaylist ()Ljava/util/List;
 	public final fun getPreamp ()I
+	public final fun getRating ()I
 	public final fun getRepeat ()Z
 	public final fun getShuffle ()Z
 	public final fun getStream ()Lnl/mattix/alpaca/skinplayer/StreamInfo;
@@ -156,6 +163,7 @@ public abstract interface class nl/mattix/alpaca/skinplayer/SkinPlayer : nl/matt
 
 public final class nl/mattix/alpaca/skinplayer/SkinPlayer$DefaultImpls {
 	public static fun getCapabilities (Lnl/mattix/alpaca/skinplayer/SkinPlayer;)Lnl/mattix/alpaca/skinplayer/Capabilities;
+	public static fun setRating (Lnl/mattix/alpaca/skinplayer/SkinPlayer;I)V
 	public static fun spectrum (Lnl/mattix/alpaca/skinplayer/SkinPlayer;)[F
 	public static fun vu (Lnl/mattix/alpaca/skinplayer/SkinPlayer;)Lkotlin/Pair;
 	public static fun waveform (Lnl/mattix/alpaca/skinplayer/SkinPlayer;)[F
@@ -211,7 +219,12 @@ public abstract interface class nl/mattix/alpaca/skinplayer/TransportCommands {
 	public abstract fun previous ()V
 	public abstract fun requestOpen (Z)V
 	public abstract fun seekTo (J)V
+	public fun setRating (I)V
 	public abstract fun stop ()V
+}
+
+public final class nl/mattix/alpaca/skinplayer/TransportCommands$DefaultImpls {
+	public static fun setRating (Lnl/mattix/alpaca/skinplayer/TransportCommands;I)V
 }
 
 public final class nl/mattix/alpaca/skinplayer/WinampFiveUnits {

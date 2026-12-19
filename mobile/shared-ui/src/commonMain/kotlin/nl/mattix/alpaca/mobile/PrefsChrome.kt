@@ -24,6 +24,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -38,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +55,27 @@ import androidx.compose.ui.unit.sp
 /** Active [AlpacaPalette] provided by [AlpacaMobileTheme]. */
 val LocalAlpacaPalette = staticCompositionLocalOf { AlpacaTokens.Dark }
 
+/** Skin tint for the host's DSP controls. The skin never writes a parameter directly. */
+@Composable
+fun InlineRackTheme(
+    accentRgb: Int = -1,
+    skin: RackSkin? = null,
+    content: @Composable () -> Unit,
+) {
+    val base = AlpacaTokens.Inline
+    val accent = if (accentRgb < 0) base.accent else Color(accentRgb or 0xff000000.toInt())
+    val palette =
+        skin?.palette ?: base.copy(
+            accent = accent,
+            onAccent = if (accent.luminance() > 0.18f) Color.Black else Color.White,
+            accentSoft = lerp(base.window, accent, 0.25f),
+            playingTint = lerp(base.window, accent, 0.12f),
+        )
+    CompositionLocalProvider(LocalContentColor provides palette.text, LocalRackSkin provides skin) {
+        AlpacaMobileTheme(darkTheme = palette.window.luminance() < 0.5f, palette = palette, content = content)
+    }
+}
+
 /**
  * Shared dark/light theme derived strictly from [AlpacaTokens] (`design/tokens.json`),
  * giving Android and iOS the exact same colors, cards, hairlines, and accent tones across
@@ -60,9 +84,9 @@ val LocalAlpacaPalette = staticCompositionLocalOf { AlpacaTokens.Dark }
 @Composable
 fun AlpacaMobileTheme(
     darkTheme: Boolean,
+    palette: AlpacaPalette = AlpacaTokens.palette(darkTheme),
     content: @Composable () -> Unit,
 ) {
-    val palette = AlpacaTokens.palette(darkTheme)
     val colorScheme =
         if (darkTheme) {
             darkColorScheme(

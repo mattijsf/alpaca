@@ -5,8 +5,8 @@ package nl.mattix.alpaca.core.playback
 /**
  * Pull-based access to the audio currently being played, for visualizers.
  *
- * The backend writes mono PCM into a ring buffer on its audio thread;
- * visualizers pull the latest window once per rendered frame and do their own
+ * The backend writes a mono mix and, for stereo sources, the channel difference into a ring buffer.
+ * Visualizers pull the latest window once per rendered frame and do their own
  * analysis (FFT bands for the classic spectrum, raw samples for an
  * oscilloscope or a Milkdrop-style renderer). Pull keeps the audio thread
  * free of backpressure and lets any number of visualizers share one tap.
@@ -33,6 +33,16 @@ interface AudioTap {
         out: FloatArray,
     ): Boolean
 
+    /**
+     * Optional stereo companion to [readAt] at exactly the same position. The mono mix is
+     * (L + R) / 2 and this signal is (R - L) / 2. A false result means stereo is unavailable,
+     * which differs from two identical channels producing a real zero side signal.
+     */
+    fun readSideAt(
+        endSample: Long,
+        out: FloatArray,
+    ): Boolean = false
+
     /** Convenience: the newest available window. */
     fun readLatest(out: FloatArray): Boolean = readAt(writtenSamples, out)
 
@@ -44,6 +54,13 @@ interface AudioTap {
      * assumes a delay of its own.
      */
     val aheadSamples: Long get() = 0L
+
+    /**
+     * Sample currently reaching the output, or -1 without a running presentation clock.
+     * Unlike subtracting [aheadSamples] from a separate read of [writtenSamples], this
+     * cannot straddle a burst of decoded audio. A drained buffer has a known position.
+     */
+    val playbackSample: Long get() = -1L
 
     /** What the output stage last did to the peaks; see [PeakReading]. */
     val peaks: PeakReading get() = PeakReading.NONE
@@ -86,6 +103,9 @@ class PcmRingBuffer(
     private val nanoTime: () -> Long = System::nanoTime,
 ) : AudioTap {
     private val buffer = FloatArray(capacity)
+    private val side = FloatArray(capacity)
+
+    @Volatile private var stereoStart = 0L
 
     @Volatile private var written = 0L
 
@@ -103,17 +123,19 @@ class PcmRingBuffer(
     /** The distance at the last report or hold, which is the answer while the place stands still. */
     @Volatile private var heldAhead = 0L
 
-    override val aheadSamples: Long
+    override val playbackSample: Long
         get() {
             val at = heardAtNanos
-            if (at == NEVER) return 0L
-            if (at == HELD) return heldAhead
+            if (at == NEVER || at == HELD) return -1L
             val sinceMicros = (nanoTime() - at) / NANOS_PER_MICRO
-            // reports come several times a second while audio plays; without one the place
-            // is not known to be moving
-            if (sinceMicros > STALE_MICROS) return heldAhead
-            val heardNow = heardSample + sinceMicros * rate / MICROS_PER_SECOND
-            return (written - heardNow).coerceAtLeast(0L)
+            if (sinceMicros > STALE_MICROS) return -1L
+            return (heardSample + sinceMicros * rate / MICROS_PER_SECOND).coerceIn(0L, written)
+        }
+
+    override val aheadSamples: Long
+        get() {
+            val position = playbackSample
+            return if (position < 0L) heldAhead else (written - position).coerceAtLeast(0L)
         }
 
     override val sampleRateHz: Int get() = rate
@@ -154,35 +176,57 @@ class PcmRingBuffer(
     override val writtenSamples: Long get() = written
 
     fun onFormatChanged(sampleRateHz: Int) {
+        stereoStart = written
         rate = sampleRateHz
     }
 
     fun write(
         samples: FloatArray,
         count: Int,
+    ) = write(samples, count, null)
+
+    /** Both planes share one volatile write head, so readers never see one plane advance first. */
+    fun write(
+        samples: FloatArray,
+        count: Int,
+        difference: FloatArray?,
     ) {
-        var pos = (written % buffer.size).toInt()
-        for (i in 0 until count) {
-            buffer[pos] = samples[i]
-            pos++
-            if (pos == buffer.size) pos = 0
+        val start = written
+        if (difference == null) stereoStart = start + count
+        var offset = maxOf(0, count - buffer.size)
+        var pos = ((start + offset) % buffer.size).toInt()
+        while (offset < count) {
+            val end = offset + minOf(count - offset, buffer.size - pos)
+            samples.copyInto(buffer, pos, offset, end)
+            difference?.copyInto(side, pos, offset, end)
+            offset = end
+            pos = 0
         }
-        written += count
+        written = start + count
     }
 
     override fun readAt(
+        endSample: Long,
+        out: FloatArray,
+    ): Boolean = copyWindow(buffer, endSample, out)
+
+    override fun readSideAt(
+        endSample: Long,
+        out: FloatArray,
+    ): Boolean = endSample - out.size >= stereoStart && copyWindow(side, endSample, out)
+
+    private fun copyWindow(
+        plane: FloatArray,
         endSample: Long,
         out: FloatArray,
     ): Boolean {
         val end = written
         if (endSample > end || endSample < out.size) return false
         if (endSample - out.size < end - buffer.size) return false // already overwritten
-        var pos = ((endSample - out.size) % buffer.size).toInt()
-        for (i in out.indices) {
-            out[i] = buffer[pos]
-            pos++
-            if (pos == buffer.size) pos = 0
-        }
+        val pos = ((endSample - out.size) % plane.size).toInt()
+        val first = minOf(out.size, plane.size - pos)
+        plane.copyInto(out, 0, pos, pos + first)
+        if (first < out.size) plane.copyInto(out, first, 0, out.size - first)
         return true
     }
 

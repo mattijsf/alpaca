@@ -744,12 +744,12 @@ impl AlpacaMobile {
     /// # Errors
     /// Returns [`MobileError::Source`] if inspection fails.
     pub fn inspect_file_info(&self, location: &str) -> Result<alpaca_tags::FileInfo, MobileError> {
-        file_info::inspect_location(location, &self.sources.handles()).map_err(MobileError::Source)
+        alpaca_tags::FileInfoPort::inspect_file(self, location).map_err(MobileError::Source)
     }
 
     /// Fetches raw image bytes for artwork slot `art_id` of `location`.
     pub fn file_info_artwork_bytes(&self, location: &str, art_id: &str) -> Option<Vec<u8>> {
-        file_info::artwork_bytes(location, art_id, &self.sources.handles()).ok()
+        alpaca_tags::FileInfoPort::artwork(self, location, art_id).ok()
     }
 
     /// Applies `edit` to `location` (local file or editable source track) and returns the
@@ -762,7 +762,7 @@ impl AlpacaMobile {
         location: &str,
         edit: &alpaca_tags::TagEdit,
     ) -> Result<alpaca_tags::FileInfo, MobileError> {
-        file_info::save_edit(location, edit, &self.sources.handles()).map_err(MobileError::Source)
+        alpaca_tags::FileInfoPort::save(self, location, edit).map_err(MobileError::Source)
     }
 
     /// Syncs signed-in built-in music sources into the shared `music-index.db`.

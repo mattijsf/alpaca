@@ -493,13 +493,13 @@ pub fn supported_local_tag_formats_json() -> Result<String, FfiError> {
 pub struct FfiSkinWindow {
     /// Engine window identifier.
     pub id: u32,
-    /// Left coordinate in layout pixels.
+    /// Left coordinate in frame pixels.
     pub x: i32,
-    /// Top coordinate in layout pixels.
+    /// Top coordinate in frame pixels.
     pub y: i32,
-    /// Width in layout pixels.
+    /// Width in frame pixels.
     pub width: u32,
-    /// Height in layout pixels.
+    /// Height in frame pixels.
     pub height: u32,
     /// Monotonic generation counter; increments only when pixels change.
     pub generation: u64,
@@ -728,17 +728,28 @@ pub struct FfiNowPlaying {
     pub audio_sample_rate: u32,
 }
 
-/// Embedded visualizer rectangle in skin layout coordinates when the skin's Milkdrop window is open.
+/// Embedded surface rectangle in frame pixels.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiSkinVisArea {
-    /// Left coordinate in layout pixels.
+    /// Left coordinate in frame pixels.
     pub x: i32,
-    /// Top coordinate in layout pixels.
+    /// Top coordinate in frame pixels.
     pub y: i32,
-    /// Width in layout pixels.
+    /// Width in frame pixels.
     pub width: i32,
-    /// Height in layout pixels.
+    /// Height in frame pixels.
     pub height: i32,
+}
+
+impl From<alpaca_mobile::skin_host::SkinVisArea> for FfiSkinVisArea {
+    fn from(v: alpaca_mobile::skin_host::SkinVisArea) -> Self {
+        Self {
+            x: v.x,
+            y: v.y,
+            width: v.width,
+            height: v.height,
+        }
+    }
 }
 
 /// Frame snapshot returned by [`AlpacaSkinSession::step`].
@@ -754,6 +765,12 @@ pub struct FfiSkinStep {
     pub now_playing: FfiNowPlaying,
     /// Embedded visualizer surface rectangle when the skin's visualizer window is open.
     pub vis_area: Option<FfiSkinVisArea>,
+    /// Visible inline Media Library slot in frame pixels.
+    pub library_area: Option<FfiSkinVisArea>,
+    /// Visible effects rack in frame pixels.
+    pub rack_area: Option<FfiSkinVisArea>,
+    /// Rack accent in 0xRRGGBB, or -1 for the host default.
+    pub rack_accent: i32,
 }
 
 /// Dedicated `walkit` skin engine session shared by iOS and Android shells.
@@ -855,17 +872,17 @@ impl AlpacaSkinSession {
             .map_err(|detail| FfiError::Storage { detail })
     }
 
-    /// Sends a primary pointer press at layout coordinates `(x, y)`.
+    /// Sends a primary pointer press at frame coordinates `(x, y)`.
     pub fn pointer_down(&self, x: i32, y: i32) {
         self.host.pointer_down(x, y);
     }
 
-    /// Sends a pointer move at layout coordinates `(x, y)`.
+    /// Sends a pointer move at frame coordinates `(x, y)`.
     pub fn pointer_move(&self, x: i32, y: i32) {
         self.host.pointer_move(x, y);
     }
 
-    /// Sends a pointer release at layout coordinates `(x, y)`.
+    /// Sends a pointer release at frame coordinates `(x, y)`.
     pub fn pointer_up(&self, x: i32, y: i32) {
         self.host.pointer_up(x, y);
     }
@@ -1486,12 +1503,10 @@ impl AlpacaSkinSession {
                 audio_running: res.now_playing.audio_running,
                 audio_sample_rate: res.now_playing.audio_sample_rate,
             },
-            vis_area: res.vis_area.map(|v| FfiSkinVisArea {
-                x: v.x,
-                y: v.y,
-                width: v.width,
-                height: v.height,
-            }),
+            library_area: res.library_area.map(Into::into),
+            rack_area: res.rack_area.map(Into::into),
+            rack_accent: res.rack_accent,
+            vis_area: res.vis_area.map(Into::into),
         }
     }
 

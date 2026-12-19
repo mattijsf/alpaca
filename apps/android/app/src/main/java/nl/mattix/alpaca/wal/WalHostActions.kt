@@ -2,6 +2,9 @@
 
 package nl.mattix.alpaca.wal
 
+import nl.mattix.alpaca.R
+import nl.mattix.alpaca.state.AmpMenu
+import nl.mattix.alpaca.state.AmpMenuItem
 import nl.mattix.alpaca.state.MenuAnchor
 import nl.mattix.alpaca.state.WinampViewModel
 import nl.mattix.alpaca.state.WindowStore
@@ -43,6 +46,8 @@ internal class WalHostActions(
     private val pickFile: (andPlay: Boolean) -> Unit,
     /** View file info for the song playing, as the classic clutter bar's I opens it. */
     private val fileInfo: () -> Unit,
+    /** Open in a modern skin replaces the queue and plays the chosen file or directory. */
+    private val openPickerMenu: ((MenuAnchor?) -> Unit)? = null,
     /** The about box, as a classic skin's Winamp logo opens it. */
     private val about: () -> Unit = {},
     /** Always On Top on or off, as the classic clutter bar's A switches it. */
@@ -171,7 +176,9 @@ internal class WalHostActions(
         }
     }
 
-    override fun openFile(andPlay: Boolean) = pickFile(andPlay)
+    override fun openFile(andPlay: Boolean) {
+        if (andPlay || openPickerMenu == null) pickFile(andPlay) else openPickerMenu(pressAt?.invoke())
+    }
 
     companion object {
         /**
@@ -225,7 +232,29 @@ internal class WalHostActions(
                 nextPreset = { if (s.milkdropOn || s.visInSkin) s.visualCommands?.nextPreset() },
                 previousPreset = { if (s.milkdropOn || s.visInSkin) s.visualCommands?.previousPreset() },
                 pickFile = openFile,
-                fileInfo = { vm.trackInfoOps.show(s.lastPlayed) },
+                openPickerMenu =
+                    if (vm.skinOps.wal?.classic == true) {
+                        null
+                    } else {
+                        { at ->
+                            s.activeMenu =
+                                AmpMenu(
+                                    vm.words.get(R.string.menu_open),
+                                    listOf(
+                                        AmpMenuItem.Action(vm.words.get(R.string.menu_play_file)) { playlist().playFile() },
+                                        AmpMenuItem.Action(vm.words.get(R.string.menu_play_directory)) { playlist().playDir() },
+                                    ),
+                                    at,
+                                )
+                        }
+                    },
+                fileInfo = {
+                    val inline =
+                        vm.skinOps.wal
+                            ?.layout
+                            ?.fileInfoRect != null
+                    vm.trackInfoOps.show(if (inline) s.currentTrack ?: s.lastPlayed else s.lastPlayed)
+                },
                 about = { s.aboutOpen = true },
                 alwaysOnTop = onAlwaysOnTop,
                 doubleSize = { WalFilled.toggle(vm.getApplication()) },

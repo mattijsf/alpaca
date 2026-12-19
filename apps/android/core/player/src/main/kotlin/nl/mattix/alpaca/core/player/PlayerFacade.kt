@@ -5,6 +5,7 @@ package nl.mattix.alpaca.core.player
 import kotlinx.coroutines.flow.StateFlow
 import nl.mattix.alpaca.core.model.BackendState
 import nl.mattix.alpaca.core.model.Capabilities
+import nl.mattix.alpaca.core.model.Track
 import nl.mattix.alpaca.core.playback.AudioTap
 import nl.mattix.alpaca.core.playback.PlaybackBackend
 
@@ -34,6 +35,8 @@ class PlayerFacade(
     fun pause() = backend.pause()
 
     fun stop() = backend.stop()
+
+    fun peekNext(): Track? = backend.peekNext()
 
     fun next() = backend.next()
 

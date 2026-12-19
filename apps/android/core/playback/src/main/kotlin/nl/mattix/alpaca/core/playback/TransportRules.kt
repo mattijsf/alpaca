@@ -6,6 +6,14 @@ import nl.mattix.alpaca.core.model.BackendState
 import nl.mattix.alpaca.core.model.Track
 import nl.mattix.alpaca.core.model.Transport
 
+/** Look ahead for [TransportRules.next] without copying the queue to reset station metadata. */
+fun BackendState.nextIndex(pickShuffled: (Int) -> Int): Int {
+    val size = queue.size
+    val others = size - 1
+    val step = if (shuffle && others > 1) pickShuffled(others).coerceIn(0, others - 1) else 0
+    return (currentIndex + 1 + step) % size.coerceAtLeast(1)
+}
+
 /**
  * Winamp's transport, as decisions about state: play while playing restarts the track,
  * pause toggles, the skip buttons depend on what the player was doing, and the end of the
@@ -56,12 +64,7 @@ object TransportRules {
     fun next(
         state: BackendState,
         pickShuffled: (Int) -> Int = { 0 },
-    ): BackendState {
-        val size = state.queue.size
-        val others = size - 1
-        val step = if (state.shuffle && others > 1) pickShuffled(others).coerceIn(0, others - 1) else 0
-        return jumpTo(state, (state.currentIndex + 1 + step) % size.coerceAtLeast(1))
-    }
+    ): BackendState = jumpTo(state, state.nextIndex(pickShuffled))
 
     /** Previous wraps to the tail. */
     fun previous(state: BackendState): BackendState =

@@ -24,7 +24,41 @@ data class FileInfoSourceVm(
     val name: String = "",
     @SerialName("track_id") val trackId: String = "",
     val url: String = "",
-)
+    val version: String = "",
+    val outputSampleRate: Int = 0,
+    val outputChannels: Int = 0,
+) {
+    fun outputFormat(): List<String> = buildList {
+        if (outputSampleRate > 0) add(formatSampleRate(outputSampleRate))
+        when (outputChannels) {
+            1 -> add("Mono")
+            2 -> add("Stereo")
+            in 3..Int.MAX_VALUE -> add("$outputChannels ch")
+        }
+    }
+
+    companion object {
+        /** Infer the origin before a provider answers, including the library's source:id/track spelling. */
+        fun fromLocation(location: String, isStation: Boolean? = null): FileInfoSourceVm {
+            val raw = location.trim()
+            val scheme = raw.substringBefore(':', "").lowercase()
+            val rest = raw.substringAfter(':', "")
+            return when {
+                raw.isBlank() -> FileInfoSourceVm(kind = "unknown")
+                scheme == "source" && '/' in rest -> music(rest.substringBefore('/'), rest.substringAfter('/'))
+                scheme in setOf("http", "https", "rtsp", "rtmp") ->
+                    FileInfoSourceVm(kind = if (isStation == false) "network_stream" else "radio_stream", url = raw)
+                scheme in setOf("file", "content", "asset", "android.resource") ||
+                    scheme.length < 2 || scheme.any { !it.isLetterOrDigit() && it !in "+.-" } -> FileInfoSourceVm()
+                scheme == "source" || rest.isBlank() -> FileInfoSourceVm(kind = "unknown")
+                else -> music(scheme, rest)
+            }
+        }
+
+        private fun music(id: String, trackId: String): FileInfoSourceVm =
+            FileInfoSourceVm(kind = "music_source", id = id.lowercase(), trackId = trackId)
+    }
+}
 
 @Serializable
 data class ArtworkInfoVm(
@@ -183,12 +217,14 @@ data class FileInfoVm(
 
     fun sourceBadge(): String =
         when (source.kind) {
-            "music_source" -> source.name.ifEmpty { source.id.ifEmpty { "Source" } }
-            "radio_stream" -> "Radio Stream"
-            else -> "Local File"
+            "music_source" -> source.name.ifBlank { source.id.replaceFirstChar { it.uppercase() }.ifBlank { "Music source" } }
+            "radio_stream" -> "Internet radio"
+            "network_stream" -> "Network stream"
+            "local_file" -> "Local File"
+            else -> "Track info"
         }
 
-    fun qualityPills(): List<String> =
+    fun qualityPills(includeDuration: Boolean = true): List<String> =
         buildList {
             val t = technical
             if (t.codec.isNotEmpty()) {
@@ -218,7 +254,7 @@ data class FileInfoVm(
                     }
                 }
             if (ch.isNotEmpty()) add(ch)
-            if (t.lengthMs > 0) add(formatTrackDuration(t.lengthMs))
+            if (includeDuration && t.lengthMs > 0) add(formatTrackDuration(t.lengthMs))
         }
 
     companion object {
@@ -235,12 +271,7 @@ data class FileInfoVm(
             return FileInfoVm(
                 location = info.location,
                 displayName = info.title,
-                source =
-                    if (info.location.startsWith("http://") || info.location.startsWith("https://")) {
-                        FileInfoSourceVm(kind = "radio_stream", url = info.location)
-                    } else {
-                        FileInfoSourceVm(kind = "local_file")
-                    },
+                source = FileInfoSourceVm.fromLocation(info.location),
                 tags = tags,
                 technical =
                     TechnicalInfoVm(
@@ -296,9 +327,9 @@ data class FileInfoEditPayload(
 }
 
 /**
- * Platform-neutral callback interface backing [AlpacaFileInfoDialog] across Android and iOS.
+ * Renderer-independent metadata and artwork for the host-selected track. Run I/O off the UI thread.
  */
-interface FileInfoActions {
+interface FileInfoPort {
     fun inspect(location: String): FileInfoVm?
 
     fun artworkBytes(
@@ -306,12 +337,20 @@ interface FileInfoActions {
         artId: String,
     ): ByteArray? = null
 
+    fun save(location: String, edit: FileInfoEditPayload): Result<FileInfoVm>
+
+    fun guessFilenameTags(location: String): Map<String, String> = emptyMap()
+}
+
+/** Only the existing host bridges need to serialize an edit. */
+interface FileInfoActions : FileInfoPort {
+    override fun save(location: String, edit: FileInfoEditPayload): Result<FileInfoVm> =
+        saveEdit(location, edit.toJsonString())
+
     fun saveEdit(
         location: String,
         editJson: String,
     ): Result<FileInfoVm> = Result.failure(UnsupportedOperationException("Editing unavailable"))
-
-    fun guessFilenameTags(location: String): Map<String, String> = emptyMap()
 }
 
 internal val CoreTagFields: List<Triple<String, String, Boolean>> =
@@ -392,4 +431,12 @@ internal fun formatByteSize(bytes: Long): String {
         b >= kb -> "${(b / kb).toInt()} KB"
         else -> "$bytes B"
     }
+}
+
+/** One track score for the player and File Info, on the same 0..100 scale as a tag.
+ * Null means no score known yet. Zero is an explicit clear. */
+interface TrackRatingPort {
+    fun rating(location: String): Int?
+    fun rate(location: String, rating: Int)
+    fun rememberTag(location: String, rating: Int) {}
 }

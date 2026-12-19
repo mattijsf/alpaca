@@ -6,6 +6,7 @@ import nl.mattix.alpaca.core.model.Track
 import nl.mattix.alpaca.core.model.Transport
 import nl.mattix.alpaca.core.playback.AudioTap
 import nl.mattix.alpaca.skinplayer.WinampFiveUnits
+import nl.mattix.alpaca.state.TrackRelease
 import nl.mattix.alpaca.state.WinampState
 import nl.mattix.walkit.Player
 import org.junit.Assert.assertEquals
@@ -63,6 +64,37 @@ class WalPlayerTest {
         return place
     }
 
+    @Test
+    fun releaseTagsFollowTheExactTrackWhenAnAnswerArrivesLate() {
+        val before = player.watched()
+        state.playingRelease = checkNotNull(songs[0].uri) to TrackRelease("Live in Utrecht", 2007)
+        assertNotEquals(before, player.watched())
+        assertEquals("Live in Utrecht", player.tags["album"])
+        assertEquals("2007", player.tags["year"])
+        state.currentIndex = 1
+        assertEquals(null, player.tags["album"])
+        state.playingRelease = checkNotNull(songs[0].uri) to TrackRelease("Late reply")
+        assertEquals(null, player.tags["album"])
+        state.currentIndex = 0
+        assertEquals("Late reply", player.tags["album"])
+    }
+
+    @Test
+    fun ratingFollowsTheTrackAtTapEvenIfPlaybackAdvancesBeforeThePost() {
+        val before = player.watched()
+        player.setRating(4)
+        state.currentIndex = 1
+        drain()
+        assertEquals(0, player.rating)
+        state.currentIndex = 0
+        assertEquals(4, player.rating)
+        assertTrue(before != player.watched())
+        assertEquals(80, state.ratings.rating(checkNotNull(songs[0].uri)))
+        player.setRating(0)
+        drain()
+        assertEquals(0, player.rating)
+    }
+
     // ---- reads ---------------------------------------------------------------------------------
 
     @Test
@@ -108,6 +140,18 @@ class WalPlayerTest {
         state.playlist = emptyList()
         assertEquals(0, player.trackIndex)
         assertTrue(player.tracks.isEmpty())
+    }
+
+    @Test
+    fun `expose exact Hz only when the tap agrees with the current stream`() {
+        tap = SineTap(1_000.0)
+        assertEquals("44100", player.tags["alpaca.sample_rate_hz"])
+        assertEquals(44, player.sampleRateKhz)
+        state.streamSampleRateKhz = 48
+        assertTrue("alpaca.sample_rate_hz" !in player.tags)
+        state.streamSampleRateKhz = 44
+        state.transport = Transport.Stopped
+        assertTrue("alpaca.sample_rate_hz" !in player.tags)
     }
 
     @Test
@@ -333,6 +377,18 @@ class WalPlayerTest {
         drain()
 
         assertTrue(controls.calls.isEmpty())
+    }
+
+    @Test
+    fun `immediate EQ positions stay at the finger while the DSP receives its discrete steps`() {
+        player.setEqBand(1, 81)
+        player.eqPreamp = 61
+        assertEquals(81, player.eqBands[1])
+        assertEquals(61, player.eqPreamp)
+        drain()
+        controls.apply()
+        assertEquals(20, state.eqBands[1])
+        assertEquals(15, state.preamp)
     }
 
     @Test

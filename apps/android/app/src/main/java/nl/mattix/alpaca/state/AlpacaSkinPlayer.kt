@@ -47,15 +47,24 @@ internal class AlpacaSkinPlayer(
     /** The player has no crossfade. */
     override val capabilities = Capabilities(crossfade = false)
 
+    /** Source precision for a matching live stream. The tap may still belong to the previous track. */
+    internal fun matchingRateHz(khz: Int): Int? {
+        if (khz <= 0 || winamp.transport == Transport.Stopped || winamp.connecting) return null
+        return tapOf()?.sampleRateHz?.takeIf { it / 1000 == khz }
+    }
+
     // ---- the snapshot ------------------------------------------------------------------------
 
     /** What the last snapshot was made from, each list compared by identity. */
     private var madeFrom: List<Any?> = emptyList()
+    private val currentRating get() = winamp.currentTrack?.uri?.let(winamp.ratings::rating) ?: 0
     private var snapshot = PlayerState()
 
     /** The playlist's entries and what their text came from, made again only when that changes. */
     private var entriesFrom: List<Any?> = emptyList()
     private var entries: List<Entry> = emptyList()
+    private var tagged: List<Entry> = emptyList()
+    private var lastRelease: Pair<String, TrackRelease>? = null
 
     /** The playlist the last snapshot showed, for [playTrack]. */
     private var shownPlaylist: List<Track> = emptyList()
@@ -91,6 +100,7 @@ internal class AlpacaSkinPlayer(
             winamp.transport,
             winamp.connecting,
             winamp.currentIndex,
+            currentRating,
             winamp.playlist,
             winamp.rowFormat,
             winamp.rowInfo,
@@ -106,6 +116,7 @@ internal class AlpacaSkinPlayer(
             winamp.eqAuto,
             winamp.preamp,
             winamp.eqBands.toList(),
+            winamp.playingRelease,
         )
 
     private fun sameAs(
@@ -127,7 +138,25 @@ internal class AlpacaSkinPlayer(
             entriesFrom = rowsFrom
             entries =
                 playlist.mapIndexed { i, track ->
-                    Entry(winamp.rowLabel(track, i), lengthOf(track), tagsOf(track))
+                    val indexed = track.uri?.let(winamp.rowInfo::get)
+                    Entry(winamp.rowLabel(track, i), lengthOf(track), tagsOf(track, null, indexed))
+                }
+            lastRelease = null
+            tagged = entries
+        }
+        // Keep the labels and tag maps of unrelated rows intact when an album arrives.
+        val release = winamp.playingRelease
+        if (release != lastRelease) {
+            lastRelease = release
+            tagged =
+                if (release == null) {
+                    entries
+                } else {
+                    val (uri, album) = release
+                    entries.mapIndexed { i, entry ->
+                        val track = playlist[i]
+                        if (track.uri == uri) entry.copy(tags = tagsOf(track, album, winamp.rowInfo[uri])) else entry
+                    }
                 }
         }
         shownPlaylist = playlist
@@ -139,8 +168,9 @@ internal class AlpacaSkinPlayer(
             }
         return PlayerState(
             transport = transport,
-            playlist = entries,
+            playlist = tagged,
             currentIndex = winamp.currentIndex,
+            rating = currentRating,
             stream = StreamInfo(winamp.bitrateKbps, winamp.sampleRateKhz, winamp.streamChannels),
             volume = winamp.volume,
             balance = winamp.balance,
@@ -266,6 +296,11 @@ internal class AlpacaSkinPlayer(
     }
 
     // ---- the volume, the equalizer and the switches -----------------------------------------
+
+    override fun setRating(rating: Int) {
+        val uri = winamp.currentTrack?.uri ?: return
+        onMain { winamp.ratings.rate(uri, rating) }
+    }
 
     override fun setVolume(volume: Int) = merge { it.volume = volume.coerceIn(0, PlayerState.VOLUME_MAX) }
 
@@ -509,7 +544,15 @@ internal class AlpacaSkinPlayer(
             timeSec = winamp.currentTimeSec,
             index = winamp.currentIndex,
             playlist = winamp.playlist,
-            rows = listOf(winamp.rowFormat, winamp.rowInfo, winamp.reach, winamp.connecting),
+            rows =
+                listOf(
+                    winamp.rowFormat,
+                    winamp.rowInfo,
+                    winamp.reach,
+                    winamp.connecting,
+                    currentRating,
+                    winamp.playingRelease,
+                ),
             stream = listOf(winamp.streamBitrateKbps, winamp.streamSampleRateKhz, winamp.streamChannels),
             volume = winamp.volume,
             switches = listOf(winamp.shuffle, winamp.repeat, winamp.eqOn),
@@ -559,10 +602,16 @@ internal class AlpacaSkinPlayer(
 
         fun lengthOf(track: Track?): Long = if (track == null || track.isStream) 0 else track.durationMs.coerceAtLeast(0)
 
-        private fun tagsOf(track: Track): Map<String, String> =
+        private fun tagsOf(
+            track: Track,
+            release: TrackRelease?,
+            indexed: TrackInfo?,
+        ): Map<String, String> =
             buildMap {
                 if (track.artist.isNotBlank()) put("artist", track.artist)
                 if (track.title.isNotBlank()) put("title", track.title)
+                (release?.title ?: indexed?.album)?.takeIf(String::isNotBlank)?.let { put("album", it) }
+                (release?.year ?: indexed?.year)?.takeIf { it > 0 }?.let { put("year", it.toString()) }
             }
     }
 }

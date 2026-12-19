@@ -31,6 +31,7 @@ class CoreLibraryPlay internal constructor(
                 title = track.title,
                 durationMs = track.lengthMs.toLong(),
                 uri = loc,
+                artworkUri = PackArtCache.cached(loc),
             )
         }
         return PhoneRows.track(track.location, track.artist, track.title, track.lengthMs)

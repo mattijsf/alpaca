@@ -465,7 +465,8 @@ private fun RackGroupCard(
     val gateOn = gate == null || gate.value >= HALF
     val hasHeader = group.name != null || gate != null
     var expanded by remember(effect.id, groupKey) { mutableStateOf(!group.collapsed) }
-    val shape = RoundedCornerShape(12.dp)
+    val embedded = LocalRackSkin.current != null
+    val shape = RoundedCornerShape(if (embedded) 3.dp else 12.dp)
     val groupName = group.name ?: "untitled"
 
     Spacer(Modifier.height(8.dp))
@@ -476,7 +477,7 @@ private fun RackGroupCard(
                 .clip(shape)
                 .background(palette.control)
                 .border(1.dp, palette.edge.copy(alpha = 0.55f), shape)
-                .padding(12.dp)
+                .padding(if (embedded) 6.dp else 12.dp)
                 .testTag("dsp.${effect.id}.group.$groupName"),
     ) {
         if (hasHeader) {
@@ -582,9 +583,10 @@ fun AlpacaFaderBank(
     }
     val shape = RoundedCornerShape(10.dp)
     val isLight = palette.window.red > 0.5f
-    val trayBg = if (isLight) palette.window else Color(0xFF15171C)
-    val cutColor = if (isLight) Color(0xFF0E8A7E) else Color(0xFF38C4B0)
-    val slotBg = if (isLight) Color(0xFFD6D8DF) else Color(0xFF0D0F13)
+    val rack = LocalRackSkin.current
+    val trayBg = rack?.palette?.window ?: if (isLight) palette.window else Color(0xFF15171C)
+    val cutColor = rack?.palette?.accent ?: if (isLight) Color(0xFF0E8A7E) else Color(0xFF38C4B0)
+    val slotBg = rack?.palette?.window ?: if (isLight) Color(0xFFD6D8DF) else Color(0xFF0D0F13)
 
     Column(
         modifier =
@@ -597,11 +599,16 @@ fun AlpacaFaderBank(
                 .padding(horizontal = 8.dp, vertical = 8.dp)
                 .testTag("dsp.$effectId.fader_bank"),
     ) {
+        // Keep the entire graphic EQ visible even when the 24 fader strip scrolls.
+        if (rack != null && showScale && faders.all { it.unit == "db" && it.min < 0 && it.max > 0 }) {
+            BandOverview(faders, palette)
+        }
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val gutterW = if (showScale) FADER_SCALE_W + 4.dp else 0.dp
             val availStripW = (maxWidth - gutterW).coerceAtLeast(FADER_MIN_COL_W)
             val gapTotal = FADER_COL_GAP * (faders.size - 1).coerceAtLeast(0)
-            val colW = ((availStripW - gapTotal) / faders.size).coerceIn(FADER_MIN_COL_W, FADER_MAX_COL_W)
+            val minWidth = if (rack != null && faders.size == 10) 30.dp else FADER_MIN_COL_W
+            val colW = ((availStripW - gapTotal) / faders.size).coerceIn(minWidth, FADER_MAX_COL_W)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -658,7 +665,9 @@ fun AlpacaFaderBank(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = help,
+                    text = if (help == "Drag vertically (Shift = fine), scroll to nudge, double-click any band to reset.") {
+                        "Drag up or down to adjust. Double-tap a band to reset."
+                    } else help,
                     color = textInk(enabled, palette.dim),
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
@@ -667,6 +676,26 @@ fun AlpacaFaderBank(
                     modifier = Modifier.weight(1f),
                 )
             }
+        }
+    }
+}
+
+/** A graphic of actual band settings, redrawn only when values, bounds or colors change. */
+@Composable
+private fun BandOverview(faders: List<RackParamVm>, palette: AlpacaPalette) {
+    Canvas(Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 4.dp, vertical = 6.dp)) {
+        for (row in 0..4) {
+            val y = size.height * row / 4f
+            drawLine(palette.edge, Offset(0f, y), Offset(size.width, y), if (row == 2) 1.dp.toPx() else 1f)
+        }
+        var previous = Offset.Zero
+        faders.forEachIndexed { index, band ->
+            val x = size.width * index / faders.lastIndex
+            val point = Offset(x, size.height * (1f - rackParamToNorm(band, band.value)))
+            drawLine(palette.edge, Offset(x, 0f), Offset(x, size.height), 1f)
+            if (index > 0) drawLine(palette.accent, previous, point, 1.4.dp.toPx(), StrokeCap.Round)
+            drawCircle(palette.accent, 2.dp.toPx(), point)
+            previous = point
         }
     }
 }
@@ -718,6 +747,7 @@ private fun FaderColumn(
     val haptics = LocalHapticFeedback.current
     var dragging by remember { mutableStateOf(false) }
     val lastTap = remember { arrayOf<TimeMark?>(null) }
+    val rack = LocalRackSkin.current
     val snappedZero = remember { BooleanArray(1) }
 
     val bipolar = param.min < 0f && param.max > 0f
@@ -860,6 +890,18 @@ private fun FaderColumn(
                 val top = insetPx
                 val bottom = size.height - insetPx
                 val cx = size.width / 2f
+
+                if (rack?.channel != null && rack.cap != null) {
+                    val width = size.width.roundToInt()
+                    drawImage(
+                        rack.channel,
+                        dstOffset = IntOffset(0, top.roundToInt()),
+                        dstSize = IntSize(width, (bottom - top).roundToInt()),
+                    )
+                    val y = bottom + (top - bottom) * rackParamToNorm(param, param.value)
+                    rackThumb(rack.cap, Offset(cx, y), minOf(size.width * .78f, 20.dp.toPx()))
+                    return@Canvas
+                }
 
                 // Horizontal grid ticks across the column.
                 val gridNorms = if (bipolar) floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f) else floatArrayOf(0f, 0.5f, 1f)

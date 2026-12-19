@@ -71,6 +71,7 @@ pub struct TextFace {
 
 /// The skin's files, and the pictures and fonts read from them so far.
 pub struct Assets {
+    pub(crate) density: i32,
     files: Box<dyn SkinFiles>,
     pictures: HashMap<String, Option<Rc<Picture>>>,
     /// Pictures in a color theme's tint, by the name the draw list gives and the tint.
@@ -82,6 +83,7 @@ impl Assets {
     /// The pictures and fonts of the skin whose files are `files`; nothing is decoded until asked for.
     pub fn new(files: Box<dyn SkinFiles>) -> Self {
         Assets {
+            density: 1,
             files,
             pictures: HashMap::new(),
             tinted: HashMap::new(),
@@ -137,6 +139,16 @@ impl Assets {
             .or_default()
             .insert(file.to_string(), made.clone());
         made
+    }
+
+    /// The default face in a Retina playlist uses the same antialiasing as modern text.
+    /// Keep a skin's explicit font choice, and the original pixel grid for classic skins.
+    pub(crate) fn text_style(&self, font: Option<&FontDef>, style: Style) -> Style {
+        if self.density == 2 && font.is_none() {
+            Style::Modern
+        } else {
+            style
+        }
     }
 
     /// The font `font` draws in, `bold` or not, in `style`, as the engine names its face;
@@ -339,11 +351,22 @@ impl Host {
         bold: bool,
         style: Style,
     ) -> f32 {
-        let face = self.assets.borrow_mut().face(font, bold, style);
+        // Measure the actual hinted glyphs, then report their advances in layout units.
+        // Measuring at 1x and doubling the result can clip right-aligned times at 2x.
+        let mut assets = self.assets.borrow_mut();
+        let density = assets.density;
+        let style = assets.text_style(font, style);
+        let face = assets.face(font, bold, style);
         match face {
             Some(face) => {
                 let bold = i32::from(face.fake_bold);
-                face.font.width(text, style, em(style, size), bold) as f32
+                face.font.width(
+                    text,
+                    style,
+                    em(style, size.saturating_mul(density)),
+                    bold * density,
+                ) as f32
+                    / density as f32
             }
             None => text.chars().count() as f32 * size as f32 * 0.6,
         }
@@ -357,8 +380,14 @@ impl Host {
         bold: bool,
         style: Style,
     ) -> Option<(f32, f32)> {
-        let face = self.assets.borrow_mut().face(font, bold, style)?;
-        Some(face.font.line(style, em(style, size)))
+        let mut assets = self.assets.borrow_mut();
+        let density = assets.density;
+        let style = assets.text_style(font, style);
+        let face = assets.face(font, bold, style)?;
+        let (up, down) = face
+            .font
+            .line(style, em(style, size.saturating_mul(density)));
+        Some((up / density as f32, down / density as f32))
     }
 }
 

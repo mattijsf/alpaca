@@ -37,6 +37,7 @@ mod http_range;
 pub mod output;
 mod playlist;
 pub mod rack;
+pub mod rack_api;
 mod transport;
 
 pub use entry::{location_kind, Entry, LocationKind, AUDIO_TYPES, LIST_TYPES, SKIN_TYPES};

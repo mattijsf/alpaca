@@ -2,6 +2,8 @@
 
 package nl.mattix.alpaca.mobile
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -9,6 +11,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,9 +23,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -74,6 +80,9 @@ data class SkinStepVm(
     val nextDueMs: Long,
     val actions: List<SkinActionVm>,
     val visArea: SkinVisAreaVm? = null,
+    val libraryArea: SkinVisAreaVm? = null,
+    val rackArea: SkinVisAreaVm? = null,
+    val rackAccent: Int = -1,
 )
 
 /** Platform-neutral bridge to Rust `AlpacaSkinSession` (UniFFI on Android and iOS). */
@@ -139,10 +148,15 @@ fun AlpacaSkinPlayerScreen(
     paused: Boolean = false,
     hidden: Boolean = false,
     onVisBoundsDp: (VisBoundsDp?) -> Unit = {},
+    library: @Composable (Modifier) -> Unit = {},
+    rack: @Composable (Modifier) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val cache = remember(skinBridge) { LinkedHashMap<Int, CachedWindow>() }
     var windows by remember(skinBridge) { mutableStateOf<List<CachedWindow>>(emptyList()) }
+    var libraryArea by remember(skinBridge) { mutableStateOf<SkinVisAreaVm?>(null) }
+    var rackArea by remember(skinBridge) { mutableStateOf<SkinVisAreaVm?>(null) }
+    var rackAccent by remember(skinBridge) { mutableIntStateOf(-1) }
     var visArea by remember(skinBridge) { mutableStateOf<SkinVisAreaVm?>(null) }
     var pulse by remember(skinBridge) { mutableIntStateOf(0) }
     var lastTouchPx by remember { mutableStateOf(IntOffset(24, 120)) }
@@ -172,6 +186,9 @@ fun AlpacaSkinPlayerScreen(
         }
         windows = nextList
         visArea = res.visArea
+        libraryArea = res.libraryArea
+        rackArea = res.rackArea
+        rackAccent = res.rackAccent
         res.actions.forEach { action -> onAction(action, lastTouchPx) }
         return res.nextDueMs
     }
@@ -339,6 +356,51 @@ fun AlpacaSkinPlayerScreen(
                 }
             }
         }
+
+        // A sibling of the gesture surface. Swiping an album grid must never
+        // seek, move a window, or press a control in the skin underneath.
+        if (!hidden && !paused) {
+            (libraryArea ?: rackArea)?.let { r ->
+                val bounds =
+                    Modifier.inlinePanel(
+                        left = originX + r.x * scale,
+                        top = originY + r.y * scale,
+                        width = r.width * scale,
+                        height = r.height * scale,
+                    )
+                if (libraryArea != null) {
+                    library(bounds)
+                } else {
+                    InlineRackTheme(rackAccent) { rack(bounds) }
+                }
+            }
+        }
+    }
+}
+
+/** Place a native panel inside the live skin, rounding both edges like the player. */
+@Composable
+fun Modifier.inlinePanel(
+    left: Float,
+    top: Float,
+    width: Float,
+    height: Float,
+    animate: Boolean = true,
+): Modifier {
+    val reveal = remember { Animatable(if (animate) 0f else 1f) }
+    LaunchedEffect(Unit) { if (animate) reveal.animateTo(1f, tween(210)) }
+    val x = left.roundToInt()
+    val y = top.roundToInt()
+    return with(LocalDensity.current) {
+        offset { IntOffset(x, y) }
+            .size(((left + width).roundToInt() - x).toDp(), ((top + height).roundToInt() - y).toDp())
+            .clipToBounds()
+            .graphicsLayer {
+                alpha = reveal.value
+                translationY = 12.dp.toPx() * (1f - reveal.value)
+            }
+            // Hit test even the gaps between albums, without consuming child gestures.
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
     }
 }
 

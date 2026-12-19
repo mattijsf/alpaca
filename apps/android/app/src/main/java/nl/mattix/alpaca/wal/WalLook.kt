@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.sync.Mutex
+import nl.mattix.walkit.AlbumArt
 import nl.mattix.walkit.ClassicSwitches
 import nl.mattix.walkit.Player
 import nl.mattix.walkit.Rect
@@ -211,7 +212,18 @@ internal class WalLook(
         engine?.requestTick(cause, showAt)
     }
 
+    override fun setCover(art: AlbumArt?) {
+        val target = player as? WalPlayer ?: return
+        if (target.albumArt === art) return
+        target.albumArt = art
+        requestTick()
+    }
+
     override fun wakeKey(): Any = wake()
+
+    override fun metadataChanged() {
+        engine?.post { it.displayCommand("alpaca.metadata.changed") }
+    }
 
     override fun pointerDown(
         x: Int,
@@ -288,6 +300,21 @@ internal class WalLook(
     override fun rightClick(seq: Int) {
         lastInputAt = SystemClock.uptimeMillis()
         engine?.rightClick(seq)
+    }
+
+    fun routeVisualizer(
+        open: Boolean,
+        result: (Boolean) -> Unit,
+    ) {
+        val active = engine
+        if (active == null || layout == null) {
+            result(false)
+            return
+        }
+        active.post { rt ->
+            val embedded = rt.routeVisualizer(open)
+            toMain(Runnable { if (!released) result(embedded) })
+        }
     }
 
     override fun visualizerWindowClosed() {
@@ -523,6 +550,7 @@ internal class WalLook(
         SkinRuntime(files, host, player, WalPrepare.setup(name)).apply {
             settings?.restoreBeforeLoad(id, this)
             load()
+            if (!classic && objectInfo("alpaca.scope.inline") != null) displayCommand("alpaca.scope.ready")
             if (classic) {
                 wantedSwitches?.let { classicSwitches = it }
                 setClassicPlaylistSelection(wantedSelection)

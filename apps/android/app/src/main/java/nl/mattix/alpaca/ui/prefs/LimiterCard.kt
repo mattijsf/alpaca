@@ -2,18 +2,27 @@
 
 package nl.mattix.alpaca.ui.prefs
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import nl.mattix.alpaca.R
 import nl.mattix.alpaca.core.playback.PeakReading
 import nl.mattix.alpaca.mobile.AlpacaLimiterTone
 import nl.mattix.alpaca.mobile.AlpacaPeakLimiterCard
+import nl.mattix.alpaca.mobile.LocalRackSkin
 import nl.mattix.alpaca.state.Words
 import nl.mattix.alpaca.ui.rememberWords
 import java.util.Locale
@@ -27,17 +36,27 @@ internal fun LimiterCard(
     on: Boolean,
     onChange: (Boolean) -> Unit,
     peaks: () -> PeakReading,
+    monitor: Boolean = true,
 ) {
-    var reading by remember { mutableStateOf(PeakReading.NONE) }
-    var now by remember { mutableStateOf(System.nanoTime()) }
-    LaunchedEffect(peaks) {
-        while (true) {
-            reading = peaks()
-            now = System.nanoTime()
+    val words = rememberWords()
+    var status by remember(on, words) { mutableStateOf(limiterStatus(on, PeakReading.NONE, 0, words)) }
+    LaunchedEffect(peaks, on, words, monitor) {
+        while (monitor) {
+            // A timestamp alone should never invalidate the limiter while quiet.
+            status = limiterStatus(on, peaks(), System.nanoTime(), words)
             delay(READ_EVERY_MS)
         }
+        status = limiterStatus(on, PeakReading.NONE, 0, words)
     }
-    val status = limiterStatus(on, reading, now, rememberWords())
+    LocalRackSkin.current?.let { skin ->
+        val title = stringResource(R.string.prefs_limiter_title)
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            RackPower(title, on, onChange)
+            Text(title, fontSize = 14.sp, color = skin.palette.text)
+            Text(status.line, Modifier.padding(start = 12.dp), fontSize = 11.sp, color = skin.palette.dim)
+        }
+        return
+    }
     AlpacaPeakLimiterCard(
         title = stringResource(R.string.prefs_limiter_title),
         statusText = status.line,

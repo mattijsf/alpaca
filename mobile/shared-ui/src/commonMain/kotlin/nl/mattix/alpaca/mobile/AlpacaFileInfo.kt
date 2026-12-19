@@ -42,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -65,6 +67,23 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+@Composable
+private fun FileInfoFrame(
+    inline: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (inline) {
+        content()
+    } else {
+        Dialog(
+            onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            content = content,
+        )
+    }
+}
+
 private enum class MobileInfoTab {
     Tags,
     Artwork,
@@ -85,7 +104,10 @@ private enum class MobileInfoTab {
 fun AlpacaFileInfoDialog(
     location: String,
     fallback: FileInfoVm? = null,
-    actions: FileInfoActions? = null,
+    actions: FileInfoPort? = null,
+    sourceIcon: ImageBitmap? = null,
+    coverLoader: CoverLoader? = null,
+    inline: Boolean = false,
     reloadKey: Int = 0,
     autoEnterEditKey: Int = 0,
     accessNotice: String? = null,
@@ -96,26 +118,22 @@ fun AlpacaFileInfoDialog(
     onSaveArtwork: ((suggestedName: String, mime: String, bytes: ByteArray) -> Unit)? = null,
     onShareArtwork: ((suggestedName: String, mime: String, bytes: ByteArray) -> Unit)? = null,
     onSaved: ((FileInfoVm) -> Unit)? = null,
+    ratings: TrackRatingPort? = null,
+    ratingLocation: String = location,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var info by remember(location) { mutableStateOf(fallback) }
+    var info by remember(location) { mutableStateOf<FileInfoVm?>(null) }
     var loading by remember(location) { mutableStateOf(actions != null && location.isNotBlank()) }
     var activeTab by remember(location) { mutableStateOf(MobileInfoTab.Tags) }
     var editing by remember(location) { mutableStateOf(false) }
     var saving by remember(location) { mutableStateOf(false) }
     var statusMessage by remember(location) { mutableStateOf<Pair<String, Boolean>?>(null) }
 
-    LaunchedEffect(fallback) {
-        if (actions == null && fallback != null) {
-            info = fallback
-        }
-    }
-
     // Decoded artwork bitmap cache keyed by artId
     val artBitmaps = remember(location) { mutableStateMapOf<String, ImageBitmap>() }
     var selectedArtIndex by remember(location) { mutableIntStateOf(0) }
-    var zoomedBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var zoomedBitmap by remember(location) { mutableStateOf<ImageBitmap?>(null) }
     var rolePickerIndex by remember { mutableStateOf<Int?>(null) }
 
     // Draft state for Edit mode
@@ -141,28 +159,33 @@ fun AlpacaFileInfoDialog(
             // Preload primary artwork for the hero header
             val firstArt = loaded.artworks.firstOrNull()
             if (firstArt != null && !artBitmaps.containsKey(firstArt.id)) {
-                val bytes =
-                    withContext(Dispatchers.Default) {
-                        runCatching { actions.artworkBytes(location, firstArt.id) }.getOrNull()
-                    }
-                bytes?.let { decodeImageBitmap(it) }?.let { artBitmaps[firstArt.id] = it }
+                withContext(Dispatchers.Default) {
+                    runCatching { actions.artworkBytes(location, firstArt.id)?.let(::decodeImageBitmap) }.getOrNull()
+                }?.let { artBitmaps[firstArt.id] = it }
             }
         }
         loading = false
     }
 
     // Lazy-load selected artwork when switching slots or opening Artwork tab
-    val currentInfo = info
-    LaunchedEffect(activeTab, selectedArtIndex, currentInfo?.artworks?.size) {
+    val currentInfo = info ?: fallback
+    // A provider or MediaStore sleeve is a preview, never an editable embedded picture.
+    var preview by remember(location, reloadKey) { mutableStateOf<ImageBitmap?>(null) }
+    val needsPreview = !loading && currentInfo?.artworks.isNullOrEmpty()
+    LaunchedEffect(location, needsPreview, coverLoader, reloadKey) {
+        if (needsPreview && coverLoader != null && location.isNotBlank()) {
+            val result = withContext(Dispatchers.Default) { runCatching { coverLoader.load(location, 960) }.getOrNull() }
+            if (result != null) preview = result
+        }
+    }
+    LaunchedEffect(location, activeTab, selectedArtIndex, currentInfo?.artworks?.size) {
         if (actions == null || currentInfo == null) return@LaunchedEffect
         if (activeTab == MobileInfoTab.Artwork) {
             currentInfo.artworks.forEach { slot ->
                 if (!artBitmaps.containsKey(slot.id)) {
-                    val bytes =
-                        withContext(Dispatchers.Default) {
-                            runCatching { actions.artworkBytes(location, slot.id) }.getOrNull()
-                        }
-                    bytes?.let { decodeImageBitmap(it) }?.let { artBitmaps[slot.id] = it }
+                    withContext(Dispatchers.Default) {
+                        runCatching { actions.artworkBytes(location, slot.id)?.let(::decodeImageBitmap) }.getOrNull()
+                    }?.let { artBitmaps[slot.id] = it }
                 }
             }
         }
@@ -225,11 +248,11 @@ fun AlpacaFileInfoDialog(
                 fields = changedFields,
                 lyricsChanged = lyricsChanged,
                 lyricsText = nowLyrics.ifEmpty { null },
-            ).toJsonString()
+            )
         scope.launch {
             val result =
                 withContext(Dispatchers.Default) {
-                    actions.saveEdit(location, payload)
+                    actions.save(location, payload)
                 }
             saving = false
             result.fold(
@@ -246,19 +269,22 @@ fun AlpacaFileInfoDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
+    FileInfoFrame(inline, onDismiss) {
         val palette = LocalAlpacaPalette.current
         val shape = RoundedCornerShape(AlpacaTokens.Radius.card)
         val doc = currentInfo ?: FileInfoVm(location = location, displayName = "Track Info")
 
+        val canSaveRating = actions != null && doc.capabilities.canRate
+        val personal = ratings?.takeIf { ratingLocation.isNotBlank() }
+        LaunchedEffect(info, personal, ratingLocation) {
+            info?.let { personal?.rememberTag(ratingLocation, it.stats.rating) }
+        }
+        val sleeve = preview.takeIf { doc.artworks.isEmpty() }
         val visibleTabs =
-            remember(doc, editing) {
+            remember(doc, editing, sleeve) {
                 buildList {
                     add(MobileInfoTab.Tags)
-                    if (doc.artworks.isNotEmpty() || (editing && doc.capabilities.canEditArtwork)) {
+                    if (sleeve != null || doc.artworks.isNotEmpty() || (editing && doc.capabilities.canEditArtwork)) {
                         add(MobileInfoTab.Artwork)
                     }
                     if (doc.lyrics?.isEmpty == false || (editing && doc.capabilities.canEditLyrics)) {
@@ -273,21 +299,46 @@ fun AlpacaFileInfoDialog(
 
         Column(
             modifier =
-                Modifier
-                    .fillMaxWidth(0.94f)
-                    .widthIn(min = 300.dp, max = 520.dp)
-                    .heightIn(max = 680.dp)
-                    .shadow(elevation = 16.dp, shape = shape)
-                    .clip(shape)
-                    .background(palette.window)
-                    .border(1.dp, palette.edge, shape)
+                (if (inline) Modifier.fillMaxSize().background(palette.window) else
+                    Modifier
+                        .fillMaxWidth(0.94f)
+                        .widthIn(min = 300.dp, max = 520.dp)
+                        .heightIn(max = 680.dp)
+                        .shadow(elevation = 16.dp, shape = shape)
+                        .clip(shape)
+                        .background(palette.window)
+                        .border(1.dp, palette.edge, shape))
                     .testTag("info.heading"),
         ) {
             // Compact Hero Header
-            HeroHeader(
+            FileInfoHeader(
                 doc = doc,
-                loading = loading,
-                heroBitmap = doc.artworks.firstOrNull()?.let { artBitmaps[it.id] },
+                sourceIcon = sourceIcon,
+                rating = personal?.rating(ratingLocation) ?: doc.stats.rating,
+                showRating = personal != null || canSaveRating || doc.stats.rating > 0,
+                onRate = if (saving || loading || editing || (!canSaveRating && personal == null)) null else { rating ->
+                    if (actions != null && canSaveRating) {
+                        saving = true
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.Default) {
+                                    actions.save(location, FileInfoEditPayload(rating = rating))
+                                }.onSuccess {
+                                    info = it
+                                    personal?.rate(ratingLocation, rating)
+                                }.onFailure {
+                                    statusMessage = (it.message ?: "Could not save rating") to true
+                                }
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    } else {
+                        personal?.rate(ratingLocation, rating)
+                    }
+                },
+                artAvailable = MobileInfoTab.Artwork in visibleTabs,
+                heroBitmap = doc.artworks.firstOrNull()?.let { artBitmaps[it.id] } ?: sleeve,
                 onArtClick = {
                     if (MobileInfoTab.Artwork in visibleTabs) {
                         activeTab = MobileInfoTab.Artwork
@@ -296,7 +347,7 @@ fun AlpacaFileInfoDialog(
                 onClose = onDismiss,
             )
 
-            HorizontalDivider(color = palette.edge)
+            if (LocalFileInfoSkin.current == null) HorizontalDivider(color = palette.edge)
 
             // Adaptive Segmented Tab Bar + Edit/Save Controls
             TabAndActionBar(
@@ -384,22 +435,12 @@ fun AlpacaFileInfoDialog(
                             TagsViewContent(
                                 doc = doc,
                                 onCopied = { statusMessage = "Copied to clipboard" to false },
-                                onRate = { rating ->
-                                    if (actions != null && doc.capabilities.canRate) {
-                                        val payload = FileInfoEditPayload(rating = rating).toJsonString()
-                                        scope.launch {
-                                            withContext(Dispatchers.Default) {
-                                                actions.saveEdit(location, payload)
-                                            }.onSuccess { info = it }
-                                        }
-                                    }
-                                },
                                 onToggleFavorite = { fav ->
                                     if (actions != null && doc.capabilities.canFavorite) {
-                                        val payload = FileInfoEditPayload(favorite = fav).toJsonString()
+                                        val payload = FileInfoEditPayload(favorite = fav)
                                         scope.launch {
                                             withContext(Dispatchers.Default) {
-                                                actions.saveEdit(location, payload)
+                                                actions.save(location, payload)
                                             }.onSuccess { info = it }
                                         }
                                     }
@@ -430,6 +471,7 @@ fun AlpacaFileInfoDialog(
                         ArtworkTabContent(
                             doc = doc,
                             bitmaps = artBitmaps,
+                            preview = sleeve,
                             selectedIndex = selectedArtIndex.coerceIn(0, (doc.artworks.size - 1).coerceAtLeast(0)),
                             onSelectIndex = { selectedArtIndex = it },
                             onZoom = { bmp -> zoomedBitmap = bmp },
@@ -454,11 +496,11 @@ fun AlpacaFileInfoDialog(
                                                         JsonArray(bytes.map { JsonPrimitive(it.toInt() and 0xFF) }),
                                                     )
                                                 }
-                                            val payload = FileInfoEditPayload(artworkOps = listOf(op)).toJsonString()
+                                            val payload = FileInfoEditPayload(artworkOps = listOf(op))
                                             scope.launch {
                                                 saving = true
                                                 withContext(Dispatchers.Default) {
-                                                    actions.saveEdit(location, payload)
+                                                    actions.save(location, payload)
                                                 }.fold(
                                                     onSuccess = { updated ->
                                                         artBitmaps.clear()
@@ -500,11 +542,11 @@ fun AlpacaFileInfoDialog(
                                                         JsonArray(bytes.map { JsonPrimitive(it.toInt() and 0xFF) }),
                                                     )
                                                 }
-                                            val payload = FileInfoEditPayload(artworkOps = listOf(op)).toJsonString()
+                                            val payload = FileInfoEditPayload(artworkOps = listOf(op))
                                             scope.launch {
                                                 saving = true
                                                 withContext(Dispatchers.Default) {
-                                                    actions.saveEdit(location, payload)
+                                                    actions.save(location, payload)
                                                 }.fold(
                                                     onSuccess = { updated ->
                                                         artBitmaps.clear()
@@ -534,10 +576,10 @@ fun AlpacaFileInfoDialog(
                                             put("op", "remove")
                                             put("index", embIdx)
                                         }
-                                    val payload = FileInfoEditPayload(artworkOps = listOf(op)).toJsonString()
+                                    val payload = FileInfoEditPayload(artworkOps = listOf(op))
                                     scope.launch {
                                         withContext(Dispatchers.Default) {
-                                            actions.saveEdit(location, payload)
+                                            actions.save(location, payload)
                                         }.fold(
                                             onSuccess = {
                                                 artBitmaps.clear()
@@ -677,10 +719,10 @@ fun AlpacaFileInfoDialog(
                             put("index", embIdx)
                             put("role", roleKey)
                         }
-                    val payload = FileInfoEditPayload(artworkOps = listOf(op)).toJsonString()
+                    val payload = FileInfoEditPayload(artworkOps = listOf(op))
                     scope.launch {
                         withContext(Dispatchers.Default) {
-                            actions.saveEdit(location, payload)
+                            actions.save(location, payload)
                         }.onSuccess {
                             info = it
                             statusMessage = "Updated artwork type" to false
@@ -729,122 +771,6 @@ private fun AccessNoticeCard(
 }
 
 @Composable
-private fun HeroHeader(
-    doc: FileInfoVm,
-    loading: Boolean,
-    heroBitmap: ImageBitmap?,
-    onArtClick: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val palette = LocalAlpacaPalette.current
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .background(palette.card)
-                .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(palette.control)
-                    .border(1.dp, palette.edge, RoundedCornerShape(10.dp))
-                    .clickable(onClick = onArtClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (heroBitmap != null) {
-                Image(
-                    bitmap = heroBitmap,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                // Minimalist vinyl placeholder
-                Box(
-                    modifier =
-                        Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .border(1.5.dp, palette.edge, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(12.dp)
-                                .clip(CircleShape)
-                                .background(palette.window),
-                    )
-                }
-            }
-            if (doc.artworks.size > 1) {
-                Text(
-                    text = "1/${doc.artworks.size}",
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(4.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color.Black.copy(alpha = 0.72f))
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                )
-            }
-        }
-
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = doc.titleOrName(),
-                    color = palette.text,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "✕",
-                    color = palette.dim,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier =
-                        Modifier
-                            .clip(CircleShape)
-                            .clickable(onClick = onClose)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-            val sub = if (loading) "Loading details…" else doc.subtitle().ifEmpty { doc.location }
-            Text(
-                text = sub,
-                color = palette.dim,
-                fontSize = AlpacaTokens.Type.rowSubtitle,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                CompactPill(doc.sourceBadge(), palette.accentSoft, palette.accent)
-                doc.qualityPills().forEach { pill ->
-                    CompactPill(pill, palette.control, palette.dim)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun TabAndActionBar(
     tabs: List<MobileInfoTab>,
     activeTab: MobileInfoTab,
@@ -858,46 +784,48 @@ private fun TabAndActionBar(
     onSave: () -> Unit,
 ) {
     val palette = LocalAlpacaPalette.current
+    val skin = LocalFileInfoSkin.current
     Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .background(palette.window)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth()
+            .then(if (skin == null) Modifier.background(palette.window) else Modifier.background(palette.card))
+            .padding(horizontal = 10.dp, vertical = if (skin == null) 0.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        val face = if (skin == null) Modifier else Modifier.clip(RoundedCornerShape(5.dp))
+            .background(Color.Black.copy(alpha = 0.8f)).padding(horizontal = 2.dp)
+        val canScroll = skin == null || editing || (canEdit && tabs.size > 3)
+        val scroll = if (canScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+        Row(Modifier.weight(1f).then(face).then(scroll)) {
             tabs.forEach { tab ->
                 val selected = tab == activeTab
                 val label =
                     when (tab) {
-                        MobileInfoTab.Tags -> "Tags"
-                        MobileInfoTab.Artwork -> if (artCount > 0) "Art ($artCount)" else "Art"
+                        MobileInfoTab.Tags -> "Details"
+                        MobileInfoTab.Artwork -> if (artCount > 1) "Artwork ($artCount)" else "Artwork"
                         MobileInfoTab.Lyrics -> "Lyrics"
-                        MobileInfoTab.Technical -> "Tech"
+                        MobileInfoTab.Technical -> "Audio"
                     }
-                val shape = RoundedCornerShape(8.dp)
-                Text(
-                    text = label,
-                    color = if (selected) palette.accent else palette.dim,
-                    fontSize = 12.5.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    modifier =
-                        Modifier
-                            .clip(shape)
-                            .background(if (selected) palette.accentSoft else Color.Transparent)
-                            .then(
-                                if (selected) Modifier.border(1.dp, palette.accent.copy(alpha = 0.45f), shape)
-                                else Modifier,
-                            ).clickable { onSelectTab(tab) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                )
+                if (skin != null) {
+                    val title = if (tab == MobileInfoTab.Artwork && tabs.size > 3) "ART" else label.uppercase()
+                    FileInfoKey(
+                        skin, title, selected, { onSelectTab(tab) },
+                        modifier = if (canScroll) Modifier else Modifier.weight(1f),
+                        tab = true,
+                    )
+                } else {
+                    Text(
+                        text = label,
+                        color = if (selected) palette.accent else palette.dim,
+                        fontSize = 14.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        modifier = Modifier.clickable { onSelectTab(tab) }.drawBehind {
+                            if (selected) drawLine(palette.accent, Offset(0f, size.height), Offset(size.width, size.height), 4.dp.toPx())
+                        }.padding(horizontal = 12.dp, vertical = 13.dp),
+                    )
+                }
             }
         }
-        Spacer(Modifier.width(8.dp))
+        if (canEdit || editing) Spacer(Modifier.width(8.dp))
         if (editing) {
             CompactActionChip("Cancel", primary = false, enabled = !saving, onClick = onCancelEdit)
             Spacer(Modifier.width(6.dp))
@@ -917,19 +845,24 @@ private fun TabAndActionBar(
 private fun TagsViewContent(
     doc: FileInfoVm,
     onCopied: () -> Unit,
-    onRate: (Int) -> Unit,
     onToggleFavorite: (Boolean) -> Unit,
     onGuessStart: (() -> Unit)?,
 ) {
     val palette = LocalAlpacaPalette.current
     val clipboard = LocalClipboardManager.current
 
+    val source = doc.source.kind == "music_source"
     val coreRows =
         CoreTagFields.mapNotNull { (k, label, _) ->
             val v = doc.tag(k)
             if (v.isNotEmpty()) label to v else null
-        }
-    val knownKeys = (CoreTagFields.map { it.first } + ExtendedTagFields.map { it.first }).toSet()
+        } + listOfNotNull(
+            if (source && doc.tag("also_on").isNotBlank()) "Also on" to doc.tag("also_on") else null,
+            if (source && doc.technical.lengthMs > 0) "Duration" to formatTrackDuration(doc.technical.lengthMs) else null,
+            if (source && doc.stats.playCount > 0) "Plays" to doc.stats.playCount.toString() else null,
+        )
+    val knownKeys = (CoreTagFields.map { it.first } + ExtendedTagFields.map { it.first }).toSet() +
+        if (source) setOf("also_on") else emptySet()
     val extendedRows =
         ExtendedTagFields.mapNotNull { (k, label) ->
             val v = doc.tag(k)
@@ -961,13 +894,22 @@ private fun TagsViewContent(
         }
     } else {
         if (coreRows.isNotEmpty()) {
-            KeyValueCard(rows = coreRows) { valText ->
-                clipboard.setText(AnnotatedString(valText))
-                onCopied()
+            val sections = if (source) {
+                val (track, release) = coreRows.partition { it.first in setOf("Title", "Artist", "Duration", "Plays") }
+                listOf("Track" to track, "Release" to release)
+            } else {
+                listOf("" to coreRows)
+            }
+            sections.filter { it.second.isNotEmpty() }.forEach { (title, rows) ->
+                if (title.isNotEmpty()) SectionLabel(title)
+                KeyValueCard(rows) { valText ->
+                    clipboard.setText(AnnotatedString(valText))
+                    onCopied()
+                }
             }
         }
         if (extendedRows.isNotEmpty()) {
-            SectionLabel("Extended")
+            SectionLabel(if (source) "Credits & identifiers" else "Extended")
             KeyValueCard(rows = extendedRows) { valText ->
                 clipboard.setText(AnnotatedString(valText))
                 onCopied()
@@ -975,9 +917,7 @@ private fun TagsViewContent(
         }
     }
 
-    if (doc.stats.playCount > 0 || doc.stats.rating > 0 || doc.stats.favorite != null ||
-        doc.capabilities.canRate || doc.capabilities.canFavorite
-    ) {
+    if ((!source && doc.stats.playCount > 0) || doc.stats.favorite != null || doc.capabilities.canFavorite) {
         Row(
             modifier =
                 Modifier
@@ -989,30 +929,8 @@ private fun TagsViewContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (doc.stats.playCount > 0) {
+            if (!source && doc.stats.playCount > 0) {
                 Text("Plays: ${doc.stats.playCount}", color = palette.dim, fontSize = 12.5.sp)
-            }
-            if (doc.capabilities.canRate || doc.stats.rating > 0) {
-                val stars = ((doc.stats.rating + 10) / 20).coerceIn(0, 5)
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    for (s in 1..5) {
-                        val lit = s <= stars
-                        Text(
-                            text = if (lit) "★" else "☆",
-                            color = if (lit) palette.accent else palette.dim,
-                            fontSize = 16.sp,
-                            modifier =
-                                if (doc.capabilities.canRate) {
-                                    Modifier.clickable {
-                                        val next = if (s * 20 == doc.stats.rating) 0 else s * 20
-                                        onRate(next)
-                                    }
-                                } else {
-                                    Modifier
-                                },
-                        )
-                    }
-                }
             }
             if (doc.capabilities.canFavorite || doc.stats.favorite != null) {
                 val fav = doc.stats.favorite == true
@@ -1117,6 +1035,7 @@ private fun TagsEditContent(
 private fun ArtworkTabContent(
     doc: FileInfoVm,
     bitmaps: Map<String, ImageBitmap>,
+    preview: ImageBitmap?,
     selectedIndex: Int,
     onSelectIndex: (Int) -> Unit,
     onZoom: (ImageBitmap) -> Unit,
@@ -1130,11 +1049,17 @@ private fun ArtworkTabContent(
     val palette = LocalAlpacaPalette.current
     if (doc.artworks.isEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = "No embedded or folder artwork found.",
-                color = palette.dim,
-                fontSize = AlpacaTokens.Type.rowSubtitle,
-            )
+            if (preview != null) {
+                Image(
+                    bitmap = preview,
+                    contentDescription = "Full album artwork",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp)).clickable { onZoom(preview) },
+                )
+                Text("${doc.sourceBadge()}  ·  ${preview.width} × ${preview.height}", color = palette.dim, fontSize = 13.sp)
+            } else {
+                Text("No embedded or folder artwork found.", color = palette.dim, fontSize = AlpacaTokens.Type.rowSubtitle)
+            }
             if (doc.capabilities.canEditArtwork && onAdd != null) {
                 CompactActionChip(
                     label = "+ Add Artwork",
@@ -1416,6 +1341,19 @@ private fun TechnicalTabContent(
     val clipboard = LocalClipboardManager.current
     val t = doc.technical
 
+    if (doc.source.kind == "music_source") {
+        val rows = buildList {
+            add("Source" to doc.sourceBadge())
+            val output = doc.source.outputFormat()
+            if (output.isNotEmpty()) add("PCM output" to output.joinToString("  ·  "))
+            if (doc.source.version.isNotBlank()) add("Version" to doc.source.version)
+        }
+        KeyValueCard(rows) { v ->
+            clipboard.setText(AnnotatedString(v))
+            onCopied()
+        }
+    }
+
     val specs =
         buildList {
             if (t.codec.isNotEmpty()) add("Codec" to t.codec)
@@ -1531,13 +1469,12 @@ private fun KeyValueCard(
     onRowClick: (String) -> Unit,
 ) {
     val palette = LocalAlpacaPalette.current
+    val skin = LocalFileInfoSkin.current
+    val shape = RoundedCornerShape(if (skin == null) 10.dp else 4.dp)
     Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(palette.card)
-                .border(1.dp, palette.edge, RoundedCornerShape(10.dp)),
+        Modifier.fillMaxWidth().clip(shape)
+            .background(if (skin == null) palette.card else skin.glass ?: palette.window)
+            .border(1.dp, palette.edge, shape),
     ) {
         rows.forEachIndexed { idx, (label, value) ->
             Row(
@@ -1550,15 +1487,20 @@ private fun KeyValueCard(
                 verticalAlignment = Alignment.Top,
             ) {
                 Text(
-                    text = label,
+                    text = if (skin == null) label else label.uppercase(),
                     color = palette.dim,
-                    fontSize = 12.5.sp,
-                    modifier = Modifier.width(104.dp),
+                    fontSize = if (skin == null) 12.5.sp else 11.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = if (skin == null) FontWeight.Normal else FontWeight.Bold,
+                    letterSpacing = if (skin == null) 0.sp else 0.65.sp,
+                    modifier = Modifier.width(110.dp),
                 )
                 Text(
                     text = value,
                     color = palette.text,
-                    fontSize = 13.sp,
+                    fontSize = if (skin == null) 13.sp else 14.sp,
+                    lineHeight = 18.sp,
+                    fontFamily = if (skin?.mono == true) androidx.compose.ui.text.font.FontFamily.Monospace else null,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -1596,6 +1538,11 @@ private fun CompactActionChip(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val skin = LocalFileInfoSkin.current
+    if (skin != null) {
+        FileInfoKey(skin, label, primary, onClick, enabled = enabled)
+        return
+    }
     val palette = LocalAlpacaPalette.current
     val shape = RoundedCornerShape(8.dp)
     val bg =

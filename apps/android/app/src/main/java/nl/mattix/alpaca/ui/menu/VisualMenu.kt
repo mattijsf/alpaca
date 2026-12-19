@@ -10,6 +10,7 @@ import nl.mattix.alpaca.state.VisPlugin
 import nl.mattix.alpaca.state.WinampViewModel
 import nl.mattix.alpaca.state.presets.InstalledPack
 import nl.mattix.alpaca.state.presets.PresetTitle
+import nl.mattix.alpaca.wal.setPluginOpen
 
 /**
  * Everything the running plug-in can be told. Reached two ways with the same entries: a long press
@@ -57,7 +58,7 @@ fun visualMenuItems(vm: WinampViewModel): List<AmpMenuItem> {
                 s.milkdropFullscreen = !s.milkdropFullscreen
             },
         )
-        add(AmpMenuItem.Action(vm.words.get(R.string.menu_close)) { vm.presetOps.setWindowOpen(false) })
+        add(AmpMenuItem.Action(vm.words.get(R.string.menu_close)) { vm.setPluginOpen(false) })
     }
 }
 
@@ -74,7 +75,7 @@ private fun packItems(vm: WinampViewModel): List<AmpMenuItem> {
             add(
                 AmpMenuItem.Action(vm.words.get(R.string.menu_favorites_with_count, favorites), checked = s.presetFavorites) {
                     vm.presetOps.selectFavorites()
-                    vm.presetOps.setWindowOpen(true)
+                    vm.setPluginOpen(true)
                 },
             )
             add(AmpMenuItem.Divider)
@@ -82,7 +83,7 @@ private fun packItems(vm: WinampViewModel): List<AmpMenuItem> {
         add(
             AmpMenuItem.Action(vm.words.get(s.visPlugin.idleLabelRes), checked = !s.presetFavorites && s.presetPack == null) {
                 vm.presetOps.select(null)
-                vm.presetOps.setWindowOpen(true)
+                vm.setPluginOpen(true)
             },
         )
         vm.presetOps.packsFor(s.visPlugin).forEach { pack ->
@@ -92,7 +93,7 @@ private fun packItems(vm: WinampViewModel): List<AmpMenuItem> {
                     checked = !s.presetFavorites && s.presetPack == pack.name,
                 ) {
                     vm.presetOps.select(pack.name)
-                    vm.presetOps.setWindowOpen(true)
+                    vm.setPluginOpen(true)
                 },
             )
         }

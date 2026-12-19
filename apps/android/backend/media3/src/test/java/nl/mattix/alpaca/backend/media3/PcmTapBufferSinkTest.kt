@@ -33,6 +33,31 @@ class PcmTapBufferSinkTest {
         assertTrue(ring.readLatest(out))
         assertArrayEquals(floatArrayOf(0.25f, -1f), out, 0.001f)
         assertEquals(44100, ring.sampleRateHz)
+        assertTrue(ring.readSideAt(2, out))
+        assertArrayEquals(floatArrayOf(-0.25f, 0f), out, 0.001f)
+    }
+
+    @Test
+    fun oppositeChannelsRemainVisibleEvenWhenTheirMonoMixCancels() {
+        val ring = PcmRingBuffer(capacity = 16)
+        val sink = PcmTapBufferSink(ring)
+        sink.flush(48000, 2, C.ENCODING_PCM_FLOAT)
+        val bytes =
+            ByteBuffer
+                .allocate(8)
+                .order(ByteOrder.LITTLE_ENDIAN)
+                .putFloat(0.75f)
+                .putFloat(-0.75f)
+        bytes.flip()
+        sink.handleBuffer(bytes)
+        val out = FloatArray(1)
+        assertTrue(ring.readLatest(out))
+        assertEquals(0f, out[0], 0f)
+        assertTrue(ring.readSideAt(1, out))
+        assertEquals(-0.75f, out[0], 0f)
+        sink.flush(48000, 1, C.ENCODING_PCM_FLOAT)
+        sink.handleBuffer(bytes)
+        assertTrue(!ring.readSideAt(3, out))
     }
 
     @Test

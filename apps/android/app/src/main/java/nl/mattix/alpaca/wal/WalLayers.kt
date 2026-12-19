@@ -90,6 +90,7 @@ internal class WalLayers(
     private val keeps: Boolean = nodes,
 ) {
     private var stack: GraphicsLayer? = null
+    private var triple = false
 
     /** The layer the stack is drawn into, also by [drawWalStack] for a frame drawn the plain way. */
     val stackLayer: GraphicsLayer get() = stack ?: makeLayer().also { stack = it }
@@ -140,6 +141,10 @@ internal class WalLayers(
         layerScale: Float,
         whole: Int,
     ) {
+        if (triple != host.useTriple) {
+            triple = host.useTriple
+            kept.forget()
+        }
         windowsAgain = 0
         runsAgain = 0
         runAreaAgain = 0L

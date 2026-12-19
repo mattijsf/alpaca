@@ -9,6 +9,7 @@ import android.view.ViewConfiguration
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -64,6 +65,7 @@ import nl.mattix.alpaca.ui.menu.MenuBarSection
 import nl.mattix.alpaca.ui.window.MilkdropSurface
 import nl.mattix.alpaca.ui.window.PlaylistMenuActions
 import nl.mattix.alpaca.ui.window.WindowSnap
+import nl.mattix.alpaca.ui.window.surfaceBottomInset
 import nl.mattix.alpaca.ui.window.windowScreen
 import nl.mattix.alpaca.widget.WidgetSignals
 import java.util.Locale
@@ -117,6 +119,9 @@ internal class WalLayerParts(
     val menuTitle: String,
     /** Whether the stack keeps to its natural size, as over other apps; see [WalFit.compact]. */
     val compact: Boolean = false,
+    val playlist: PlaylistMenuActions = PlaylistMenuActions(),
+    val onMediaAccessGranted: () -> Unit = {},
+    val audioTap: () -> nl.mattix.alpaca.core.playback.AudioTap? = { null },
     /** The visualizer, drawn where the skin shows it ([WalLayout.visRect]) and filling the modifier's bounds. */
     val visualizer: @Composable (Modifier) -> Unit = {},
 )
@@ -161,6 +166,9 @@ internal fun rememberWalLayerParts(
             openMenu = { anchor, section -> openMenuNow(anchor, section) },
             menuTitle = vm.words.get(R.string.menu_skin_menu),
             compact = compact,
+            playlist = playlistActions,
+            onMediaAccessGranted = vm.playlistFiles::healRestoredEntries,
+            audioTap = { vm.audioTap },
             visualizer = { MilkdropSurface(vm, it) },
         )
     }
@@ -212,21 +220,24 @@ internal fun WalLayer(
     /** The surface's pixels per virtual pixel of the classic windows. */
     scale: Int,
     modifier: Modifier = Modifier,
+    browser: @Composable (Modifier, Boolean) -> Unit = { _, _ -> },
+    rack: @Composable (Modifier) -> Unit = {},
     companion: @Composable () -> Unit,
 ) {
     val surface = parts.surface
     BoxWithConstraints(modifier) {
         // Ignore the transient IME keyboard inset so opening a dialog with a text field never
         // shrinks the skin box and shifts the Main Window out of the stack.
-        val box = WalPlacement.box(constraints.maxWidth, windowScreen(scale, state, includeIme = false), scale)
+        val layout = surface.layout
+        val box = skinBox(scale, state, layout)
         val fit = WalPlacement.fit(box, LocalDensity.current.density, state.sideways, parts.compact)
         val drag = remember(surface) { WalDrag { sideways, move -> surface.places[sideways] = move } }
-        val layout = surface.layout
         val fitted = layout?.takeIf { it.fit == fit }
         // where the engine puts the stack, and where the listener moved it from there
         val home = fitted?.let { WalPlacement.of(box, it, scale) }
         // a stack filling the screen stays where the engine puts it
-        val move = if (fitted?.filled == true) null else drag.shift ?: surface.places[fit.sideways]
+        val fixed = layout.fixedStack()
+        val move = if (fixed) null else drag.shift ?: surface.places[fit.sideways]
         val keep = with(LocalDensity.current) { WalPlacement.KEEP_DP.dp.roundToPx() }
         val shift = if (home == null || move == null) null else WalPlacement.held(move, home.stack, box, keep)
         val ready = if (fitted == null || shift == null) home else WalPlacement.of(box, fitted, scale, shift)
@@ -262,10 +273,23 @@ internal fun WalLayer(
             // the magnifier a hold on a small control opens (Tap assist), over the stack
             val lens = remember(surface) { mutableStateOf<WalLens?>(null) }
             WalCanvas(parts, state, placed, drag, IntSize(constraints.maxWidth, constraints.maxHeight)) { lens.value = it }
-            fitted?.visRect?.let { WalVisualizer(parts, state, placed, it.toIntRect(), drag) }
+            if (fitted != null) WalContents(parts, state, fitted, placed, drag, browser, rack)
             WalLensLayer(surface, lens.value, placed)
         }
     }
+}
+
+@Composable
+private fun BoxWithConstraintsScope.skinBox(
+    scale: Int,
+    state: WinampState,
+    layout: WalLayout?,
+): IntRect {
+    val screen = windowScreen(scale, state, includeIme = false)
+    if (layout?.portrait != true) return WalPlacement.box(constraints.maxWidth, screen, scale)
+    // The parent already inset the top. A fixed phone layout has no title bar to grab.
+    val bottom = surfaceBottomInset(LocalDensity.current, includeIme = false)
+    return IntRect(0, 0, constraints.maxWidth, (constraints.maxHeight - bottom).coerceAtLeast(1))
 }
 
 /**

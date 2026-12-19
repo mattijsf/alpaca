@@ -46,6 +46,8 @@ public data class PlayerState(
     val eqAuto: Boolean = false,
     val preamp: Int = EQ_CENTER,
     val eqBands: List<Int> = List(EQ_BANDS) { EQ_CENTER },
+    /** Current track's score in 0..100. Zero clears it. */
+    val rating: Int = 0,
 ) {
     /** The entry playing or to play, or null with an empty playlist. */
     val current: Entry? get() = playlist.getOrNull(currentIndex)

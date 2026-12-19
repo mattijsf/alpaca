@@ -533,6 +533,16 @@ class LibraryIndex(
         }
     }
 
+    /** A source may list the same recording under more than one release. */
+    internal fun releases(uri: String): List<TrackRelease> =
+        db
+            .rawQuery(
+                "SELECT DISTINCT t.album, COALESCE(t.year, a.year, 0) FROM track t " +
+                    "LEFT JOIN album a ON a.source = t.source AND a.id = t.album_id " +
+                    "WHERE t.uri = ? AND t.album <> '' ORDER BY 2, 1",
+                arrayOf(uri),
+            ).use { cursor -> cursor.map { TrackRelease(it.getString(0), it.getInt(1)) } }
+
     private fun artistAt(c: Cursor) = Shelf.ShelfArtist(c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getInt(4))
 
     private fun albumAt(c: Cursor) =

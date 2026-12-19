@@ -93,4 +93,11 @@
 
     <string name="skin_picked_name">所选面板</string>
     <string name="media_unknown_title">未知</string>
+    <string name="queue_title">播放队列</string>
+    <string name="queue_file">添加文件</string>
+    <string name="queue_folder">添加文件夹</string>
+    <string name="queue_next">下一首播放</string>
+    <string name="queue_search">搜索队列</string>
+    <string name="queue_empty_search">找不到匹配的曲目</string>
+    <string name="queue_options">队列选项</string>
 </resources>

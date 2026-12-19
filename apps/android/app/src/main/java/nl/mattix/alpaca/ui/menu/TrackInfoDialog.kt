@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -32,16 +33,18 @@ import nl.mattix.alpaca.R
 import nl.mattix.alpaca.core.model.TrackInfo
 import nl.mattix.alpaca.mobile.AlpacaFileInfoDialog
 import nl.mattix.alpaca.mobile.AlpacaMobileTheme
+import nl.mattix.alpaca.mobile.AlpacaTokens
 import nl.mattix.alpaca.mobile.AlpacaTrackInfoBody
 import nl.mattix.alpaca.mobile.EditCapabilitiesVm
 import nl.mattix.alpaca.mobile.FileInfoActions
 import nl.mattix.alpaca.mobile.FileInfoSourceVm
 import nl.mattix.alpaca.mobile.FileInfoVm
+import nl.mattix.alpaca.mobile.LocalAlpacaPalette
 import nl.mattix.alpaca.mobile.asFileInfoActions
-import nl.mattix.alpaca.state.Libraries
+import nl.mattix.alpaca.state.BuiltinSourceRegistry
 import nl.mattix.alpaca.state.MediaStoreAudio
-import nl.mattix.alpaca.ui.window.AndroidMobileBridge
-import java.io.File
+import nl.mattix.alpaca.state.PackSource
+import nl.mattix.alpaca.ui.window.androidCoverLoader
 
 /**
  * Winamp's Alt+3: renders the rich cross-platform [AlpacaFileInfoDialog] (tags, multi-slot
@@ -53,16 +56,26 @@ fun TrackInfoDialog(
     info: TrackInfo,
     onMediaAccessGranted: () -> Unit = {},
     onSaved: (FileInfoVm) -> Unit = {},
+    inline: Boolean = false,
+    ratings: nl.mattix.alpaca.mobile.TrackRatingPort? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val rawLocation = info.location?.trim().orEmpty()
-    val isRadio = rawLocation.startsWith("http://") || rawLocation.startsWith("https://")
+    val origin = remember(rawLocation, info.track?.isStream) { FileInfoSourceVm.fromLocation(rawLocation, info.track?.isStream) }
     val isLocalFile =
-        rawLocation.startsWith("content://") ||
-            rawLocation.startsWith("file://") ||
-            (rawLocation.startsWith("/") && File(rawLocation).isFile)
-    val isMusicSource = !isRadio && !isLocalFile && isSourceLocation(rawLocation)
+        origin.kind == "local_file" &&
+            (rawLocation.startsWith("content://") || rawLocation.startsWith("file://") || rawLocation.startsWith("/"))
+    val isMusicSource = origin.kind == "music_source"
+    val provider =
+        if (isMusicSource) {
+            BuiltinSourceRegistry.allExtras().firstOrNull {
+                it.source.id.equals(origin.id, ignoreCase = true)
+            }
+        } else {
+            null
+        }
+    val details = if (isMusicSource) rememberSourceDetails(context, rawLocation, provider) else SourceDetails()
 
     var reloadKey by remember(rawLocation) { mutableIntStateOf(0) }
     var autoEnterEditKey by remember(rawLocation) { mutableIntStateOf(0) }
@@ -76,28 +89,15 @@ fun TrackInfoDialog(
                 null
             }
         }
-    val sourceBridge =
-        remember(context, isMusicSource) {
-            if (isMusicSource) {
-                runCatching {
-                    AndroidMobileBridge.open(
-                        dataDir = context.filesDir,
-                        musicDb = Libraries.musicFile(context),
-                    )
-                }.getOrNull()
-            } else {
-                null
-            }
-        }
+    val sourceBridge = if (isMusicSource && provider !is PackSource) rememberFileInfoBridge(context) else null
     val actions: FileInfoActions? =
         remember(localActions, sourceBridge) {
             localActions ?: sourceBridge?.asFileInfoActions()
         }
 
-    DisposableEffect(localActions, sourceBridge) {
+    DisposableEffect(localActions) {
         onDispose {
             localActions?.cleanup()
-            sourceBridge?.close()
         }
     }
 
@@ -130,23 +130,42 @@ fun TrackInfoDialog(
 
     val onPickArtwork = rememberArtworkPicker(context)
     val onSaveArtwork = rememberArtworkSaver(context)
-    val activityContext = LocalContext.current
-    val onShareArtwork =
-        remember(activityContext) {
-            { name: String, mime: String, bytes: ByteArray ->
-                shareArtwork(activityContext, name, mime, bytes)
-            }
-        }
+    val onShareArtwork = rememberArtworkShare()
 
     val fallback =
-        remember(info, rawLocation, isRadio) {
-            buildFallbackVm(info, rawLocation, isRadio)
+        remember(info, origin, provider, details) {
+            if (isMusicSource) {
+                val pcm = (provider as? PackSource)?.pcmOutput
+                val source =
+                    origin.copy(
+                        name = provider?.source?.label.orEmpty(),
+                        version = provider?.version.orEmpty(),
+                        outputSampleRate = pcm?.sampleRate ?: 0,
+                        outputChannels = pcm?.channels ?: 0,
+                    )
+                sourceFileInfo(info, source, details)
+            } else {
+                buildFallbackVm(info, rawLocation, origin)
+            }
+        }
+    val artUri = details.pack?.track?.artworkUri ?: info.track?.artworkUri
+    val coverLoader =
+        remember(context, sourceBridge, artUri, provider) {
+            androidCoverLoader(context, sourceBridge, artUri)
         }
 
-    AlpacaMobileTheme(darkTheme = isSystemInDarkTheme()) {
+    val dark = isSystemInDarkTheme()
+    val palette = if (inline) LocalAlpacaPalette.current else AlpacaTokens.palette(dark)
+    if (inline) BackHandler(onBack = onDismiss)
+    AlpacaMobileTheme(darkTheme = dark, palette = palette) {
         AlpacaFileInfoDialog(
+            inline = inline,
             location = rawLocation,
+            ratings = ratings,
+            ratingLocation = info.track?.uri ?: rawLocation,
             fallback = fallback,
+            sourceIcon = details.icon,
+            coverLoader = coverLoader,
             actions = actions,
             reloadKey = reloadKey,
             autoEnterEditKey = autoEnterEditKey,
@@ -321,21 +340,15 @@ private fun rememberArtworkSaver(context: Context): ((suggestedName: String, mim
 private fun buildFallbackVm(
     info: TrackInfo,
     rawLocation: String,
-    isRadio: Boolean,
+    source: FileInfoSourceVm,
 ): FileInfoVm {
-    val source =
-        if (isRadio) {
-            FileInfoSourceVm(kind = "radio_stream", url = rawLocation)
-        } else {
-            FileInfoSourceVm(kind = "local_file")
-        }
     val tags =
         info.lines.associate { line ->
             canonicalKeyFor(line.label) to line.value
         }
     val capabilities =
         EditCapabilitiesVm(
-            readOnlyReason = if (isRadio) "Radio streams are read-only" else "",
+            readOnlyReason = if (source.kind == "radio_stream") "Radio streams are read-only" else "",
         )
     return FileInfoVm(
         location = rawLocation,
@@ -344,12 +357,6 @@ private fun buildFallbackVm(
         tags = tags,
         capabilities = capabilities,
     )
-}
-
-private fun isSourceLocation(location: String): Boolean {
-    if (location.startsWith("source:")) return true
-    val colon = location.indexOf(':')
-    return colon > 1 && colon < location.lastIndex
 }
 
 private fun canonicalKeyFor(label: String): String =
@@ -366,3 +373,11 @@ private fun canonicalKeyFor(label: String): String =
         "comment", "opmerking", "kommentar", "commentaire", "备注" -> "comment"
         else -> label.trim().lowercase()
     }
+
+@Composable
+private fun rememberArtworkShare(): (String, String, ByteArray) -> Unit {
+    val context = LocalContext.current
+    return remember(context) {
+        { name, mime, bytes -> shareArtwork(context, name, mime, bytes) }
+    }
+}

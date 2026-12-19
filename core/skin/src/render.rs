@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A software renderer for the engine's draw list. It draws one window into one buffer of
-//! pixels, one device pixel per layout pixel: the app's layer makes the window larger by whole
-//! numbers. A pixel is `0xAARRGGBB` with its color multiplied by its alpha, which in memory is
+//! pixels at the selected density. A pixel is `0xAARRGGBB` with its color multiplied by its alpha, which in memory is
 //! the BGRA an `IOSurface` holds. Where the skin draws nothing the buffer stays clear, so a
 //! shaped window shows the desktop around its shape.
 
 use std::rc::Rc;
 
-use walkit::draw::{DrawCmd, Gamma, Rect, Region, TextCmd};
+use walkit::draw::{BitmapDef, DrawCmd, Gamma, Rect, Region, TextCmd};
 use walkit::truetype::{em, Style};
 
 use crate::host::Assets;
@@ -119,6 +118,45 @@ fn over(dst: &mut u32, rgb: u32, a: u32) {
     *dst = (alpha << 24) | mix(16) | mix(8) | mix(0);
 }
 
+/// The engine scales destination geometry, including text and clips. Scale the corresponding
+/// source rectangle only for a valid companion. In particular a missing or incorrectly sized sprite
+/// must never change which part of an atlas a button reads.
+fn companion(bitmap: &mut BitmapDef, assets: &mut Assets) {
+    let Some(file) = &bitmap.file_2x else { return };
+    let (Some(lo), Some(hi)) = (assets.picture(&bitmap.file), assets.picture(file)) else {
+        return;
+    };
+    if (lo.w * 2, lo.h * 2) != (hi.w, hi.h) {
+        return;
+    }
+    bitmap.file = file.clone();
+    let twice = |n: i32| n.saturating_mul(2);
+    bitmap.x = twice(bitmap.x);
+    bitmap.y = twice(bitmap.y);
+    bitmap.w = bitmap.w.map(twice);
+    bitmap.h = bitmap.h.map(twice);
+}
+
+fn region_companions(region: &mut Region, assets: &mut Assets) {
+    match region {
+        Region::Pic(img) => companion(&mut img.bitmap, assets),
+        Region::Box(_) => {}
+        Region::Op {
+            base,
+            keep,
+            add,
+            cut,
+        } => {
+            if let Some(base) = base {
+                region_companions(base, assets);
+            }
+            for child in keep.iter_mut().chain(add).chain(cut) {
+                region_companions(child, assets);
+            }
+        }
+    }
+}
+
 /// Draws a window's commands into `canvas`: all of it, or with `only` just that part, which
 /// is cleared first; the rest of the canvas stays as it was.
 pub fn draw_window(
@@ -143,7 +181,17 @@ pub fn draw_window(
         columns: Vec::new(),
     };
     for command in commands {
-        draw_command(canvas, assets, shapes, &mut pen, command);
+        if assets.density == 2 {
+            let mut scaled = command.scaled(2.0);
+            match &mut scaled {
+                DrawCmd::Image { bitmap, .. } => companion(bitmap, assets),
+                DrawCmd::WindowStart(region) => region_companions(region, assets),
+                _ => {}
+            }
+            draw_command(canvas, assets, shapes, &mut pen, &scaled);
+        } else {
+            draw_command(canvas, assets, shapes, &mut pen, command);
+        }
     }
 }
 
@@ -494,6 +542,7 @@ fn draw_text(canvas: &mut Canvas, assets: &mut Assets, pen: &mut Pen, text: &Tex
     } else {
         Style::Classic
     };
+    let style = assets.text_style(text.font.as_ref(), style);
     let Some(face) = assets.face(text.font.as_ref(), text.bold, style) else {
         return;
     };
@@ -506,17 +555,15 @@ fn draw_text(canvas: &mut Canvas, assets: &mut Assets, pen: &mut Pen, text: &Tex
         return;
     }
     let alpha = text.alpha.clamp(0, 255) as u32;
-    // a font without a bold cut is drawn twice, a pixel apart
-    let strokes: &[i32] = if face.fake_bold { &[0, 1] } else { &[0] };
-    let letters = face
-        .font
-        .run(&text.text, style, px, i32::from(face.fake_bold));
+    // Spread the extra stroke over one layout pixel at either density.
+    let weight = if face.fake_bold { assets.density } else { 0 };
+    let letters = face.font.run(&text.text, style, px, weight);
     let shadow = text
         .shadow
         .map(|s| (left + text.shadow_dx, baseline + text.shadow_dy, s.0));
     let w = canvas.w;
     for (x0, y0, color) in shadow.into_iter().chain([(left, baseline, text.color.0)]) {
-        for &dx in strokes {
+        for dx in 0..=weight {
             for (at, glyph) in &letters {
                 let (gx, gy) = (x0 + dx + at + glyph.left, y0 - glyph.top);
                 // the letter's box, cut to the clip

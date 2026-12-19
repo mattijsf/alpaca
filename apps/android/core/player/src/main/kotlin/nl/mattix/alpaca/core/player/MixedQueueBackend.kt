@@ -24,6 +24,7 @@ import nl.mattix.alpaca.core.playback.PlaybackBackend
 import nl.mattix.alpaca.core.playback.QueuePatch
 import nl.mattix.alpaca.core.playback.TransportRules
 import nl.mattix.alpaca.core.playback.atRest
+import nl.mattix.alpaca.core.playback.nextIndex
 import kotlin.random.Random
 
 /**
@@ -34,9 +35,9 @@ import kotlin.random.Random
  * run. When a run finishes, the next one starts on the player it belongs to, and
  * [TransportRules] decides what "next" means across that boundary.
  *
- * A queue that is all one player's is one run and is handed over whole: that player's shuffle,
- * repeat and advance are used as they are. Under shuffle a mixed queue makes every row its own
- * run, because the order is decided here.
+ * A queue that is all one player's is handed over whole for uninterrupted automatic advance.
+ * Players with their own shuffle order also handle the skip buttons. Under shuffle a mixed
+ * queue makes every row its own run, because the order is decided here.
  *
  * A row no player can open, because its source is not installed or its player cannot be built,
  * is stepped over. A press that finds nothing to step onto raises
@@ -70,6 +71,8 @@ class MixedQueueBackend(
         private val make: () -> PlaybackBackend?,
         /** How a built player is put away. The default releases it. */
         private val letGo: (PlaybackBackend) -> Unit = { it.release() },
+        /** Whether Next and Previous follow this player's own shuffle order. */
+        internal val nativeShuffleSteps: Boolean = true,
     ) {
         // written on the main thread, and read by the visualizers' render threads through
         // the audio tap
@@ -119,6 +122,14 @@ class MixedQueueBackend(
 
     private var queue: List<Track> = tracks
     private var shuffle = false
+
+    // Reserve only the shuffle draw, never a copy of the queue or its changing metadata.
+    private data class ShufflePick(
+        val from: Int,
+        val offset: Int,
+    )
+
+    private var nextPick: ShufflePick? = null
 
     /**
      * The rows played under shuffle while the order is decided here, by id, oldest first and
@@ -239,11 +250,17 @@ class MixedQueueBackend(
                 override val writtenSamples get() = tap?.writtenSamples ?: 0L
                 override val peaks get() = tap?.peaks ?: PeakReading.NONE
                 override val aheadSamples get() = tap?.aheadSamples ?: 0L
+                override val playbackSample get() = tap?.playbackSample ?: -1L
 
                 override fun readAt(
                     endSample: Long,
                     out: FloatArray,
                 ) = tap?.readAt(endSample, out) ?: false
+
+                override fun readSideAt(
+                    endSample: Long,
+                    out: FloatArray,
+                ) = tap?.readSideAt(endSample, out) ?: false
             }
         }
 
@@ -260,6 +277,7 @@ class MixedQueueBackend(
         startIndex: Int,
     ) {
         val after = TransportRules.setQueue(global(), tracks, startIndex)
+        nextPick = null
         queue = tracks
         if (after.transport == Transport.Stopped) {
             letRunGo()
@@ -272,6 +290,7 @@ class MixedQueueBackend(
 
     override fun enqueue(tracks: List<Track>) {
         if (tracks.isEmpty()) return
+        nextPick = null
         val r = run
         // decided before the rows are added, against the end they are added to
         val joins = r != null && reachesTheEnd(r) && tracks.all { laneFor(it) === r.lane }
@@ -336,11 +355,28 @@ class MixedQueueBackend(
         publish()
     }
 
-    override fun next() = step(TransportRules.next(global(), random::nextInt), forward = true) { it.next() }
+    /** Look ahead with the same order used by Next, including a player's native shuffle. */
+    override fun peekNext(): Track? {
+        if (queue.size < 2) return null
+        val r = run
+        if (shuffle && r != null && r.handlesSteps()) return r.player.peekNext()
+        return queue[global().nextIndex(::shuffleOffset)]
+    }
+
+    private fun shuffleOffset(others: Int): Int {
+        val pick = nextPick?.takeIf { it.from == cursor } ?: ShufflePick(cursor, random.nextInt(others))
+        nextPick = pick
+        return pick.offset
+    }
+
+    override fun next() {
+        val target = TransportRules.next(global(), ::shuffleOffset)
+        nextPick = null
+        step(target, forward = true) { it.next() }
+    }
 
     override fun previous() {
-        // a player holding the whole queue goes back through its own shuffle
-        val back = if (shuffle && run?.whole != true) heardBefore() else null
+        val back = if (shuffle && run?.handlesSteps() != true) heardBefore() else null
         val target = if (back != null) TransportRules.jumpTo(global(), back) else TransportRules.previous(global())
         step(target, forward = false) { it.previous() }
     }
@@ -384,6 +420,7 @@ class MixedQueueBackend(
     }
 
     override fun setShuffle(enabled: Boolean) {
+        if (shuffle != enabled) nextPick = null
         shuffle = enabled
         if (!enabled) trail.clear()
         if (run != null) reshape(cursor) else publish()
@@ -694,6 +731,8 @@ class MixedQueueBackend(
         publish()
     }
 
+    private fun Run.handlesSteps() = whole && (!shuffle || lane.nativeShuffleSteps)
+
     private fun step(
         target: BackendState,
         forward: Boolean,
@@ -703,10 +742,17 @@ class MixedQueueBackend(
         silentEnds = 0
         val r = run
         when {
-            r != null && r.whole -> {
+            r != null && r.handlesSteps() -> {
                 if (target.transport == Transport.Playing) meanToPlay() else meantToPlay = false
                 inHands(r.player)
                 publish()
+            }
+
+            target.transport == Transport.Playing && r != null && r.whole -> {
+                // Older packs advance sequentially on Next even with shuffle enabled.
+                // Play the chosen row without sending the queue over the binder again.
+                if (forward) remember(cursor)
+                playAt(target.currentIndex)
             }
 
             target.transport == Transport.Playing -> {
@@ -870,6 +916,10 @@ class MixedQueueBackend(
         // what the player learned about its rows (a length, a bitrate, a station's song)
         // goes back into the queue
         if (heard.queue.size == r.size) queue = queue.subList(0, r.start) + heard.queue + queue.subList(r.end, queue.size)
+        // A pack also advances on its own. Record confirmed changes, not each position
+        // tick or a previous row the pack is still reporting while a skip is in flight.
+        val changed = heard.transport == Transport.Playing && heard.currentIndex != cursor && heard.currentIndex in queue.indices
+        if (changed && r.whole && !r.handlesSteps()) remember(heard.currentIndex)
         if (heard.transport == Transport.Playing && heard.positionMs > 0) {
             // a position above zero while Playing counts as heard
             lastHeard = heard.currentIndex

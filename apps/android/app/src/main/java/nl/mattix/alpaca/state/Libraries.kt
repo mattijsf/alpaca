@@ -168,6 +168,20 @@ private fun builtinCatalogs(context: Context): List<Pair<IndexCatalog, (Int) -> 
 }
 
 internal object PackArtCache {
+    // Browse callbacks are session-local. Share recent URLs with the player and queue,
+    // keeping case-sensitive track IDs and leaving search results out of the disk index.
+    private const val MAX_RECENT = 4096
+    private val recent = android.util.LruCache<String, String>(MAX_RECENT)
+
+    fun remember(
+        key: String,
+        url: String,
+    ) {
+        recent.put(key, url)
+    }
+
+    fun cached(key: String): String? = recent.get(key) ?: urls[key.lowercase()]
+
     private val urls = ConcurrentHashMap<String, String>()
 
     @Volatile
@@ -178,7 +192,7 @@ internal object PackArtCache {
         key: String,
     ): String? {
         ensureLoaded(context)
-        return urls[key.lowercase()] ?: urls[key]
+        return cached(key)
     }
 
     fun put(

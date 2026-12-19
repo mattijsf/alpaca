@@ -273,6 +273,9 @@ class IndexedPhoneLibrary(
                 TrackInfo(it.album, it.number.takeIf { n -> n > 0 }, it.year.takeIf { y -> y > 0 }, it.genre.ifEmpty { null })
         }
 
+    /** One exact lookup across the phone and source catalogs, without a refresh or a scan. */
+    internal fun indexedTrack(location: String) = index.at(listOf(location)).firstOrNull { it.location == location }
+
     /** The fields besides artist and title that the index has for some track of the phone. Blocks. */
     fun knownFields(): Set<TrackField> {
         val albums = index.albums(SOURCE)

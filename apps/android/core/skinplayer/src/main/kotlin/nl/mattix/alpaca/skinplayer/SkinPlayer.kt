@@ -26,6 +26,9 @@ public interface TransportCommands {
     /** Makes entry [index] current and plays it. */
     public fun playTrack(index: Int)
 
+    /** Rate the current track from 0 to 100. Zero clears the rating. */
+    public fun setRating(rating: Int): Unit = Unit
+
     public fun seekTo(ms: Long)
 
     /** A skin's Eject: the host lets the listener pick a file, played at once when [andPlay]. */

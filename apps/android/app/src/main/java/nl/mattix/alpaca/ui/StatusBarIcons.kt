@@ -2,13 +2,13 @@
 
 package nl.mattix.alpaca.ui
 
-import android.app.Activity
 import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -19,8 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowCompat
 
 /**
  * Draws the status bar's icons dark over something light, and light over something dark.
@@ -34,13 +33,12 @@ fun StatusBarIcons(
     onPlayer: Boolean,
     dark: Boolean,
 ) {
-    val view = LocalView.current
-    if (view.isInEditMode) return
-    val lightWallpaper = rememberWallpaperIsLight()
+    // A view can have a themed context wrapper. The activity owns the system bars.
+    val window = LocalActivity.current?.window ?: return
+    val lightWallpaper = if (onPlayer) rememberWallpaperIsLight() else false
     val wanted = statusBarIconsDark(onPlayer, lightWallpaper, lightScreen = dark)
     SideEffect {
-        val window = (view.context as? Activity)?.window ?: return@SideEffect
-        WindowInsetsControllerCompat(window, view).isAppearanceLightStatusBars = wanted
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = wanted
     }
 }
 

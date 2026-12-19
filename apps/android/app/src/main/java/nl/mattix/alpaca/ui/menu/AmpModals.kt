@@ -64,6 +64,7 @@ fun AmpModals(
     skin: nl.mattix.alpaca.skin.Skin? = null,
     /** Called after the listener took the offer to add a modern skin; see [WinampState.modernOffer]. */
     onModernOfferTaken: () -> Unit = {},
+    inlineInfo: Boolean = false,
     /** Called when media read permission is granted from inside a dialog (e.g. Track Info). */
     onMediaAccessGranted: () -> Unit = {},
 ) {
@@ -72,7 +73,8 @@ fun AmpModals(
             // clear only the menu this popup showed: another may have been put up in its place
             AmpContextMenu(menu, anchorBounds(menu.anchor), modifier) { if (s.activeMenu === menu) s.activeMenu = null }
         }
-        AmpInfoDialogs(s, onMediaAccessGranted = onMediaAccessGranted)
+        AmpInfoDialogs(s)
+        if (!inlineInfo) TrackInfoHost(s, onMediaAccessGranted)
         // a permission prompt raised from the player (the clutter bar's A) and a backend's notice
         // are drawn here
         AmpPromptHost(s)
@@ -97,38 +99,9 @@ fun AmpModals(
 
 /** The pickers, sheets and boxes that each show one thing of [s] and clear it when closed. */
 @Composable
-private fun AmpInfoDialogs(
-    s: WinampState,
-    onMediaAccessGranted: () -> Unit = {},
-) {
+private fun AmpInfoDialogs(s: WinampState) {
     s.presetPicker?.let { picker ->
         PresetPickerDialog(picker) { if (s.presetPicker === picker) s.presetPicker = null }
-    }
-    s.trackInfo?.let { info ->
-        TrackInfoDialog(
-            info = info,
-            onMediaAccessGranted = onMediaAccessGranted,
-            onSaved = { updated ->
-                val loc = info.location
-                if (!loc.isNullOrBlank()) {
-                    val newTitle = updated.tag("title").ifBlank { null }
-                    val newArtist = updated.tag("artist").ifBlank { null }
-                    if (newTitle != null || newArtist != null) {
-                        s.playlist =
-                            s.playlist.map { track ->
-                                if (track.uri == loc) {
-                                    track.copy(
-                                        title = newTitle ?: track.title,
-                                        artist = newArtist ?: track.artist,
-                                    )
-                                } else {
-                                    track
-                                }
-                            }
-                    }
-                }
-            },
-        ) { if (s.trackInfo === info) s.trackInfo = null }
     }
     s.choiceSheet?.let { sheet ->
         ChoiceSheetDialog(sheet) { if (s.choiceSheet === sheet) s.choiceSheet = null }
@@ -301,5 +274,43 @@ private fun MenuMark(
             .size(with(density) { width.toDp() }, with(density) { height.toDp() }),
     ) {
         drawIntoCanvas { MarkInk.outline(listOf(mark), 0f, 0f, height.roundToInt(), it.nativeCanvas, paint, peers) }
+    }
+}
+
+/** The skin panel and independent dialog share all capabilities and the same save path. */
+@Composable
+internal fun TrackInfoHost(
+    s: WinampState,
+    onMediaAccessGranted: () -> Unit,
+    inline: Boolean = false,
+    displayed: nl.mattix.alpaca.core.model.TrackInfo? = s.trackInfo,
+) {
+    displayed?.let { info ->
+        TrackInfoDialog(
+            info = info,
+            ratings = s.ratings,
+            inline = inline,
+            onMediaAccessGranted = onMediaAccessGranted,
+            onSaved = { updated ->
+                val loc = info.location
+                if (!loc.isNullOrBlank()) {
+                    val newTitle = updated.tag("title").ifBlank { null }
+                    val newArtist = updated.tag("artist").ifBlank { null }
+                    if (newTitle != null || newArtist != null) {
+                        s.playlist =
+                            s.playlist.map { track ->
+                                if (track.uri == loc) {
+                                    track.copy(
+                                        title = newTitle ?: track.title,
+                                        artist = newArtist ?: track.artist,
+                                    )
+                                } else {
+                                    track
+                                }
+                            }
+                    }
+                }
+            },
+        ) { if (s.trackInfo === info) s.trackInfo = null }
     }
 }

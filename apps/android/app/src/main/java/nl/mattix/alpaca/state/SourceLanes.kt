@@ -79,6 +79,7 @@ internal class SourceLanes(
         MixedQueueBackend.Lane(
             claims = { SourceForRows.of(it) == extra.source },
             make = { open(extra) },
+            nativeShuffleSteps = extra !is PackSource,
         )
 
     companion object {

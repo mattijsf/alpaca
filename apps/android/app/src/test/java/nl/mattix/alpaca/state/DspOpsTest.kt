@@ -14,6 +14,8 @@ import nl.mattix.alpaca.core.model.Capabilities
 import nl.mattix.alpaca.core.model.RackSettings
 import nl.mattix.alpaca.core.playback.PlaybackBackend
 import nl.mattix.alpaca.core.player.PlayerFacade
+import nl.mattix.alpaca.mobile.RackCommand
+import nl.mattix.alpaca.mobile.RackPort
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,6 +56,39 @@ class DspOpsTest {
     }
 
     private fun opsWith(backend: PlaybackBackend) = DspOps(app, PlayerFacade(backend))
+
+    @Test
+    fun rendererUsesStableIdsAndKeepsUnchangedSlots() {
+        val backend = EffectBackend(scope)
+        val port: RackPort = AndroidRackPort(opsWith(backend))
+        val id = BuiltInEffects.REVERB
+        assertTrue(port.dispatch(RackCommand.Move(id, BuiltInEffects.KARAOKE)))
+        val limiter = !port.limiterOn
+        assertTrue(port.dispatch(RackCommand.Limiter(limiter)))
+        assertEquals(limiter, port.limiterOn)
+        val before = port.rackEffects()
+        assertTrue(port.dispatch(RackCommand.Set(id, "decay", 2f)))
+        val after = port.rackEffects()
+        assertEquals(id, after.first().id)
+        assertTrue(before.last() === after.last())
+        assertTrue(before.first().presets === after.first().presets)
+        assertTrue(before.first().params.first { it.id != "decay" } === after.first().params.first { it.id != "decay" })
+        assertEquals(
+            2f,
+            after
+                .first()
+                .params
+                .first { it.id == "decay" }
+                .value,
+            0f,
+        )
+        val count = backend.applied.size
+        assertFalse(port.dispatch(RackCommand.Set(id, "missing", 2f)))
+        assertFalse(port.dispatch(RackCommand.Set(id, "decay", Float.NaN)))
+        assertFalse(port.dispatch(RackCommand.Set(id, "decay", 9f)))
+        assertFalse(port.dispatch(RackCommand.Enable("removed", true)))
+        assertEquals(count, backend.applied.size)
+    }
 
     @Test
     fun `the rack starts as every bundled effect, in signal order, switched off`() {

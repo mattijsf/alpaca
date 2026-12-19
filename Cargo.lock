@@ -176,7 +176,6 @@ dependencies = [
  "alpaca-sources",
  "alpaca-sources-builtin",
  "alpaca-tags",
- "rackkit",
  "rusqlite",
  "serde",
  "serde_json",
@@ -211,6 +210,7 @@ dependencies = [
  "rackkit",
  "rtrb",
  "rustfft",
+ "serde",
  "symphonia",
  "ureq",
 ]
@@ -3898,9 +3898,9 @@ dependencies = [
 
 [[package]]
 name = "walkit"
-version = "1.3.0"
+version = "1.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "44e759b56be0d5ddbc6febf93cf10a2d90e2553342103eeb7d7fae2432e5fe1f"
+checksum = "48ea9dd178f28ab4e47ad667b336af70bef9b15f79608766f5d457d58cc222f9"
 dependencies = [
  "skrifa",
 ]

@@ -41,6 +41,29 @@ class PlaylistOps(
 
     fun removeAll() = editQueue(emptyList())
 
+    /** Ignore a gesture if a different entry has taken its place while the menu was open. */
+    internal fun moveTrack(
+        index: Int,
+        id: String,
+        to: Int,
+    ) {
+        val tracks = state.playlist
+        if (tracks.getOrNull(index)?.id != id || to !in tracks.indices || index == to) return
+        val moved = tracks.toMutableList()
+        moved.add(to, moved.removeAt(index))
+        editQueue(moved)
+    }
+
+    internal fun removeTrack(
+        index: Int,
+        id: String,
+    ) {
+        val tracks = state.playlist
+        if (tracks.getOrNull(index)?.id == id) editQueue(tracks.toMutableList().apply { removeAt(index) })
+    }
+
+    internal val editable: Boolean get() = facade.capabilities.canEditQueue
+
     /** Winamp's CROP: keep only the selected tracks. No-op without a selection. */
     fun crop() {
         if (state.selectedRows.isEmpty()) return

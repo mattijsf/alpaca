@@ -42,6 +42,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -71,6 +72,7 @@ import nl.mattix.alpaca.ui.menu.MenuBarSection
 import nl.mattix.alpaca.ui.menu.mainMenu
 import nl.mattix.alpaca.ui.menu.menuAnchorBounds
 import nl.mattix.alpaca.ui.online.OnlineSkinsScreen
+import nl.mattix.alpaca.ui.prefs.InlineRack
 import nl.mattix.alpaca.ui.prefs.MilkdropScreen
 import nl.mattix.alpaca.ui.prefs.PreferencesScreen
 import nl.mattix.alpaca.ui.prefs.overlaySettingsIntent
@@ -100,6 +102,7 @@ import nl.mattix.alpaca.ui.window.frameFor
 import nl.mattix.alpaca.ui.window.heightOf
 import nl.mattix.alpaca.ui.window.milkdropContentH
 import nl.mattix.alpaca.ui.window.milkdropHeight
+import nl.mattix.alpaca.ui.window.rememberBrowserTabs
 import nl.mattix.alpaca.ui.window.unshadeEverything
 import nl.mattix.alpaca.ui.window.windowScreen
 import nl.mattix.alpaca.wal.WAL_LAYER_Z
@@ -108,6 +111,7 @@ import nl.mattix.alpaca.wal.WalClassicSync
 import nl.mattix.alpaca.wal.WalFilled
 import nl.mattix.alpaca.wal.WalLayer
 import nl.mattix.alpaca.wal.WalLayerParts
+import nl.mattix.alpaca.wal.WalLayout
 import nl.mattix.alpaca.wal.WalPlacement
 import nl.mattix.alpaca.wal.WalSurface
 import nl.mattix.alpaca.wal.rememberWalDock
@@ -178,13 +182,10 @@ internal fun WinampScreen(
             ?.destination
             ?.route
     // the status bar's icons, dark or light for what is under the bar: the wallpaper
-    // behind a floating player, black behind one that fills the screen, and the screen's
-    // own background everywhere else
+    // behind floating windows, the skin's backdrop on a phone player, black behind a
+    // filled classic stack, and the screen's own background everywhere else
     val modern = skin?.let { rememberSkinColorScheme(it) } ?: darkColorScheme()
-    StatusBarIcons(
-        onPlayer = here == null || here == Screen.PLAYER,
-        dark = modern.background.luminance() > LIGHT_BACKGROUND,
-    )
+    PlayerStatusIcons(here, wal, modern.background)
     LaunchedEffect(here, vm.overlayOps.gate.wanted, vm.overlayOps.gate.permitted) {
         // Always On Top can be switched from Preferences too; the handover to the floating
         // player waits until the player is the destination shown. The route is read from
@@ -300,7 +301,8 @@ internal fun PlayerSurface(
         if (walNow?.classic == true) WalFilled.toggle(vm.getApplication())
     }
     SnapTicks(vm.state)
-    Box(Modifier.fillMaxSize()) {
+    val backdrop = wal?.layout?.phoneBackdrop
+    Box(Modifier.fillMaxSize().then(if (backdrop == null) Modifier else Modifier.background(backdrop))) {
         // the fullscreen visualizer is drawn over every window and outside the insets the
         // windows are held inside
         val fullscreen = vm.state.visualizerFullscreen
@@ -373,6 +375,7 @@ internal fun PlayerSurface(
                 // the dialogs are at the screen's size, outside the surface the skin is on.
                 AmpModals(
                     s,
+                    inlineInfo = wal?.layout?.fileInfoRect != null,
                     skin = skin,
                     anchorBounds = { anchor ->
                         menuAnchorBounds(anchor, scale, screenW, screenH, s.windowRects, viewport.shrink)
@@ -414,7 +417,7 @@ internal fun PlayerSurface(
                         ),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                CoreLibrary(vm, libraryAccess, Modifier.fillMaxSize())
+                CoreLibrary(vm, libraryAccess, Modifier.fillMaxSize(), skinPalette = wal?.layout?.listPalette)
             }
 
             // last in the box, so on top: over the windows and outside the inset they sit in
@@ -563,7 +566,15 @@ private fun FloatingWindows(
                     if (wal == null) {
                         loading()
                     } else {
-                        WalLayer(wal, s, scale, Modifier.fillMaxSize().zIndex(WAL_LAYER_Z), companion = loading)
+                        WalLayer(
+                            wal,
+                            s,
+                            scale,
+                            Modifier.fillMaxSize().zIndex(WAL_LAYER_Z),
+                            browser = rememberBrowserTabs(vm, libraryAccess, wal.surface, wal.playlist),
+                            rack = { bounds -> InlineRack(vm, bounds) },
+                            companion = loading,
+                        )
                     }
                 }
 
@@ -746,4 +757,27 @@ private fun LibraryAsks(
         vm.state.libraryAsk = null
         libraryAccess.ask { vm.accessGiven(asked) }
     }
+}
+
+/** The same color fills the safe area and determines contrast for its status icons. */
+private val WalLayout.phoneBackdrop: Color?
+    get() = if (portrait) listPalette?.window else null
+
+@Composable
+private fun PlayerStatusIcons(
+    here: String?,
+    wal: WalSurface?,
+    background: Color,
+) {
+    val layout = wal?.layout
+    val backdrop =
+        when {
+            here != null && here != Screen.PLAYER -> background
+            layout?.filled == true -> Color.Black
+            else -> layout?.phoneBackdrop
+        }
+    StatusBarIcons(
+        onPlayer = backdrop == null,
+        dark = backdrop != null && backdrop.luminance() > LIGHT_BACKGROUND,
+    )
 }

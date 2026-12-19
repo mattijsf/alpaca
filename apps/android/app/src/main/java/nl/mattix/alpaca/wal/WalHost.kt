@@ -119,6 +119,62 @@ internal class WalHost(
             if (opts.outWidth > 0 && !tooLarge) opts.outWidth to opts.outHeight else null
         }
 
+    // Keep logical dimensions and hit targets independent of the chosen texture.
+    private val doubles by lazy { companions(2) }
+    private val triples by lazy { companions(3) }
+
+    @Volatile
+    var useTriple = false
+        private set
+
+    fun fitImages(scale: Float) {
+        val dense = scale > 2f && triples.isNotEmpty()
+        if (useTriple != dense) useTriple = dense
+    }
+
+    private fun companions(scale: Int): Map<String, String> {
+        val suffix = "@${scale}x.png"
+        return files
+            .names()
+            .filter { it.endsWith(suffix, ignoreCase = true) }
+            .associateBy { lower(it).removeSuffix(suffix) + ".png" }
+    }
+
+    /** Only full sheets with exact dimensions qualify. A broken higher tier falls back one step at a time. */
+    private fun variant(
+        path: String,
+        w: Int,
+        h: Int,
+    ): ImageBitmap? {
+        fun exact(
+            file: String?,
+            scale: Int,
+        ): ImageBitmap? {
+            if (file == null) return null
+            val size = imageSize(file) ?: return null
+            if (size.first != w * scale || size.second != h * scale) return null
+            return image(file)
+        }
+        if (useTriple) exact(triples[path], 3)?.let { return it }
+        return exact(doubles[path], 2)
+    }
+
+    fun panelImage(name: String): ImageBitmap? {
+        val path = "img/$name.png"
+        val (w, h) = imageSize(path) ?: return null
+        if (w !in 1..640 || h !in 1..400) return null
+        return variant(path, w, h) ?: image(path)
+    }
+
+    fun companion(bitmap: BitmapDef): ImageBitmap? {
+        if (bitmap.x != 0 || bitmap.y != 0) return null
+        val path = lower(bitmap.file)
+        if (path !in doubles && (!useTriple || path !in triples)) return null
+        val (w, h) = imageSize(bitmap.file) ?: return null
+        val whole = (bitmap.w ?: w) == w && (bitmap.h ?: h) == h
+        return if (whole) variant(path, w, h) else null
+    }
+
     /** How many pictures were decoded from the skin's files, for tests. */
     @Volatile
     var decoded = 0

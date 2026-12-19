@@ -2,8 +2,11 @@
 
 Winamp's skins as a music player: classic skins (`.wsz`) and modern ones (`.wal`) drawn by the
 [walkit](https://github.com/mattijsf/walkit) engine, with an equalizer and an effect rack.
-Formerly Andamp. The desktop uses walkit 0.10.6 from its git repository, by release tag
+Formerly Andamp. The desktop and Android use walkit 1.3.1
 ([PLAN.md](PLAN.md#known-about-the-engine) says what the app uses from it).
+
+[Alpaca Signal](design/signal) puts album art, a visualizer, audio meters,
+the queue and the effects rack above the playback controls on Android.
 
 | Folder | What |
 | --- | --- |

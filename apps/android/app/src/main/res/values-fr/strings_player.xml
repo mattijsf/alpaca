@@ -102,4 +102,11 @@
 
     <!-- MediaFiles.kt -->
     <string name="media_unknown_title">Inconnu</string>
+    <string name="queue_title">File de lecture</string>
+    <string name="queue_file">Ajouter un fichier</string>
+    <string name="queue_folder">Ajouter un dossier</string>
+    <string name="queue_next">Lire ensuite</string>
+    <string name="queue_search">Rechercher dans la file</string>
+    <string name="queue_empty_search">Aucun titre trouvé</string>
+    <string name="queue_options">Options de la file</string>
 </resources>

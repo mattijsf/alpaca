@@ -536,10 +536,12 @@ class Media3BackendTest {
         b.play()
         idle()
 
+        assertEquals(b.state.value.queue[5], b.peekNext())
         b.next()
         idle()
         assertEquals(5, b.state.value.currentIndex)
 
+        assertEquals(b.state.value.queue[2], b.peekNext())
         b.next()
         idle()
         assertEquals(2, b.state.value.currentIndex)

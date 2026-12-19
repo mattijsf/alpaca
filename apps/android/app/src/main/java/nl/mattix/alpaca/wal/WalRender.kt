@@ -260,17 +260,19 @@ internal fun DrawScope.drawImageCmd(
     hard: Paint? = null,
 ) {
     if (cmd.dst.width <= 0 || cmd.dst.height <= 0) return
-    // the piece cut out: scaled on the phone, a part of a sheet would take in the pixels next to
-    // it at its edges (Winamp3x's sheets keep magenta between their parts). It is as large as
-    // what the sheet holds of the part the element claims.
-    val piece = host.piece(cmd.bitmap, cmd.gamma, mask) ?: return
-    val cw = piece.width
-    val ch = piece.height
-    val dw = cmd.dst.width * cw / (cmd.bitmap.w ?: cw)
-    val dh = cmd.dst.height * ch / (cmd.bitmap.h ?: ch)
-    val stretch = !cmd.smooth && (dw != cw || dh != ch) && dw > 0 && dh > 0
-    // stretched as Winamp stretches: each pixel from source row/column floor(d * src / dst)
-    val img = if (stretch) host.stretched(piece, cmd.bitmap, cmd.gamma, mask, dw, dh) else piece
+    // Whole companions are already isolated sprites. Avoid decoding the 1x bitmap on this path.
+    val companion = if (!mask && cmd.gamma == null) host.companion(cmd.bitmap) else null
+    var dw = cmd.dst.width
+    var dh = cmd.dst.height
+    val img =
+        companion ?: run {
+            // Cut the sheet first so scaling cannot pull in a neighboring sprite's pixels.
+            val piece = host.piece(cmd.bitmap, cmd.gamma, mask) ?: return
+            dw = dw * piece.width / (cmd.bitmap.w ?: piece.width)
+            dh = dh * piece.height / (cmd.bitmap.h ?: piece.height)
+            val stretch = !cmd.smooth && (dw != piece.width || dh != piece.height) && dw > 0 && dh > 0
+            if (stretch) host.stretched(piece, cmd.bitmap, cmd.gamma, mask, dw, dh) else piece
+        }
     val src = IntSize(img.width, img.height)
     drawPicture(
         img,
@@ -281,7 +283,7 @@ internal fun DrawScope.drawImageCmd(
         cmd.alpha / 255f,
         blend,
         hard,
-        cmd.smooth,
+        companion != null || cmd.smooth,
     )
 }
 
@@ -359,6 +361,7 @@ private fun DrawScope.drawCmd(
                 cmd.alpha / 255f,
                 BlendMode.SrcOver,
                 at.hard,
+                smooth = cmd.stable,
             )
         }
 

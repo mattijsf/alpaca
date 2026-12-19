@@ -737,6 +737,26 @@ class WalLayerTest {
     }
 
     @Test
+    fun `a phone skin ignores a saved displacement and a drag on MilkDrop`() {
+        surface.places[false] = IntOffset(0, 180)
+        surface.kept.clear()
+        surface.layoutFor = { stackOf(300, 100, 2f)(it).copy(portrait = true, visRect = Rect(10, 20, 100, 50)) }
+        layer(partsFor(surface, state, visualizer = { Box(it.testTag(VIS)) }))
+        val vis = compose.onNodeWithTag(VIS)
+        val before = vis.fetchSemanticsNode().boundsInRoot
+        assertEquals(40f, before.top, 0.1f)
+        vis.performTouchInput {
+            down(Offset(40f, 20f))
+            moveTo(Offset(40f, 60f))
+            moveTo(Offset(40f, 220f))
+            up()
+        }
+        frames()
+        assertTrue(surface.kept.isEmpty())
+        assertEquals(before, vis.fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test
     fun `the visualizer shows where the skin shows it, and not while the player is covered`() {
         surface.layoutFor = { stackOf(300, 100, 2f)(it).copy(visRect = Rect(10, 20, 100, 50)) }
         layer(partsFor(surface, state, visualizer = { Box(it.testTag(VIS)) }))

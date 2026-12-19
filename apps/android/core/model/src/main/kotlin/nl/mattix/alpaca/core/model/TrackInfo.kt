@@ -12,6 +12,10 @@ data class TrackInfo(
     val lines: List<Line>,
     /** Optional file path, `source:<id>/<track>`, or stream URL backing rich inspection & editing. */
     val location: String? = null,
+    /** Snapshot of the selected row, including any live measurements for that row only. */
+    val track: Track? = null,
+    val sampleRateHz: Int? = null,
+    val channels: Int? = null,
 ) {
     data class Line(
         val label: String,

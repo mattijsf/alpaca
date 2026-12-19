@@ -138,7 +138,7 @@ internal class WalEngine(
     private var rt: SkinRuntime? = null
     private var baseW = 0
     private var publishing = false
-    private val fitting = WalFitting(classic, { runtime -> placer?.invoke(runtime) }, listStyle)
+    private val fitting = WalFitting(classic, { runtime -> placer?.invoke(runtime) }, listStyle, host)
 
     /** Puts the windows where the host kept them when they are set out apart; see [WalFitting]. */
     var placer: ((SkinRuntime) -> Unit)? = null

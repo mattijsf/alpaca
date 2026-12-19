@@ -49,6 +49,29 @@ class PlaylistSortTest {
     private fun titles() = vm.state.playlist.map { it.title }
 
     @Test
+    fun touchQueueEditsKeepTheTrackIdentityAndIgnoreStaleIndices() {
+        val before = vm.state.playlist
+        val moved = before.last()
+        vm.playlistOps.moveTrack(before.lastIndex, moved.id, 0)
+        settle {
+            vm.state.playlist
+                .first()
+                .id == moved.id
+        }
+        assertEquals(
+            moved.id,
+            vm.state.playlist
+                .first()
+                .id,
+        )
+        vm.playlistOps.removeTrack(before.lastIndex, moved.id)
+        assertEquals(before.size, vm.state.playlist.size)
+        vm.playlistOps.removeTrack(0, moved.id)
+        settle { vm.state.playlist.size < before.size }
+        assertEquals(before.dropLast(1).map { it.id }, vm.state.playlist.map { it.id })
+    }
+
+    @Test
     fun `sorting by title orders the queue, not just the view`() {
         val expected = titles().sortedBy { it.lowercase() }
 

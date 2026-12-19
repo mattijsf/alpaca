@@ -102,10 +102,14 @@ class PlaylistFileOps(
             // persist the grant first: the picker's grant ends with the process
             store.remember(uri)
             val track = withContext(io) { mediaFiles.readAdded(uri) }
-            val base = if (replace) emptyList() else state.playlist
-            val at = base.size
-            facade.setQueue(base + track, if (thenPlay) at else state.currentIndex)
-            if (thenPlay) facade.playAt(at)
+            if (replace) {
+                facade.playQueue(listOf(track))
+            } else {
+                // The picker can outlive an edit that the screen hasn't received yet.
+                val at = facade.state.value.queue.size
+                facade.enqueue(listOf(track))
+                if (thenPlay) facade.playAt(at)
+            }
         }
     }
 
@@ -132,11 +136,7 @@ class PlaylistFileOps(
             // The whole folder is added at once, each row named by its file, because the
             // per-file tag read is slow.
             val arriving = FolderScan.arrivals(files, System.nanoTime()) { tree.uriFor(it).toString() }
-            val base = if (replace) emptyList() else state.playlist
-            facade.setQueue(base + arriving)
-            // Play directory... starts at the top of what was picked; ADD > DIR leaves the
-            // player where it was
-            if (replace) facade.playAt(0)
+            if (replace) facade.playQueue(arriving) else facade.enqueue(arriving)
 
             // The tags are read one row at a time, so the list stays readable and playable
             // meanwhile.

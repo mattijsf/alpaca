@@ -3,7 +3,7 @@
   "component": {
     "group": "nl.mattix.walkit",
     "module": "walkit",
-    "version": "1.0.0",
+    "version": "1.3.1",
     "attributes": {
       "org.gradle.status": "release"
     }
@@ -33,13 +33,13 @@
       ],
       "files": [
         {
-          "name": "walkit-1.0.0.aar",
-          "url": "walkit-1.0.0.aar",
-          "size": 2712597,
-          "sha512": "3a3070bb52e6d6b950a25f747462482077adcf5957de56f61ca5f0bb605f0dbd19084293825605b8dc40e03b401c5bf927d0da4d2711ae72697fa3016179061b",
-          "sha256": "7816f78c794eb5bb38e07b12ca85bc6899671e280e19be88086e65971bbd8d24",
-          "sha1": "f606eb8f043ad60f510d119cf8aff9c790890c54",
-          "md5": "34d1a01547211a58d7db963238dce620"
+          "name": "walkit-1.3.1.aar",
+          "url": "walkit-1.3.1.aar",
+          "size": 2720091,
+          "sha512": "61d717f1099e471b88facad014480bc9be137d757dac3e3a75e684a48d77ba7efe59d1bcea077ec6691d55e2b02fd700dbc48b1d3dc1c285d06947af91c643fa",
+          "sha256": "de234fccdbcaacf166d6e3726b909f1ba18443a3a959bbb393cb1462645139ba",
+          "sha1": "10d7a3dfac845782176ab707f0643dbecf3e4e68",
+          "md5": "aaad261e640e10488faef3b777057745"
         }
       ]
     },
@@ -62,13 +62,13 @@
       ],
       "files": [
         {
-          "name": "walkit-1.0.0.aar",
-          "url": "walkit-1.0.0.aar",
-          "size": 2712597,
-          "sha512": "3a3070bb52e6d6b950a25f747462482077adcf5957de56f61ca5f0bb605f0dbd19084293825605b8dc40e03b401c5bf927d0da4d2711ae72697fa3016179061b",
-          "sha256": "7816f78c794eb5bb38e07b12ca85bc6899671e280e19be88086e65971bbd8d24",
-          "sha1": "f606eb8f043ad60f510d119cf8aff9c790890c54",
-          "md5": "34d1a01547211a58d7db963238dce620"
+          "name": "walkit-1.3.1.aar",
+          "url": "walkit-1.3.1.aar",
+          "size": 2720091,
+          "sha512": "61d717f1099e471b88facad014480bc9be137d757dac3e3a75e684a48d77ba7efe59d1bcea077ec6691d55e2b02fd700dbc48b1d3dc1c285d06947af91c643fa",
+          "sha256": "de234fccdbcaacf166d6e3726b909f1ba18443a3a959bbb393cb1462645139ba",
+          "sha1": "10d7a3dfac845782176ab707f0643dbecf3e4e68",
+          "md5": "aaad261e640e10488faef3b777057745"
         }
       ]
     },
@@ -82,13 +82,13 @@
       },
       "files": [
         {
-          "name": "walkit-1.0.0-sources.jar",
-          "url": "walkit-1.0.0-sources.jar",
-          "size": 43621,
-          "sha512": "e0c0078676e3a824d9de06822a633dc671a989a06c938403f1fee6f9ab5a4dee371feb6c8c6683e13ff4836e307f7781105c06a9c7d6d7ad595cbfc7dd9a22a5",
-          "sha256": "318d5a25586e59e41e63f5defec3d2be526503687920915f6ecab36d89b03650",
-          "sha1": "053b31d3be91f7bf4499d2467caa0bee69182195",
-          "md5": "3436d83a9f6abe1ac9fdda528a39150c"
+          "name": "walkit-1.3.1-sources.jar",
+          "url": "walkit-1.3.1-sources.jar",
+          "size": 43770,
+          "sha512": "a1be05ca6d86c378371f0e8b2e29b7e6d747607cde9681e397d79a3c719b806d6789aa0e5d965ae357f45c666d2148883c3ca33c23748f513f6eea5f40d9fd82",
+          "sha256": "76f2f81d79916c9efdc925ad8cc2af9a1f102b33abbeff23bd0893d43b156eef",
+          "sha1": "9721a870ee81c33838b276b017d05e5a5dea7a41",
+          "md5": "732ec81d985153011cfaee861fd5a05d"
         }
       ]
     },
@@ -105,26 +105,26 @@
           "group": "nl.mattix.walkit",
           "module": "walkit",
           "version": {
-            "requires": "1.0.0"
+            "requires": "1.3.1"
           }
         }
       ],
       "files": [
         {
-          "name": "walkit-1.0.0-test-fixtures.aar",
-          "url": "walkit-1.0.0-test-fixtures.aar",
-          "size": 1164440,
-          "sha512": "b8a9ea01f491d879d61b57b1a38140c13b7add566a9051716cd45d2a53a8282f075c66f3a78e5a5fdfe533d0a0425e869fc7e9ed4da683dce44cd0fa9012da04",
-          "sha256": "abbe3c4dd65ebb4cbf6bbfc8a065a364ec7da4df47ce935f911f1d176e89f3af",
-          "sha1": "096415205b9355d8c9014b6b07f378f718cdc238",
-          "md5": "0046fe133181a7b51f1fec719424a5aa"
+          "name": "walkit-1.3.1-test-fixtures.aar",
+          "url": "walkit-1.3.1-test-fixtures.aar",
+          "size": 1169132,
+          "sha512": "b7883cc320402f3e750c080d5b5b8cef9aad19824034ea6b7f5df40a9ca1ce8145aafc54e36a83427dabd6032e94f23f2ad8a2a5786f3c878c4fcc0257053b6b",
+          "sha256": "4d977767d7488841ed1191514062dc483fcbbbbd13dd2706b5466a721b5401a1",
+          "sha1": "6a282d1517ee2b686b5b025a5c583a8ea87be150",
+          "md5": "236128f9376b7cac6a6b360dacff256f"
         }
       ],
       "capabilities": [
         {
           "group": "nl.mattix.walkit",
           "name": "walkit-test-fixtures",
-          "version": "1.0.0"
+          "version": "1.3.1"
         }
       ]
     },
@@ -141,26 +141,26 @@
           "group": "nl.mattix.walkit",
           "module": "walkit",
           "version": {
-            "requires": "1.0.0"
+            "requires": "1.3.1"
           }
         }
       ],
       "files": [
         {
-          "name": "walkit-1.0.0-test-fixtures.aar",
-          "url": "walkit-1.0.0-test-fixtures.aar",
-          "size": 1164440,
-          "sha512": "b8a9ea01f491d879d61b57b1a38140c13b7add566a9051716cd45d2a53a8282f075c66f3a78e5a5fdfe533d0a0425e869fc7e9ed4da683dce44cd0fa9012da04",
-          "sha256": "abbe3c4dd65ebb4cbf6bbfc8a065a364ec7da4df47ce935f911f1d176e89f3af",
-          "sha1": "096415205b9355d8c9014b6b07f378f718cdc238",
-          "md5": "0046fe133181a7b51f1fec719424a5aa"
+          "name": "walkit-1.3.1-test-fixtures.aar",
+          "url": "walkit-1.3.1-test-fixtures.aar",
+          "size": 1169132,
+          "sha512": "b7883cc320402f3e750c080d5b5b8cef9aad19824034ea6b7f5df40a9ca1ce8145aafc54e36a83427dabd6032e94f23f2ad8a2a5786f3c878c4fcc0257053b6b",
+          "sha256": "4d977767d7488841ed1191514062dc483fcbbbbd13dd2706b5466a721b5401a1",
+          "sha1": "6a282d1517ee2b686b5b025a5c583a8ea87be150",
+          "md5": "236128f9376b7cac6a6b360dacff256f"
         }
       ],
       "capabilities": [
         {
           "group": "nl.mattix.walkit",
           "name": "walkit-test-fixtures",
-          "version": "1.0.0"
+          "version": "1.3.1"
         }
       ]
     }

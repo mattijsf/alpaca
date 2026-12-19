@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import nl.mattix.alpaca.state.LibraryOps
 import nl.mattix.alpaca.state.MediaStoreAudio
@@ -29,8 +30,9 @@ fun rememberPlaylistActions(vm: WinampViewModel): PlaylistMenuActions {
         vm.state.prompt = PickerPrompts.noFilePicker(vm.words) { vm.state.prompt = null }
     }
     // what the open picker was asked for: the three verbs share one launcher, and its
-    // callback cannot tell them apart
-    var audioAsked by remember { mutableStateOf(Picked.ADD) }
+    // callback cannot tell them apart. Keep the intent if Android recreates the
+    // activity while the system picker is on top.
+    var audioAsked by rememberSaveable { mutableStateOf(Picked.ADD) }
     val audioPicker =
         rememberDocumentPicker(
             onUnavailable = {
@@ -53,7 +55,7 @@ fun rememberPlaylistActions(vm: WinampViewModel): PlaylistMenuActions {
             audioAsked = Picked.ADD
         }
     // one launcher, two verbs, as with audioAsked
-    var folderReplaces by remember { mutableStateOf(false) }
+    var folderReplaces by rememberSaveable { mutableStateOf(false) }
     val folderPicker =
         rememberFolderPicker(
             onUnavailable = {

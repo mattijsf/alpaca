@@ -213,7 +213,9 @@ class PluginOps(
             val stored = withContext(io) { lock.withLock { library.list() to library.sources() } }
             entries = stored.first
             facade.setPlugins(stored.second)
-            dsp.refresh()
+            // Preserve the saved slot order until the worker has published the
+            // complete catalogue. A synchronous backend may already have it.
+            if (facade.effects != dsp.catalogue) dsp.refresh()
         }
     }
 
