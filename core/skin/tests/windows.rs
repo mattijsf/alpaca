@@ -245,7 +245,10 @@ fn drawing_only_what_changed_gives_the_pixels_drawing_everything_gives() {
 #[test]
 fn folio_desktop_keeps_the_transport_beside_each_page_at_retina_scale() {
     let mut skin = open("Alpaca Folio.wal", true);
-    let logical = skin.windows()[0].rect;
+    skin.step();
+    let first = &skin.windows()[0];
+    assert_eq!((first.canvas.w, first.canvas.h), (990, 620));
+    let logical = first.rect;
     skin.set_high_density(true);
     skin.step();
     let main = skin.runtime.main_window().unwrap();
