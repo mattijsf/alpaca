@@ -203,9 +203,10 @@ fn a_panel_has_the_screens_pixels_and_the_systems_colors() {
     app.pointer_up(at.0, at.1);
     assert!(app.on_top());
 
-    // Switching to light mode redraws with bright surface pixels.
+    // Compare the same surface in both themes. The Skins page grows with the list of skins.
     app.set_panel_scale(1.0, 1.0);
     app.step();
+    click_sidebar(&mut app, &Route::LocalMusic);
     app.set_dark(false);
     assert_ne!(app.step(), 0);
     let view = app.windows().into_iter().last().unwrap();

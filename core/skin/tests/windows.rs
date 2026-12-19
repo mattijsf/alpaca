@@ -241,3 +241,52 @@ fn drawing_only_what_changed_gives_the_pixels_drawing_everything_gives() {
         );
     }
 }
+
+#[test]
+fn folio_desktop_keeps_the_transport_beside_each_page_at_retina_scale() {
+    let mut skin = open("Alpaca Folio.wal", true);
+    skin.step();
+    let first = &skin.windows()[0];
+    assert_eq!((first.canvas.w, first.canvas.h), (990, 620));
+    let logical = first.rect;
+    skin.set_high_density(true);
+    skin.step();
+    let main = skin.runtime.main_window().unwrap();
+    assert_eq!(skin.windows().len(), 1);
+    let frame = &skin.windows()[0];
+    assert_eq!(frame.rect, logical);
+    assert_eq!((frame.canvas.w, frame.canvas.h), (1980, 1240));
+    let deck = skin.runtime.object_info("deck").unwrap().rect;
+    assert_eq!(deck.left, 558);
+    let press = |skin: &mut Skin, button: &str| {
+        let hit = skin.runtime.object_info(button).unwrap().rect;
+        let (x, y) = (hit.left + hit.width / 2, hit.top + hit.height / 2);
+        skin.runtime.pointer_down_in(main, x, y, 1);
+        skin.runtime.pointer_up_in(main, x, y);
+        skin.step();
+    };
+    for (button, page, shortcut, action) in [
+        (
+            "tab.library",
+            "alpaca.library.inline",
+            "full.library",
+            "TOGGLE",
+        ),
+        ("tab.queue", "queue", "queue.add", "PE_ADD"),
+        ("tab.dsp", "effects", "open.rack", "MENU"),
+        ("tab.player", "stage", "details", "TRACKINFO"),
+    ] {
+        press(&mut skin, button);
+        let panel = skin.runtime.object_info(page).unwrap();
+        assert!(panel.visible, "{button} opens {page}");
+        assert_eq!(panel.rect.width, deck.left);
+        let controls = skin.runtime.object_info("deck").unwrap();
+        assert!(controls.visible);
+        assert_eq!(controls.rect, deck);
+        press(&mut skin, shortcut);
+        assert!(
+            skin.take_actions().iter().any(|a| a.name == action),
+            "{shortcut}"
+        );
+    }
+}

@@ -299,15 +299,20 @@ impl Composite {
             return self.update_single(cluster, &views[cluster.members[0]]);
         }
         let zoom = cluster.zoom.max(1);
-        let gw = (cluster.frame.w / zoom).max(1);
-        let gh = (cluster.frame.h / zoom).max(1);
+        // The views of a docked receiver share one pixel density. On Retina the backing
+        // buffer has twice as many pixels as the desktop frame has points.
+        let first = &views[cluster.members[0]];
+        let density = (first.w / first.frame.w.max(1)).max(1);
+        let pixels = |points: i32| points * density / zoom;
+        let gw = pixels(cluster.frame.w).max(1);
+        let gh = pixels(cluster.frame.h).max(1);
         let next_slots: Vec<Slot> = cluster
             .members
             .iter()
             .map(|&i| {
                 let v = &views[i];
-                let rx = (v.frame.x - cluster.frame.x) / zoom;
-                let ry = (v.frame.y - cluster.frame.y) / zoom;
+                let rx = pixels(v.frame.x - cluster.frame.x);
+                let ry = pixels(v.frame.y - cluster.frame.y);
                 (v.id, rx, ry, v.w, v.h, v.generation)
             })
             .collect();
@@ -536,6 +541,35 @@ mod tests {
             opacity: 100,
             passive: false,
         }
+    }
+
+    #[test]
+    fn double_density_cluster_places_library_below_player_in_backing_pixels() {
+        let mut views = [
+            view(1, Area::new(10, 10, 2, 1), &[1; 8], 1),
+            view(2, Area::new(10, 11, 2, 1), &[2; 8], 1),
+        ];
+        for v in &mut views {
+            (v.w, v.h) = (4, 2);
+        }
+        let clusters = group_views(&views, Some(1), &HashMap::new());
+        let mut buffer = Composite::default();
+        let draw = buffer.update(&clusters[0], &views).unwrap();
+        assert_eq!((draw.w, draw.h), (4, 4));
+        assert_eq!(&buffer.pixels[8..], &[2; 8]);
+        views[1].generation += 1;
+        views[1].changed = Part {
+            x: 1,
+            y: 1,
+            w: 1,
+            h: 1,
+        };
+        let damage = buffer
+            .update(&clusters[0], &views)
+            .unwrap()
+            .changed
+            .unwrap();
+        assert_eq!((damage.x, damage.y), (1, 3));
     }
 
     #[test]

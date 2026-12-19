@@ -39,6 +39,17 @@ def _alpaca_layers():
     return svg[svg.index("<defs>"):svg.index("</svg>")]
 
 
+def alpaca_launcher(size, *, background=None):
+    """Keep the Pixel's circular crop and optionally change just the launcher's backplate."""
+    layers = _alpaca_layers()
+    if background is not None:
+        layers = layers.replace('fill="url(#plate)"', f'fill="{background}"')
+    # The Pixel shows the central 72 units of the 108-unit adaptive icon.
+    return (f'<g transform="scale({size / 72}) translate(-18 -18)">'
+            '<defs><clipPath id="launcher"><circle cx="54" cy="54" r="36"/></clipPath></defs>'
+            f'<g clip-path="url(#launcher)">{layers}</g></g>')
+
+
 def alpaca(x, y, size):
     """Use the app's foreground paths for every skin."""
     head = _alpaca_layers()

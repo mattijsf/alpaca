@@ -543,7 +543,10 @@ impl App {
 
     /// The skins that come with the app: their file names, in order.
     pub fn builtin_skins(&self) -> Vec<String> {
-        skins_in(&self.resources.join("skins"))
+        // Keep the two original menu commands and the browser's initial selection stable.
+        let mut names = skins_in(&self.resources.join("skins"));
+        names.sort_by_key(|name| !matches!(name.as_str(), DEFAULT_SKIN | MODERN_SKIN));
+        names
     }
 
     /// Where the listener's own skins are kept: in the app's folder, beside its settings.
@@ -625,6 +628,7 @@ impl App {
         }
         let corner = self.main_place();
         self.zoom = zoom;
+        self.update_skin_density();
         let (w, h) = self.viewport();
         let (ox, oy) = self.origin();
         if let Some(skin) = self.skin.as_mut() {

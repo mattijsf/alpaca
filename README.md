@@ -8,6 +8,9 @@ Formerly Andamp. The desktop and Android use walkit 1.3.1
 [Alpaca Signal](design/signal) puts album art, a visualizer, audio meters,
 the queue and the effects rack above the playback controls on Android.
 
+[Folio](design/folio) is a light record player for desktop and Android.
+Tap the jacket to enlarge the cover or the exposed vinyl to pause and resume.
+
 | Folder | What |
 | --- | --- |
 | [`core/`](core) | The shared core, in Rust, as crates with one role each: the app, the player, the effects, the sources, the skin engine's host and the windows the app draws. `core/resources/` is what every app brings: the built-in skins, fonts and effect plug-ins. |

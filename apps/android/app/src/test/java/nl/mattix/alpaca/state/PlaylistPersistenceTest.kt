@@ -9,10 +9,14 @@ import android.provider.DocumentsContract
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import nl.mattix.alpaca.backend.mock.MockBackend
 import nl.mattix.alpaca.core.model.Track
 import nl.mattix.alpaca.core.model.Transport
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -35,6 +39,7 @@ import java.io.File
 class PlaylistPersistenceTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private lateinit var store: PlaylistStore
+    private val playerJobs = mutableListOf<Job>()
 
     /**
      * The mock fixtures have no uri and a row without one is not stored, so
@@ -61,7 +66,14 @@ class PlaylistPersistenceTest {
             },
             presetStore = InMemoryEqPresetStore(),
             playlistStore = store,
-        )
+        ).also { playerJobs.add(it.viewModelScope.coroutineContext.job) }
+
+    @After
+    fun stopPlayers() {
+        // A restored queue can still be checking its URIs when Robolectric removes the activity thread.
+        playerJobs.forEach { it.cancel() }
+        await { playerJobs.all { it.isCompleted } }
+    }
 
     // runs the ViewModel through the framework's own teardown, onCleared and all
     private fun clearLikeTheFramework(vm: WinampViewModel) {
